@@ -782,17 +782,17 @@ export default function Master() {
 
             {tab === 'customers' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="small muted" style={{ fontWeight: 700 }}>Filter Site / Depo:</span>
+                <span className="small muted" style={{ fontWeight: 700 }}>Filter Cabang:</span>
                 <select
                   className="select small"
                   style={{ minWidth: 170, fontWeight: 650 }}
                   value={selectedCustBranchFilter}
                   onChange={(e) => setSelectedCustBranchFilter(e.target.value)}
                 >
-                  <option value="ALL">Semua Site / Depo ({db.customers.length} Customer)</option>
+                  <option value="ALL">Semua Cabang ({db.customers.length} Customer)</option>
                   {uniqueCustBranches.map((b) => (
                     <option key={b.code} value={b.code}>
-                      {b.code === 'HO' ? 'Kantor Pusat' : `Site / Depo ${b.code}`} ({b.count} Customer)
+                      {b.code === 'HO' ? 'Kantor Pusat' : `Cabang ${b.code}`} ({b.count} Customer)
                     </option>
                   ))}
                 </select>
@@ -997,7 +997,7 @@ export default function Master() {
                         </span>
                       </div>
                     </th>
-                    <th style={{ width: 100, textAlign: 'center' }}>Site / Depo</th>
+                    <th style={{ width: 100, textAlign: 'center' }}>Cabang</th>
                     <th
                       style={{ minWidth: 170, cursor: 'pointer', userSelect: 'none' }}
                       onClick={() => handleSortCustomer('location')}

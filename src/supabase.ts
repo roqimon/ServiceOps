@@ -9,17 +9,17 @@ export interface BranchInfo {
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
   { code: 'HO', name: 'Kantor Pusat', region: 'Kantor Pusat - Super Admin', defaultPin: '@123#.com' },
-  { code: 'PLB', name: 'Site / Depo Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
-  { code: 'JKT', name: 'Site / Depo Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
-  { code: 'SBY', name: 'Site / Depo Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
-  { code: 'BLP', name: 'Site / Depo Balikpapan', region: 'Kalimantan Timur', defaultPin: '1993' },
-  { code: 'PKB', name: 'Site / Depo Pekanbaru', region: 'Riau & Sumatera Bagian Tengah', defaultPin: '1993' },
-  { code: 'BJM', name: 'Site / Depo Banjarmasin', region: 'Kalimantan Selatan', defaultPin: '1993' },
-  { code: 'SMD', name: 'Site / Depo Samarinda', region: 'Kalimantan Timur', defaultPin: '1993' },
-  { code: 'TBT', name: 'Site / Depo Tebing Tinggi', region: 'Sumatera Utara', defaultPin: '1993' },
-  { code: 'SDP', name: 'Site / Depo Sidrap', region: 'Sulawesi Selatan', defaultPin: '1993' },
-  { code: 'SPT', name: 'Site / Depo Sampit', region: 'Kalimantan Tengah', defaultPin: '1993' },
-  { code: 'SMG', name: 'Site / Depo Semarang', region: 'Jawa Tengah', defaultPin: '1993' },
+  { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
+  { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
+  { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
+  { code: 'BLP', name: 'Cabang Balikpapan', region: 'Kalimantan Timur', defaultPin: '1993' },
+  { code: 'PKB', name: 'Cabang Pekanbaru', region: 'Riau & Sumatera Bagian Tengah', defaultPin: '1993' },
+  { code: 'BJM', name: 'Cabang Banjarmasin', region: 'Kalimantan Selatan', defaultPin: '1993' },
+  { code: 'SMD', name: 'Cabang Samarinda', region: 'Kalimantan Timur', defaultPin: '1993' },
+  { code: 'TBT', name: 'Cabang Tebing Tinggi', region: 'Sumatera Utara', defaultPin: '1993' },
+  { code: 'SDP', name: 'Cabang Sidrap', region: 'Sulawesi Selatan', defaultPin: '1993' },
+  { code: 'SPT', name: 'Cabang Sampit', region: 'Kalimantan Tengah', defaultPin: '1993' },
+  { code: 'SMG', name: 'Cabang Semarang', region: 'Jawa Tengah', defaultPin: '1993' },
   { code: 'FRP', name: 'Site Project Freeport', region: 'Papua', defaultPin: '1993' },
 ]
 

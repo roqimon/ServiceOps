@@ -85,7 +85,7 @@ const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; r
   serial: { label: 'Serial Number (SN)', icon: '🔢', required: true },
   model: { label: 'Model / Tipe Unit', icon: '🚜', required: true },
   customer: { label: 'Nama Customer', icon: '🏢', required: true },
-  branch: { label: 'Site / Depo', icon: '🏢' },
+  branch: { label: 'Cabang', icon: '🏢' },
   job: { label: 'Jenis Servis / Job', icon: '🔧' },
   planDate: { label: 'Tanggal Plan Servis', icon: '📅' },
   completionDate: { label: 'Tanggal Selesai / Aktual', icon: '✅' },
@@ -1132,7 +1132,7 @@ export function UploadDataView() {
       >
         <div>
           <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🏢 Ruang Kerja Site / Depo:</span>
+            <span>🏢 Ruang Kerja Cabang:</span>
             <span style={{ color: 'var(--accent, #3b82f6)' }}>{branchName} ({currentBranch})</span>
             {isSuperAdmin && (
               <span style={{ fontSize: 11, background: '#8b5cf6', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>
@@ -1296,7 +1296,7 @@ export function UploadDataView() {
                     <SearchableSelect
                       label={
                         f === 'branch'
-                          ? 'Site / Depo'
+                          ? 'Cabang'
                           : f === 'job'
                           ? 'Job'
                           : f === 'model'
@@ -1307,7 +1307,7 @@ export function UploadDataView() {
                       }
                       placeholder={
                         f === 'branch'
-                          ? 'Semua Site / Depo'
+                          ? 'Semua Cabang'
                           : f === 'job'
                           ? 'Semua Job'
                           : f === 'model'
@@ -1357,7 +1357,7 @@ export function UploadDataView() {
                 <thead>
                   <tr>
                     <th>Serial</th>
-                    <th>Site / Depo</th>
+                    <th>Cabang</th>
                     <th>Model</th>
                     <th>Customer</th>
                     <th>Job</th>
@@ -1819,7 +1819,7 @@ export function UploadDataView() {
                     <SearchableSelect
                       label={
                         f === 'branch'
-                          ? 'Site / Depo'
+                          ? 'Cabang'
                           : f === 'job'
                           ? 'Job'
                           : f === 'model'
@@ -1830,7 +1830,7 @@ export function UploadDataView() {
                       }
                       placeholder={
                         f === 'branch'
-                          ? 'Semua Site / Depo'
+                          ? 'Semua Cabang'
                           : f === 'job'
                           ? 'Semua Job'
                           : f === 'model'
@@ -1863,7 +1863,7 @@ export function UploadDataView() {
                   <tr>
                     <th style={{ width: 40 }}>No</th>
                     <th>Serial Number</th>
-                    <th>Site / Depo</th>
+                    <th>Cabang</th>
                     <th>Model Unit</th>
                     <th>Customer</th>
                     <th>Jenis Servis (Job)</th>

@@ -16,6 +16,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [showSuggestions, setShowSuggestions] = useState(false)
+  const [activeSuggestion, setActiveSuggestion] = useState(0)
   const branchInputRef = useRef<HTMLInputElement>(null)
 
   const branchSuggestions = useMemo(() => {
@@ -31,9 +32,32 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     if (targetInfo) setShowSuggestions(false)
   }, [targetInfo])
 
+  // Keyboard navigation for autocomplete
+  const handleBranchKeyDown = (e: React.KeyboardEvent) => {
+    if (!showSuggestions || branchSuggestions.length === 0) {
+      if (e.key === 'ArrowDown') { setShowSuggestions(true); e.preventDefault() }
+      return
+    }
+    if (e.key === 'ArrowDown') {
+      setActiveSuggestion((prev) => Math.min(prev + 1, branchSuggestions.length - 1))
+      e.preventDefault()
+    } else if (e.key === 'ArrowUp') {
+      setActiveSuggestion((prev) => Math.max(prev - 1, 0))
+      e.preventDefault()
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      const selected = branchSuggestions[activeSuggestion]
+      if (selected) { setUsername(selected.code); setShowSuggestions(false); setError('') }
+      if (e.key === 'Enter') e.preventDefault()
+    } else if (e.key === 'Escape') {
+      setShowSuggestions(false)
+      e.preventDefault()
+    }
+  }
+
   const selectBranch = (code: string) => {
     setUsername(code)
     setShowSuggestions(false)
+    setActiveSuggestion(0)
     setError('')
   }
 
@@ -171,18 +195,19 @@ export function BranchSwitchModal({ open, onClose }: Props) {
             className="input"
             placeholder="Cari nama atau kode cabang (Sidrap/SDP, Palembang/PLB...)"
             value={username}
-            onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setError('') }}
+            onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setActiveSuggestion(0); setError('') }}
             onFocus={() => setShowSuggestions(true)}
             onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+            onKeyDown={handleBranchKeyDown}
             autoFocus
             style={{ width: '100%', padding: '9px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
           />
           {showSuggestions && branchSuggestions.length > 0 && (
             <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--surface, #ffffff)', border: '1px solid var(--border, #d1d5db)', borderRadius: 10, boxShadow: '0 12px 28px rgba(15, 23, 42, .18)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
-              {branchSuggestions.map((b) => {
+              {branchSuggestions.map((b, idx) => {
                 const isSelected = targetCode === b.code
                 return (
-                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
+                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setActiveSuggestion(0); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'var(--panel-2, rgba(0,0,0,0.04))' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
                     <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
                     <span style={{ flex: 1 }}>{b.name}</span>
                     <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>

@@ -249,7 +249,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
             </div>
           </div>
-          <button type="button" className="btn" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: '#7c3aed', color: '#fff', border: 'none', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1 }}>
+          <button type="button" className="btn" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: '#a78bfa', color: '#fff', border: 'none', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1 }}>
             {loading ? 'Membuka...' : 'Buka sebagai Peninjau'}
           </button>
         </section>

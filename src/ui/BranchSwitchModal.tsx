@@ -245,7 +245,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
             <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(59, 130, 246, 0.12)', fontSize: 16 }}>👁️</span>
             <div>
-              <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Mode Peninjauan</div>
+              <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Mode Peninjauan (Read Only)</div>
               <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
             </div>
           </div>

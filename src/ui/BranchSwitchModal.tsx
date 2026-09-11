@@ -31,6 +31,12 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     if (targetInfo) setShowSuggestions(false)
   }, [targetInfo])
 
+  const selectBranch = (code: string) => {
+    setUsername(code)
+    setShowSuggestions(false)
+    setError('')
+  }
+
   if (!open) return null
 
   // Mode 1: Masuk sebagai Peninjau (Read-Only) tanpa password
@@ -189,20 +195,6 @@ export function BranchSwitchModal({ open, onClose }: Props) {
 
         <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
 
-        {/* Mode Peninjauan — full-width card, no password needed */}
-        <section style={{ border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: 12, padding: '16px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
-            <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(59, 130, 246, 0.12)', fontSize: 16 }}>👁️</span>
-            <div>
-              <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Mode Peninjauan</div>
-              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
-            </div>
-          </div>
-          <button type="button" className="btn primary" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
-            {loading ? 'Membuka...' : 'Buka sebagai Peninjau'}
-          </button>
-        </section>
-
         {/* Login User & Password — credentials only */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '16px', background: 'var(--panel-2, rgba(0,0,0,0.02))' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
@@ -220,6 +212,20 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           </div>
           <button type="button" className="btn" disabled={loading || !password.trim()} onClick={() => void handleSwitchEditor({ preventDefault() {} } as React.FormEvent)} style={{ width: '100%', marginTop: 10, padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
             {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
+          </button>
+        </section>
+
+        {/* Mode Peninjauan — full-width card, no password needed */}
+        <section style={{ border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: 12, padding: '16px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
+            <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(59, 130, 246, 0.12)', fontSize: 16 }}>👁️</span>
+            <div>
+              <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Mode Peninjauan</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
+            </div>
+          </div>
+          <button type="button" className="btn primary" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
+            {loading ? 'Membuka...' : 'Buka sebagai Peninjau'}
           </button>
         </section>
 

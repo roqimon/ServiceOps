@@ -1,0 +1,155 @@
+import React, { useState } from 'react'
+import { useAuth } from '../auth'
+
+interface Props {
+  onOpenAdminLogin: () => void
+}
+
+export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
+  const { maintenanceMessage, refreshMaintenanceStatus } = useAuth()
+  const [checking, setChecking] = useState(false)
+
+  const handleCheckAgain = async () => {
+    setChecking(true)
+    try {
+      await refreshMaintenanceStatus()
+    } finally {
+      setTimeout(() => setChecking(false), 600)
+    }
+  }
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 900,
+        background: 'var(--bg, #0b0f17)',
+        color: 'var(--text, #f1f5f9)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 16px',
+        overflowY: 'auto',
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 540,
+          background: 'var(--panel, rgba(30, 41, 59, 0.7))',
+          backdropFilter: 'blur(16px)',
+          border: '1px solid var(--border, rgba(255, 255, 255, 0.1))',
+          borderRadius: 20,
+          padding: '36px 32px',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 30px rgba(234, 179, 8, 0.1)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          textAlign: 'center',
+        }}
+      >
+        {/* Glowing Status Icon */}
+        <div
+          style={{
+            width: 72,
+            height: 72,
+            borderRadius: '50%',
+            background: 'rgba(234, 179, 8, 0.15)',
+            border: '2px solid rgba(234, 179, 8, 0.4)',
+            color: '#eab308',
+            display: 'grid',
+            placeItems: 'center',
+            fontSize: 34,
+            marginBottom: 20,
+            boxShadow: '0 0 24px rgba(234, 179, 8, 0.25)',
+          }}
+        >
+          🚧
+        </div>
+
+        {/* Status Tag */}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 12px',
+            borderRadius: 20,
+            background: 'rgba(234, 179, 8, 0.12)',
+            border: '1px solid rgba(234, 179, 8, 0.3)',
+            color: '#f59e0b',
+            fontSize: 12,
+            fontWeight: 700,
+            letterSpacing: '0.05em',
+            textTransform: 'uppercase',
+            marginBottom: 16,
+          }}
+        >
+          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#eab308', display: 'inline-block' }} />
+          Mode Pemeliharaan Sistem
+        </div>
+
+        {/* Heading */}
+        <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 12px', color: 'var(--text, #f8fafc)' }}>
+          Aplikasi Ditutup Sementara
+        </h1>
+
+        {/* Message */}
+        <p
+          style={{
+            fontSize: 14.5,
+            lineHeight: 1.65,
+            color: 'var(--muted, #94a3b8)',
+            margin: '0 0 28px',
+            maxWidth: 460,
+          }}
+        >
+          {maintenanceMessage ||
+            'Sistem sedang dalam proses pembaruan fitur & pemeliharaan data oleh Tim Head Office (HO). Untuk menjaga konsistensi dan integritas data, seluruh akses cabang dinonaktifkan sementara.'}
+        </p>
+
+        {/* Action Buttons */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 320 }}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={handleCheckAgain}
+            disabled={checking}
+            style={{
+              padding: '11px 20px',
+              fontSize: 14,
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+            }}
+          >
+            {checking ? '⏳ Memeriksa Server...' : '🔄 Periksa Status Sekarang'}
+          </button>
+
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={onOpenAdminLogin}
+            style={{
+              padding: '9px 16px',
+              fontSize: 13,
+              color: 'var(--muted, #94a3b8)',
+              border: '1px solid var(--border, rgba(255,255,255,0.1))',
+            }}
+          >
+            🔐 Login Super Admin (HO)
+          </button>
+        </div>
+
+        {/* Footer Note */}
+        <div style={{ marginTop: 24, fontSize: 11.5, color: 'var(--faint, #64748b)' }}>
+          Hubungi tim Head Office (HO) jika Anda memerlukan update jadwal pemeliharaan ini.
+        </div>
+      </div>
+    </div>
+  )
+}

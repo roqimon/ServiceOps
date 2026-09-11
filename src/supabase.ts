@@ -8,7 +8,7 @@ export interface BranchInfo {
 }
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
-  { code: 'HO', name: 'Head Office (Kantor Pusat)', region: 'Kantor Pusat - Super Admin', defaultPin: 'admin01' },
+  { code: 'HO', name: 'Head Office (Kantor Pusat)', region: 'Kantor Pusat - Super Admin', defaultPin: '@123#.com' },
   { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
   { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
   { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
@@ -92,4 +92,150 @@ export async function saveBranchDbToSupabase(branchCode: string, branchDb: any):
     console.error('[Supabase] Network error saving branch data:', err)
     return false
   }
+}
+
+export interface MaintenanceStatus {
+  active: boolean
+  message: string
+  updatedAt?: string
+  updatedBy?: string
+}
+
+const DEFAULT_MAINTENANCE_MSG = 'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Head Office. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
+
+/**
+ * Get current system-wide maintenance status from Supabase
+ */
+export async function getMaintenanceStatus(): Promise<MaintenanceStatus> {
+  if (!supabase) {
+    return { active: false, message: DEFAULT_MAINTENANCE_MSG }
+  }
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('data, updated_at')
+      .eq('branch_code', 'HO')
+      .maybeSingle()
+
+    if (error || !data?.data) {
+      return { active: false, message: DEFAULT_MAINTENANCE_MSG }
+    }
+
+    const d = data.data
+    return {
+      active: Boolean(d.maintenanceMode),
+      message: d.maintenanceMessage || DEFAULT_MAINTENANCE_MSG,
+      updatedAt: d.updatedAt || data.updated_at,
+      updatedBy: d.updatedBy || 'Head Office',
+    }
+  } catch {
+    return { active: false, message: DEFAULT_MAINTENANCE_MSG }
+  }
+}
+
+/**
+ * Set maintenance status in Supabase (only HO / Super Admin should call this)
+ */
+export async function setMaintenanceStatus(
+  active: boolean,
+  message: string = DEFAULT_MAINTENANCE_MSG,
+  updatedBy: string = 'roqimon'
+): Promise<boolean> {
+  if (!supabase) return false
+  try {
+    // Read existing HO data first
+    let currentData: any = {}
+    try {
+      const { data } = await supabase
+        .from('branch_databases')
+        .select('data')
+        .eq('branch_code', 'HO')
+        .maybeSingle()
+      if (data?.data && typeof data.data === 'object') {
+        currentData = data.data
+      }
+    } catch {
+      // ignore
+    }
+
+    const updatedData = {
+      ...currentData,
+      maintenanceMode: active,
+      maintenanceMessage: message || DEFAULT_MAINTENANCE_MSG,
+      updatedAt: new Date().toISOString(),
+      updatedBy,
+    }
+
+    const { error } = await supabase
+      .from('branch_databases')
+      .upsert({
+        branch_code: 'HO',
+        data: updatedData,
+        last_sync: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'branch_code' })
+
+    if (error) {
+      console.error('[Supabase] Error setting maintenance mode:', error.message)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error('[Supabase] Network error setting maintenance mode:', err)
+    return false
+  }
+}
+
+/**
+ * Verify branch credentials (Username / Password)
+ * Superuser: username 'roqimon' or 'HO' -> password '@123#.com'
+ * Branches: username 'PLB', 'JKT', 'SBY', etc. -> password '1993'
+ */
+export async function verifyBranchCredentials(
+  usernameInput: string,
+  passwordInput: string
+): Promise<{ ok: boolean; branchCode?: string; error?: string }> {
+  const u = (usernameInput || '').trim()
+  const p = (passwordInput || '').trim()
+
+  if (!u) {
+    return { ok: false, error: 'Silakan masukkan username atau kode cabang.' }
+  }
+  if (!p) {
+    return { ok: false, error: 'Silakan masukkan password.' }
+  }
+
+  // Check if username is Superuser (roqimon or HO)
+  let targetCode = u.toUpperCase()
+  if (u.toLowerCase() === 'roqimon' || targetCode === 'HO') {
+    targetCode = 'HO'
+  }
+
+  const branch = getBranchByCode(targetCode)
+  if (!branch) {
+    return { ok: false, error: 'Username atau password salah.' }
+  }
+
+  // Fetch actual PIN from Supabase branches table
+  let expectedPin = branch.defaultPin || (targetCode === 'HO' ? '@123#.com' : '1993')
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('branches')
+        .select('pin')
+        .eq('code', targetCode)
+        .maybeSingle()
+      if (data?.pin) {
+        expectedPin = data.pin
+      }
+    } catch {
+      // fallback to expectedPin
+    }
+  }
+
+  if (p !== expectedPin) {
+    return { ok: false, error: 'Username atau password salah.' }
+  }
+
+  return { ok: true, branchCode: targetCode }
 }

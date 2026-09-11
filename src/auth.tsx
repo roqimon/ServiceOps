@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useTransition } from 'react'
+import React, { createContext, useContext, useState, useEffect, useTransition, useCallback } from 'react'
 import { useApp } from './useApp'
-import { KNOWN_BRANCHES, getBranchByCode, supabase } from './supabase'
+import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus } from './supabase'
 import { switchBranchDatabase } from './db'
 
 interface AuthContextType {
@@ -9,9 +9,14 @@ interface AuthContextType {
   currentBranch: string
   branchName: string
   isSuperAdmin: boolean
+  maintenanceMode: boolean
+  maintenanceMessage: string
+  refreshMaintenanceStatus: () => Promise<void>
+  setMaintenance: (active: boolean, message?: string) => Promise<boolean>
   login: (pin: string) => { ok: boolean; error?: string }
   logout: () => void
   switchBranch: (branchCode: string, pin?: string) => Promise<{ ok: boolean; error?: string }>
+  switchBranchWithCredentials: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -20,9 +25,14 @@ const AuthContext = createContext<AuthContextType>({
   currentBranch: 'PLB',
   branchName: 'Cabang Palembang',
   isSuperAdmin: false,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  refreshMaintenanceStatus: async () => {},
+  setMaintenance: async () => false,
   login: () => ({ ok: false }),
   logout: () => {},
   switchBranch: async () => ({ ok: false }),
+  switchBranchWithCredentials: async () => ({ ok: false }),
 })
 
 const AUTH_KEY = 'serviceops:auth_token'
@@ -45,6 +55,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return token === 'editor'
   })
 
+  const [maintenanceMode, setMaintenanceMode] = useState<boolean>(false)
+  const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
+
+  // Check maintenance status from Supabase
+  const refreshMaintenanceStatus = useCallback(async () => {
+    try {
+      const status = await getMaintenanceStatus()
+      setMaintenanceMode(status.active)
+      if (status.message) {
+        setMaintenanceMessage(status.message)
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshMaintenanceStatus()
+    const interval = setInterval(refreshMaintenanceStatus, 25000)
+    const onFocus = () => refreshMaintenanceStatus()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [refreshMaintenanceStatus])
+
   useEffect(() => {
     if (isHost) {
       setCanEdit(true)
@@ -57,16 +94,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const activeBranchInfo = getBranchByCode(currentBranch)
   const isSuperAdmin = currentBranch === 'HO'
 
+  const setMaintenance = async (active: boolean, message?: string): Promise<boolean> => {
+    const ok = await setMaintenanceStatus(active, message, 'roqimon')
+    if (ok) {
+      setMaintenanceMode(active)
+      if (message) setMaintenanceMessage(message)
+    }
+    return ok
+  }
+
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
-    if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === 'admin01')) {
+    if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === '@123#.com')) {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(AUTH_KEY, 'editor')
       }
       setCanEdit(true)
       return { ok: true }
     }
-    return { ok: false, error: 'PIN keamanan tidak valid. Silakan coba lagi.' }
+    return { ok: false, error: 'Password tidak valid. Silakan coba lagi.' }
   }
 
   const logout = () => {
@@ -76,34 +122,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCanEdit(false)
   }
 
-  const switchBranch = async (branchCode: string, inputPin?: string): Promise<{ ok: boolean; error?: string }> => {
-    const targetCode = branchCode.trim().toUpperCase()
-    const targetBranch = getBranchByCode(targetCode)
-    if (!targetBranch) {
-      return { ok: false, error: `Kode cabang ${targetCode} tidak dikenali.` }
+  const switchBranchWithCredentials = async (
+    username: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const check = await verifyBranchCredentials(username, password)
+    if (!check.ok || !check.branchCode) {
+      return { ok: false, error: check.error || 'Username atau password salah.' }
     }
 
-    // Validasi PIN cabang:
-    // HO (Head Office): admin01
-    // Semua Cabang Lain (PLB, JKT, SBY, BLP, dll.): 1993
-    let expectedPin = targetCode === 'HO' ? 'admin01' : (targetBranch.defaultPin || '1993')
-
-    if (supabase) {
-      try {
-        const { data } = await supabase
-          .from('branches')
-          .select('pin')
-          .eq('code', targetCode)
-          .maybeSingle()
-        if (data?.pin) expectedPin = data.pin
-      } catch {
-        /* fallback to expectedPin */
-      }
-    }
-
-    if (inputPin && inputPin.trim() !== expectedPin) {
-      return { ok: false, error: 'PIN keamanan salah. Akses ditolak.' }
-    }
+    const targetCode = check.branchCode
 
     // Jalankan pergantian database cabang di memori dan storage
     const success = await switchBranchDatabase(targetCode)
@@ -121,7 +149,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCanEdit(true)
     })
 
+    // Re-check maintenance immediately
+    refreshMaintenanceStatus()
+
     return { ok: true }
+  }
+
+  const switchBranch = async (branchCode: string, inputPin?: string): Promise<{ ok: boolean; error?: string }> => {
+    return switchBranchWithCredentials(branchCode, inputPin || '')
   }
 
   return (
@@ -130,11 +165,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canEdit,
         isHost,
         currentBranch,
-        branchName: activeBranchInfo?.name || `Cabang ${currentBranch}`,
+        branchName: activeBranchInfo?.name || (currentBranch === 'HO' ? 'Head Office (Super Admin)' : `Cabang ${currentBranch}`),
         isSuperAdmin,
+        maintenanceMode,
+        maintenanceMessage,
+        refreshMaintenanceStatus,
+        setMaintenance,
         login,
         logout,
         switchBranch,
+        switchBranchWithCredentials,
       }}
     >
       {children}
@@ -145,3 +185,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   return useContext(AuthContext)
 }
+

@@ -9,6 +9,8 @@ import { WifiAccessModal } from './ui/WifiAccessModal'
 import { LoginModal } from './ui/LoginModal'
 import { SettingsModal } from './ui/SettingsModal'
 import { BranchSwitchModal } from './ui/BranchSwitchModal'
+import { MaintenanceScreen } from './ui/MaintenanceScreen'
+import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
 import { IconGrid, IconWrench, IconBox, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck } from './ui/Icons'
 
@@ -34,7 +36,7 @@ function Logo() {
 export function Layout() {
   const navigate = useNavigate()
   const { db } = useApp()
-  const { canEdit, currentBranch, branchName } = useAuth()
+  const { canEdit, currentBranch, branchName, isSuperAdmin, maintenanceMode } = useAuth()
   const sysToday = sysTodayISO()
 
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('serviceops:sidebar') === '1')
@@ -44,6 +46,7 @@ export function Layout() {
   const [showLoginModal, setShowLoginModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
   const [showBranchModal, setShowBranchModal] = useState(false)
+  const [showMaintenanceModal, setShowMaintenanceModal] = useState(false)
 
   const reminders = useMemo(() => getReminders(db, sysToday), [db, sysToday])
   const openPlansCount = useMemo(() => db.servicePlans.filter((p) => p.status !== 'done').length, [db.servicePlans])
@@ -53,6 +56,19 @@ export function Layout() {
   useEffect(() => {
     localStorage.setItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
+
+  // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
+  if (maintenanceMode && !isSuperAdmin) {
+    return (
+      <>
+        <MaintenanceScreen onOpenAdminLogin={() => setShowBranchModal(true)} />
+        <BranchSwitchModal
+          open={showBranchModal}
+          onClose={() => setShowBranchModal(false)}
+        />
+      </>
+    )
+  }
 
   return (
     <div className="app">
@@ -68,6 +84,25 @@ export function Layout() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              className="mobile-mode-chip"
+              onClick={() => setShowMaintenanceModal(true)}
+              style={{
+                border: maintenanceMode ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+                background: maintenanceMode ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                color: maintenanceMode ? '#ef4444' : '#10b981',
+                cursor: 'pointer',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: 6,
+              }}
+              title="Kontrol Mode Pemeliharaan"
+            >
+              {maintenanceMode ? '🚧 Kunci' : '🟢 Normal'}
+            </button>
+          )}
           <button
             type="button"
             className="mobile-mode-chip"
@@ -115,6 +150,33 @@ export function Layout() {
             {collapsed ? <IconPanelRight size={15} /> : <IconPanelLeft size={15} />}
           </button>
         </div>
+
+        {isSuperAdmin && (
+          <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              onClick={() => setShowMaintenanceModal(true)}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '6px 10px',
+                borderRadius: 6,
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                border: maintenanceMode ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+                background: maintenanceMode ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                color: maintenanceMode ? '#ef4444' : '#10b981',
+              }}
+              title="Klik untuk mengontrol Mode Pemeliharaan Cabang"
+            >
+              <span>{maintenanceMode ? '🚧 Pemeliharaan: AKTIF' : '🟢 Akses Cabang: NORMAL'}</span>
+              <span style={{ fontSize: 10, textDecoration: 'underline' }}>Atur</span>
+            </button>
+          </div>
+        )}
 
         <nav className="nav">
           {NAV.map((i) => {
@@ -281,6 +343,12 @@ export function Layout() {
       <BranchSwitchModal
         open={showBranchModal}
         onClose={() => setShowBranchModal(false)}
+      />
+
+      {/* Super Admin Maintenance Mode Modal */}
+      <MaintenanceModal
+        open={showMaintenanceModal}
+        onClose={() => setShowMaintenanceModal(false)}
       />
     </div>
   )

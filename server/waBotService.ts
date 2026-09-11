@@ -1,6 +1,6 @@
 import makeWASocket, {
   DisconnectReason,
-  useMultiFileAuthState,
+  useMultiFileAuthState as baileysUseMultiFileAuthState,
   fetchLatestBaileysVersion,
   type WASocket,
 } from '@whiskeysockets/baileys'
@@ -124,7 +124,7 @@ export async function initWaBot(force = false): Promise<{ ok: boolean; status: W
   connectionStatus = 'connecting'
 
   try {
-    const { state, saveCreds } = await useMultiFileAuthState(sessionDir)
+    const { state, saveCreds } = await baileysUseMultiFileAuthState(sessionDir)
     const { version } = await fetchLatestBaileysVersion()
 
     sock = makeWASocket({

@@ -47,6 +47,53 @@ function fnv1a(s: string): string {
   return (h >>> 0).toString(16)
 }
 
+/**
+ * Safe wrapper for localStorage.setItem that catches QuotaExceededError,
+ * cleans up obsolete / duplicate cache keys, and retries gracefully without crashing.
+ */
+export function safeLocalStorageSet(key: string, value: string): boolean {
+  if (typeof localStorage === 'undefined') return false
+  try {
+    localStorage.setItem(key, value)
+    return true
+  } catch (e: any) {
+    const isQuotaExceeded =
+      e instanceof DOMException &&
+      (e.code === 22 ||
+        e.code === 1014 ||
+        e.name === 'QuotaExceededError' ||
+        e.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+
+    if (isQuotaExceeded) {
+      console.warn(`[Storage Quota] Storage penuh saat menyimpan '${key}'. Membersihkan cache usang...`)
+      try {
+        // Hapus cache ganda cabang (serviceops:db:*) dan emergency snapshot lama
+        const toRemove: string[] = []
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (k && (k.startsWith('serviceops:db:') || k === 'serviceops:emergency_snapshot' || k.startsWith('serviceops:migrated_') || k.startsWith('serviceops:backup_'))) {
+            if (k !== key) {
+              toRemove.push(k)
+            }
+          }
+        }
+        toRemove.forEach((k) => {
+          try { localStorage.removeItem(k) } catch { /* ignore */ }
+        })
+
+        // Coba simpan kembali setelah pembersihan
+        localStorage.setItem(key, value)
+        return true
+      } catch (retryErr) {
+        console.warn(`[Storage Quota] Tidak dapat menyimpan '${key}' ke localStorage setelah pembersihan (data tetap aman di memori dan Supabase).`, retryErr)
+        return false
+      }
+    }
+    console.warn(`[Storage] Gagal menyimpan '${key}':`, e)
+    return false
+  }
+}
+
 /** Array tables in DB. */
 const TABLES = [
   'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
@@ -409,6 +456,17 @@ export function reseedOnDemoChange(): () => void {
 }
 
 function load(): DB {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('serviceops:db:')) {
+          localStorage.removeItem(k)
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null
     if (!raw || raw === 'undefined' || raw === 'null') {
@@ -932,8 +990,8 @@ export async function initDiskSync(): Promise<void> {
           syncPlansWithUnitsAndCustomers(db)
           try {
             const serialized = JSON.stringify(db)
-            localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-            localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+            safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+            safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
               timestamp: new Date().toISOString(),
               db,
             }))
@@ -967,7 +1025,7 @@ export async function initDiskSync(): Promise<void> {
         syncPlansWithUnitsAndCustomers(db)
         try {
           const serialized = JSON.stringify(db)
-          localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+          safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
@@ -1046,9 +1104,22 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   syncPlansWithUnitsAndCustomers(db)
 
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('serviceops:current_branch', code)
-    localStorage.setItem(`serviceops:db:${code}`, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
-    localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
+    try {
+      localStorage.setItem('serviceops:current_branch', code)
+    } catch { /* ignore */ }
+
+    // Bersihkan cache usang serviceops:db:* agar tidak memakan kuota 5MB browser
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('serviceops:db:')) {
+          localStorage.removeItem(k)
+        }
+      }
+    } catch { /* ignore */ }
+
+    const serialized = JSON.stringify(db)
+    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
   }
 
   // 6. Notifikasi semua komponen UI agar langsung me-render data cabang baru
@@ -1112,10 +1183,9 @@ function persist() {
 
   if (typeof localStorage !== 'undefined') {
     try {
-      // Stringify SEKALI, dipakai untuk localStorage + checksum + emergency snapshot
       const serialized = JSON.stringify(db)
-      localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-      localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+      safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
         timestamp: new Date().toISOString(),
         db,
       }))

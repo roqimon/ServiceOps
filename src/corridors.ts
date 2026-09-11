@@ -30,7 +30,7 @@ export interface RouteCorridor {
   zones: string[]
 }
 
-export const SDP_PALEMBANG_HUB = 'PT Bina Pertiwi Cabang Palembang, Jl. Soekarno-Hatta, Palembang'
+export const SDP_PALEMBANG_HUB = 'PT Bina Pertiwi Site / Depo Palembang, Jl. Soekarno-Hatta, Palembang'
 
 export const ROUTE_CORRIDORS: RouteCorridor[] = [
   {

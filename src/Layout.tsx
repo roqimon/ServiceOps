@@ -171,9 +171,9 @@ export function Layout() {
                 background: maintenanceMode ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
                 color: maintenanceMode ? '#ef4444' : '#10b981',
               }}
-              title="Klik untuk mengontrol Mode Pemeliharaan Cabang"
+              title="Klik untuk mengontrol Mode Pemeliharaan Site / Depo"
             >
-              <span>{maintenanceMode ? '🚧 Pemeliharaan: AKTIF' : '🟢 Akses Cabang: NORMAL'}</span>
+              <span>{maintenanceMode ? '🚧 Pemeliharaan: AKTIF' : '🟢 Akses Site / Depo: NORMAL'}</span>
               <span style={{ fontSize: 10, textDecoration: 'underline' }}>Atur</span>
             </button>
           </div>

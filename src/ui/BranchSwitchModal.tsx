@@ -109,7 +109,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
             ⇄
           </span>
           <span>
-            <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Cabang</span>
+            <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Site / Depo</span>
             <span style={{ display: 'block', marginTop: 3, fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>Pilih lokasi dan hak akses Anda</span>
           </span>
         </div>
@@ -192,7 +192,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
         {/* Username / Branch Code Field */}
         <div>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
-            Pilih / Masukkan Cabang:
+            Pilih / Masukkan Site / Depo:
           </label>
           <input
             type="text"

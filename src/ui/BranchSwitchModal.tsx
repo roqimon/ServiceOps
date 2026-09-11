@@ -207,7 +207,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               {branchSuggestions.map((b, idx) => {
                 const isSelected = targetCode === b.code
                 return (
-                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setActiveSuggestion(0); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'var(--panel-2, rgba(0,0,0,0.04))' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
+                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setActiveSuggestion(0); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'rgba(147, 197, 253, 0.35)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
                     <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
                     <span style={{ flex: 1 }}>{b.name}</span>
                     <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { Modal } from './Modal'
 import { KNOWN_BRANCHES, getBranchByCode } from '../supabase'
 import { useAuth } from '../auth'
@@ -15,6 +15,21 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const branchInputRef = useRef<HTMLInputElement>(null)
+
+  const branchSuggestions = useMemo(() => {
+    const query = username.trim().toLowerCase()
+    if (!query) return KNOWN_BRANCHES.filter((b) => b.code !== 'HO')
+    return KNOWN_BRANCHES.filter((b) => b.code !== 'HO' && `${b.code} ${b.name} ${b.region}`.toLowerCase().includes(query))
+  }, [username])
+
+  const targetCode = (username.trim() || currentBranch).toUpperCase()
+  const targetInfo = getBranchByCode(targetCode)
+
+  useEffect(() => {
+    if (targetInfo) setShowSuggestions(false)
+  }, [targetInfo])
 
   if (!open) return null
 
@@ -85,9 +100,6 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     setError('')
   }
 
-  const targetCode = (username.trim() || currentBranch).toUpperCase()
-  const targetInfo = getBranchByCode(targetCode)
-
   return (
     <Modal
       onClose={onClose}
@@ -144,39 +156,46 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           </span>
         </div>
 
-        {/* Branch selector shared by both modes */}
-        <div>
+        {/* Branch selector with autocomplete */}
+        <div style={{ position: 'relative' }}>
           <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>Pilih Cabang</label>
           <input
+            ref={branchInputRef}
             type="text"
             className="input"
-            placeholder="Ketik atau pilih kode cabang (SDP, BLP, SBY)..."
+            placeholder="Cari nama atau kode cabang (Sidrap/SDP, Palembang/PLB...)"
             value={username}
-            onChange={(e) => { setUsername(e.target.value); setError('') }}
+            onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setError('') }}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
             autoFocus
             style={{ width: '100%', padding: '9px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
           />
-          <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-            {KNOWN_BRANCHES.filter((b) => b.code !== 'HO').map((b) => {
-              const isSelected = targetCode === b.code
-              return (
-                <button key={b.code} type="button" onClick={() => handleSelectQuickBranch(b.code)} title={`${b.name} (${b.region})`} style={{ padding: '3px 8px', borderRadius: 5, fontSize: 11.5, fontWeight: isSelected ? 700 : 500, border: '1px solid var(--border)', background: isSelected ? 'var(--accent)' : 'var(--panel-2, rgba(0,0,0,0.03))', color: isSelected ? '#fff' : 'var(--text)', cursor: 'pointer' }}>
-                  {b.code}
-                </button>
-              )
-            })}
-          </div>
+          {showSuggestions && branchSuggestions.length > 0 && (
+            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: 4, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: '0 8px 30px rgba(0,0,0,.12)', maxHeight: 220, overflowY: 'auto' }}>
+              {branchSuggestions.map((b) => {
+                const isSelected = targetCode === b.code
+                return (
+                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', background: isSelected ? 'var(--accent)' : 'transparent', color: isSelected ? '#fff' : 'var(--text)', cursor: 'pointer', fontSize: 13, textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
+                    <span style={{ flex: 1 }}>{b.name}</span>
+                    <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
 
-        {/* Viewer section: all read-only controls stay together */}
+        {/* Mode Peninjauan — full-width card, no password needed */}
         <section style={{ border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: 12, padding: '16px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
             <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(59, 130, 246, 0.12)', fontSize: 16 }}>👁️</span>
             <div>
               <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Mode Peninjauan</div>
-              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja untuk melihat jadwal, unit, dan part cabang. Tidak memerlukan username atau password.</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
             </div>
           </div>
           <button type="button" className="btn primary" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
@@ -184,18 +203,18 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           </button>
         </section>
 
-        {/* Editor section: credentials stay completely separate */}
+        {/* Login User & Password — credentials only */}
         <section style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '16px', background: 'var(--panel-2, rgba(0,0,0,0.02))' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
             <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(16, 185, 129, 0.12)', fontSize: 15 }}>🔒</span>
             <div>
               <div style={{ fontSize: 13, fontWeight: 750, color: 'var(--text)' }}>Login User & Password</div>
-              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3 }}>Masuk sebagai Admin / Mekanik untuk mendapatkan hak edit.</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3 }}>Masuk sebagai Admin / Mekanik untuk hak edit.</div>
             </div>
           </div>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <input type={showPassword ? 'text' : 'password'} className="input" placeholder={`Password cabang ${targetCode} untuk hak edit...`} value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} style={{ width: '100%', padding: '9px 42px 9px 12px', borderRadius: 8, fontSize: 13 }} />
-            <button type="button" onClick={() => setShowPassword((v) => !v)} style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }} title={showPassword ? 'Sembunyikan password' : 'Lihat password'}>
+            <input type={showPassword ? 'text' : 'password'} className="input" placeholder={`Password cabang ${targetCode}...`} value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} style={{ width: '100%', padding: '9px 42px 9px 12px', borderRadius: 8, fontSize: 13 }} />
+            <button type="button" onClick={() => setShowPassword((v) => !v)} style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }} title={showPassword ? 'Sembunyikan' : 'Lihat'}>
               {showPassword ? '🙈' : '👁️'}
             </button>
           </div>

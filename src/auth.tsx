@@ -55,18 +55,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isHost])
 
   const activeBranchInfo = getBranchByCode(currentBranch)
-  const isSuperAdmin = currentBranch === 'JKT'
+  const isSuperAdmin = currentBranch === 'HO'
 
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
-    if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === 'admin123')) {
+    if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === 'admin01')) {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(AUTH_KEY, 'editor')
       }
       setCanEdit(true)
       return { ok: true }
     }
-    return { ok: false, error: 'PIN salah. Silakan masukkan PIN Editor yang benar.' }
+    return { ok: false, error: 'PIN keamanan tidak valid. Silakan coba lagi.' }
   }
 
   const logout = () => {
@@ -84,9 +84,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Validasi PIN cabang:
-    // Jika ganti ke HO Jakarta (Super Admin): PIN wajib 'admin123'
-    // Jika cabang lain: PIN default '1993' atau dicocokkan ke database Supabase
-    let expectedPin = targetBranch.defaultPin || '1993'
+    // HO (Head Office): admin01
+    // Semua Cabang Lain (PLB, JKT, SBY, BLP, dll.): 1993
+    let expectedPin = targetCode === 'HO' ? 'admin01' : (targetBranch.defaultPin || '1993')
 
     if (supabase) {
       try {
@@ -102,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (inputPin && inputPin.trim() !== expectedPin) {
-      return { ok: false, error: `PIN keamanan untuk ${targetBranch.name} salah.` }
+      return { ok: false, error: 'PIN keamanan salah. Akses ditolak.' }
     }
 
     // Jalankan pergantian database cabang di memori dan storage

@@ -79,11 +79,11 @@ export function BranchSwitchModal({ open, onClose }: Props) {
 
         <div>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-            PIN Keamanan Cabang:
+            PIN Keamanan:
           </label>
           <input
             type="password"
-            placeholder="Masukkan PIN Cabang (Default: 1993, JKT: admin123)"
+            placeholder="Masukkan PIN keamanan..."
             value={pin}
             onChange={(e) => {
               setPin(e.target.value)

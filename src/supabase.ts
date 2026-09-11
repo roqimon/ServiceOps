@@ -8,8 +8,9 @@ export interface BranchInfo {
 }
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
+  { code: 'HO', name: 'Head Office (Kantor Pusat)', region: 'Kantor Pusat - Super Admin', defaultPin: 'admin01' },
   { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
-  { code: 'JKT', name: 'Head Office Jakarta (Super Admin)', region: 'Kantor Pusat', defaultPin: 'admin123' },
+  { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
   { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
   { code: 'BLP', name: 'Cabang Balikpapan', region: 'Kalimantan Timur', defaultPin: '1993' },
   { code: 'PKB', name: 'Cabang Pekanbaru', region: 'Riau & Sumatera Bagian Tengah', defaultPin: '1993' },

@@ -132,10 +132,6 @@ export function LoginModal({ onClose }: Props) {
             Masuk
           </button>
         </div>
-
-        <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-          💡 PIN default: <strong>1234</strong> (Dapat diubah di menu Master)
-        </div>
       </form>
     </Modal>
   )

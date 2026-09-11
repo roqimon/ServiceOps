@@ -17,7 +17,8 @@ export const KNOWN_BRANCHES: BranchInfo[] = [
   { code: 'BJM', name: 'Cabang Banjarmasin', region: 'Kalimantan Selatan', defaultPin: '1993' },
   { code: 'SMD', name: 'Cabang Samarinda', region: 'Kalimantan Timur', defaultPin: '1993' },
   { code: 'TBT', name: 'Site / Depo Tebing Tinggi', region: 'Sumatera Utara', defaultPin: '1993' },
-  { code: 'SDP', name: 'Site / Depo Sampit', region: 'Kalimantan Tengah', defaultPin: '1993' },
+  { code: 'SDP', name: 'Site / Depo Sidrap', region: 'Sulawesi Selatan', defaultPin: '1993' },
+  { code: 'SPT', name: 'Site / Depo Sampit', region: 'Kalimantan Tengah', defaultPin: '1993' },
   { code: 'SMG', name: 'Cabang Semarang', region: 'Jawa Tengah', defaultPin: '1993' },
   { code: 'FRP', name: 'Site Project Freeport', region: 'Papua', defaultPin: '1993' },
 ]

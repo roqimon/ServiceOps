@@ -32,7 +32,8 @@ INSERT INTO public.branches (code, name, region, pin) VALUES
 ('BJM', 'Cabang Banjarmasin',                'Kalimantan Selatan',         '1993'),
 ('SMD', 'Cabang Samarinda',                  'Kalimantan Timur',           '1993'),
 ('TBT', 'Site / Depo Tebing Tinggi',         'Sumatera Utara',             '1993'),
-('SDP', 'Site / Depo Sampit',                'Kalimantan Tengah',          '1993'),
+('SDP', 'Site / Depo Sidrap',                'Sulawesi Selatan',           '1993'),
+('SPT', 'Site / Depo Sampit',                'Kalimantan Tengah',          '1993'),
 ('SMG', 'Cabang Semarang',                   'Jawa Tengah',                '1993'),
 ('FRP', 'Site Project Freeport',             'Papua',                      '1993')
 ON CONFLICT (code) DO UPDATE SET 

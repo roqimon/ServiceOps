@@ -235,7 +235,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               {showPassword ? '🙈' : '👁️'}
             </button>
           </div>
-          <button type="button" className="btn" disabled={loading || !password.trim()} onClick={() => void handleSwitchEditor({ preventDefault() {} } as React.FormEvent)} style={{ width: '100%', marginTop: 10, padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
+          <button type="button" className="btn" disabled={loading || !password.trim()} onClick={() => void handleSwitchEditor({ preventDefault() {} } as React.FormEvent)} style={{ width: '100%', marginTop: 10, padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: 'var(--accent, #3b82f6)', color: '#fff', border: 'none', cursor: loading || !password.trim() ? 'not-allowed' : 'pointer', opacity: loading || !password.trim() ? 0.6 : 1 }}>
             {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
           </button>
         </section>
@@ -249,7 +249,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
             </div>
           </div>
-          <button type="button" className="btn primary" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700 }}>
+          <button type="button" className="btn" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: '#7c3aed', color: '#fff', border: 'none', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1 }}>
             {loading ? 'Membuka...' : 'Buka sebagai Peninjau'}
           </button>
         </section>

@@ -18,6 +18,7 @@ import {
   autoDetectAllCustomerSites,
   bulkImportCustomers,
   bulkImportEmployees,
+  restoreDefaultEmployees,
   restoreDefaultServiceMatrix,
   normalizePhoneNumber,
   type CustomerImportRow,
@@ -1275,6 +1276,19 @@ export default function Master() {
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                         >
                           <span>📄</span> Template Excel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => {
+                            if (confirm('Kembalikan seluruh data Karyawan bawaan standar (21 karyawan)?')) {
+                              restoreDefaultEmployees()
+                            }
+                          }}
+                          title="Pulihkan seluruh data karyawan bawaan standar (21 karyawan)"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <span>🔄</span> Pulihkan Karyawan Bawaan
                         </button>
                         <button
                           type="button"

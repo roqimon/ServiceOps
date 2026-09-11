@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { upsert, remove, getExecutionForPlan } from '../db'
@@ -316,15 +317,65 @@ export default function Plans() {
   // Pagination states
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number | 'all'>(25)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [isCopied, setIsCopied] = useState(false)
   const [expandedCustPlanIds, setExpandedCustPlanIds] = useState<Record<string, boolean>>({})
-  const [periodFilter, setPeriodFilter] = useState<string[]>([])
-  const [customerFilter, setCustomerFilter] = useState<string[]>([])
+  const [periodFilter, setPeriodFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('period')
+      return p ? [p] : []
+    }
+    return []
+  })
+  const [customerFilter, setCustomerFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const c = new URLSearchParams(window.location.search).get('customer')
+      return c ? [c] : []
+    }
+    return []
+  })
   const [unitFilter, setUnitFilter] = useState<string[]>([])
-  const [snFilter, setSnFilter] = useState<string[]>([])
+  const [snFilter, setSnFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const s = new URLSearchParams(window.location.search).get('sn')
+      return s ? [s] : []
+    }
+    return []
+  })
   const [jobFilter, setJobFilter] = useState<string[]>([])
   const [areaFilter, setAreaFilter] = useState<string[]>([])
   const [readinessFilter, setReadinessFilter] = useState<string[]>([])
+
+  useEffect(() => {
+    const periodParam = searchParams.get('period')
+    if (periodParam) {
+      setPeriodFilter([periodParam])
+    }
+    const statusParam = searchParams.get('status')
+    if (statusParam) {
+      if (statusParam === 'done') setPeriodFilter(['done'])
+      else if (statusParam === 'overdue') setPeriodFilter(['overdue'])
+    }
+    const createParam = searchParams.get('create')
+    if (createParam === '1') {
+      setModal('new')
+    }
+    const planIdParam = searchParams.get('planId')
+    if (planIdParam) {
+      const foundPlan = db.servicePlans.find((p) => p.id === planIdParam)
+      if (foundPlan) {
+        setModal(foundPlan)
+      }
+    }
+    const customerParam = searchParams.get('customer')
+    if (customerParam) {
+      setCustomerFilter([customerParam])
+    }
+    const snParam = searchParams.get('sn')
+    if (snParam) {
+      setSnFilter([snParam])
+    }
+  }, [searchParams, db.servicePlans])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const handleHeaderSort = (col: 'date' | 'customer' | 'job' | 'model' | 'location' | 'mechanic' | 'status' | 'partready') => {
@@ -600,7 +651,8 @@ export default function Plans() {
         const u = resolvePlanUnit(db, p)
         const c = resolvePlanCustomer(db, p)
         const cid = c?.id || u?.customerId
-        const cName = c?.name || (u ? customerName(db, u.customerId) : p.customerName)
+        const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+        const cName = c?.name || (uCust && uCust !== '?' && uCust !== '—' ? uCust : p.customerName)
         const norm = normalizeCustomerName(cName)
         return customerFilter.some((cf) => cf === cid || (cName && (cf === cName || cf.toUpperCase() === cName.toUpperCase())) || (norm && normalizeCustomerName(cf) === norm))
       })
@@ -626,8 +678,10 @@ export default function Plans() {
         const uB = resolvePlanUnit(db, b)
         const cA = resolvePlanCustomer(db, a)
         const cB = resolvePlanCustomer(db, b)
-        const cNameA = cA?.name || (uA ? customerName(db, uA.customerId) : (a.customerName || ''))
-        const cNameB = cB?.name || (uB ? customerName(db, uB.customerId) : (b.customerName || ''))
+        const uCustA = uA?.customerId ? customerName(db, uA.customerId) : ''
+        const cNameA = cA?.name || (uCustA && uCustA !== '?' && uCustA !== '—' ? uCustA : (a.customerName || ''))
+        const uCustB = uB?.customerId ? customerName(db, uB.customerId) : ''
+        const cNameB = cB?.name || (uCustB && uCustB !== '?' && uCustB !== '—' ? uCustB : (b.customerName || ''))
         if (sortBy === 'date') {
           const dateA = effDate(db, a, today)
           const dateB = effDate(db, b, today)
@@ -863,7 +917,8 @@ export default function Plans() {
           const u = resolvePlanUnit(db, p)
           const c = resolvePlanCustomer(db, p)
           const cid = c?.id || u?.customerId
-          const cName = c?.name || (u ? customerName(db, u.customerId) : p.customerName)
+          const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+          const cName = c?.name || (uCust && uCust !== '?' && uCust !== '—' ? uCust : p.customerName)
           const norm = normalizeCustomerName(cName)
           if (!customerFilter.some((cf) => cf === cid || (cName && (cf === cName || cf.toUpperCase() === cName.toUpperCase())) || (norm && normalizeCustomerName(cf) === norm))) return false
         }
@@ -1187,7 +1242,8 @@ export default function Plans() {
       const c = resolvePlanCustomer(db, p)
       const id = c?.id || u?.customerId
       if (id) {
-        const label = (c?.name || customerName(db, id)).toUpperCase()
+        const rawLabel = c?.name || customerName(db, id)
+        const label = (rawLabel && rawLabel !== '?' && rawLabel !== '—' ? rawLabel : (p.customerName || 'CUSTOMER LAINNYA')).toUpperCase()
         const cur = counts.get(id) ?? { label, count: 0 }
         counts.set(id, { label, count: cur.count + 1 })
         if (c?.code && !codeMap.has(id)) codeMap.set(id, c.code)
@@ -1331,6 +1387,10 @@ export default function Plans() {
     setJobFilter([])
     setAreaFilter([])
     setReadinessFilter([])
+    setPage(1)
+    if (searchParams.toString()) {
+      setSearchParams({}, { replace: true })
+    }
   }
 
   function exportPlanSummary() {
@@ -1339,7 +1399,9 @@ export default function Plans() {
       const c = resolvePlanCustomer(db, p)
       const st = richStatus(p, today, db)
       const rp = partBadge(p)
-      const rawCust = c?.name || (u ? customerName(db, u.customerId) : (p.customerName ?? '—'))
+      const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+      const validUCust = uCust && uCust !== '?' && uCust !== '—' ? uCust : undefined
+      const rawCust = c?.name || validUCust || p.customerName || '—'
       const cName = rawCust === '—' || rawCust === '?' ? rawCust : rawCust.toUpperCase()
       const z = getAreaZoneOfPlan(db, p)
       const locClean = cleanZoneName(z) || z
@@ -2283,7 +2345,9 @@ export default function Plans() {
                             </td>
                             <td>
                               {(() => {
-                                const rawCust = cust?.name || (u ? customerName(db, u.customerId) : (p.customerName ?? '—'))
+                                const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+                                const validUCust = uCust && uCust !== '?' && uCust !== '—' ? uCust : undefined
+                                const rawCust = cust?.name || validUCust || p.customerName || '—'
                                 const cName = rawCust === '—' || rawCust === '?' ? rawCust : rawCust.toUpperCase()
                                 const code = getCustomerCode(cName, cust?.code)
                                 const cTheme = getCustomerTheme(cName)
@@ -2363,26 +2427,39 @@ export default function Plans() {
                             <td><Badge tone={rs.tone} dot>{rs.label}</Badge></td>
                             <td><Badge tone={rp.tone as Tone} dot>{rp.label}</Badge></td>
                             <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                              <button
-                                type="button"
-                                className="btn small"
-                                onClick={() => setTrackingModalPlan(p)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '2px 6px',
-                                  fontSize: '10px',
-                                  fontWeight: 500,
-                                  borderRadius: '4px',
-                                }}
-                                title="Buka pelacakan progres pengerjaan, delay kendala & dokumentasi"
-                              >
-                                <span>⚡ Progres</span>
-                                {hasDelays && (
-                                  <span style={{ color: 'var(--danger)' }} title="Ada delay aktif">⚠️</span>
+                              <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  onClick={() => setTrackingModalPlan(p)}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '2px 6px',
+                                    fontSize: '10px',
+                                    fontWeight: 500,
+                                    borderRadius: '4px',
+                                  }}
+                                  title="Buka pelacakan progres pengerjaan, delay kendala & dokumentasi"
+                                >
+                                  <span>⚡ Progres</span>
+                                  {hasDelays && (
+                                    <span style={{ color: 'var(--danger)' }} title="Ada delay aktif">⚠️</span>
+                                  )}
+                                </button>
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    className="btn small ghost"
+                                    onClick={() => setModal(p)}
+                                    style={{ fontSize: '10px', padding: '1px 5px' }}
+                                    title="Edit Plan"
+                                  >
+                                    ✏️
+                                  </button>
                                 )}
-                              </button>
+                              </div>
                             </td>
                           </tr>
                         )
@@ -2444,7 +2521,9 @@ export default function Plans() {
                 paginatedPlans.map((p) => {
                   const u = resolvePlanUnit(db, p)
                   const cust = resolvePlanCustomer(db, p)
-                  const rawCust = cust?.name || (u ? customerName(db, u.customerId) : (p.customerName ?? '—'))
+                  const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+                  const validUCust = uCust && uCust !== '?' && uCust !== '—' ? uCust : undefined
+                  const rawCust = cust?.name || validUCust || p.customerName || '—'
                   const cName = rawCust === '—' || rawCust === '?' ? rawCust : rawCust.toUpperCase()
                   const code = getCustomerCode(cName, cust?.code)
                   const cTheme = getCustomerTheme(cName)
@@ -3685,7 +3764,9 @@ export default function Plans() {
         const p = quickViewPlan
         const u = resolvePlanUnit(db, p)
         const cust = resolvePlanCustomer(db, p)
-        const rawCust = cust?.name || (u ? customerName(db, u.customerId) : (p.customerName ?? '—'))
+        const uCust = u?.customerId ? customerName(db, u.customerId) : ''
+        const validUCust = uCust && uCust !== '?' && uCust !== '—' ? uCust : undefined
+        const rawCust = cust?.name || validUCust || p.customerName || '—'
         const cName = rawCust === '—' || rawCust === '?' ? rawCust : rawCust.toUpperCase()
         const code = getCustomerCode(cName, cust?.code)
         const cTheme = getCustomerTheme(cName)

@@ -49,13 +49,13 @@ export default function Dashboard() {
   const ws = startOfWeek(today)
 
   // KPI cards — Total Plan Pekerjaan; Sudah/Terjadwal/Overdue/InProgress saling eksklusif & konsisten dengan total
-          const kpis = [
-            { label: 'Total Plan Pekerjaan', value: s.totalPlans, sub: `${s.totalUnits} SN × 4 pekerjaan (FGC-PS3)`, tone: 'blue', to: '/master', icon: <IconWrench size={19} /> },
-            { label: 'Sudah Servis', value: s.plansDone, sub: 'pekerjaan sudah dikerjakan', tone: 'green', to: '/plans', icon: <IconChart size={19} /> },
-            { label: 'Terjadwal', value: s.plansTerjadwal, sub: 'belum service, belum waktunya', tone: 'amber', to: '/plans', icon: <IconCal size={19} /> },
-            { label: 'Terlambat', value: s.plansOverdue, sub: s.plansOverdue > 0 ? 'sudah waktunya, belum dikerjakan' : 'tidak ada 🎉', tone: s.plansOverdue ? 'red' : 'green', to: '/plans', icon: <IconNote size={19} /> },
-                        { label: 'Sedang Dikerjakan', value: s.plansInProgress, sub: 'sedang dikerjakan', tone: 'purple', to: '/plans', icon: <IconWrench size={19} /> },
-          ]
+  const kpis = [
+    { label: 'Total Plan Pekerjaan', value: s.totalPlans, sub: `${s.totalUnits} SN × 4 pekerjaan (FGC-PS3)`, tone: 'blue', to: '/plans', icon: <IconWrench size={19} /> },
+    { label: 'Sudah Servis', value: s.plansDone, sub: 'pekerjaan sudah dikerjakan', tone: 'green', to: '/plans?period=done', icon: <IconChart size={19} /> },
+    { label: 'Terjadwal', value: s.plansTerjadwal, sub: 'belum service, belum waktunya', tone: 'amber', to: '/plans', icon: <IconCal size={19} /> },
+    { label: 'Terlambat', value: s.plansOverdue, sub: s.plansOverdue > 0 ? 'sudah waktunya, belum dikerjakan' : 'tidak ada 🎉', tone: s.plansOverdue ? 'red' : 'green', to: '/plans?period=overdue', icon: <IconNote size={19} /> },
+    { label: 'Sedang Dikerjakan', value: s.plansInProgress, sub: 'sedang dikerjakan', tone: 'purple', to: '/plans?status=in-progress', icon: <IconWrench size={19} /> },
+  ]
 
   // horizon (bar per bucket)
   const hTotal = Math.max(1, HORIZON_ORDER.reduce((x, h) => x + s.byHorizon[h], 0))
@@ -151,13 +151,22 @@ export default function Dashboard() {
                 const n = s.byHorizon[h]
                 const meta = HORIZON_META[h]
                 const hh = Math.round((n / maxH) * 100)
+                const horizonToPeriod: Record<HorizonKey, string> = {
+                  overdue: 'overdue',
+                  thisWeek: 'thisWeek',
+                  week2: 'w2',
+                  week3: 'w3',
+                  week4: 'w4',
+                  later: 'nextmonth',
+                }
+                const pKey = horizonToPeriod[h]
                 return (
                   <div key={h} className="hrow">
-                    <button className="hlabel" onClick={() => nav('/plans')} title={`${meta.range}`}>
+                    <button className="hlabel" onClick={() => nav(`/plans?period=${pKey}`)} title={`${meta.range}`}>
                       <span className="hdot" style={{ background: meta.color }} />
                       {horizonLabel(h)}
                     </button>
-                    <div className="hbar-track">
+                    <div className="hbar-track" onClick={() => nav(`/plans?period=${pKey}`)} style={{ cursor: 'pointer' }}>
                       <div className="hbar" style={{ width: `${Math.max(hh, 6)}%`, background: meta.color }} />
                     </div>
                     <span className="hbar-num">{n}</span>
@@ -177,14 +186,14 @@ export default function Dashboard() {
           <section className="panel">
             <div className="sec-head">
               <h2>Jadwal Service Berikutnya</h2>
-              <button className="btn primary small" onClick={() => nav('/plans')}><IconCalPlus /> Buat Plan</button>
+              <button className="btn primary small" onClick={() => nav('/plans?create=1')}><IconCalPlus /> Buat Plan</button>
             </div>
             <div className="up-list">
               {upcoming.map((p) => {
                 const u = db.units.find((x) => x.id === p.unitId)
                 const tone = TYPE_TONE[(p.serviceType || p.job)] ?? 'pgray'
                 return (
-                  <div key={p.id} className="up-item" onClick={() => nav('/plans')}>
+                  <div key={p.id} className="up-item" onClick={() => nav(`/plans?planId=${p.id}`)} style={{ cursor: 'pointer' }}>
                     <span className={`up-badge type-${tone}`}>{TYPE_ICON[(p.serviceType || p.job)] ?? '?'}{' '}{(p.serviceType || p.job)}</span>
                     <div className="up-main">
                       <div className="up-title">{u ? `${u.model} · ${u.serial}` : '?'}</div>
@@ -192,7 +201,7 @@ export default function Dashboard() {
                     </div>
                     <div className="up-right">
                       <div className={`up-when${effDate(db, p, today) === today ? ' today' : ''}`}>{fmt(effDate(db, p, today))}</div>
-                                            <div className="up-days">{daysLabel(effDate(db, p, today), today)}</div>
+                      <div className="up-days">{daysLabel(effDate(db, p, today), today)}</div>
                     </div>
                   </div>
                 )

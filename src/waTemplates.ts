@@ -150,11 +150,11 @@ export const DEFAULT_WA_TEMPLATES: WATemplatesStore = {
 Saya Planner dari PT Bina Pertiwi (#Cabang).
 Izin konfirmasi dan koordinasi terkait servis berkala unit yang telah melewati jadwal:
 
-🚜 Unit: #Model (SN: #SN)
-📋 Pekerjaan: Servis Berkala (#Job)
-📅 Tanggal Jadwal: #Tanggal (#SisaHari)
-📍 Lokasi Site: #Lokasi
-⚠️ Status: Melewati jadwal servis rutin
+• Unit: #Model (SN: #SN)
+• Pekerjaan: Servis Berkala (#Job)
+• Tanggal Jadwal: #Tanggal (#SisaHari)
+• Lokasi Site: #Lokasi
+• Status: Melewati jadwal servis rutin
 
 Kira-kira kapan unit standby dan ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?
 
@@ -166,11 +166,11 @@ Terima kasih banyak atas perhatian dan kerja samanya.`,
 Saya Planner dari PT Bina Pertiwi (#Cabang).
 Izin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:
 
-🚜 Unit: #Model (SN: #SN)
-📋 Pekerjaan: Servis Berkala (#Job)
-📅 Rencana: #Tanggal (#SisaHari)
-📍 Lokasi Site: #Lokasi
-⏱️ Target HM: #HM
+• Unit: #Model (SN: #SN)
+• Pekerjaan: Servis Berkala (#Job)
+• Rencana: #Tanggal (#SisaHari)
+• Lokasi Site: #Lokasi
+• Target HM: #HM
 
 Kira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?
 
@@ -182,12 +182,12 @@ Mohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`,
 Saya Planner dari PT Bina Pertiwi (#Cabang).
 Izin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:
 
-🚜 Unit: #Model (SN: #SN)
-📋 Pekerjaan: Servis Berkala (#Job)
-📅 Rencana: #Tanggal (#SisaHari)
-📍 Lokasi Site: #Lokasi
+• Unit: #Model (SN: #SN)
+• Pekerjaan: Servis Berkala (#Job)
+• Rencana: #Tanggal (#SisaHari)
+• Lokasi Site: #Lokasi
 
-📦 Kebutuhan Part:
+• Kebutuhan Part:
 - Filter: Free / Disediakan
 - Oli: Penawaran Oli Resmi PT Bina Pertiwi
 
@@ -201,9 +201,9 @@ Mohon konfirmasinya ya Bapak/Ibu, terima kasih banyak.`,
 Saya Planner dari PT Bina Pertiwi (#Cabang).
 Izin menginformasikan terkait masa garansi resmi unit Anda:
 
-🚜 Unit: #Model (SN: #SN)
-📍 Lokasi Site: #Lokasi
-🛡️ Batas Akhir Garansi: #Garansi (#SisaHari)
+• Unit: #Model (SN: #SN)
+• Lokasi Site: #Lokasi
+• Batas Akhir Garansi: #Garansi (#SisaHari)
 
 Mengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.
 
@@ -216,10 +216,10 @@ Terima kasih atas kepercayaan Bapak/Ibu kepada PT Bina Pertiwi.`,
 
 Izin follow-up action item rapat #Rapat:
 
-📋 Tugas: #Tugas
-🏢 Customer: #Customer
-📅 Target Selesai: #Tanggal (#SisaHari)
-📝 Catatan: #Catatan
+• Tugas: #Tugas
+• Customer: #Customer
+• Target Selesai: #Tanggal (#SisaHari)
+• Catatan: #Catatan
 
 Gimana progres pengerjaannya Mas, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!`,
 
@@ -227,32 +227,85 @@ Gimana progres pengerjaannya Mas, apakah aman atau ada kendala lapangan? Mohon i
 `#Salam Mas #Teknisi
 
 Info Penugasan Servis Lapangan:
-🚜 Unit: #Model (SN: #SN)
-🏢 Customer: #Customer (PIC: #PIC)
-📍 Lokasi Site: #Lokasi
-📅 Jadwal Pengerjaan: #Tanggal (#SisaHari)
-📋 Paket Pekerjaan: #Job
-📦 Kebutuhan Part: #Part
+• Unit: #Model (SN: #SN)
+• Customer: #Customer (PIC: #PIC)
+• Lokasi Site: #Lokasi
+• Jadwal Pengerjaan: #Tanggal (#SisaHari)
+• Paket Pekerjaan: #Job
+• Kebutuhan Part: #Part
 
 Mohon dipersiapkan tools, APD, dan koordinasi waktu kedatangan dengan customer ya Mas. Semangat & safety first!`,
 }
 
 const STORAGE_KEY = 'serviceops:custom_wa_templates'
 
-/** Memuat template WhatsApp dari localStorage dengan fallback ke default */
+/**
+ * Membersihkan teks pesan WhatsApp dari karakter atau emoji yang rentan rusak (seperti )
+ * saat URL wa.me dibuka pada aplikasi WhatsApp Desktop atau protokol browser di Windows.
+ * Mengubah ikon emoji daftar menjadi format bullet '• ' yang rapi, profesional, dan 100% kompatibel di semua perangkat.
+ */
+export function formatSafeWhatsAppText(text: string): string {
+  if (!text) return ''
+
+  let safe = text
+    // 1. Ganti unicode replacement character () dengan bullet
+    .replace(/\uFFFD+/g, '•')
+    // 2. Ganti emoji ikon di awal baris / awal item menjadi bullet '• '
+    .replace(/^[ \t]*[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧🚨⏰💡📌🔹🔸✔✅]+\s*/gmu, '• ')
+    .replace(/(?:\r?\n)[ \t]*[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧🚨⏰💡📌🔹🔸✔✅]+\s*/gmu, '\n• ')
+    // 3. Bersihkan emoji ikon tertentu jika muncul di tengah teks
+    .replace(/[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧🚨⏰💡📌🔹🔸✔✅]/gu, '')
+    // 4. Bersihkan emoji lain yang berpotensi menjadi  di WhatsApp Desktop Windows
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\uFE0F]/gu, '')
+    // 5. Rapikan bullet ganda atau spasi berlebih
+    .replace(/•\s*•+/g, '•')
+    .replace(/^[ \t]*•\s*/gm, '• ')
+    .replace(/\n{3,}/g, '\n\n')
+
+  return safe.trim()
+}
+
+/** Memuat template WhatsApp dari localStorage dengan fallback ke default serta migrasi otomatis dari emoji ke bullet */
 export function loadWATemplates(): WATemplatesStore {
   try {
     const raw = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
     if (!raw) return { ...DEFAULT_WA_TEMPLATES }
     const parsed = JSON.parse(raw)
-    return {
-      serviceOverdue: parsed.serviceOverdue || DEFAULT_WA_TEMPLATES.serviceOverdue,
-      serviceUpcoming: parsed.serviceUpcoming || DEFAULT_WA_TEMPLATES.serviceUpcoming,
-      serviceUpcoming30d: parsed.serviceUpcoming30d || DEFAULT_WA_TEMPLATES.serviceUpcoming30d,
-      warrantyReminder: parsed.warrantyReminder || DEFAULT_WA_TEMPLATES.warrantyReminder,
-      momFollowup: parsed.momFollowup || DEFAULT_WA_TEMPLATES.momFollowup,
-      mechanicDispatch: parsed.mechanicDispatch || DEFAULT_WA_TEMPLATES.mechanicDispatch,
+
+    const sanitizeStored = (t?: string, fallback = ''): string => {
+      if (!t) return fallback
+      if (/[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧\uFFFD]/u.test(t)) {
+        return formatSafeWhatsAppText(t)
+      }
+      return t
     }
+
+    const loaded: WATemplatesStore = {
+      serviceOverdue: sanitizeStored(parsed.serviceOverdue, DEFAULT_WA_TEMPLATES.serviceOverdue),
+      serviceUpcoming: sanitizeStored(parsed.serviceUpcoming, DEFAULT_WA_TEMPLATES.serviceUpcoming),
+      serviceUpcoming30d: sanitizeStored(parsed.serviceUpcoming30d, DEFAULT_WA_TEMPLATES.serviceUpcoming30d),
+      warrantyReminder: sanitizeStored(parsed.warrantyReminder, DEFAULT_WA_TEMPLATES.warrantyReminder),
+      momFollowup: sanitizeStored(parsed.momFollowup, DEFAULT_WA_TEMPLATES.momFollowup),
+      mechanicDispatch: sanitizeStored(parsed.mechanicDispatch, DEFAULT_WA_TEMPLATES.mechanicDispatch),
+    }
+
+    // Perbarui penyimpanan lokal jika ada template lama yang termigrasi otomatis
+    if (typeof window !== 'undefined' && (
+      loaded.serviceOverdue !== parsed.serviceOverdue ||
+      loaded.serviceUpcoming !== parsed.serviceUpcoming ||
+      loaded.serviceUpcoming30d !== parsed.serviceUpcoming30d ||
+      loaded.warrantyReminder !== parsed.warrantyReminder ||
+      loaded.momFollowup !== parsed.momFollowup ||
+      loaded.mechanicDispatch !== parsed.mechanicDispatch
+    )) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded))
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    return loaded
   } catch {
     return { ...DEFAULT_WA_TEMPLATES }
   }
@@ -332,5 +385,17 @@ export function applyWATokens(template: string, data: WATokenData): string {
   }
 
   // Bersihkan baris kosong berlebih jika ada token opsional kosong
-  return result.replace(/\n{3,}/g, '\n\n').trim()
+  result = result.replace(/\n{3,}/g, '\n\n').trim()
+
+  // Safeguard: cegah duplikasi nama customer seperti (PT XYZ) (PT XYZ) atau (PT XYZ)(PT XYZ)
+  if (data.customer) {
+    const custClean = data.customer.trim()
+    if (custClean) {
+      const esc = custClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      result = result.replace(new RegExp(`\\(${esc}\\)\\s*\\(${esc}\\)`, 'gi'), `(${custClean})`)
+    }
+  }
+
+  // Pastikan teks pesan aman dari emoji rentan rusak () dan berformat bullet rapi
+  return formatSafeWhatsAppText(result)
 }

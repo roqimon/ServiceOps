@@ -264,7 +264,7 @@ export function PlanServiceModal({
   onClose: () => void
 }) {
   const { db } = useApp()
-  const { canEdit } = useAuth()
+  const { canEdit, currentBranch } = useAuth()
   const create = !plan
   const today = todayISO()
 
@@ -1086,14 +1086,24 @@ export function PlanServiceModal({
     let customer = findCustomer(db, custNameUpper)
     if (!customer) {
       const newCustId = newId()
+      const branchPic = (!currentBranch || currentBranch === 'PLB')
+        ? { contact: 'Andre Batubara', phone: '0821-4315-9596' }
+        : (() => {
+            const spv = db.mechanics.find((m) => m.active && (m.role?.toLowerCase().includes('spv') || m.role?.toLowerCase().includes('admin') || m.role?.toLowerCase().includes('service')))
+            return {
+              contact: spv?.name || 'PIC Service',
+              phone: spv?.phone || '',
+            }
+          })()
+
       customer = {
         id: newCustId,
         name: custNameUpper,
         code: getCustomerCode(custNameUpper),
-        areaZone: normZone || 'Zona Palembang',
+        areaZone: normZone || (currentBranch ? `Zona ${currentBranch}` : 'Zona Palembang'),
         location: siteLoc,
-        contact: 'Andre Batubara',
-        phone: '0821-4315-9596',
+        contact: branchPic.contact,
+        phone: branchPic.phone,
       }
       upsert<Customer>('customers', customer)
     } else {

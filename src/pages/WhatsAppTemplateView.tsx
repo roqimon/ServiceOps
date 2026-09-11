@@ -914,25 +914,49 @@ export function WhatsAppTemplateView() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn ghost small"
-                onClick={handleCopyPreview}
-                style={{
-                  padding: '3px 10px',
-                  fontSize: 11,
-                  color: copiedPreview ? '#25d366' : '#8696a0',
-                  borderColor: copiedPreview ? '#25d366' : 'rgba(255, 255, 255, 0.18)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  background: copiedPreview ? 'rgba(37, 211, 102, 0.12)' : 'transparent',
-                }}
-                title="Salin hasil teks ini ke clipboard"
-              >
-                <span>{copiedPreview ? '✓' : '📋'}</span>
-                <span>{copiedPreview ? 'Tersalin!' : 'Salin Pesan'}</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => {
+                    window.open(`https://wa.me/?text=${encodeURIComponent(livePreview)}`, '_blank')
+                  }}
+                  style={{
+                    padding: '3px 10px',
+                    fontSize: 11,
+                    color: '#25d366',
+                    borderColor: 'rgba(37, 211, 102, 0.4)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: 'rgba(37, 211, 102, 0.08)',
+                  }}
+                  title="Buka pesan uji coba ini langsung di WhatsApp Web / Desktop"
+                >
+                  <span>💬</span>
+                  <span>Test Kirim WA</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={handleCopyPreview}
+                  style={{
+                    padding: '3px 10px',
+                    fontSize: 11,
+                    color: copiedPreview ? '#25d366' : '#8696a0',
+                    borderColor: copiedPreview ? '#25d366' : 'rgba(255, 255, 255, 0.18)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: copiedPreview ? 'rgba(37, 211, 102, 0.12)' : 'transparent',
+                  }}
+                  title="Salin hasil teks ini ke clipboard"
+                >
+                  <span>{copiedPreview ? '✓' : '📋'}</span>
+                  <span>{copiedPreview ? 'Tersalin!' : 'Salin Pesan'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Chat Messages Body */}

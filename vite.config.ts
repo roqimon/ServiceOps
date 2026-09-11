@@ -128,8 +128,15 @@ function diskStoragePlugin() {
     }
   }
 
-  function performAutoBackup(data: any, branchCode = '', forceIntraday = false) {
+  function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', forceIntraday = false) {
     try {
+      let branchCode = ''
+      if (typeof branchCodeOrForce === 'boolean') {
+        forceIntraday = branchCodeOrForce
+        branchCode = ''
+      } else {
+        branchCode = typeof branchCodeOrForce === 'string' ? branchCodeOrForce : ''
+      }
       const now = new Date()
       const ymd = getLocalYMD(now)
       const timeCode = getLocalTimeCode(now)
@@ -332,10 +339,14 @@ function diskStoragePlugin() {
     server.middlewares.use('/api/backups/create-checkpoint', (req: any, res: any, next: any) => {
       if (req.method === 'POST') {
         try {
-          if (fs.existsSync(dbFile)) {
-            const content = fs.readFileSync(dbFile, 'utf8')
+          const url = new URL(req.url, 'http://localhost')
+          const branchParam = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || ''
+          const { dbFile: targetDbFile, code: targetBranch } = getDbPaths(branchParam)
+          const fileToRead = fs.existsSync(targetDbFile) ? targetDbFile : dbFile
+          if (fs.existsSync(fileToRead)) {
+            const content = fs.readFileSync(fileToRead, 'utf8')
             const parsed = JSON.parse(content)
-            performAutoBackup(parsed, true)
+            performAutoBackup(parsed, targetBranch, true)
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ ok: true, message: 'Checkpoint berhasil dibuat' }))
             return
@@ -344,7 +355,7 @@ function diskStoragePlugin() {
           console.error('[disk-storage] Failed manual checkpoint:', err)
         }
         res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: false }))
+        res.end(JSON.stringify({ ok: false, error: 'Database tidak ditemukan' }))
         return
       }
       next()
@@ -359,7 +370,7 @@ function diskStoragePlugin() {
         })
         req.on('end', () => {
           try {
-            const { type, filename } = JSON.parse(body)
+            const { type, filename, branch } = JSON.parse(body)
             if (!filename || path.basename(filename) !== filename) {
               res.writeHead(400, { 'Content-Type': 'application/json' })
               res.end(JSON.stringify({ ok: false, error: 'Nama file tidak valid' }))
@@ -383,16 +394,26 @@ function diskStoragePlugin() {
               return
             }
 
+            const url = new URL(req.url, 'http://localhost')
+            let branchCode = branch || url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || ''
+            if (!branchCode) {
+              const match = filename.match(/(?:Daily|checkpoint)_([A-Z0-9]+)_/i)
+              if (match) {
+                branchCode = match[1]
+              }
+            }
+            const { dbFile: targetDbFile, bakFile: targetBakFile, tmpFile: targetTmpFile } = getDbPaths(branchCode)
+
             // Simpan snapshot darurat sebelum ditimpa
-            if (fs.existsSync(dbFile)) {
+            if (fs.existsSync(targetDbFile)) {
               try {
-                fs.copyFileSync(dbFile, bakFile)
+                fs.copyFileSync(targetDbFile, targetBakFile)
               } catch { /* non-fatal */ }
             }
 
-            // Tulis atomic ke dbFile
-            fs.writeFileSync(tmpFile, content, 'utf8')
-            fs.renameSync(tmpFile, dbFile)
+            // Tulis atomic ke targetDbFile
+            fs.writeFileSync(targetTmpFile, content, 'utf8')
+            fs.renameSync(targetTmpFile, targetDbFile)
             lastSaved = Date.now()
 
             res.writeHead(200, { 'Content-Type': 'application/json' })

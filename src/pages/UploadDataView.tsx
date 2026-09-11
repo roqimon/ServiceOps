@@ -124,8 +124,8 @@ const ALIASES: Record<keyof ColumnMapping, string[]> = {
   serial: ['serial number', 'serial', 'sn', 's/n', 'no seri', 'nomor seri', 'equipment', 'equip', 'no unit', 'asset', 'serial no', 'equipment number'],
   model: ['material', 'material description', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'deskripsi unit', 'product', 'item', 'unit'],
   customer: ['customer name', 'customer', 'pelanggan', 'nama cust', 'nama customer', 'nama pelanggan', 'sold-to party', 'sold to', 'client', 'perusahaan', 'name 1'],
-  customerContact: ['pic customer', 'pic cust', 'nama pic', 'kontak customer', 'contact person', 'pic client', 'kontak cust'],
-  customerPhone: ['no hp customer', 'no hp', 'no telp', 'no telepon', 'telepon', 'phone', 'whatsapp', 'no wa', 'handphone', 'hp customer', 'no hp pic'],
+  customerContact: ['pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan', 'nama pic', 'nama contact person', 'pic perwakilan'],
+  customerPhone: ['no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'whatsapp customer', 'no whatsapp', 'no hp', 'handphone', 'telepon customer', 'phone customer'],
   branch: ['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang', 'depo', 'site', 'lokasi plant'],
   address: ['address', 'alamat', 'street', 'street 2', 'street 3', 'lokasi', 'site', 'lokasi unit', 'site project', 'kota', 'kabupaten'],
   job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
@@ -644,8 +644,11 @@ export function UploadDataView({
       if (v === null || v === undefined || v === '') return ''
       // Excel serial date number
       if (typeof v === 'number' && v > 20000) {
-        const d = new Date(Math.round((v - 25569) * 86400 * 1000))
-        if (!isNaN(d.getTime())) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        const utcDays = Math.floor(v - 25569)
+        const d = new Date(utcDays * 86400 * 1000)
+        if (!isNaN(d.getTime())) {
+          return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+        }
       }
       const s = String(v).trim()
       const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
@@ -665,8 +668,8 @@ export function UploadDataView({
     let weIdx = 23
     let plantIdx = 15
     let routeIdx = -1
-    let picIdx = -1
-    let phoneIdx = -1
+    let picIdx = 14
+    let phoneIdx = 13
 
     let psConfigs = [
       { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
@@ -693,9 +696,13 @@ export function UploadDataView({
         if (pIdx >= 0) plantIdx = pIdx
         const rIdx = findCol(['shipment route', 'shipping route', 'route', 'rute pengiriman', 'rute'])
         if (rIdx >= 0) routeIdx = rIdx
-        const picCol = findCol(['pic customer', 'pic cust', 'nama pic', 'kontak customer', 'contact person', 'pic client', 'kontak'])
+        const picCol = findCol([
+          'pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan',
+        ])
         if (picCol >= 0) picIdx = picCol
-        const phoneCol = findCol(['no hp customer', 'no hp', 'no telp', 'no telepon', 'telepon', 'phone', 'whatsapp', 'no wa', 'handphone'])
+        const phoneCol = findCol([
+          'no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'no whatsapp customer', 'no whatsapp', 'telepon customer',
+        ])
         if (phoneCol >= 0) phoneIdx = phoneCol
         const exactMat = findExactCol(['material', 'kode material'])
         if (exactMat >= 0) matIdx = exactMat
@@ -726,6 +733,23 @@ export function UploadDataView({
     }
 
     const startRow = headerRow >= 0 ? headerRow + 1 : 13
+
+    // Cache PIC & No HP per customer dari seluruh baris sheet ini
+    const sheetCustContactMap = new Map<string, { pic?: string; phone?: string }>()
+    if (picIdx >= 0 || phoneIdx >= 0) {
+      for (let r = startRow; r < aoa.length; r++) {
+        const row = aoa[r]
+        if (!row || !Array.isArray(row)) continue
+        const cName = cell(row, custIdx).trim().toUpperCase()
+        if (!cName) continue
+        const p = picIdx >= 0 ? cell(row, picIdx) : ''
+        const ph = phoneIdx >= 0 ? cell(row, phoneIdx) : ''
+        const cur = sheetCustContactMap.get(cName) || {}
+        if (!cur.pic && p) cur.pic = p
+        if (!cur.phone && ph) cur.phone = ph
+        sheetCustContactMap.set(cName, cur)
+      }
+    }
 
     for (let r = startRow; r < aoa.length; r++) {
       const row = aoa[r]
@@ -841,8 +865,9 @@ export function UploadDataView({
       }
 
       const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
-      const customerContact = picIdx >= 0 ? cell(row, picIdx) : undefined
-      const customerPhone = phoneIdx >= 0 ? cell(row, phoneIdx) : undefined
+      const cachedContact = sheetCustContactMap.get(customerName.trim().toUpperCase())
+      const customerContact = (picIdx >= 0 ? cell(row, picIdx) : '') || cachedContact?.pic || undefined
+      const customerPhone = (phoneIdx >= 0 ? cell(row, phoneIdx) : '') || cachedContact?.phone || undefined
 
       let ps1Item: BulkImportItem | undefined
       let ps2Item: BulkImportItem | undefined

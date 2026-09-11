@@ -3,7 +3,7 @@ import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement, MOMAct
 import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
 import { cleanModel, cleanZoneName, checkWarrantyWindow } from './rules'
 import { getEquipmentWarrantyEnd } from './warrantyData'
-import { loadWATemplates, applyWATokens } from './waTemplates'
+import { loadWATemplates, applyWATokens, formatSafeWhatsAppText } from './waTemplates'
 import { isMechanic } from './selectors'
 
 export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
@@ -601,7 +601,9 @@ export function getTimeGreeting(now: Date = new Date()): string {
 export function formatWhatsAppMessage(item: ReminderItem, today: string = todayISO()): string {
   const customTemplates = loadWATemplates()
   const greeting = getTimeGreeting()
-  const recipient = formatCustomerSalutation(item.customer?.contact, item.customer?.name)
+  const recipient = formatCustomerSalutation(item.customer?.contact)
+  const custName = item.customer?.name || item.plan.customerName || 'Customer'
+  const custSuffix = custName ? ` (${custName})` : ''
   const model = cleanModel(item.unit?.model || item.plan.unitModel) || 'Unit'
   const serial = item.unit?.serial || item.plan.serial || ''
   const unitLabel = serial ? `${model} (SN: ${serial})` : model
@@ -627,7 +629,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
       return applyWATokens(customTemplates.serviceOverdue, {
         salam: greeting,
         pic: recipient,
-        customer: item.customer?.name || item.plan.customerName || 'Customer',
+        customer: custName,
         model,
         sn: serial,
         job,
@@ -641,16 +643,16 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
       })
     }
     const overdueNotice = overdueDays > 0 ? ` (Lewat ${overdueDays} hari)` : ''
-    const schedLine = schedDate ? `Jadwal: ${schedDate}${overdueNotice}\n` : ''
+    const schedLine = schedDate ? `• Jadwal: ${schedDate}${overdueNotice}\n` : ''
 
-    return (
-      `${greeting} ${recipient}\n\n` +
+    return formatSafeWhatsAppText(
+      `${greeting} ${recipient}${custSuffix}\n\n` +
       `Saya Planner dari PT Bina Pertiwi.\n` +
       `Izin konfirmasi dan koordinasi terkait servis unit:\n\n` +
-      `Unit: ${unitLabel}\n` +
-      `Pekerjaan: Servis Berkala (${job})\n` +
+      `• Unit: ${unitLabel}\n` +
+      `• Pekerjaan: Servis Berkala (${job})\n` +
       schedLine +
-      `Status: Sudah melewati jadwal servis\n\n` +
+      `• Status: Sudah melewati jadwal servis rutin\n\n` +
       `Kira-kira kapan unit standby dan bisa kami jadwalkan untuk pengerjaan servisnya?\n\n` +
       `Terima kasih banyak atas perhatian dan kerja samanya.`
     )
@@ -664,7 +666,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
       return applyWATokens(customTemplates.serviceUpcoming, {
         salam: greeting,
         pic: recipient,
-        customer: item.customer?.name || item.plan.customerName || 'Customer',
+        customer: custName,
         model,
         sn: serial,
         job,
@@ -677,12 +679,14 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
         cabang: branchName,
       })
     }
-    return (
-      `${greeting} ${recipient}\n\n` +
+    return formatSafeWhatsAppText(
+      `${greeting} ${recipient}${custSuffix}\n\n` +
       `Saya Planner dari PT Bina Pertiwi.\n` +
       `Izin mengingatkan, unit berikut sudah mendekati waktu servis berkala:\n\n` +
-      `Unit: ${unitLabel}\n` +
-      `Pekerjaan: Servis Berkala (${job})\n\n` +
+      `• Unit: ${unitLabel}\n` +
+      `• Pekerjaan: Servis Berkala (${job})\n` +
+      `• Rencana: ${schedDate} (${sisaHariStr})\n` +
+      `• Lokasi Site: ${loc}\n\n` +
       `Kira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\n` +
       `Mohon infonya ya, terima kasih banyak atas kerja samanya.`
     )
@@ -693,7 +697,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
     return applyWATokens(customTemplates.serviceUpcoming30d, {
       salam: greeting,
       pic: recipient,
-      customer: item.customer?.name || item.plan.customerName || 'Customer',
+      customer: custName,
       model,
       sn: serial,
       job,
@@ -707,15 +711,17 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
     })
   }
 
-  return (
-    `${greeting} ${recipient}\n\n` +
+  return formatSafeWhatsAppText(
+    `${greeting} ${recipient}${custSuffix}\n\n` +
     `Saya Planner dari PT Bina Pertiwi.\n` +
     `Bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n` +
-    `Unit: ${unitLabel}\n` +
-    `Pekerjaan: Servis Berkala (${job})\n\n` +
-    `Kebutuhan Part:\n` +
-    `- Filter: Free\n` +
-    `- Oli: Disediakan Customer\n\n` +
+    `• Unit: ${unitLabel}\n` +
+    `• Pekerjaan: Servis Berkala (${job})\n` +
+    `• Rencana: ${schedDate}\n` +
+    `• Lokasi Site: ${loc}\n\n` +
+    `• Kebutuhan Part:\n` +
+    `- Filter: Free / Disediakan\n` +
+    `- Oli: Penawaran Oli Resmi PT Bina Pertiwi\n\n` +
     `Jika berkenan kami ajukan penawaran untuk olinya, sehingga kami bawakan saat tim teknisi meluncur agar operasional Bapak/Ibu lebih praktis.\n\n` +
     `Mohon konfirmasinya ya, terima kasih banyak atas kerja samanya.`
   )
@@ -750,16 +756,16 @@ export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?:
     })
   }
 
-  const targetLine = item.dueDate ? `\nTarget: ${dueDateStr}` : ''
-  const noteLine = item.alertNote ? `\nCatatan: ${item.alertNote}` : ''
+  const targetLine = item.dueDate ? `\n• Target: ${dueDateStr}` : ''
+  const noteLine = item.alertNote ? `\n• Catatan: ${item.alertNote}` : ''
   const closing = targetEmployee
     ? 'Gimana progresnya, aman? Info ya Mas, makasih!'
     : 'Gimana progresnya, aman? Info ya, makasih!'
 
-  return (
+  return formatSafeWhatsAppText(
     `Halo Mas ${shortName}\n\n` +
     `Mau follow up task:\n` +
-    `${task}` +
+    `• ${task}` +
     targetLine +
     noteLine +
     `\n\n${closing}`
@@ -782,7 +788,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
   const job = item.plan.job || 'Servis Berkala'
   const dateStr = item.plan.plannedDate === today ? 'Hari Ini' : fmt(item.plan.plannedDate)
   const partsSummary = item.parts.length > 0
-    ? `\nPart (${item.parts.length} line): ` + item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ') + (item.parts.length > 3 ? '...' : '')
+    ? `\n• Part (${item.parts.length} line): ` + item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ') + (item.parts.length > 3 ? '...' : '')
     : ''
 
   if (customTemplates.mechanicDispatch) {
@@ -802,15 +808,15 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     })
   }
 
-  return (
+  return formatSafeWhatsAppText(
     `${greeting} Mas ${shortName}\n\n` +
-    `Info Penugasan Servis Unit\n` +
-    `Unit: ${model} (SN: ${serial})\n` +
-    `Customer: ${custName}\n` +
-    `Lokasi: ${loc}\n` +
-    `Jadwal: ${dateStr}\n` +
-    `Pekerjaan: ${job}\n` +
-    `Status Part: ${item.plan.partStatus === 'ready' ? 'Siap / Ready' : 'Cek Kesiapan Part'}` +
+    `Info Penugasan Servis Lapangan:\n` +
+    `• Unit: ${model} (SN: ${serial})\n` +
+    `• Customer: ${custName}\n` +
+    `• Lokasi: ${loc}\n` +
+    `• Jadwal: ${dateStr}\n` +
+    `• Pekerjaan: ${job}\n` +
+    `• Status Part: ${item.plan.partStatus === 'ready' ? 'Siap / Ready' : 'Cek Kesiapan Part'}` +
     partsSummary +
     `\n\nMohon dipersiapkan tools dan koordinasi dengan customer ya Mas. Semangat dan safety first!`
   )
@@ -820,7 +826,9 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
 export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today: string = todayISO()): string {
   const customTemplates = loadWATemplates()
   const greeting = getTimeGreeting()
-  const recipient = formatCustomerSalutation(item.customer?.contact, item.customer?.name)
+  const recipient = formatCustomerSalutation(item.customer?.contact)
+  const custName = item.customer?.name || 'Customer'
+  const custSuffix = custName ? ` (${custName})` : ''
   const model = cleanModel(item.unit.model) || 'Unit'
   const serial = item.unit.serial || ''
   const unitLabel = serial ? `${model} (SN: ${serial})` : model
@@ -845,7 +853,7 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
     return applyWATokens(customTemplates.warrantyReminder, {
       salam: greeting,
       pic: recipient,
-      customer: item.customer?.name || 'Customer',
+      customer: custName,
       model,
       sn: serial,
       garansi: wEnd,
@@ -862,16 +870,16 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
         ? `Mengingat masa garansi unit telah berakhir namun masih terdapat servis yang belum selesai, mohon koordinasi segera agar penanganan unit dapat dipastikan status garansinya.\n\n`
         : `Mengingat masa garansi unit sudah mendekati batas akhir (-30 Hari), kami menyarankan agar pekerjaan servis berkala / free service garansi segera dijadwalkan dan diselesaikan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\n`
 
-  return (
-    `${greeting} ${recipient}\n\n` +
+  return formatSafeWhatsAppText(
+    `${greeting} ${recipient}${custSuffix}\n\n` +
     `Saya Planner dari PT Bina Pertiwi.\n` +
-    `Izin menginformasikan terkait masa garansi unit Anda:\n\n` +
-    `Unit: ${unitLabel}\n` +
-    `Batas Garansi: ${wEnd}\n` +
-    `Status: ${daysInfo}\n\n` +
+    `Izin menginformasikan terkait masa garansi unit ${unitLabel}:\n\n` +
+    `• Batas Garansi: ${wEnd}\n` +
+    `• Lokasi Site: ${item.customer?.location || 'Site'}\n\n` +
+    `• Status Garansi: ${daysInfo}\n\n` +
     adviceText +
-    `Kira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\n` +
-    `Terima kasih banyak atas perhatian dan kerja samanya.`
+    `Kira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis sebelum masa garansi habis?\n\n` +
+    `Terima kasih atas perhatian dan kerja samanya.`
   )
 }
 

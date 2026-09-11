@@ -207,6 +207,109 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
     return changed
   }
 
+/** Daftar nama Sales Employee / BC (Business Consultant) internal PT Bina Pertiwi */
+export const KNOWN_SALES_EMPLOYEES = new Set([
+  'TRIAZ BANGGA ROMODHON',
+  'MUHAMMAD ARIEF RAHMAN ANSHARI',
+  'DIPTA PRAHARSA',
+  'MUSTOFA',
+  'ROSSI JUNIPER MS',
+  'CHRYSANTINO PARTOHAP SIANTURI',
+  'IRMAN FIRMANSYAH',
+  'FIRMAN RAMADHAN',
+  'SAMUEL BRYANGO',
+  "FIRMAN SYA'RONI",
+  'ERICK RINALDI',
+  'TRIO PRADITYA',
+  'ANDRI TAUFANI',
+  'FARIDZI RIDHO NUGRAHA',
+  'JEKSON TOMMY GUNAWAN',
+  'WAHYU PRIHANTORO',
+  'FAJAR SATRIA PRADANA',
+  'MUHAMAD IHSAN FAUZI',
+  'ELFIN BUDIANTO',
+  'PUGUH WIDYA SISWANTO',
+  'SIHAR CHANDRA BUDI PUTRA MANULLANG',
+  'DINAR AYANG PRASOJO',
+  'FRIZKY MARWAN SATYA',
+  'RIZKY MAULANA',
+  'ANDROMEDA ARDIAN',
+  'REVO CHANDRA',
+  'ALAM FIRMANSYAH',
+  'ROHMAT SLAMET RIYADI',
+  'MUHAMAD KADRI',
+  'ANDI SUGIARTO',
+  'WIDHY PRASETYO',
+  'ADITYA WARDANA',
+  'ANGGI FIRWANTA',
+  'AULIA RAHMAN ABDILAH S.',
+  'RISMA TRI UTOMO',
+  'RIDHO SAPUTRA',
+  'FAJAR KURNIA ROBBY',
+  'RENDRI DWIJAYA',
+  'RAMARULAN',
+  'RICHI RIVAY SITORUS',
+  'ALDO YOSADIANO PRAVADITYA',
+  'MOHAMAD ELVAN PRAYOGA SUTISNA',
+  'EKA RAMADHAN ANASAPUTRA',
+  'SANDI WIRANDA',
+  'WAHYU WIDIARSO',
+  'FACHRI BUSTAMAM',
+  'DWI NURCAHYO',
+  'MAHENDRA TORO MAULANA',
+  'HUSNI RIZQI AFANDA',
+  'PRAMUDYA RIKY DWIGANTARA',
+  'ANJAS BAKHTIAR WIBISONO',
+  'ARIF GUNAWAN',
+  'OKI SATRIA WIRA',
+  'YAYAN KRISTIAN ARBI',
+  'DZULAFKAR NURANGKASA',
+  'DAVID GILBERT SIAHAAN',
+  'VERDY RAHMAN AZIS',
+  'ROMADHONY BAZAR',
+  'ANDIKA ALPRIANO SURBAKTI',
+  'SADAM HUSEIN',
+  'ILHAM',
+  'ERNANDA',
+  'ARI EFENDI',
+  'RADITA RISKI RAMADAN',
+  'HARITZ FIRMANDITA P.',
+  'KHAIRUL AKBAR',
+  'ABDULLAH KHADIQ',
+  'EDI SUTOTO',
+  'WAKHID SURAHMAN',
+  'MUHAMMAD FARID ALFA RIZKI',
+  'MUHAMMAD RIFQI ZAIDAN AL-HUDA',
+  'S.A. TUAHTA PELAWI',
+  'RYAN YUDHISTIRA FITRAH CHANDRA',
+  'APRI SULENDRA',
+  'WILYARTO HAMZAH',
+  'REXA GORZALINO MAREWA',
+  'ODYE ALDINO',
+  'AHMAD AZHAR BASYIR',
+  'LINTANG CHALIFA NAYAKA KWANDA',
+  'MUHAMMAD FARHAN GHIFARI',
+  'AFFIYAN NUR ROHIIMUS SULTHON',
+  'AKBAR KOLINKAEL DWI PUTRA',
+  'CHARDINAL TIMOTHY SIMATUPANG',
+  'DIOFANO PUTERA',
+  'YUDI DERMAWAN',
+  'DOVIT PRASETIYONO',
+  'IQBAALYANWAR RIZKY ADISAPUTRA',
+  'DIMAS DAVA PRATAMA',
+  'RIDWAN TAUFIQ MAULANA',
+  'SAHAL AKBAR',
+  'WINDU NUROHMAN',
+  'RAFIF PANDE RAJA',
+])
+
+export function isSalesEmployee(name?: string): boolean {
+  if (!name) return false
+  const up = name.trim().toUpperCase()
+  if (KNOWN_SALES_EMPLOYEES.has(up)) return true
+  return Array.from(KNOWN_SALES_EMPLOYEES).some((se) => se === up || up.includes(se) || se.includes(up))
+}
+
 /**
  * Isolasi Cabang Ketat: Pastikan database cabang tertentu bersih dari data cabang lain.
  * Contoh: Cabang SDP (Sidrap) tidak boleh memuat unit/plan milik Palembang (PLB), Muara Enim, Balikpapan, dsb.
@@ -382,6 +485,13 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         c.branch = code
         changed = true
       }
+      if (code !== 'PLB') {
+        if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara')) {
+          c.contact = ''
+          c.phone = ''
+          changed = true
+        }
+      }
       const cName = (c.name || '').toUpperCase()
       if (code === 'SDP') {
         if (cName.includes('BERLIAN SAMUDERA') || cName.includes('UNITED TRACTORS')) {
@@ -553,6 +663,8 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
     }
   }
   const customerById = new Map(d.customers.map((customer) => [customer.id, customer]))
+
+
 
   for (const p of d.servicePlans) {
     let u = p.unitId ? unitById.get(p.unitId) : undefined
@@ -909,65 +1021,19 @@ function load(): DB {
         localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
-    // Migrasi: pastikan master data karyawan lengkap dari DATA KARYAWAN.xlsx (21 karyawan)
-    if (loadedDb.mechanics) {
+    // Pastikan struktur atribut dasar data mekanik yang ada tetap lengkap tanpa menimpa data yang telah diubah/dihapus pengguna
+    if (loadedDb.mechanics && Array.isArray(loadedDb.mechanics)) {
       let mechUpdated = false
-      // Update data mekanik yang sudah ada
       for (const m of loadedDb.mechanics) {
-        const match = SEED_EMPLOYEES.find((se) =>
-          se.id === m.id ||
-          se.name.toLowerCase() === m.name.toLowerCase() ||
-          se.name.toLowerCase().includes(m.name.toLowerCase()) ||
-          m.name.toLowerCase().includes(se.name.toLowerCase())
-        )
-        if (match) {
-          if (m.name !== match.name) {
-            m.name = match.name
-            mechUpdated = true
-          }
-          if (m.role !== match.role) {
-            m.role = match.role
-            m.specialty = match.role
-            mechUpdated = true
-          }
-          if (m.phone !== match.phone) {
-            m.phone = match.phone
-            mechUpdated = true
-          }
-          if (!m.location && match.location) {
-            m.location = match.location
-            m.areaZone = match.areaZone || match.location
-            mechUpdated = true
-          }
-        } else {
-          if (!m.role) {
-            m.role = m.specialty || 'Mekanik'
-            mechUpdated = true
-          }
-          if (m.phone === undefined) {
-            m.phone = ''
-            mechUpdated = true
-          }
-          if (!m.location) {
-            m.location = 'Palembang'
-            m.areaZone = 'Palembang'
-            mechUpdated = true
-          }
+        if (!m.role) {
+          m.role = m.specialty || 'Mekanik'
+          mechUpdated = true
         }
-      }
-
-      // Tambahkan karyawan baru yang belum ada di database lokal
-      for (const se of SEED_EMPLOYEES) {
-        const exists = loadedDb.mechanics.some((m) =>
-          m.id === se.id ||
-          m.name.toLowerCase().trim() === se.name.toLowerCase().trim()
-        )
-        if (!exists) {
-          loadedDb.mechanics.push({ ...se })
+        if (m.phone === undefined) {
+          m.phone = ''
           mechUpdated = true
         }
       }
-
       if (mechUpdated) {
         try {
           localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
@@ -1048,21 +1114,27 @@ function load(): DB {
       }
     }
 
-    // Migrasi: Arahkan Kontak dan Nomor HP seluruh Customer ke Andre Batubara (0821-4315-9596) untuk testing
+    // Testing PLB: Set kontak default Andre Batubara hanya untuk customer cabang PLB
+    // Cabang selain PLB: pastikan kontak Sales Employee / BC Bina Pertiwi & Andre Batubara dibersihkan dari PIC Customer
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
       let custUpdated = false
-      const MIGRATION_CUST_ANDRE_KEY = 'serviceops:migrated_cust_andre_v1'
-      const alreadyMigratedCust = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_ANDRE_KEY)
-      if (!alreadyMigratedCust) {
-        for (const c of loadedDb.customers) {
-          c.contact = 'Andre Batubara'
-          c.phone = '0821-4315-9596'
-          custUpdated = true
-        }
-        if (typeof localStorage !== 'undefined') {
-          try {
-            localStorage.setItem(MIGRATION_CUST_ANDRE_KEY, 'true')
-          } catch { /* non-fatal */ }
+      for (const c of loadedDb.customers) {
+        if (c.branch === 'PLB' || !c.branch) {
+          if (!c.contact || !c.contact.trim()) {
+            c.contact = 'Andre Batubara'
+            custUpdated = true
+          }
+          if (!c.phone || !c.phone.trim()) {
+            c.phone = '0821-4315-9596'
+            custUpdated = true
+          }
+        } else {
+          // Cabang selain PLB: kosongkan PIC & No HP jika terisi nama Sales Employee / BC atau Andre Batubara
+          if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara')) {
+            c.contact = ''
+            c.phone = ''
+            custUpdated = true
+          }
         }
       }
       if (custUpdated) {
@@ -1245,10 +1317,14 @@ function load(): DB {
 
 let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
 
-export function scheduleDiskSync(currentDb: DB): void {
+export function scheduleDiskSync(currentDb: DB, immediate = false): void {
   if (typeof window === 'undefined') return
-  if (diskSyncTimer) clearTimeout(diskSyncTimer)
-  diskSyncTimer = setTimeout(async () => {
+  if (diskSyncTimer) {
+    clearTimeout(diskSyncTimer)
+    diskSyncTimer = null
+  }
+
+  const syncFn = async () => {
     const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
     try {
       const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
@@ -1283,7 +1359,41 @@ export function scheduleDiskSync(currentDb: DB): void {
         console.warn('[Supabase Sync Error]', err)
       }
     }
-  }, 1200)
+  }
+
+  if (immediate) {
+    syncFn()
+  } else {
+    diskSyncTimer = setTimeout(syncFn, 1200)
+  }
+}
+
+// Pastikan antrian sinkronisasi disk segera ditulis sebelum tab ditutup/di-refresh
+if (typeof window !== 'undefined') {
+  const flushOnExit = () => {
+    if (diskSyncTimer) {
+      clearTimeout(diskSyncTimer)
+      diskSyncTimer = null
+      const currentBranch = localStorage.getItem('serviceops:current_branch') || 'PLB'
+      try {
+        const payload = JSON.stringify(db)
+        if (navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: 'application/json' })
+          navigator.sendBeacon(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, blob)
+        } else {
+          fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+            body: payload,
+            keepalive: true,
+          })
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  window.addEventListener('beforeunload', flushOnExit)
+  window.addEventListener('pagehide', flushOnExit)
 }
 
 let lastSyncTimestamp = Date.now()
@@ -1304,7 +1414,7 @@ export function startNetworkSync(): () => void {
           const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
           if (loadRes.ok) {
             const diskData = await loadRes.json()
-            if (diskData && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
+            if (diskData && Array.isArray(diskData.customers)) {
               db = {
                 ...diskData,
                 serviceExecutions: diskData.serviceExecutions || [],
@@ -1314,6 +1424,7 @@ export function startNetworkSync(): () => void {
                 sanitizeBranchDatabase(db, currentBranch)
               }
               cleanObsoleteAutoFilledPlans(db)
+              syncPlansWithUnitsAndCustomers(db)
               try {
                 const serialized = JSON.stringify(db)
                 localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -1346,7 +1457,7 @@ export async function initDiskSync(): Promise<void> {
     const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
     if (res.ok) {
       const diskData = await res.json()
-      if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
+      if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
         const localRaw = localStorage.getItem(KEY)
         const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
 
@@ -1354,7 +1465,7 @@ export async function initDiskSync(): Promise<void> {
         const localTime = localParsed?.updatedAt || localParsed?.exportedAt || localParsed?.seededAt || ''
 
         // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
-        if (!localParsed || !localParsed.customers || localParsed.customers.length === 0 || (diskTime && (!localTime || diskTime > localTime))) {
+        if (!localParsed || !localParsed.version || (diskTime && (!localTime || diskTime > localTime))) {
           console.info(`[ServiceOps Persistence] Memulihkan database cabang ${currentBranch} dari disk...`)
           db = {
             ...diskData,
@@ -1383,7 +1494,7 @@ export async function initDiskSync(): Promise<void> {
       }
     } else if (res.status === 404) {
       // data disk belum ada untuk cabang ini → simpan sekarang
-      scheduleDiskSync(db)
+      scheduleDiskSync(db, true)
     }
   } catch (err) {
     console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
@@ -1563,7 +1674,7 @@ if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
   })
 }
 
-function persist() {
+function persist(immediate = false) {
   // PENTING: Buat referensi object baru (immutable clone) agar useSyncExternalStore
   // mendeteksi snapshot berubah (Object.is(prevSnapshot, newSnapshot) === false)
   // sehingga seluruh komponen React merender ulang secara REAL-TIME tanpa perlu refresh!
@@ -1597,7 +1708,7 @@ function persist() {
   }
 
   // Simpan otomatis ke disk fisik (data/db.json)
-  scheduleDiskSync(db)
+  scheduleDiskSync(db, immediate)
 
   // Notifikasi real-time ke tab lain
   if (syncChannel) {
@@ -1647,7 +1758,7 @@ export function insert<T>(table: Table, item: T): void {
 export function remove(table: Table, id: ID): void {
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => x.id !== id)
   ;(db as unknown as Record<string, unknown>)[table] = arr
-  persist()
+  persist(true)
 }
 
 /** Hapus banyak data sekaligus (bulk delete) dengan satu kali persist */
@@ -1657,7 +1768,7 @@ export function removeMany(table: Table, ids: ID[]): number {
   const prevLen = (db[table] as unknown as { id: ID }[]).length
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => !idSet.has(x.id))
   ;(db as unknown as Record<string, unknown>)[table] = arr
-  persist()
+  persist(true)
   return prevLen - arr.length
 }
 
@@ -1701,10 +1812,7 @@ export function bulkImportCustomers(
 
     if (existing) {
       let modified = false
-      if (it.contact && it.contact.trim() && !existing.contact) {
-        existing.contact = it.contact.trim()
-        modified = true
-      } else if (it.contact && it.contact.trim() && it.contact.trim() !== existing.contact) {
+      if (it.contact && it.contact.trim() && it.contact.trim() !== existing.contact) {
         existing.contact = it.contact.trim()
         modified = true
       }
@@ -1981,6 +2089,20 @@ export function importBulkData(
     }
   }
 
+  // Kumpulkan mapping PIC dan No HP dari file per customer
+  const fileCustContact = new Map<string, string>()
+  const fileCustPhone = new Map<string, string>()
+  for (const it of items) {
+    const ck = (it.customerName || '').trim().toLowerCase()
+    if (!ck) continue
+    if (!fileCustContact.has(ck) && it.customerContact?.trim()) {
+      fileCustContact.set(ck, it.customerContact.trim())
+    }
+    if (!fileCustPhone.has(ck) && it.customerPhone?.trim()) {
+      fileCustPhone.set(ck, it.customerPhone.trim())
+    }
+  }
+
   for (const item of planByKey.values()) {
     const rawSn = (item.serial || '').trim()
     const sn = rawSn.toUpperCase()
@@ -1989,6 +2111,11 @@ export function importBulkData(
     const custName = (item.customerName || 'CUSTOMER UMUM').trim().toUpperCase()
     const custKey = custName.toLowerCase()
     let customer = custMap.get(custKey)
+
+    const rawContact = fileCustContact.get(custKey) || item.customerContact?.trim() || ''
+    const rawPhone = fileCustPhone.get(custKey) || item.customerPhone?.trim() || ''
+    const validContact = rawContact && !isSalesEmployee(rawContact) ? rawContact : ''
+    const validPhone = validContact ? rawPhone : ''
 
     // 1. Customer — Master data di http://localhost:5174/master adalah Single Source of Truth
     if (!customer) {
@@ -2004,15 +2131,38 @@ export function importBulkData(
         areaZone: detectedSite.zone,
         location: detectedSite.loc,
         branch: custBranch,
-        contact: isPlb ? 'Andre Batubara' : (item.customerContact?.trim() || ''),
-        phone: isPlb ? '0821-4315-9596' : (item.customerPhone?.trim() || ''),
+        // Aturan:
+        // 1. Semua cabang selain PLB: isi PIC & No HP HANYA jika kolom PIC Customer aktual ada di file.
+        //    Jika file hanya berisi Sales Employee, PIC & No HP dikosongkan agar diisi kontak resmi customer di Master.
+        // 2. Andre Batubara (0821-4315-9596) HANYA untuk testing di cabang PLB saja.
+        contact: validContact || (isPlb ? 'Andre Batubara' : ''),
+        phone: validPhone || (isPlb ? '0821-4315-9596' : ''),
       }
       db.customers.push(customer)
       custMap.set(custKey, customer)
       customersCreated++
     } else {
-      // PROTEKSI KETAT: Jika customer sudah ada, DILARANG MENIMPA saat upload file baru!
-      // Kontak PIC, Nomor HP, Lokasi, dan Zona yang sudah diatur tetap utuh.
+      // PROTEKSI KETAT: Jika customer sudah ada, jangan timpa dengan data Sales Employee
+      const isPlb = customer.branch === 'PLB' || (item.branch || normCurBranch) === 'PLB'
+      if (!isPlb && customer.contact && isSalesEmployee(customer.contact)) {
+        customer.contact = ''
+        customer.phone = ''
+      }
+
+      if (!customer.contact || !customer.contact.trim()) {
+        if (validContact) {
+          customer.contact = validContact
+        } else if (isPlb) {
+          customer.contact = 'Andre Batubara'
+        }
+      }
+      if (!customer.phone || !customer.phone.trim()) {
+        if (validPhone) {
+          customer.phone = validPhone
+        } else if (isPlb) {
+          customer.phone = '0821-4315-9596'
+        }
+      }
       if (!customer.branch) {
         customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
       }
@@ -2066,6 +2216,10 @@ export function importBulkData(
       if (!unit.branch) {
         unit.branch = uBranch
       }
+      // Pastikan unit selalu terhubung ke customer yang valid (memperbaiki orphaned customerId)
+      if (customer && (!unit.customerId || unit.customerId !== customer.id)) {
+        unit.customerId = customer.id
+      }
       // Pertahankan zona/lokasi Master Data, hanya update HM & delivery jika ada
       if (item.hm) {
         unit.hm = Number(item.hm)
@@ -2113,6 +2267,7 @@ export function importBulkData(
       existingPlan.location = actualSiteLocation
       existingPlan.areaZone = actualSiteZone
       if (!existingPlan.branch) existingPlan.branch = uBranch
+      if (customer?.name) existingPlan.customerName = customer.name
       // PENTING: Jika status adalah 'done', selalu perbarui tanggal ke tanggal selesai aktual (item.planDate)!
       if (finalStatus === 'done') {
         if (item.planDate) existingPlan.plannedDate = item.planDate
@@ -2168,6 +2323,7 @@ export function importBulkData(
     const plan: ServicePlan = {
       id: planId,
       unitId: unit.id,
+      customerName: customer.name,
       job,
       basis: 'time',
       basisLabel: item.woStatus ? `WO ${item.woStatus}` : `${job} Plan`,
@@ -2378,8 +2534,21 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
 export function restoreDefaultServiceMatrix(): void {
   const fresh = seedFresh()
   db.serviceMatrix = fresh.serviceMatrix
-  persist()
+  persist(true)
   notify(`Data Service Matrix berhasil dipulihkan (${db.serviceMatrix.length} Family Part, ${db.serviceMatrix.reduce((n, m) => n + (m.rows?.length ?? 0), 0)} baris item).`)
+}
+
+/** Pulihkan master data Karyawan ke standar bawaan pabrik (21 karyawan) */
+export function restoreDefaultEmployees(): number {
+  const fresh = seedDB()
+  db.mechanics = fresh.mechanics.map((m) => ({ ...m }))
+  const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+  if (currentBranch !== 'HO') {
+    sanitizeBranchDatabase(db, currentBranch)
+  }
+  persist(true)
+  notify(`Data Karyawan berhasil dipulihkan (${db.mechanics.length} karyawan).`)
+  return db.mechanics.length
 }
 
 export function nowISO(): string {
@@ -2630,16 +2799,18 @@ export async function fetchBackupList(): Promise<BackupListResponse> {
 
 export async function createManualCheckpoint(): Promise<{ ok: boolean; message?: string }> {
   try {
-    const res = await fetch('/api/backups/create-checkpoint', { method: 'POST' })
+    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST' })
     if (res.ok) {
       const data = await res.json()
-      notify('⚡ Checkpoint snapshot baru berhasil dibuat!')
       return data
     }
+    const err = await res.json().catch(() => ({}))
+    return { ok: false, message: err.error || 'Gagal membuat checkpoint' }
   } catch (e) {
     console.error('Failed to create manual checkpoint:', e)
+    return { ok: false, message: e instanceof Error ? e.message : String(e) }
   }
-  return { ok: false }
 }
 
 export async function restoreFromServerBackup(
@@ -2647,6 +2818,7 @@ export async function restoreFromServerBackup(
   filename: string,
 ): Promise<{ ok: boolean; error?: string; data?: DB }> {
   try {
+    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
     // 1. Simpan emergency snapshot lokal sebelum restore
     if (typeof localStorage !== 'undefined') {
       try {
@@ -2660,10 +2832,10 @@ export async function restoreFromServerBackup(
       } catch { /* ignore */ }
     }
 
-    const res = await fetch('/api/backups/restore', {
+    const res = await fetch(`/api/backups/restore?branch=${encodeURIComponent(currentBranch)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, filename }),
+      body: JSON.stringify({ type, filename, branch: currentBranch }),
     })
 
     if (!res.ok) {

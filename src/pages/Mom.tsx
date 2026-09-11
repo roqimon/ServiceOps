@@ -15,6 +15,7 @@ import {
   getEmployeeShortName,
   getPicDisplayName,
 } from '../reminders'
+import { formatSafeWhatsAppText } from '../waTemplates'
 
 export default function Mom() {
   const { db } = useApp()
@@ -90,23 +91,22 @@ export default function Mom() {
       ? getEmployeeShortName(targetEmp.name)
       : (a.pic && a.pic[0] ? getPicDisplayName(a.pic[0], db.mechanics) : '')
     const greeting = targetEmp
-      ? `Halo Mas ${shortName} 👋`
-      : shortName
-        ? `Halo ${shortName} 👋`
-        : 'Halo 👋'
-    const targetStr = a.dueDate ? `\nTarget: ${fmt(a.dueDate)}` : ''
-    const noteStr = a.alertNote ? `\nCatatan: ${a.alertNote}` : ''
+      ? `Halo ${shortName}`
+      : 'Halo'
+    const targetStr = a.dueDate ? `\n• Target: ${fmt(a.dueDate)}` : ''
+    const noteStr = a.alertNote ? `\n• Catatan: ${a.alertNote}` : ''
     const closing = targetEmp
-      ? 'Gimana progresnya, aman? Info ya Mas, makasih! 🙏'
-      : 'Gimana progresnya, aman? Info ya, makasih! 🙏'
+      ? 'Gimana progresnya, aman? Info ya Mas, makasih!'
+      : 'Gimana progresnya, aman? Info ya, makasih!'
 
-    const text =
+    const text = formatSafeWhatsAppText(
       `${greeting}\n\n` +
       `Mau follow up task:\n` +
-      `*${a.description || 'Task MOM'}*` +
+      `• ${a.description || 'Task MOM'}` +
       targetStr +
       noteStr +
       `\n\n${closing}`
+    )
 
     navigator.clipboard?.writeText(text).catch(() => {})
     const phone = targetEmp?.phone

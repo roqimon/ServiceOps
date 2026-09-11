@@ -178,11 +178,11 @@ export function BranchSwitchModal({ open, onClose }: Props) {
             style={{ width: '100%', padding: '9px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
           />
           {showSuggestions && branchSuggestions.length > 0 && (
-            <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: 4, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: '0 8px 30px rgba(0,0,0,.12)', maxHeight: 220, overflowY: 'auto' }}>
+            <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--surface, #ffffff)', border: '1px solid var(--border, #d1d5db)', borderRadius: 10, boxShadow: '0 12px 28px rgba(15, 23, 42, .18)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
               {branchSuggestions.map((b) => {
                 const isSelected = targetCode === b.code
                 return (
-                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', background: isSelected ? 'var(--accent)' : 'transparent', color: isSelected ? '#fff' : 'var(--text)', cursor: 'pointer', fontSize: 13, textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                  <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
                     <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
                     <span style={{ flex: 1 }}>{b.name}</span>
                     <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>

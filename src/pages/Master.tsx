@@ -333,8 +333,10 @@ export default function Master() {
     // 1. Filter by search query & branch
     const filtered = db.customers.filter((c) => {
       if (selectedCustBranchFilter !== 'ALL') {
-        const b = getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))
-        if (b !== selectedCustBranchFilter) return false
+        const cUnits = db.units.filter((u) => u.customerId === c.id)
+        const hasUnitInBranch = cUnits.some((u) => (u.branch || '').toUpperCase() === selectedCustBranchFilter)
+        const b = getCustomerBranch(c, cUnits)
+        if (!hasUnitInBranch && b !== selectedCustBranchFilter) return false
       }
       if (!q) return true
       const normZone = normalizeAreaZone(c.areaZone).toLowerCase()
@@ -1266,7 +1268,10 @@ export default function Master() {
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             {(() => {
-                              const branch = getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))
+                              const cUnits = db.units.filter((u) => u.customerId === c.id)
+                              const branch = selectedCustBranchFilter !== 'ALL' && cUnits.some((u) => (u.branch || '').toUpperCase() === selectedCustBranchFilter)
+                                ? selectedCustBranchFilter
+                                : getCustomerBranch(c, cUnits)
                               return (
                                 <span
                                   style={{

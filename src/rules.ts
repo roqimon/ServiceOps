@@ -605,6 +605,47 @@ export function cleanLocationTitleCase(name: string): string {
   return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')
 }
 
+export const SOUTH_SUMATRA_LOCATIONS = new Set([
+  'Palembang',
+  'Muara Enim',
+  'Tanjung Enim',
+  'Lahat',
+  'Sekayu',
+  'Banyuasin',
+  'Sungai Lilin',
+  'Bayung Lencir',
+  'Ogan Ilir',
+  'Kayuagung',
+  'Baturaja',
+  'Pali',
+  'Prabumulih',
+  'Lampung',
+  'Jambi',
+  'Bengkulu',
+  'Bangka',
+  'Belitung',
+  'Lubuk Linggau',
+])
+
+export const KALIMANTAN_TIMUR_LOCATIONS = new Set([
+  'Balikpapan',
+  'Samarinda',
+  'Kutai Timur',
+  'Sangatta',
+  'Kutai Kartanegara',
+  'Bontang',
+  'Berau',
+  'Bulungan',
+  'Nunukan',
+  'Tarakan',
+  'Pasir',
+  'Penajam',
+  'Kutai Barat',
+  'Mahakam Ulu',
+  'Malinau',
+  'Tana Tidung',
+])
+
 export interface CitySiteRule {
   pattern: RegExp
   loc: string
@@ -614,7 +655,7 @@ export interface CitySiteRule {
 export const INDONESIA_CITY_SITE_RULES: CitySiteRule[] = [
   // 1. Kalimantan Timur & Kalimantan Utara (BLP / SMD)
   { pattern: /\bbalikpapan\b/i, loc: 'Balikpapan', zone: 'Zona Balikpapan' },
-  { pattern: /\bsamarinda\b/i, loc: 'Samarinda', zone: 'Zona Samarinda' },
+  { pattern: /\b(samarinda|temindung|sungai pinang)\b/i, loc: 'Samarinda', zone: 'Zona Samarinda' },
   { pattern: /\b(sangatta|bengalon|kaliorang|wahau|kombeng|rantau pulung|kutai timur)\b/i, loc: 'Kutai Timur', zone: 'Zona Kutai Timur' },
   { pattern: /\b(tenggarong|samboja|muara badak|loa janan|loa kulu|kota bangun|tabang|marangkayu|sebulu|muara jawa|kutai kartanegara|kukar)\b/i, loc: 'Kutai Kartanegara', zone: 'Zona Kutai Kartanegara' },
   { pattern: /\bbontang\b/i, loc: 'Bontang', zone: 'Zona Bontang' },
@@ -727,12 +768,20 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
     if (cUpper.includes('NATURA PASIFIC') || cUpper.includes('BERAU COAL')) return 'Berau'
     if (cUpper.includes('NUNUKAN JAYA')) return 'Nunukan'
     if (cUpper.includes('SIMS JAYA KALTIM')) return 'Pasir'
-    if (cUpper.includes('ETAM BERSAMA')) return 'Kutai Timur'
+    if (cUpper.includes('ETAM BERSAMA')) return 'Samarinda'
+    if (cUpper.includes('KARYA BHUMI LESTARI')) return 'Samarinda'
+    if (cUpper.includes('PESONA KHATULISTIWA')) return 'Bulungan'
+    if (cUpper.includes('UNITED TRACTORS') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Balikpapan'
+    if (cUpper.includes('PAMA PERSADA') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Sangatta'
+    if (cUpper.includes('PETROSEA') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Balikpapan'
   }
 
   // 1. Cek pencocokan dengan daftar kota/site resmi di Indonesia
   for (const rule of INDONESIA_CITY_SITE_RULES) {
     if (rule.pattern.test(trimmed)) {
+      if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(rule.loc)) {
+        continue
+      }
       return rule.loc
     }
   }
@@ -742,7 +791,11 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
   if (kabKotaMatch) {
     const rawName = kabKotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
     if (rawName.length >= 3 && !HO_JAKARTA_REGEX.test(rawName)) {
-      return cleanLocationTitleCase(rawName)
+      const clean = cleanLocationTitleCase(rawName)
+      if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+        return 'Balikpapan'
+      }
+      return clean
     }
   }
 
@@ -756,7 +809,13 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
   // 4. Bersihkan prefiks Zona/Zone jika ada
   const cleaned = trimmed.replace(/^(zona|zone)\s+/i, '').trim()
   if (!cleaned) return ''
-  return cleanLocationTitleCase(cleaned)
+  const result = cleanLocationTitleCase(cleaned)
+
+  // Territory protection: jika cabang BLP, tidak boleh mereturn lokasi Sumatera Bagian Selatan
+  if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(result)) {
+    return 'Balikpapan'
+  }
+  return result
 }
 
 /**
@@ -896,6 +955,12 @@ export const CUSTOMER_SITE_GEO_MAP: Record<string, { loc: string; zone: string }
   'GASIDA INDO TRADE': { loc: 'Palembang', zone: 'Zona Palembang' },
   'TARA BINTANG PERMAI': { loc: 'Palembang', zone: 'Zona Palembang' },
   'PT. SINERGI PROPERTI PRATAMA': { loc: 'Palembang', zone: 'Zona Palembang' },
+
+  // Kalimantan Timur (BLP)
+  'PT ETAM BERSAMA LESTARI': { loc: 'Samarinda', zone: 'Zona Samarinda' },
+  'PT. BERAU COAL': { loc: 'Berau', zone: 'Zona Berau' },
+  'PT BERAU COAL': { loc: 'Berau', zone: 'Zona Berau' },
+  'PT. BERAU COAL ENERGY TBK.': { loc: 'Berau', zone: 'Zona Berau' },
 }
 
 /** Ambil lokasi site & zona geografis resmi untuk sebuah nama customer */
@@ -933,6 +998,11 @@ export function detectActualSiteLocation(
     return { loc: 'Muara Enim', zone: 'Zona Muara Enim' }
   }
 
+  if (custUpper.includes('UNITED TRACTORS')) {
+    if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+    return { loc: 'Palembang', zone: 'Zona Palembang' }
+  }
+
   if (custUpper.includes('KALIMANTAN PRIMA') || custUpper.includes(' KPP')) {
     if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Banjarbaru', zone: 'Zona Banjarbaru' }
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Kutai Kartanegara', zone: 'Zona Kutai' }
@@ -959,7 +1029,7 @@ export function detectActualSiteLocation(
   }
 
   if (custUpper.includes('ETAM BERSAMA')) {
-    return { loc: 'Kutai Timur', zone: 'Zona Kutai Timur' }
+    return { loc: 'Samarinda', zone: 'Zona Samarinda' }
   }
 
   if (custUpper.includes('HINDOLI')) {
@@ -1004,15 +1074,21 @@ export function detectActualSiteLocation(
 
   // 2. Cek Master CUSTOMER_SITE_GEO_MAP untuk mapping spesifik yang sudah ada
   const knownGeo = CUSTOMER_SITE_GEO_MAP[custUpper]
-  if (knownGeo && (!branchUpper || branchUpper === 'PLB' || knownGeo.loc !== 'Palembang')) {
-    return knownGeo
+  if (knownGeo) {
+    if (branchUpper === 'BLP') {
+      if (!SOUTH_SUMATRA_LOCATIONS.has(knownGeo.loc)) return knownGeo
+    } else if (!branchUpper || branchUpper === 'PLB' || knownGeo.loc !== 'Palembang') {
+      return knownGeo
+    }
   }
 
   // 3. Ekstraksi Geografis Cerdas dari Alamat (Jika alamat BUKAN kantor HO Jakarta)
   if (addr && !HO_JAKARTA_REGEX.test(addr)) {
     const simplified = simplifyLocation(addr, branchUpper, customerName)
     if (simplified && !HO_JAKARTA_REGEX.test(simplified) && simplified !== 'Palembang') {
-      return { loc: simplified, zone: normalizeAreaZone(simplified, branchUpper) }
+      if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(simplified)) {
+        return { loc: simplified, zone: normalizeAreaZone(simplified, branchUpper) }
+      }
     }
 
     // A. Cari pola "KAB. [NAMA KABUPATEN]" atau "KABUPATEN [NAMA KABUPATEN]" (mendukung tanpa spasi spt KAB.CILACAP)
@@ -1021,7 +1097,9 @@ export function detectActualSiteLocation(
       const name = kabMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        return { loc: clean, zone: `Zona ${clean}` }
+        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+          return { loc: clean, zone: `Zona ${clean}` }
+        }
       }
     }
 
@@ -1031,7 +1109,9 @@ export function detectActualSiteLocation(
       const name = kotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        return { loc: clean, zone: `Zona ${clean}` }
+        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+          return { loc: clean, zone: `Zona ${clean}` }
+        }
       }
     }
 
@@ -1041,7 +1121,9 @@ export function detectActualSiteLocation(
       const name = kecMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        return { loc: clean, zone: `Zona ${clean}` }
+        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+          return { loc: clean, zone: `Zona ${clean}` }
+        }
       }
     }
 
@@ -1050,7 +1132,9 @@ export function detectActualSiteLocation(
     if (detectedZone && detectedZone !== 'Zona Palembang') {
       const clean = cleanZoneName(detectedZone, branchUpper)
       if (clean && !HO_JAKARTA_REGEX.test(clean)) {
-        return { loc: clean, zone: detectedZone }
+        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+          return { loc: clean, zone: detectedZone }
+        }
       }
     }
   }
@@ -1078,8 +1162,19 @@ export function getCustomerBranch(customer: Customer, customerUnits?: Unit[]): s
   }
 
   const loc = `${customer.location || ''} ${customer.areaZone || ''}`.toUpperCase()
-  if (loc.includes('BALIKPAPAN') || loc.includes('BULUNGAN') || loc.includes('BERAU') || loc.includes('PASIR') || loc.includes('TARAKAN') || loc.includes('NUNUKAN')) return 'BLP'
-  if (loc.includes('SAMARINDA') || loc.includes('KUTAI') || loc.includes('SANGATTA') || loc.includes('BONTANG')) return 'SMD'
+  if (
+    loc.includes('BALIKPAPAN') ||
+    loc.includes('BULUNGAN') ||
+    loc.includes('BERAU') ||
+    loc.includes('PASIR') ||
+    loc.includes('TARAKAN') ||
+    loc.includes('NUNUKAN') ||
+    loc.includes('SAMARINDA') ||
+    loc.includes('KUTAI') ||
+    loc.includes('SANGATTA') ||
+    loc.includes('BONTANG') ||
+    loc.includes('PENAJAM')
+  ) return 'BLP'
   if (loc.includes('BANJARMASIN') || loc.includes('BANJARBARU') || loc.includes('TABALONG') || loc.includes('ADARO')) return 'BJM'
   if (loc.includes('SIDRAP') || loc.includes('LUWU') || loc.includes('WAJO') || loc.includes('SINJAI') || loc.includes('MAKASSAR')) return 'SDP'
   if (loc.includes('TEBING') || loc.includes('MEDAN') || loc.includes('LABURA') || loc.includes('LABUHAN') || loc.includes('ACEH')) return 'TBT'

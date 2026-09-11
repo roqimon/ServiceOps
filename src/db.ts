@@ -3,7 +3,7 @@ import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, Pen
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS } from './rules'
 import { notify } from './export'
 import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
@@ -788,6 +788,21 @@ function load(): DB {
       if (typeof localStorage !== 'undefined') {
         try {
           localStorage.setItem(MIGRATION_CLEAN_LONG_KEY, 'true')
+          const serialized = JSON.stringify(loadedDb)
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi: Sinkronisasi wilayah cabang (Branch Territory Consistency v3)
+    // Memastikan unit & customer di cabang Balikpapan (BLP) tidak bocor ke lokasi Sumatera Bagian Selatan (Sungai Lilin, Palembang, dsb.)
+    const MIGRATION_BRANCH_TERRITORY_KEY = 'serviceops:branch_territory_sync_v3'
+    const alreadyBranchTerritorySync = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_BRANCH_TERRITORY_KEY)
+    if (!alreadyBranchTerritorySync) {
+      autoDetectAllCustomerSites(loadedDb)
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(MIGRATION_BRANCH_TERRITORY_KEY, 'true')
           const serialized = JSON.stringify(loadedDb)
           localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
@@ -1948,30 +1963,42 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
   const custBranchMap = new Map<string, string>()
   for (const u of d.units) {
     if (u.customerId && u.branch && !custBranchMap.has(u.customerId)) {
-      custBranchMap.set(u.customerId, u.branch)
+      custBranchMap.set(u.customerId, u.branch.toUpperCase())
     }
   }
   for (const p of d.servicePlans) {
     if (p.unitId && p.branch) {
       const u = d.units.find((unit) => unit.id === p.unitId)
       if (u?.customerId && !custBranchMap.has(u.customerId)) {
-        custBranchMap.set(u.customerId, p.branch)
+        custBranchMap.set(u.customerId, p.branch.toUpperCase())
       }
     }
   }
 
   // 2. Perbarui lokasi customer: sederhanakan alamat panjang dan deteksi site sesungguhnya
   d.customers = d.customers.map((c) => {
-    const branch = custBranchMap.get(c.id) || ''
+    const branch = custBranchMap.get(c.id) || (c.branch ? c.branch.toUpperCase() : '')
     const isHo = HO_JAKARTA_REGEX.test(c.location || '')
     const isLongAddr = LONG_ADDRESS_REGEX.test(c.location || '') || (c.location && c.location.length > 25)
     const isDefaultPlb = !c.location || c.location.trim().toLowerCase() === 'palembang'
+    const isSouthSumatraLoc = SOUTH_SUMATRA_LOCATIONS.has(c.location || '')
+    const isCrossBranchMismatch = branch === 'BLP' && isSouthSumatraLoc
+    const isEtam = c.name.toUpperCase().includes('ETAM BERSAMA')
     const knownGeo = getCustomerSiteGeo(c.name)
     const simplifiedLoc = simplifyLocation(c.location, branch, c.name)
     const needsSimplification = !!simplifiedLoc && simplifiedLoc !== c.location
 
-    // Deteksi jika HO Jakarta, alamat panjang, default Palembang pada cabang non-PLB, kosong, ada site map khusus, atau bisa disederhanakan
-    const shouldDetect = isHo || isLongAddr || needsSimplification || (isDefaultPlb && branch && branch.toUpperCase() !== 'PLB') || !c.location || !!knownGeo
+    // Deteksi jika HO Jakarta, alamat panjang, default Palembang pada cabang non-PLB, cross branch mismatch, kosong, ada site map khusus, atau bisa disederhanakan
+    const shouldDetect =
+      isEtam ||
+      isCrossBranchMismatch ||
+      isHo ||
+      isLongAddr ||
+      needsSimplification ||
+      (isDefaultPlb && branch && branch !== 'PLB') ||
+      !c.location ||
+      !!knownGeo
+
     if (shouldDetect) {
       const detected = detectActualSiteLocation(c.name, branch, c.location)
       if (detected.loc !== c.location || detected.zone !== c.areaZone) {
@@ -1986,17 +2013,32 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
     return c
   })
 
-  // 3. Sinkronkan ke semua unit: bersihkan alamat HO Jakarta & alamat jalan panjang pada unit
+  const custById = new Map(d.customers.map((c) => [c.id, c]))
+
+  // 3. Sinkronkan ke semua unit: bersihkan alamat HO Jakarta, alamat jalan panjang, & cross-branch territory leak
   d.units = d.units.map((u) => {
-    const cust = d.customers.find((c) => c.id === u.customerId)
-    const targetLoc = cust?.location || simplifyLocation(u.location, u.branch) || 'Palembang'
-    const targetZone = cust?.areaZone || normalizeAreaZone(targetLoc, u.branch)
+    const cust = u.customerId ? custById.get(u.customerId) : undefined
+    const uBranch = (u.branch || '').toUpperCase()
 
     const unitHasHo = HO_JAKARTA_REGEX.test(u.location || '')
     const unitIsLong = LONG_ADDRESS_REGEX.test(u.location || '') || (u.location && u.location.length > 25)
-    const unitNeedsUpdate = unitHasHo || unitIsLong || !u.location || (cust && u.location !== cust.location)
+    const unitIsSouthSumatra = SOUTH_SUMATRA_LOCATIONS.has(u.location || '')
+    const isCrossBranchMismatch = uBranch === 'BLP' && (unitIsSouthSumatra || !u.location)
+    const isEtam = cust?.name.toUpperCase().includes('ETAM BERSAMA')
 
-    if (unitNeedsUpdate && targetLoc && targetLoc !== u.location) {
+    let targetLoc = u.location
+    let targetZone = u.areaZone
+
+    if (isCrossBranchMismatch || isEtam || unitHasHo || unitIsLong || !u.location) {
+      const detected = detectActualSiteLocation(cust?.name, uBranch || 'BLP', u.location)
+      targetLoc = detected.loc
+      targetZone = detected.zone
+    } else if (cust && cust.location && !SOUTH_SUMATRA_LOCATIONS.has(cust.location) && u.location !== cust.location) {
+      targetLoc = cust.location
+      targetZone = cust.areaZone || normalizeAreaZone(targetLoc, uBranch)
+    }
+
+    if (targetLoc && (targetLoc !== u.location || targetZone !== u.areaZone)) {
       updatedUnits++
       return {
         ...u,
@@ -2007,18 +2049,35 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
     return u
   })
 
-  // 4. Sinkronkan ke servicePlans yang lokasinya HO Jakarta atau alamat panjang
+  const unitById = new Map(d.units.map((u) => [u.id, u]))
+
+  // 4. Sinkronkan ke servicePlans yang lokasinya HO Jakarta, alamat panjang, atau cross-branch mismatch
   d.servicePlans = d.servicePlans.map((p) => {
-    const u = d.units.find((unit) => unit.id === p.unitId)
-    const cust = u ? d.customers.find((c) => c.id === u.customerId) : undefined
-    const targetLoc = cust?.location || u?.location || simplifyLocation(p.location, p.branch) || 'Palembang'
-    const targetZone = cust?.areaZone || u?.areaZone || normalizeAreaZone(targetLoc, p.branch)
+    const u = p.unitId ? unitById.get(p.unitId) : undefined
+    const cust = u ? custById.get(u.customerId) : (p.customerName ? d.customers.find((c) => c.name.toUpperCase() === p.customerName!.toUpperCase()) : undefined)
+    const pBranch = (p.branch || u?.branch || '').toUpperCase()
+
+    let targetLoc = u?.location || cust?.location || p.location
+    let targetZone = u?.areaZone || cust?.areaZone || p.areaZone
 
     const planHasHo = HO_JAKARTA_REGEX.test(p.location || '')
     const planIsLong = LONG_ADDRESS_REGEX.test(p.location || '') || (p.location && p.location.length > 25)
-    const planNeedsUpdate = planHasHo || planIsLong || !p.location || (targetLoc && p.location !== targetLoc)
+    const planIsSouthSumatra = SOUTH_SUMATRA_LOCATIONS.has(p.location || '')
+    const isCrossBranchMismatch = pBranch === 'BLP' && (planIsSouthSumatra || !p.location)
+    const isEtam = (p.customerName || '').toUpperCase().includes('ETAM BERSAMA') || cust?.name.toUpperCase().includes('ETAM BERSAMA')
 
-    if (planNeedsUpdate && targetLoc && targetLoc !== p.location) {
+    if (isCrossBranchMismatch || isEtam || planHasHo || planIsLong || !p.location) {
+      if (u && u.location && !SOUTH_SUMATRA_LOCATIONS.has(u.location)) {
+        targetLoc = u.location
+        targetZone = u.areaZone
+      } else {
+        const detected = detectActualSiteLocation(cust?.name || p.customerName, pBranch || 'BLP', p.location)
+        targetLoc = detected.loc
+        targetZone = detected.zone
+      }
+    }
+
+    if (targetLoc && (targetLoc !== p.location || targetZone !== p.areaZone)) {
       return {
         ...p,
         location: targetLoc,

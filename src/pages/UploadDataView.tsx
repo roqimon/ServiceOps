@@ -8,7 +8,7 @@ import { Modal } from '../ui'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
-import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation } from '../rules'
+import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS } from '../rules'
 import { getEquipmentWarrantyEnd } from '../warrantyData'
 import { useAuth } from '../auth'
 
@@ -279,13 +279,14 @@ export function UploadDataView() {
       // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
       // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
       // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
+      const isBlp = (branch || '').toUpperCase() === 'BLP'
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === (customerName || '').trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
-      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
+      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
         location = simplifyLocation(rawUnit.location, branch, customerName)
       }
-      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
         const detected = detectActualSiteLocation(customerName, branch, rawAddr)
         location = detected.loc
       }
@@ -384,13 +385,14 @@ export function UploadDataView() {
         // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
         // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
         // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
+        const isBlp = (branch || '').toUpperCase() === 'BLP'
         const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
         const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
-        if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
+        if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
           location = simplifyLocation(rawUnit.location, branch, customerName)
         }
-        if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
+        if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
           const detected = detectActualSiteLocation(customerName, branch, rawAddr)
           location = detected.loc
         }
@@ -573,13 +575,14 @@ export function UploadDataView() {
 
       // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta), gunakan.
       // Jika belum ada atau masih kosong / alamat HO, gunakan deteksi otomatis lokasi aktual se-Indonesia.
+      const isBlp = (branch || '').toUpperCase() === 'BLP'
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
-      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
+      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
         location = simplifyLocation(rawUnit.location, branch, customerName)
       }
-      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
         const detected = detectActualSiteLocation(customerName, branch, rawAddr)
         location = detected.loc
       }

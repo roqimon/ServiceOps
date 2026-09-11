@@ -1,0 +1,2167 @@
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useApp } from '../useApp'
+import { useAuth } from '../auth'
+import { useTheme } from '../theme'
+import type { Mechanic } from '../types'
+import {
+  exportDBJson,
+  importDBJson,
+  parseBackupFile,
+  getEmergencySnapshot,
+  rollbackEmergencySnapshot,
+  setEditorPin,
+  type BackupPreviewSummary,
+  fetchBackupList,
+  createManualCheckpoint,
+  restoreFromServerBackup,
+  type BackupEntry,
+} from '../db'
+import { Modal } from '../ui/Modal'
+import { notify, saveWorkbook } from '../export'
+import { IconSun, IconMoon, IconCopy, IconDownload } from '../ui/Icons'
+import { cleanZoneName } from '../rules'
+
+type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme'
+
+export interface WaBotStatusResponse {
+  status: 'disconnected' | 'connecting' | 'qr' | 'connected'
+  qrDataUrl: string | null
+  connectedPhone: string | null
+  historyCount: number
+  lastActivity: string | null
+}
+
+export interface WaHistoryItem {
+  id: string
+  timestamp: string
+  recipientPhone: string
+  text: string
+  status: 'sent' | 'failed'
+  error?: string
+  taskTitle?: string
+}
+
+// ============================================================================
+// Inline SVG Icons khusus untuk kemewahan & ketajaman visual
+// ============================================================================
+function IconShield({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    </svg>
+  )
+}
+
+function IconWhatsApp({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    </svg>
+  )
+}
+
+function IconKey({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m11 12 8.5-8.5" />
+      <path d="M16 7l2.5 2.5" />
+      <path d="M18.5 4.5L21 7" />
+    </svg>
+  )
+}
+
+function IconSmartphone({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+      <path d="M12 18h.01" />
+    </svg>
+  )
+}
+
+function IconPalette({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+      <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+      <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+      <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+    </svg>
+  )
+}
+
+function IconZap({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+    </svg>
+  )
+}
+
+function IconRefresh({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+      <path d="M16 16h5v5" />
+    </svg>
+  )
+}
+
+function IconUpload({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" y1="3" x2="12" y2="15" />
+    </svg>
+  )
+}
+
+function IconEye({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
+function IconEyeOff({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </svg>
+  )
+}
+
+function IconCheck({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  )
+}
+
+function IconUndo({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M3 7v6h6" />
+      <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+    </svg>
+  )
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes) return '0 B'
+  const k = 1024
+  const sizes = ['B', 'KB', 'MB', 'GB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`
+}
+
+function formatDailyDate(name: string): string {
+  const m = name.match(/ServiceOps_Daily_(\d{4}-\d{2}-\d{2})/)
+  if (m) {
+    const [y, mo, d] = m[1].split('-').map(Number)
+    const date = new Date(y, mo - 1, d)
+    return date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+  }
+  return name
+}
+
+function formatIntradayTime(name: string, mtime?: string): string {
+  const m = name.match(/checkpoint_\d{4}-\d{2}-\d{2}_(\d{2})-(\d{2})(?:-(\d{2}))?/)
+  if (m) {
+    return `${m[1]}:${m[2]}${m[3] ? `:${m[3]}` : ''}`
+  }
+  if (mtime) {
+    return new Date(mtime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+  return name
+}
+
+export default function Settings() {
+  const { db } = useApp()
+  const { canEdit, isHost, login, logout } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab') as SettingsTab | null
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    if (tabParam && ['backup', 'whatsapp', 'security', 'wifi', 'theme'].includes(tabParam)) {
+      return tabParam
+    }
+    return 'backup'
+  })
+
+  useEffect(() => {
+    if (tabParam && ['backup', 'whatsapp', 'security', 'wifi', 'theme'].includes(tabParam)) {
+      setActiveTab(tabParam)
+    }
+  }, [tabParam])
+
+  const handleSelectTab = (tab: SettingsTab) => {
+    setActiveTab(tab)
+    setSearchParams({ tab })
+  }
+
+  // Bot WhatsApp MOM State
+  const [waStatusData, setWaStatusData] = useState<WaBotStatusResponse>({
+    status: 'disconnected',
+    qrDataUrl: null,
+    connectedPhone: null,
+    historyCount: 0,
+    lastActivity: null,
+  })
+  const [waHistory, setWaHistory] = useState<WaHistoryItem[]>([])
+  const [waLoading, setWaLoading] = useState(false)
+  const [waSendingTest, setWaSendingTest] = useState(false)
+  const [waTestPhone, setWaTestPhone] = useState('0821-8968-2825')
+  const [selectedEmpName, setSelectedEmpName] = useState<string>('Rohim')
+  const [showEmpSuggestions, setShowEmpSuggestions] = useState(false)
+  const empInputRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (empInputRef.current && !empInputRef.current.contains(e.target as Node)) {
+        setShowEmpSuggestions(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  // Autocomplete karyawan: cari berdasarkan nama atau nomor HP
+  const filteredEmployees = useMemo(() => {
+    const q = waTestPhone.trim().toLowerCase()
+    const all = (db.mechanics || []).filter((m) => m && m.name)
+    if (!q) return all.slice(0, 10)
+    const qClean = q.replace(/[^0-9]/g, '')
+    return all.filter((m) => {
+      const nameMatch = m.name.toLowerCase().includes(q)
+      const phoneMatch = m.phone
+        ? (qClean ? m.phone.replace(/[^0-9]/g, '').includes(qClean) : false) || m.phone.toLowerCase().includes(q)
+        : false
+      const roleMatch = m.role ? m.role.toLowerCase().includes(q) : false
+      return nameMatch || phoneMatch || roleMatch
+    }).slice(0, 10)
+  }, [db.mechanics, waTestPhone])
+
+  const handleSelectEmployee = (m: Mechanic) => {
+    if (m.phone) {
+      setWaTestPhone(m.phone)
+    } else {
+      setWaTestPhone(m.name)
+      notify(`Perhatian: ${m.name} belum memiliki nomor HP di Master Data Karyawan.`, 'err')
+    }
+    setSelectedEmpName(m.name)
+    setShowEmpSuggestions(false)
+  }
+
+  const [waTestText, setWaTestText] = useState(
+    'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nBot berjalan otomatis di laptop saat jam kerja (08:00 - 17:00).'
+  )
+  const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
+
+  const fetchWaStatus = async () => {
+    try {
+      const res = await fetch('/api/wa/status')
+      if (res.ok) {
+        const data: WaBotStatusResponse = await res.json()
+        setWaStatusData(data)
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  const fetchWaHistory = async () => {
+    try {
+      const res = await fetch('/api/wa/history')
+      if (res.ok) {
+        const data = await res.json()
+        if (data.ok && Array.isArray(data.history)) {
+          setWaHistory(data.history)
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  useEffect(() => {
+    fetchWaStatus()
+    fetchWaHistory()
+    if (activeTab === 'whatsapp') {
+      const timer = setInterval(fetchWaStatus, 3000)
+      return () => clearInterval(timer)
+    }
+  }, [activeTab])
+
+  const handleWaConnect = async () => {
+    setWaLoading(true)
+    setWaFeedback(null)
+    try {
+      const res = await fetch('/api/wa/connect', { method: 'POST' })
+      const data = await res.json()
+      if (data.ok) {
+        setWaFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Silakan tunggu QR Code muncul.' })
+        await fetchWaStatus()
+      } else {
+        setWaFeedback({ type: 'err', message: data.message || 'Gagal memulai koneksi WhatsApp.' })
+      }
+    } catch (err: any) {
+      setWaFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi server lokal.' })
+    } finally {
+      setWaLoading(false)
+    }
+  }
+
+  const handleWaDisconnect = async () => {
+    if (!confirm('Apakah Anda yakin ingin memutuskan sesi WhatsApp di laptop ini? Anda harus scan QR ulang jika ingin menghubungkan kembali.')) return
+    setWaLoading(true)
+    setWaFeedback(null)
+    try {
+      const res = await fetch('/api/wa/disconnect', { method: 'POST' })
+      const data = await res.json()
+      if (data.ok) {
+        setWaFeedback({ type: 'ok', message: 'Sesi WhatsApp berhasil diputuskan.' })
+        await fetchWaStatus()
+        await fetchWaHistory()
+      } else {
+        setWaFeedback({ type: 'err', message: data.message || 'Gagal memutuskan sesi WhatsApp.' })
+      }
+    } catch (err: any) {
+      setWaFeedback({ type: 'err', message: err?.message || 'Gagal memutuskan sesi WhatsApp.' })
+    } finally {
+      setWaLoading(false)
+    }
+  }
+
+  const handleWaSendTest = async () => {
+    if (!waTestPhone.trim()) {
+      setWaFeedback({ type: 'err', message: 'Silakan masukkan nomor HP tujuan atau nama karyawan.' })
+      return
+    }
+
+    // Resolusi otomatis jika user mengetik nama karyawan langsung tanpa klik dropdown
+    let targetPhone = waTestPhone.trim()
+    const matchedEmp = db.mechanics.find(
+      (m) => m.name.toLowerCase() === targetPhone.toLowerCase() || (m.phone && m.phone === targetPhone)
+    )
+    if (matchedEmp) {
+      if (!matchedEmp.phone) {
+        setWaFeedback({ type: 'err', message: `Karyawan ${matchedEmp.name} belum memiliki nomor HP di Master Data.` })
+        return
+      }
+      targetPhone = matchedEmp.phone
+    }
+
+    setWaSendingTest(true)
+    setWaFeedback(null)
+    try {
+      const res = await fetch('/api/wa/send-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: targetPhone,
+          text: waTestText,
+          taskTitle: selectedEmpName ? `Pesan Uji Coba (${selectedEmpName})` : 'Pesan Uji Coba',
+        }),
+      })
+      const data = await res.json()
+      if (data.ok) {
+        setWaFeedback({
+          type: 'ok',
+          message: `✅ Pesan berhasil dikirim ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
+        })
+        fetchWaHistory()
+      } else {
+        setWaFeedback({ type: 'err', message: `❌ Gagal kirim: ${data.error || 'Terjadi kesalahan'}` })
+      }
+    } catch (err: any) {
+      setWaFeedback({ type: 'err', message: `❌ Kesalahan jaringan: ${err?.message || err}` })
+    } finally {
+      setWaSendingTest(false)
+    }
+  }
+
+  // Auto-Backup & Rolling Checkpoints State
+  const [backupData, setBackupData] = useState<{ daily: BackupEntry[]; intraday: BackupEntry[] }>({ daily: [], intraday: [] })
+  const [loadingBackups, setLoadingBackups] = useState(false)
+  const [creatingCheckpoint, setCreatingCheckpoint] = useState(false)
+  const [serverRestoreModal, setServerRestoreModal] = useState<{ entry: BackupEntry; type: 'daily' | 'intraday' } | null>(null)
+
+  // Manual File Restore State
+  const [pendingFileRestore, setPendingFileRestore] = useState<{ rawJson: string; fileName: string; summary: BackupPreviewSummary } | null>(null)
+  const [emergencySnapshot, setEmergencySnapshot] = useState<{ timestamp: string } | null>(() => getEmergencySnapshot())
+
+  // Security / PIN State (PIN default 1993, sepenuhnya dirahasiakan tanpa bocor)
+  const [newPinInput, setNewPinInput] = useState('')
+  const [confirmPinInput, setConfirmPinInput] = useState('')
+  const [showNewPin, setShowNewPin] = useState(false)
+  const [pinEntry, setPinEntry] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [showNumpad, setShowNumpad] = useState(false)
+
+  // WiFi / Host Info
+  const [hostIp, setHostIp] = useState<string>('')
+  const [copiedUrl, setCopiedUrl] = useState(false)
+
+  const loadBackups = async () => {
+    setLoadingBackups(true)
+    try {
+      const res = await fetchBackupList()
+      if (res.ok) {
+        setBackupData({ daily: res.daily, intraday: res.intraday })
+      }
+    } finally {
+      setLoadingBackups(false)
+    }
+  }
+
+  useEffect(() => {
+    loadBackups()
+
+    fetch('/api/db-meta')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.hostIp && data.hostIp !== '127.0.0.1') {
+          setHostIp(data.hostIp)
+        } else if (window.location.hostname && window.location.hostname !== 'localhost') {
+          setHostIp(window.location.hostname)
+        } else {
+          setHostIp('10.133.20.96')
+        }
+      })
+      .catch(() => {
+        setHostIp(window.location.hostname || '10.133.20.96')
+      })
+  }, [])
+
+  const handleManualCheckpoint = async () => {
+    setCreatingCheckpoint(true)
+    try {
+      const res = await createManualCheckpoint()
+      if (res.ok) {
+        notify('⚡ Checkpoint snapshot baru berhasil dibuat!')
+        await loadBackups()
+      } else {
+        notify(res.message || 'Gagal membuat checkpoint', 'err')
+      }
+    } finally {
+      setCreatingCheckpoint(false)
+    }
+  }
+
+  const handleExecuteServerRestore = async () => {
+    if (!serverRestoreModal) return
+    const { type, entry } = serverRestoreModal
+    const res = await restoreFromServerBackup(type, entry.name)
+    if (res.ok) {
+      setEmergencySnapshot(getEmergencySnapshot())
+      setServerRestoreModal(null)
+      await loadBackups()
+      notify(`✓ Database berhasil dipulihkan dari ${type === 'daily' ? 'Backup Harian' : 'Checkpoint'}!`)
+    } else {
+      notify(res.error || 'Gagal memulihkan database', 'err')
+    }
+  }
+
+  // Export Full Backup JSON
+  const handleExportFullBackup = () => {
+    try {
+      const json = exportDBJson()
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      const dateStr = new Date().toISOString().slice(0, 10)
+      a.download = `ServiceOps_FullBackup_${dateStr}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      notify('💾 Export Full Backup (.json) berhasil diunduh!')
+    } catch (e) {
+      notify(`Export backup gagal: ${e instanceof Error ? e.message : String(e)}`, 'err')
+    }
+  }
+
+  // Pilih file backup JSON dari komputer
+  const handleSelectBackupFile = (file: File) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = String(reader.result)
+      const res = parseBackupFile(text)
+      if (!res.ok || !res.summary) {
+        notify(res.error || 'Format file backup tidak valid', 'err')
+        return
+      }
+      setPendingFileRestore({
+        rawJson: text,
+        fileName: file.name,
+        summary: res.summary,
+      })
+    }
+    reader.readAsText(file)
+  }
+
+  // Konfirmasi & eksekusi Restore File Manual
+  const handleConfirmFileRestore = () => {
+    if (!pendingFileRestore) return
+    const res = importDBJson(pendingFileRestore.rawJson)
+    if (res.ok) {
+      setEmergencySnapshot(getEmergencySnapshot())
+      setPendingFileRestore(null)
+      loadBackups()
+      notify('✓ Database berhasil dipulihkan dari file JSON!')
+    } else {
+      notify(res.error || 'Gagal memulihkan database', 'err')
+    }
+  }
+
+  // Urungkan restore jika keliru
+  const handleRollbackSnapshot = () => {
+    if (confirm('Kembalikan database ke kondisi cadangan darurat sebelum restore terakhir?')) {
+      const res = rollbackEmergencySnapshot()
+      if (res.ok) {
+        setEmergencySnapshot(null)
+        loadBackups()
+        notify('✓ Berhasil mengembalikan database ke kondisi sebelum restore (Undo)')
+      } else {
+        notify(res.error || 'Gagal mengembalikan cadangan darurat', 'err')
+      }
+    }
+  }
+
+  // Export Excel 7 Sheet
+  const handleExportAllData = async () => {
+    try {
+      const XLSX = await import('xlsx')
+      const wb = XLSX.utils.book_new()
+
+      const addSheet = (name: string, headers: string[], rows: string[][]) => {
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
+        XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31) || 'Sheet1')
+      }
+
+      addSheet('Customers', ['Kode', 'Nama Customer', 'Lokasi', 'Kontak'], db.customers.map((c) => [
+        c.code ?? '', c.name, cleanZoneName(c.location || c.areaZone) || c.location || '', c.contact ?? '',
+      ]))
+
+      addSheet('Units', ['Serial Number', 'Model Unit', 'Family', 'Customer ID', 'Delivery Date', 'HM', 'Lokasi', 'Zona'], db.units.map((u) => [
+        u.serial, u.model, u.productFamily ?? '', u.customerId ?? '', u.deliveryDate ?? '', String(u.hm ?? ''), u.location ?? '', u.areaZone ?? '',
+      ]))
+
+      addSheet('Service Plans', ['Unit ID', 'Job', 'Basis', 'Planned Date', 'Status', 'Part Status', 'Mekanik IDs', 'Lokasi', 'Zona'], db.servicePlans.map((p) => [
+        p.unitId ?? '', p.job ?? '', p.basis ?? '', p.plannedDate ?? '', p.status ?? '', p.partStatus ?? '', (p.mechanicIds ?? []).join(', '), p.location ?? '', p.areaZone ?? '',
+      ]))
+
+      addSheet('Karyawan', ['ID', 'Nama Karyawan', 'Bagian / Jabatan', 'No HP', 'Status Aktif'], db.mechanics.map((m) => [
+        m.id, m.name, m.role || m.specialty || '', m.phone || '', m.active ? 'Aktif' : 'Non-aktif',
+      ]))
+
+      saveWorkbook(XLSX, wb, 'ServiceOps_Export_SemuaData.xlsx')
+      notify('Export Excel berhasil diunduh (Semua Sheet)')
+    } catch (e) {
+      notify(`Export gagal: ${e instanceof Error ? e.message : String(e)}`, 'err')
+    }
+  }
+
+  // Update PIN Editor (PIN default 1993, tanpa membocorkan PIN lama)
+  const handleSavePin = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newPinInput.trim() || newPinInput.length < 4) {
+      notify('PIN baru minimal harus 4 digit angka', 'err')
+      return
+    }
+    if (newPinInput !== confirmPinInput) {
+      notify('Konfirmasi PIN baru tidak cocok', 'err')
+      return
+    }
+    setEditorPin(newPinInput.trim())
+    setNewPinInput('')
+    setConfirmPinInput('')
+    notify('✓ PIN Editor berhasil diperbarui dengan aman!')
+  }
+
+  // Login PIN
+  const handlePinLogin = (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!pinEntry) {
+      setPinError('Silakan masukkan PIN')
+      return
+    }
+    const res = login(pinEntry)
+    if (res.ok) {
+      notify('Berhasil masuk sebagai Editor!')
+      setPinEntry('')
+      setPinError('')
+      setShowNumpad(false)
+    } else {
+      setPinError(res.error || 'PIN salah')
+      setPinEntry('')
+    }
+  }
+
+  const handleKeypadPress = (val: string) => {
+    setPinError('')
+    if (val === 'CLEAR') {
+      setPinEntry('')
+    } else if (val === 'BACK') {
+      setPinEntry((p) => p.slice(0, -1))
+    } else {
+      if (pinEntry.length < 8) {
+        setPinEntry((p) => p + val)
+      }
+    }
+  }
+
+  const displayIp = hostIp || (typeof window !== 'undefined' ? window.location.hostname : '10.133.20.96')
+  const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
+  const fullUrl = `http://${displayIp}:${port}/`
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(fullUrl)}`
+
+  const handleCopyUrl = () => {
+    try {
+      navigator.clipboard.writeText(fullUrl)
+      setCopiedUrl(true)
+      notify('Link URL WiFi berhasil disalin ke clipboard!')
+      setTimeout(() => setCopiedUrl(false), 2200)
+    } catch {
+      notify('Gagal menyalin link', 'err')
+    }
+  }
+
+  // 5 Tab Navigasi Premium — Zero Layout Shift
+  const menuTabs: { id: SettingsTab; title: string; desc: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
+    { id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield },
+    { id: 'whatsapp', title: 'WhatsApps', desc: 'Auto-kirim & scan QR', icon: IconWhatsApp },
+    { id: 'security', title: 'Hak Akses & PIN', desc: 'Akses editor & sandi', icon: IconKey },
+    { id: 'wifi', title: 'Koneksi HP & WiFi', desc: 'QR barcode & akses LAN', icon: IconSmartphone },
+    { id: 'theme', title: 'Tema Tampilan', desc: 'Mode terang & gelap', icon: IconPalette },
+  ]
+
+  const isPinFormValid = newPinInput.length >= 4 && newPinInput === confirmPinInput
+
+  return (
+    <div className="settings-page">
+      {/* TOPBAR ELEGAN & KONSISTEN DENGAN HALAMAN LAIN */}
+      <header className="topbar">
+        <div>
+          <h1>
+            Pengaturan <span className="sub">/ System Preferences</span>
+          </h1>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12,
+              padding: '4px 12px',
+              borderRadius: 20,
+              fontWeight: 700,
+              background: 'rgba(16, 185, 129, 0.12)',
+              color: '#10b981',
+              border: '1px solid rgba(16, 185, 129, 0.28)',
+            }}
+          >
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981' }} />
+            Auto-Backup Aktif
+          </span>
+
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12,
+              padding: '4px 12px',
+              borderRadius: 20,
+              fontWeight: 700,
+              background: canEdit ? 'rgba(37, 99, 235, 0.12)' : 'rgba(234, 179, 8, 0.12)',
+              color: canEdit ? 'var(--accent)' : '#eab308',
+              border: canEdit ? '1px solid var(--accent-border)' : '1px solid rgba(234, 179, 8, 0.3)',
+            }}
+          >
+            {canEdit ? '👑 Mode Editor' : '🔒 Mode Lihat'}
+          </span>
+        </div>
+      </header>
+
+      {/* DUA KOLOM: SIDEBAR NAVIGASI KOKOH & AREA KONTEN UTAMA */}
+      <div className="settings-container">
+        {/* SIDEBAR NAVIGASI — FIXED WIDTH 260PX DENGAN ACTIVE PILL INDIKATOR */}
+        <aside className="settings-sidebar">
+          {menuTabs.map((t) => {
+            const active = activeTab === t.id
+            const IconComp = t.icon
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleSelectTab(t.id)}
+                className={`settings-nav-btn${active ? ' active' : ''}`}
+              >
+                <div className="settings-nav-icon-wrap">
+                  <IconComp size={18} />
+                </div>
+                <div className="settings-nav-content" style={{ width: '100%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                    <span className="settings-nav-title">{t.title}</span>
+                    {t.id === 'whatsapp' && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 750,
+                          padding: '1px 6px',
+                          borderRadius: 4,
+                          background:
+                            waStatusData.status === 'connected'
+                              ? 'rgba(34, 197, 94, 0.15)'
+                              : waStatusData.status === 'qr'
+                                ? 'rgba(234, 179, 8, 0.15)'
+                                : 'rgba(148, 163, 184, 0.15)',
+                          color:
+                            waStatusData.status === 'connected'
+                              ? '#10b981'
+                              : waStatusData.status === 'qr'
+                                ? '#eab308'
+                                : 'var(--muted)',
+                        }}
+                      >
+                        {waStatusData.status === 'connected' ? 'Aktif' : waStatusData.status === 'qr' ? 'QR' : 'Off'}
+                      </span>
+                    )}
+                  </div>
+                  <span className="settings-nav-desc">{t.desc}</span>
+                </div>
+              </button>
+            )
+          })}
+        </aside>
+
+        {/* AREA KONTEN KANAN */}
+        <main className="settings-body">
+          {/* ========================================================================= */}
+          {/* TAB 1: BACKUP & DATABASE (PREMIUM REFINED) */}
+          {/* ========================================================================= */}
+          {activeTab === 'backup' && (
+            <>
+              {/* HERO STATUS BANNER */}
+              <section className="settings-hero-card">
+                <div className="settings-hero-header">
+                  <div className="settings-hero-info">
+                    <div className="settings-hero-icon">
+                      <IconShield size={22} />
+                    </div>
+                    <div>
+                      <h2 className="settings-hero-title">Perlindungan Data Otomatis &amp; Anti-Bloat Aktif</h2>
+                      <p className="settings-hero-subtitle">
+                        Maksimal 50 hari arsip riwayat harian dan 10 checkpoint rolling (mulai 08:00, tiap 1 jam) tersimpan secara lossless.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '3px 10px',
+                        borderRadius: 12,
+                        fontWeight: 750,
+                        background: 'rgba(16, 185, 129, 0.15)',
+                        color: '#10b981',
+                        border: '1px solid rgba(16, 185, 129, 0.3)',
+                      }}
+                    >
+                      Lossless JSON Snapshot
+                    </span>
+                  </div>
+                </div>
+
+                {/* 4 KPI STATUS BOX */}
+                <div className="settings-kpi-grid">
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: 'var(--accent)' }}>
+                      {backupData.daily.length} <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>/ 50</span>
+                    </span>
+                    <span className="settings-kpi-label">📦 Arsip Harian Tersimpan</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: '#10b981' }}>
+                      {backupData.intraday.length} <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>/ 10</span>
+                    </span>
+                    <span className="settings-kpi-label">⏱️ Rolling Hari Ini (Tiap 1 Jam)</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num">
+                      {db.servicePlans.length} <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>Plan</span>
+                    </span>
+                    <span className="settings-kpi-label">📊 Database Aktif ({db.units.length} Unit)</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: '#6366f1' }}>
+                      Otomatis
+                    </span>
+                    <span className="settings-kpi-label">🛡️ Rotasi &amp; Purge Aman</span>
+                  </div>
+                </div>
+              </section>
+
+              {/* ACTION TOOLBAR KOKOH (MIN-WIDTH TETAP SUPAYA TIDAK BERGESER) */}
+              <div className="settings-toolbar-wrap">
+                <div className="settings-toolbar-left">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleManualCheckpoint}
+                      disabled={creatingCheckpoint}
+                      style={{ minWidth: 200 }}
+                      title="Simpan kondisi data saat ini ke daftar checkpoint rolling"
+                    >
+                      <IconZap size={14} className={creatingCheckpoint ? 'settings-spin' : ''} />
+                      <span>{creatingCheckpoint ? 'Menyimpan Snapshot...' : 'Buat Checkpoint Sekarang'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={handleExportFullBackup}
+                    style={{ minWidth: 155 }}
+                    title="Unduh file cadangan lengkap (.json) ke komputer"
+                  >
+                    <IconDownload size={14} />
+                    <span>Export Full Backup</span>
+                  </button>
+
+                  {canEdit && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={() => document.getElementById('settings-file-restore-input')?.click()}
+                        style={{ minWidth: 155 }}
+                        title="Pulihkan database dari file JSON backup"
+                      >
+                        <IconUpload size={14} />
+                        <span>Import File Backup</span>
+                      </button>
+
+                      <input
+                        id="settings-file-restore-input"
+                        type="file"
+                        accept=".json"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) handleSelectBackupFile(e.target.files[0])
+                          e.target.value = ''
+                        }}
+                      />
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={handleExportAllData}
+                    style={{ minWidth: 140 }}
+                    title="Unduh seluruh tabel master dan plan ke Excel (7 sheet)"
+                  >
+                    <span>📊</span>
+                    <span>Unduh Excel (.xlsx)</span>
+                  </button>
+
+                  {canEdit && emergencySnapshot && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={handleRollbackSnapshot}
+                      style={{ minWidth: 150, color: 'var(--warn)', borderColor: 'var(--warn-border)' }}
+                      title="Batalkan proses restore terakhir dan kembalikan ke kondisi sebelumnya"
+                    >
+                      <IconUndo size={14} />
+                      <span>Urungkan Restore</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={loadBackups}
+                  disabled={loadingBackups}
+                  style={{ minWidth: 105 }}
+                  title="Segarkan daftar file cadangan dari server lokal"
+                >
+                  <IconRefresh size={14} className={loadingBackups ? 'settings-spin' : ''} />
+                  <span>{loadingBackups ? 'Memuat...' : 'Segarkan'}</span>
+                </button>
+              </div>
+
+              {/* DUA LIST: CHECKPOINT HARI INI & ARSIP HARIAN */}
+              <div className="settings-dual-grid">
+                {/* 1. CHECKPOINTS ROLLING HARI INI */}
+                <div className="settings-history-card">
+                  <div className="settings-history-head">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 16 }}>⏱️</span>
+                      <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>Checkpoint Rolling Hari Ini</strong>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 8px',
+                        borderRadius: 10,
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        fontWeight: 750,
+                      }}
+                    >
+                      {backupData.intraday.length} / 10 Slot
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+                    Merekam otomatis mulai jam 08:00 dengan interval 1 jam jika ada perubahan data. Melindungi sesi kerja hari ini.
+                  </div>
+
+                  <div className="settings-history-list">
+                    {backupData.intraday.length === 0 ? (
+                      <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 12 }}>
+                        Belum ada checkpoint hari ini. Checkpoint dimulai otomatis pukul 08:00 (interval 1 jam), atau klik tombol <strong>Buat Checkpoint Sekarang</strong> di atas untuk snapshot instan.
+                      </div>
+                    ) : (
+                      backupData.intraday.map((entry, idx) => {
+                        const timeLabel = formatIntradayTime(entry.name, entry.mtime)
+                        return (
+                          <div key={entry.name} className="settings-history-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontWeight: 750, color: idx === 0 ? 'var(--accent)' : 'var(--text)', fontSize: 12.5 }}>
+                                {timeLabel}
+                              </span>
+                              {idx === 0 && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    background: 'var(--good-soft)',
+                                    color: 'var(--good)',
+                                    border: '1px solid var(--good-border)',
+                                    padding: '1px 6px',
+                                    borderRadius: 4,
+                                    fontWeight: 750,
+                                  }}
+                                >
+                                  Terbaru
+                                </span>
+                              )}
+                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                • {entry.summary?.plans ?? '?'} plan, {formatBytes(entry.size)}
+                              </span>
+                            </div>
+
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                onClick={() => setServerRestoreModal({ entry, type: 'intraday' })}
+                                style={{ padding: '3px 9px', fontSize: 11.5, color: 'var(--accent)', fontWeight: 650 }}
+                                title="Pulihkan database ke titik checkpoint ini"
+                              >
+                                ↺ Pulihkan
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. ARSIP BACKUP HARIAN */}
+                <div className="settings-history-card">
+                  <div className="settings-history-head">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 16 }}>📦</span>
+                      <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>Arsip Backup Harian</strong>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 8px',
+                        borderRadius: 10,
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text)',
+                        fontWeight: 750,
+                      }}
+                    >
+                      {backupData.daily.length} / 50 Hari
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+                    1 arsip snapshot per hari secara permanen (hingga 50 hari ke belakang) tanpa membebani kapasitas disk.
+                  </div>
+
+                  <div className="settings-history-list">
+                    {backupData.daily.length === 0 ? (
+                      <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 12 }}>
+                        Belum ada arsip harian tersimpan.
+                      </div>
+                    ) : (
+                      backupData.daily.map((entry, idx) => {
+                        const dateLabel = formatDailyDate(entry.name)
+                        return (
+                          <div key={entry.name} className="settings-history-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 12.5 }}>
+                                📅 {dateLabel}
+                              </span>
+                              {idx === 0 && (
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    background: 'var(--accent-soft)',
+                                    color: 'var(--accent)',
+                                    border: '1px solid var(--accent-border)',
+                                    padding: '1px 6px',
+                                    borderRadius: 4,
+                                    fontWeight: 750,
+                                  }}
+                                >
+                                  Hari Ini
+                                </span>
+                              )}
+                              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                • {entry.summary?.plans ?? '?'} plan, {formatBytes(entry.size)}
+                              </span>
+                            </div>
+
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                onClick={() => setServerRestoreModal({ entry, type: 'daily' })}
+                                style={{ padding: '3px 9px', fontSize: 11.5, color: 'var(--accent)', fontWeight: 650 }}
+                                title="Pulihkan database ke kondisi tanggal ini"
+                              >
+                                ↺ Pulihkan
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB: WHATSAPPS (CLEAN & MINIMALIST) */}
+          {/* ========================================================================= */}
+          {activeTab === 'whatsapp' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              {/* HERO BANNER CARD */}
+              <section className="settings-hero-card">
+                <div className="settings-hero-header">
+                  <div className="settings-hero-info">
+                    <div
+                      className="settings-hero-icon"
+                      style={{
+                        background:
+                          waStatusData.status === 'connected'
+                            ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
+                            : waStatusData.status === 'qr'
+                              ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
+                              : 'linear-gradient(135deg, #64748b 0%, #475569 100%)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      <IconWhatsApp size={22} />
+                    </div>
+                    <div>
+                      <h2 className="settings-hero-title">WhatsApps</h2>
+                      <p className="settings-hero-subtitle">
+                        Auto-kirim alert tindak lanjut pengingat MOM saat jam kerja (Senin–Jumat, 08:00–17:00 WIB).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        padding: '4px 12px',
+                        borderRadius: 14,
+                        fontWeight: 750,
+                        background:
+                          waStatusData.status === 'connected'
+                            ? 'rgba(16, 185, 129, 0.15)'
+                            : waStatusData.status === 'qr'
+                              ? 'rgba(234, 179, 8, 0.15)'
+                              : 'rgba(148, 163, 184, 0.15)',
+                        color:
+                          waStatusData.status === 'connected'
+                            ? '#10b981'
+                            : waStatusData.status === 'qr'
+                              ? '#eab308'
+                              : 'var(--muted)',
+                        border:
+                          waStatusData.status === 'connected'
+                            ? '1px solid rgba(16, 185, 129, 0.3)'
+                            : waStatusData.status === 'qr'
+                              ? '1px solid rgba(234, 179, 8, 0.3)'
+                              : '1px solid var(--border)',
+                      }}
+                    >
+                      {waStatusData.status === 'connected'
+                        ? `🟢 Terhubung (${waStatusData.connectedPhone || 'Online'})`
+                        : waStatusData.status === 'qr'
+                          ? '🟡 Menunggu Scan QR'
+                          : waStatusData.status === 'connecting'
+                            ? '⏳ Menyiapkan QR...'
+                            : '⚪ Belum Terhubung'}
+                    </span>
+
+                    {waStatusData.status === 'connected' ? (
+                      <button
+                        type="button"
+                        className="btn ghost danger small"
+                        onClick={handleWaDisconnect}
+                        disabled={waLoading}
+                        style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px' }}
+                      >
+                        {waLoading ? 'Memutuskan...' : 'Putuskan Sesi'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={handleWaConnect}
+                        disabled={waLoading || waStatusData.status === 'connecting'}
+                        style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 12px' }}
+                      >
+                        {waStatusData.status === 'connecting'
+                          ? '⏳ Menyiapkan...'
+                          : waStatusData.status === 'qr'
+                            ? '🔄 Refresh QR'
+                            : '🔗 Scan QR'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* KPI STATUS GRID */}
+                <div className="settings-kpi-grid">
+                  <div className="settings-kpi-box">
+                    <span
+                      className="settings-kpi-num"
+                      style={{
+                        color: waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
+                        fontSize: 15,
+                      }}
+                    >
+                      {waStatusData.status === 'connected' ? '🟢 AKTIF OTOMATIS' : waStatusData.status === 'qr' ? '🟡 SCAN QR' : '⚪ TERPUTUS'}
+                    </span>
+                    <span className="settings-kpi-label">Status Koneksi</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: 'var(--accent)', fontSize: 15 }}>
+                      {waHistory.length} <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Pesan</span>
+                    </span>
+                    <span className="settings-kpi-label">Terkirim Hari Ini</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: 'var(--text)', fontSize: 13, fontWeight: 750 }}>
+                      08:00 – 17:00
+                    </span>
+                    <span className="settings-kpi-label">Senin – Jumat (Jam Kerja)</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
+                      Rp 0 (Gratis)
+                    </span>
+                    <span className="settings-kpi-label">Baileys Lokal</span>
+                  </div>
+                </div>
+              </section>
+
+              {/* FEEDBACK ALERT */}
+              {waFeedback && (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    background: waFeedback.type === 'ok' ? 'var(--good-soft)' : 'var(--danger-soft)',
+                    color: waFeedback.type === 'ok' ? 'var(--good)' : 'var(--danger)',
+                    border: `1px solid ${waFeedback.type === 'ok' ? 'var(--good)' : 'var(--danger)'}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span>{waFeedback.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setWaFeedback(null)}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: 700 }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* QR CODE SCANNER (MUNCUL OTOMATIS JIKA SEDANG SCAN) */}
+              {waStatusData.status === 'qr' && waStatusData.qrDataUrl && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    padding: 24,
+                    background: '#ffffff',
+                    borderRadius: 12,
+                    border: '2px dashed #eab308',
+                    boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
+                    color: '#0f172a',
+                  }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12, color: '#0f172a' }}>
+                    📱 Scan QR Code WhatsApp di HP:
+                  </div>
+                  <img
+                    src={waStatusData.qrDataUrl}
+                    alt="Scan WhatsApp QR"
+                    style={{ width: 230, height: 230, borderRadius: 8, border: '1px solid #cbd5e1' }}
+                  />
+                  <div style={{ marginTop: 12, fontSize: 12.5, color: '#475569', textAlign: 'center' }}>
+                    Buka <strong>WhatsApp di HP</strong> &gt; menu <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
+                  </div>
+                </div>
+              )}
+
+              {/* UJI COBA KIRIM PESAN LANGSUNG */}
+              {waStatusData.status === 'connected' && (
+                <div
+                  style={{
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '20px 22px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 14,
+                    boxShadow: 'var(--shadow-sm)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <div>
+                      <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                        🧪 Uji Coba Kirim Pesan WhatsApp Langsung
+                      </strong>
+                      <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                        Kirim pesan test langsung untuk menguji apakah bot aktif dan dapat menjangkau WhatsApp penerima.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    <div style={{ flex: '1 1 270px' }}>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
+                        Nomor HP / Nama Karyawan:
+                      </label>
+                      <div ref={empInputRef} style={{ position: 'relative', width: '100%' }}>
+                        <input
+                          type="text"
+                          className="input"
+                          value={waTestPhone}
+                          onChange={(e) => {
+                            setWaTestPhone(e.target.value)
+                            setShowEmpSuggestions(true)
+                            const matched = db.mechanics.find(
+                              (m) => m.name.toLowerCase() === e.target.value.toLowerCase() || m.phone === e.target.value
+                            )
+                            setSelectedEmpName(matched ? matched.name : '')
+                          }}
+                          onFocus={() => setShowEmpSuggestions(true)}
+                          placeholder="Ketik nama (cth: Rohim, Wira) atau no HP..."
+                          style={{ width: '100%', paddingRight: selectedEmpName ? 105 : 12 }}
+                        />
+
+                        {selectedEmpName && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              right: 8,
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              background: 'rgba(37, 99, 235, 0.12)',
+                              color: 'var(--accent)',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              pointerEvents: 'none',
+                              whiteSpace: 'nowrap',
+                              maxWidth: 115,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                            title={`Karyawan: ${selectedEmpName}`}
+                          >
+                            👤 {selectedEmpName}
+                          </span>
+                        )}
+
+                        {/* Dropdown Autocomplete Karyawan */}
+                        {showEmpSuggestions && filteredEmployees.length > 0 && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 4px)',
+                              left: 0,
+                              right: 0,
+                              background: 'var(--panel)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 8,
+                              boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+                              zIndex: 100,
+                              maxHeight: 220,
+                              overflowY: 'auto',
+                            }}
+                          >
+                            <div
+                              style={{
+                                padding: '6px 12px',
+                                fontSize: 11,
+                                fontWeight: 750,
+                                color: 'var(--muted)',
+                                borderBottom: '1px solid var(--border)',
+                                background: 'var(--panel-2)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <span>Pilih Karyawan ({filteredEmployees.length}):</span>
+                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>Klik untuk isi no HP</span>
+                            </div>
+                            {filteredEmployees.map((m) => (
+                              <div
+                                key={m.id}
+                                onMouseDown={(e) => {
+                                  e.preventDefault()
+                                  handleSelectEmployee(m)
+                                }}
+                                style={{
+                                  padding: '8px 12px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  borderBottom: '1px solid var(--border-soft, rgba(148, 163, 184, 0.1))',
+                                  transition: 'background 0.1s ease',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--text)' }}>
+                                    👤 {m.name}
+                                  </div>
+                                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                    {m.role || 'Mekanik'}
+                                  </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <div style={{ fontWeight: 700, fontSize: 12, color: m.phone ? 'var(--accent)' : 'var(--warn)' }}>
+                                    {m.phone || 'Belum ada No HP'}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ flex: '2 1 340px' }}>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
+                        Isi Pesan Uji Coba:
+                      </label>
+                      <textarea
+                        className="input"
+                        rows={2}
+                        value={waTestText}
+                        onChange={(e) => setWaTestText(e.target.value)}
+                        style={{ width: '100%', resize: 'vertical' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleWaSendTest}
+                      disabled={waSendingTest}
+                      style={{ fontWeight: 700, padding: '8px 20px' }}
+                    >
+                      {waSendingTest ? '⏳ Mengirim...' : `🚀 Kirim Pesan Uji Coba${selectedEmpName ? ` ke ${selectedEmpName}` : ''}`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* RIWAYAT PENGIRIMAN PESAN HARI INI */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '20px 22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                      📜 Riwayat Pesan Terkirim Hari Ini ({waHistory.length})
+                    </strong>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                      Log riwayat pengiriman pesan bot WhatsApp (otomatis maupun manual test).
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={fetchWaHistory}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}
+                  >
+                    <IconRefresh size={14} />
+                    <span>Segarkan Riwayat</span>
+                  </button>
+                </div>
+
+                {waHistory.length === 0 ? (
+                  <div
+                    style={{
+                      padding: 24,
+                      textAlign: 'center',
+                      background: 'var(--panel-2)',
+                      borderRadius: 8,
+                      color: 'var(--muted)',
+                      fontSize: 13,
+                    }}
+                  >
+                    Belum ada riwayat pesan yang terkirim dari bot hari ini.
+                  </div>
+                ) : (
+                  <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                    <table className="table" style={{ fontSize: 12, width: '100%' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 140 }}>Waktu</th>
+                          <th style={{ width: 150 }}>Penerima</th>
+                          <th>Task / Pesan</th>
+                          <th style={{ width: 100 }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {waHistory.map((h, i) => (
+                          <tr key={h.id || i}>
+                            <td className="faint">
+                              {new Date(h.timestamp).toLocaleTimeString('id-ID', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}
+                            </td>
+                            <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
+                            <td>
+                              {h.taskTitle && (
+                                <strong style={{ display: 'block', color: 'var(--accent)', marginBottom: 2 }}>
+                                  {h.taskTitle}
+                                </strong>
+                              )}
+                              <span
+                                className="faint"
+                                style={{
+                                  display: 'block',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  maxWidth: 420,
+                                }}
+                                title={h.text}
+                              >
+                                {h.text}
+                              </span>
+                            </td>
+                            <td>
+                              {h.status === 'sent' ? (
+                                <span style={{ color: 'var(--good, #10b981)', fontWeight: 700 }}>✓ Terkirim</span>
+                              ) : (
+                                <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={h.error}>
+                                  ✕ Gagal
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 2: HAK AKSES & PIN EDITOR (RAHASIA: 1993, TIDAK ADA BOCORAN) */}
+          {/* ========================================================================= */}
+          {activeTab === 'security' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 680 }}>
+              {/* STATUS HAK AKSES */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '20px 22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 16,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <div
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 12,
+                        display: 'grid',
+                        placeItems: 'center',
+                        background: canEdit ? 'var(--good-soft)' : 'var(--warn-soft)',
+                        color: canEdit ? 'var(--good)' : 'var(--warn)',
+                        border: canEdit ? '1px solid var(--good-border)' : '1px solid var(--warn-border)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {canEdit ? <IconCheck size={22} /> : <IconKey size={22} />}
+                    </div>
+                    <div>
+                      <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                        {canEdit ? 'Hak Akses: Mode Editor Aktif' : 'Hak Akses: Mode Lihat (Read-Only)'}
+                      </strong>
+                      <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
+                        {canEdit
+                          ? isHost
+                            ? 'Laptop Host Utama — Anda memiliki hak penuh untuk menambah, mengubah, dan menghapus data.'
+                            : 'Perangkat ini memiliki izin aktif untuk mengedit data.'
+                          : 'Perangkat ini berada dalam mode baca. Masukkan PIN untuk membuka izin edit.'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {canEdit && !isHost && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => {
+                        logout()
+                        notify('Berhasil keluar dari Mode Editor')
+                      }}
+                      style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
+                    >
+                      Keluar Editor
+                    </button>
+                  )}
+                </div>
+
+                {/* FORM BUKA IZIN LOGIN PIN (JIKA DALAM MODE LIHAT) */}
+                {!canEdit && (
+                  <div
+                    style={{
+                      background: 'var(--panel-2)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius)',
+                      padding: 16,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ fontSize: 13, color: 'var(--text)', fontWeight: 700 }}>
+                      🔑 Masukkan PIN Editor untuk Membuka Izin Edit:
+                    </div>
+
+                    {pinError && (
+                      <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 650 }}>
+                        ⚠️ {pinError}
+                      </div>
+                    )}
+
+                    <form onSubmit={handlePinLogin} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        type="password"
+                        className="input small"
+                        placeholder="PIN Editor"
+                        value={pinEntry}
+                        onChange={(e) => {
+                          setPinError('')
+                          setPinEntry(e.target.value)
+                        }}
+                        inputMode="numeric"
+                        style={{ width: 140, letterSpacing: 6, textAlign: 'center', fontWeight: 800, fontSize: 16 }}
+                      />
+                      <button type="submit" className="btn primary small" style={{ minWidth: 100 }}>
+                        Buka Izin
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => setShowNumpad((v) => !v)}
+                        style={{ minWidth: 90 }}
+                      >
+                        {showNumpad ? 'Tutup Pad' : '🔢 Keypad'}
+                      </button>
+                    </form>
+
+                    {showNumpad && (
+                      <div className="settings-pin-pad" style={{ marginTop: 6 }}>
+                        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            className={`settings-pin-btn${k === 'CLEAR' ? ' action-danger' : ''}`}
+                            onClick={() => handleKeypadPress(k)}
+                          >
+                            {k === 'CLEAR' ? 'C' : k === 'BACK' ? '⌫' : k}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* UBAH PIN EDITOR (HANYA DITAMPILKAN DI MODE EDITOR, TANPA MEMBOCORKAN PIN LAMA) */}
+              {canEdit && (
+                <div
+                  style={{
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '20px 22px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 16,
+                    boxShadow: 'var(--shadow-sm)',
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                      🔐 Ubah PIN Editor
+                    </strong>
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
+                      Gunakan 4–8 digit angka. PIN ini dipakai untuk membuka akses edit dari laptop lain atau HP di jaringan kantor.
+                    </span>
+                  </div>
+
+                  <form onSubmit={handleSavePin} style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 360 }}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>PIN Baru (4–8 digit):</label>
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPin((v) => !v)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--muted)',
+                            fontSize: 11.5,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          {showNewPin ? <IconEyeOff size={13} /> : <IconEye size={13} />}
+                          <span>{showNewPin ? 'Sembunyikan' : 'Tampilkan'}</span>
+                        </button>
+                      </div>
+                      <input
+                        type={showNewPin ? 'text' : 'password'}
+                        className="input"
+                        placeholder="Contoh: 1993"
+                        value={newPinInput}
+                        onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                        inputMode="numeric"
+                        style={{ letterSpacing: 6, textAlign: 'center', fontSize: 16, fontWeight: 800 }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
+                        Konfirmasi PIN Baru:
+                      </label>
+                      <input
+                        type={showNewPin ? 'text' : 'password'}
+                        className="input"
+                        placeholder="Ketik ulang PIN baru"
+                        value={confirmPinInput}
+                        onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                        inputMode="numeric"
+                        style={{ letterSpacing: 6, textAlign: 'center', fontSize: 16, fontWeight: 800 }}
+                      />
+                      {newPinInput && confirmPinInput && (
+                        <div style={{ marginTop: 6, fontSize: 11.5, fontWeight: 650, color: isPinFormValid ? 'var(--good)' : 'var(--warn)' }}>
+                          {isPinFormValid ? '✓ PIN cocok dan siap disimpan' : '⚠️ Konfirmasi PIN belum cocok'}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn primary small"
+                      disabled={!isPinFormValid}
+                      style={{ alignSelf: 'flex-start', minWidth: 140, marginTop: 4 }}
+                    >
+                      Simpan PIN Baru
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 3: KONEKSI HP & BARCODE WIFI (PREMIUM QR CARD) */}
+          {/* ========================================================================= */}
+          {activeTab === 'wifi' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 740 }}>
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '22px 24px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 18,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div>
+                  <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)', margin: 0 }}>
+                    📱 Akses Smartphone via WiFi Kantor
+                  </h2>
+                  <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+                    Mekanik, supervisor, atau teknisi di lapangan dapat membuka ServiceOps langsung dari HP tanpa instalasi apapun.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 20,
+                    padding: 18,
+                    background: 'var(--panel-2)',
+                    borderRadius: 'var(--radius-lg)',
+                    border: '1px solid var(--border)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 140,
+                      height: 140,
+                      background: '#ffffff',
+                      padding: 6,
+                      borderRadius: 10,
+                      display: 'grid',
+                      placeItems: 'center',
+                      boxShadow: 'var(--shadow-sm)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <img
+                      src={qrUrl}
+                      alt="Barcode Akses HP"
+                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      Arahkan kamera HP ke barcode di samping, atau buka tautan URL berikut:
+                    </div>
+
+                    <div
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 14,
+                        fontWeight: 750,
+                        color: 'var(--accent)',
+                        background: 'var(--panel)',
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius)',
+                        border: '1px solid var(--border)',
+                        wordBreak: 'break-all',
+                        userSelect: 'all',
+                      }}
+                    >
+                      {fullUrl}
+                    </div>
+
+                    <div>
+                      <button
+                        type="button"
+                        className="btn small primary"
+                        onClick={handleCopyUrl}
+                        style={{ minWidth: 130, gap: 6 }}
+                      >
+                        {copiedUrl ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                        <span>{copiedUrl ? 'Tersalin ✓' : 'Salin URL Link'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* PANDUAN RINGKAS 3 LANGKAH */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 4 }}>
+                  <div style={{ background: 'var(--panel-2)', padding: '12px 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
+                    <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', marginBottom: 2 }}>
+                      1. WiFi Yang Sama
+                    </strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      Pastikan HP terhubung ke jaringan WiFi yang sama dengan laptop host ini.
+                    </span>
+                  </div>
+
+                  <div style={{ background: 'var(--panel-2)', padding: '12px 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
+                    <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', marginBottom: 2 }}>
+                      2. Scan / Buka Browser
+                    </strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      Buka aplikasi Kamera bawaan HP atau browser Chrome / Safari.
+                    </span>
+                  </div>
+
+                  <div style={{ background: 'var(--panel-2)', padding: '12px 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
+                    <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', marginBottom: 2 }}>
+                      3. Akses Instan
+                    </strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      Aplikasi siap digunakan untuk melihat status plan, customer, dan suku cadang.
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 4: TEMA TAMPILAN (PREMIUM CARDS) */}
+          {/* ========================================================================= */}
+          {activeTab === 'theme' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 680 }}>
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '22px 24px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 18,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div>
+                  <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)', margin: 0 }}>
+                    🌓 Preferensi Tema Tampilan
+                  </h2>
+                  <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+                    Pilih suasana pencahayaan antarmuka yang nyaman untuk lingkungan kerja Anda.
+                  </p>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+                  {/* MODE TERANG */}
+                  <button
+                    type="button"
+                    onClick={() => setTheme('light')}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                      padding: 18,
+                      borderRadius: 'var(--radius-lg)',
+                      border: theme === 'light' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                      background: theme === 'light' ? 'var(--accent-soft)' : 'var(--panel-2)',
+                      color: 'var(--text)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      boxShadow: theme === 'light' ? '0 0 0 1px var(--accent-border)' : 'none',
+                      transition: 'border-color 0.12s ease, background 0.12s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 9,
+                          display: 'grid',
+                          placeItems: 'center',
+                          background: theme === 'light' ? 'var(--accent)' : 'var(--panel)',
+                          color: theme === 'light' ? '#ffffff' : 'var(--muted)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <IconSun size={20} />
+                      </div>
+                      {theme === 'light' && (
+                        <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <IconCheck size={16} /> Aktif
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <strong style={{ fontSize: 14, display: 'block', color: 'var(--text)' }}>
+                        Mode Terang (Light)
+                      </strong>
+                      <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block', lineHeight: 1.35 }}>
+                        Latar belakang putih bersih dengan kontras tajam. Optimal untuk ruangan kerja berlampu terang.
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* MODE GELAP */}
+                  <button
+                    type="button"
+                    onClick={() => setTheme('dark')}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                      padding: 18,
+                      borderRadius: 'var(--radius-lg)',
+                      border: theme === 'dark' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                      background: theme === 'dark' ? 'var(--accent-soft)' : 'var(--panel-2)',
+                      color: 'var(--text)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      boxShadow: theme === 'dark' ? '0 0 0 1px var(--accent-border)' : 'none',
+                      transition: 'border-color 0.12s ease, background 0.12s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 9,
+                          display: 'grid',
+                          placeItems: 'center',
+                          background: theme === 'dark' ? 'var(--accent)' : 'var(--panel)',
+                          color: theme === 'dark' ? '#ffffff' : 'var(--muted)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <IconMoon size={20} />
+                      </div>
+                      {theme === 'dark' && (
+                        <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <IconCheck size={16} /> Aktif
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <strong style={{ fontSize: 14, display: 'block', color: 'var(--text)' }}>
+                        Mode Gelap (Dark)
+                      </strong>
+                      <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block', lineHeight: 1.35 }}>
+                        Latar belakang biru navy redup yang nyaman di mata pada malam hari dan menghemat baterai laptop.
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* MODAL KONFIRMASI RESTORE SERVER BACKUP */}
+      {/* ========================================================================= */}
+      {serverRestoreModal && (
+        <Modal
+          title={`Konfirmasi Pulihkan dari ${serverRestoreModal.type === 'daily' ? 'Backup Harian' : 'Checkpoint Intraday'}`}
+          onClose={() => setServerRestoreModal(null)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
+                📁 File: <strong style={{ color: 'var(--text)' }}>{serverRestoreModal.entry.name}</strong>
+                <span style={{ marginLeft: 8 }}>
+                  • Waktu: <strong>{new Date(serverRestoreModal.entry.mtime).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong>
+                </span>
+                <span style={{ marginLeft: 8 }}>
+                  • Ukuran: <strong>{formatBytes(serverRestoreModal.entry.size)}</strong>
+                </span>
+              </div>
+
+              {serverRestoreModal.entry.summary && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{serverRestoreModal.entry.summary.plans ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Plan Service</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.units ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Unit</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.customers ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Customer</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.mechanics ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Mekanik</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.partRequirements ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.matrix ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix Family</div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: 'var(--danger)', lineHeight: 1.5 }}>
+              <strong>⚠️ Peringatan:</strong> Memulihkan snapshot ini akan menggantikan data aktif saat ini.
+              Sistem telah mencadangkan kondisi saat ini ke <em>Emergency Snapshot</em> sehingga Anda dapat mengurungkannya (Undo Restore) jika perlu.
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <button type="button" className="btn ghost" onClick={() => setServerRestoreModal(null)}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleExecuteServerRestore}
+                style={{ background: 'var(--danger)', borderColor: 'var(--danger)', color: '#fff', fontWeight: 700 }}
+              >
+                Ya, Pulihkan ke Kondisi Ini
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL KONFIRMASI RESTORE FILE MANUAL (.JSON) */}
+      {/* ========================================================================= */}
+      {pendingFileRestore && (
+        <Modal
+          title="Konfirmasi Restore Database Penuh (File JSON)"
+          onClose={() => setPendingFileRestore(null)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
+                📁 File Backup: <strong style={{ color: 'var(--text)' }}>{pendingFileRestore.fileName}</strong>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{pendingFileRestore.summary.plans}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Plan Service</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.units}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Unit</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.customers}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Customer</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.mechanics}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Mekanik</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.partRequirements}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.matrix}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix Family</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: 'var(--danger)', lineHeight: 1.5 }}>
+              <strong>⚠️ Peringatan:</strong> Proses restore ini akan menggantikan seluruh database aktif dengan isi file backup ini.
+              Sistem otomatis menyimpan <em>Emergency Snapshot</em> sebagai cadangan pengurung (Undo).
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <button type="button" className="btn ghost" onClick={() => setPendingFileRestore(null)}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleConfirmFileRestore}
+                style={{ background: 'var(--danger)', borderColor: 'var(--danger)', color: '#fff', fontWeight: 700 }}
+              >
+                Ya, Pulihkan Seluruh Database
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

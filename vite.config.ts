@@ -1,0 +1,479 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { fileURLToPath } from 'node:url'
+import {
+  getWaBotStatus,
+  getWaBotHistory,
+  initWaBot,
+  disconnectWa,
+  sendTextMessage,
+} from './server/waBotService.ts'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+function getLocalIp(): string {
+  const interfaces = os.networkInterfaces()
+  // Prioritaskan adapter Wi-Fi
+  for (const name of Object.keys(interfaces)) {
+    if (/wi-fi|wlan|wireless/i.test(name)) {
+      for (const iface of interfaces[name] || []) {
+        if (iface.family === 'IPv4' && !iface.internal) return iface.address
+      }
+    }
+  }
+  // Fallback interface LAN / Ethernet lainnya
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name] || []) {
+      if (iface.family === 'IPv4' && !iface.internal && !iface.address.startsWith('172.20.')) {
+        return iface.address
+      }
+    }
+  }
+  return '127.0.0.1'
+}
+
+function diskStoragePlugin() {
+  const dataDir = path.resolve(__dirname, 'data')
+  const dbFile = path.join(dataDir, 'db.json')
+  const bakFile = path.join(dataDir, 'db.json.bak')
+  const tmpFile = path.join(dataDir, 'db.json.tmp')
+  const backupsDir = path.resolve(__dirname, 'backups')
+  const dailyDir = path.join(backupsDir, 'daily')
+  const intradayDir = path.join(backupsDir, 'intraday')
+
+  let lastSaved = Date.now()
+  let lastIntradayTime = 0
+
+  // Pastikan direktori backup tersedia
+  for (const dir of [dataDir, backupsDir, dailyDir, intradayDir]) {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+  }
+
+  // Inisialisasi lastIntradayTime dari snapshot checkpoint terakhir jika ada
+  try {
+    if (fs.existsSync(intradayDir)) {
+      const existing = fs
+        .readdirSync(intradayDir)
+        .filter((f) => f.endsWith('.json'))
+        .sort()
+      if (existing.length > 0) {
+        const latest = existing[existing.length - 1]
+        const st = fs.statSync(path.join(intradayDir, latest))
+        lastIntradayTime = st.mtimeMs
+      }
+    }
+  } catch { /* non-fatal */ }
+
+  function getLocalYMD(d = new Date()): string {
+    const year = d.getFullYear()
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+
+  function getLocalTimeCode(d = new Date()): string {
+    const hours = String(d.getHours()).padStart(2, '0')
+    const mins = String(d.getMinutes()).padStart(2, '0')
+    const secs = String(d.getSeconds()).padStart(2, '0')
+    return `${hours}-${mins}-${secs}`
+  }
+
+  // Ringkasan metadata cache untuk performa listing cepat
+  const summaryCache = new Map<string, any>()
+
+  function extractSummary(data: any) {
+    return {
+      plans: Array.isArray(data.servicePlans) ? data.servicePlans.length : 0,
+      units: Array.isArray(data.units) ? data.units.length : 0,
+      customers: Array.isArray(data.customers) ? data.customers.length : 0,
+      mechanics: Array.isArray(data.mechanics) ? data.mechanics.length : 0,
+      partRequirements: Array.isArray(data.partRequirements) ? data.partRequirements.length : 0,
+      matrix: Array.isArray(data.serviceMatrix) ? data.serviceMatrix.length : 0,
+    }
+  }
+
+  function pruneDirectory(dir: string, maxFiles: number) {
+    try {
+      if (!fs.existsSync(dir)) return
+      const files = fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.json'))
+        .sort((a, b) => a.localeCompare(b)) // Urutkan nama (YYYY-MM-DD / timestamp) ASC: tertua di awal
+
+      while (files.length > maxFiles) {
+        const oldest = files.shift()
+        if (oldest) {
+          try {
+            fs.unlinkSync(path.join(dir, oldest))
+            summaryCache.delete(oldest)
+          } catch { /* non-fatal */ }
+        }
+      }
+    } catch (err) {
+      console.error('[disk-storage] Error pruning backup dir:', dir, err)
+    }
+  }
+
+  function performAutoBackup(data: any, forceIntraday = false) {
+    try {
+      const now = new Date()
+      const ymd = getLocalYMD(now)
+      const timeCode = getLocalTimeCode(now)
+      const content = JSON.stringify(data, null, 2)
+      const summary = extractSummary(data)
+
+      // 1. Daily Backup: 1 snapshot per hari (update snapshot hari ini jika ada perubahan baru)
+      const dailyFileName = `ServiceOps_Daily_${ymd}.json`
+      const dailyPath = path.join(dailyDir, dailyFileName)
+      fs.writeFileSync(dailyPath, content, 'utf8')
+      summaryCache.set(dailyFileName, summary)
+      pruneDirectory(dailyDir, 50) // Maksimal 50 hari riwayat
+
+      // 2. Intraday Checkpoints: Mulai jam 08:00 dengan rentang 1 jam (60 menit)
+      const currentHour = now.getHours()
+      const oneHour = 60 * 60 * 1000
+      const isWorkTime = currentHour >= 8
+      const shouldSaveIntraday = forceIntraday || (isWorkTime && Date.now() - lastIntradayTime >= oneHour)
+
+      if (shouldSaveIntraday) {
+        const intradayFileName = `checkpoint_${ymd}_${timeCode}.json`
+        const intradayPath = path.join(intradayDir, intradayFileName)
+        fs.writeFileSync(intradayPath, content, 'utf8')
+        lastIntradayTime = Date.now()
+        summaryCache.set(intradayFileName, summary)
+        pruneDirectory(intradayDir, 10) // Maksimal 10 checkpoint rolling (jam 08:00 s/d 17:00)
+      }
+    } catch (err) {
+      console.error('[disk-storage] Auto-backup failed:', err)
+    }
+  }
+
+  const attachMiddlewares = (server: any) => {
+    // Jalankan timer auto-backup berkala hanya saat server aktif (dev / preview)
+    setInterval(() => {
+      try {
+        const now = new Date()
+        if (now.getHours() >= 8 && fs.existsSync(dbFile)) {
+          const oneHour = 60 * 60 * 1000
+          if (Date.now() - lastIntradayTime >= oneHour) {
+            const content = fs.readFileSync(dbFile, 'utf8')
+            const data = JSON.parse(content)
+            performAutoBackup(data)
+          }
+        }
+      } catch { /* non-fatal */ }
+    }, 2 * 60 * 1000)
+
+    // Auto-connect WhatsApp bot jika sesi tersimpan dan server aktif
+    const credsFile = path.resolve(__dirname, 'data', 'wa_session', 'creds.json')
+    if (fs.existsSync(credsFile)) {
+      initWaBot(false).catch(() => {})
+    }
+
+    server.middlewares.use('/api/save-db', (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => {
+          body += chunk
+        })
+        req.on('end', () => {
+          try {
+            if (!fs.existsSync(dataDir)) {
+              fs.mkdirSync(dataDir, { recursive: true })
+            }
+            const parsed = JSON.parse(body)
+            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.customers)) {
+              // 1. Tulis ke file sementara (.tmp)
+              fs.writeFileSync(tmpFile, JSON.stringify(parsed, null, 2), 'utf8')
+              // 2. Simpan backup file sebelumnya (.bak) jika dbFile sudah ada
+              if (fs.existsSync(dbFile)) {
+                try {
+                  fs.copyFileSync(dbFile, bakFile)
+                } catch { /* non-fatal */ }
+              }
+              // 3. Rename atomic (mencegah file corrupt jika server mati mendadak saat write)
+              fs.renameSync(tmpFile, dbFile)
+              lastSaved = Date.now()
+
+              // 4. Jalankan Smart Auto-Backup Engine (1 Daily + 5 Intraday Rolling)
+              performAutoBackup(parsed)
+
+              res.writeHead(200, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved }))
+              return
+            }
+          } catch (err) {
+            console.error('[disk-storage] Failed to save db.json:', err)
+          }
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false }))
+        })
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/load-db', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        // Coba baca file utama
+        if (fs.existsSync(dbFile)) {
+          try {
+            const content = fs.readFileSync(dbFile, 'utf8')
+            JSON.parse(content) // pastikan bukan file rusak/terpotong
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(content)
+            return
+          } catch (err) {
+            console.error('[disk-storage] db.json rusak, mencoba memulihkan dari db.json.bak:', err)
+          }
+        }
+        // Jika file utama rusak/kosong, coba pulihkan dari cadangan (.bak)
+        if (fs.existsSync(bakFile)) {
+          try {
+            const content = fs.readFileSync(bakFile, 'utf8')
+            JSON.parse(content)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(content)
+            return
+          } catch { /* non-fatal */ }
+        }
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, message: 'File not found' }))
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/db-meta', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, lastSaved, hostIp: getLocalIp() }))
+        return
+      }
+      next()
+    })
+
+    // Daftar Riwayat Backup (Daily & Intraday)
+    server.middlewares.use('/api/backups/list', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        try {
+          const readFolder = (dir: string, type: 'daily' | 'intraday') => {
+            if (!fs.existsSync(dir)) return []
+            const filenames = fs
+              .readdirSync(dir)
+              .filter((f) => f.endsWith('.json'))
+              .sort((a, b) => b.localeCompare(a)) // DESC: terbaru di awal
+
+            return filenames.map((name) => {
+              const fullPath = path.join(dir, name)
+              const stat = fs.statSync(fullPath)
+              let summary = summaryCache.get(name)
+              if (!summary) {
+                try {
+                  const content = JSON.parse(fs.readFileSync(fullPath, 'utf8'))
+                  summary = extractSummary(content)
+                  summaryCache.set(name, summary)
+                } catch {
+                  summary = {}
+                }
+              }
+              return {
+                name,
+                type,
+                size: stat.size,
+                mtime: stat.mtime.toISOString(),
+                summary,
+              }
+            })
+          }
+
+          const daily = readFolder(dailyDir, 'daily')
+          const intraday = readFolder(intradayDir, 'intraday')
+
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, daily, intraday, totalDaily: daily.length, totalIntraday: intraday.length }))
+          return
+        } catch (err) {
+          console.error('[disk-storage] Failed to list backups:', err)
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err) }))
+          return
+        }
+      }
+      next()
+    })
+
+    // Trigger Checkpoint Manual
+    server.middlewares.use('/api/backups/create-checkpoint', (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        try {
+          if (fs.existsSync(dbFile)) {
+            const content = fs.readFileSync(dbFile, 'utf8')
+            const parsed = JSON.parse(content)
+            performAutoBackup(parsed, true)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, message: 'Checkpoint berhasil dibuat' }))
+            return
+          }
+        } catch (err) {
+          console.error('[disk-storage] Failed manual checkpoint:', err)
+        }
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false }))
+        return
+      }
+      next()
+    })
+
+    // Restore Database dari Backup Harian atau Checkpoint Intraday
+    server.middlewares.use('/api/backups/restore', (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => {
+          body += chunk
+        })
+        req.on('end', () => {
+          try {
+            const { type, filename } = JSON.parse(body)
+            if (!filename || path.basename(filename) !== filename) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ ok: false, error: 'Nama file tidak valid' }))
+              return
+            }
+
+            const targetDir = type === 'daily' ? dailyDir : intradayDir
+            const targetPath = path.join(targetDir, filename)
+
+            if (!fs.existsSync(targetPath)) {
+              res.writeHead(404, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ ok: false, error: 'File backup tidak ditemukan' }))
+              return
+            }
+
+            const content = fs.readFileSync(targetPath, 'utf8')
+            const parsed = JSON.parse(content)
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ ok: false, error: 'Format isi file backup tidak valid' }))
+              return
+            }
+
+            // Simpan snapshot darurat sebelum ditimpa
+            if (fs.existsSync(dbFile)) {
+              try {
+                fs.copyFileSync(dbFile, bakFile)
+              } catch { /* non-fatal */ }
+            }
+
+            // Tulis atomic ke dbFile
+            fs.writeFileSync(tmpFile, content, 'utf8')
+            fs.renameSync(tmpFile, dbFile)
+            lastSaved = Date.now()
+
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, data: parsed, message: `Berhasil memulihkan database dari ${filename}` }))
+            return
+          } catch (err) {
+            console.error('[disk-storage] Failed to restore backup:', err)
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err) }))
+            return
+          }
+        })
+        return
+      }
+      next()
+    })
+
+    // -------------------------------------------------------------
+    // WHATSAPP BOT API ENDPOINTS
+    // -------------------------------------------------------------
+    server.middlewares.use('/api/wa/status', (_req: any, res: any, next: any) => {
+      if (_req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(getWaBotStatus()))
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/connect', async (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        const result = await initWaBot(true)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(result))
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/disconnect', async (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        const result = await disconnectWa()
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(result))
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/history', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, history: getWaBotHistory() }))
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/send-test', (req: any, res: any, next: any) => {
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', async () => {
+          try {
+            const { phone, text, taskTitle } = JSON.parse(body || '{}')
+            const targetPhone = phone || '0821-8968-2825'
+            const msgText = text || 'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nSistem berjalan normal dan siap mengirimkan alert otomatis!'
+            const result = await sendTextMessage(targetPhone, msgText, taskTitle || 'Uji Coba Kirim WA')
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(result))
+            return
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+            return
+          }
+        })
+        return
+      }
+      next()
+    })
+  }
+
+  return {
+    name: 'disk-storage',
+    configureServer: attachMiddlewares,
+    configurePreviewServer: attachMiddlewares,
+  }
+}
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react(), diskStoragePlugin()],
+  server: {
+    port: 5174,
+    strictPort: true,
+    host: '0.0.0.0',
+  },
+  preview: {
+    port: 5174,
+    strictPort: true,
+    host: '0.0.0.0',
+  },
+})

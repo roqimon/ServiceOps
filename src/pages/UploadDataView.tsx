@@ -1,0 +1,1660 @@
+import { useMemo, useState } from 'react'
+import * as XLSX from 'xlsx'
+import { useApp } from '../useApp'
+import { importBulkData, type BulkImportItem } from '../db'
+import { todayISO, fmtDMY, addMonths } from '../dates'
+import { Badge } from '../ui/Badge'
+import { Modal } from '../ui'
+import { SearchableSelect, type Option } from '../ui/SearchableSelect'
+import { useNavigate } from 'react-router-dom'
+import { getCustomerCode, getCustomerTheme } from '../customerColors'
+import { cleanModel, cleanZoneName } from '../rules'
+import { getEquipmentWarrantyEnd } from '../warrantyData'
+
+interface ColumnMapping {
+  serial: string
+  model: string
+  customer: string
+  job: string
+  planDate: string
+  completionDate: string
+  deliveryDate: string
+  woStatus: string
+  hm: string
+  mechanic: string
+}
+
+const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; required?: boolean }> = {
+  serial: { label: 'Serial Number (SN)', icon: '🔢', required: true },
+  model: { label: 'Model / Tipe Unit', icon: '🚜', required: true },
+  customer: { label: 'Nama Customer', icon: '🏢', required: true },
+  job: { label: 'Jenis Servis / Job', icon: '🔧' },
+  planDate: { label: 'Tanggal Plan Servis', icon: '📅' },
+  completionDate: { label: 'Tanggal Selesai / Aktual', icon: '✅' },
+  deliveryDate: { label: 'Tanggal Delivery', icon: '🚚' },
+  woStatus: { label: 'Status WO / No WO', icon: '📋' },
+  hm: { label: 'Hour Meter (HM)', icon: '⏱️' },
+  mechanic: { label: 'PIC Mekanik', icon: '👨‍🔧' },
+}
+
+const ALIASES: Record<keyof ColumnMapping, string[]> = {
+  serial: ['serial number', 'serial', 'sn', 's/n', 'no seri', 'nomor seri', 'equipment', 'equip', 'no unit', 'asset', 'serial no', 'equipment number'],
+  model: ['material', 'material description', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'deskripsi unit', 'product', 'item', 'unit'],
+  customer: ['customer name', 'customer', 'pelanggan', 'nama cust', 'nama customer', 'nama pelanggan', 'sold-to party', 'sold to', 'client', 'perusahaan', 'name 1'],
+  job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
+  planDate: ['plan ps', 'plan date', 'tanggal plan', 'tgl plan', 'planned date', 'tanggal servis', 'jadwal', 'plan', 'target date', 'tgl servis', 'schedule date'],
+  completionDate: ['completion date', 'actual date', 'tanggal aktual', 'tgl aktual', 'tanggal selesai', 'tgl selesai', 'completion', 'act date', 'actual completion', 'closed date'],
+  deliveryDate: ['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'invoice date', 'tgl faktur', 'delivery', 'kirim', 'fgc date'],
+  woStatus: ['pending wo', 'wo status', 'order status', 'status wo', 'wo', 'no wo', 'order', 'notif', 'notification', 'work order'],
+  hm: ['hm', 'hour meter', 'hourmeter', 'running hours', 'jam kerja', 'hm saat ini', 'current hm'],
+  mechanic: ['mechanic', 'mekanik', 'pic mekanik', 'teknisi', 'assigned to', 'pic', 'teknisi lapangan'],
+}
+
+export function UploadDataView() {
+  const { db } = useApp()
+  const navigate = useNavigate()
+
+  const [inputMode, setInputMode] = useState<'file' | 'text'>('file')
+  const [workbook, setWorkbook] = useState<XLSX.WorkBook | null>(null)
+  const [sheetNames, setSheetNames] = useState<string[]>([])
+  const [activeSheet, setActiveSheet] = useState<string>('')
+  const [fileName, setFileName] = useState<string>('')
+  const [pastedText, setPastedText] = useState<string>('')
+
+  // Raw data & Column mapping state
+  const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([])
+  const [sapItems, setSapItems] = useState<BulkImportItem[] | null>(null)
+    const [availableColumns, setAvailableColumns] = useState<string[]>([])
+    // Multi-sheet: data per sheet + pilihan sheet mana yang di-input
+    const [sheetItems, setSheetItems] = useState<Record<string, BulkImportItem[]>>({})
+    const [sheetSelections, setSheetSelections] = useState<Record<string, boolean>>({})
+  const [columnMapping, setColumnMapping] = useState<ColumnMapping>({
+    serial: '',
+    model: '',
+    customer: '',
+    job: '',
+    planDate: '',
+    completionDate: '',
+    deliveryDate: '',
+    woStatus: '',
+    hm: '',
+    mechanic: '',
+  })
+  const [showMappingPanel, setShowMappingPanel] = useState<boolean>(false)
+
+  const [previewSearch, setPreviewSearch] = useState<string>('')
+    // Filter per kolom (multi-choice): pilih nilai mana yang di-input/di-hapus (job, model, customer, status)
+    const [colFilters, setColFilters] = useState<Record<string, string[]>>({})
+  const [isParsing, setIsParsing] = useState<boolean>(false)
+  const [isDragging, setIsDragging] = useState<boolean>(false)
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge')
+  const [autoLinkParts, setAutoLinkParts] = useState<boolean>(true)
+
+  // Confirmation modal & results
+  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false)
+  // Modal lebar untuk filter & preview data setelah upload
+  const [showFilterModal, setShowFilterModal] = useState<boolean>(false)
+  const [importResult, setImportResult] = useState<{
+    plansCount: number
+    unitsCount: number
+    customersCount: number
+    partsCount: number
+  } | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string>('')
+
+  // Helper date parser
+    const parseDateStr = (val: unknown): string => {
+      if (!val) return ''
+      if (typeof val === 'number' && !isNaN(val)) {
+      const d = new Date(Math.round((val - 25569) * 86400 * 1000))
+      if (!isNaN(d.getTime())) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      }
+    }
+    const s = String(val).trim()
+    const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
+    if (ddmmyyyy) {
+      return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
+    }
+    const yyyymmdd = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/)
+    if (yyyymmdd) {
+      return `${yyyymmdd[1]}-${yyyymmdd[2].padStart(2, '0')}-${yyyymmdd[3].padStart(2, '0')}`
+    }
+    return ''
+      }
+
+      // Label status untuk filter & tabel: default (bukan done/planned/in-progress) = Overdue
+            const statusLabel = (s?: string): string => {
+        if (s === 'done') return 'Done'
+        if (s === 'planned') return 'Planned'
+        if (s === 'in-progress') return 'In-Progress'
+        return 'Overdue'
+      }
+
+      // Smart Auto-Detector for Column Headers (Fuzzy matching + Value Inspection)
+  const autoDetectMapping = (columns: string[], sampleRows: Record<string, unknown>[]): ColumnMapping => {
+    const mapping: ColumnMapping = {
+      serial: '',
+      model: '',
+      customer: '',
+      job: '',
+      planDate: '',
+      completionDate: '',
+      deliveryDate: '',
+      woStatus: '',
+      hm: '',
+      mechanic: '',
+    }
+
+    const usedCols = new Set<string>()
+
+    // Phase 1: Match by Aliases
+    for (const [field, aliases] of Object.entries(ALIASES) as [keyof ColumnMapping, string[]][]) {
+      for (const alias of aliases) {
+        const found = columns.find((col) => {
+          if (usedCols.has(col)) return false
+          const cNorm = col.toLowerCase().trim()
+          // Hindari false positive: nomor dokumen Maintenance Plan / Standard PS / Plan Date bukan nama pekerjaan/job
+          if (field === 'job' && (cNorm.includes('maintenance plan') || cNorm.includes('plan date') || cNorm.includes('standard'))) {
+            return false
+          }
+          // Hindari false positive: kolom completion / aktual / selesai jangan terpilih sebagai planDate
+          if (field === 'planDate' && (cNorm.includes('completion') || cNorm.includes('aktual') || cNorm.includes('selesai'))) {
+            return false
+          }
+          if (alias.length <= 3) {
+            return cNorm === alias || new RegExp(`\\b${alias}\\b`, 'i').test(cNorm)
+          }
+          return cNorm === alias || cNorm.includes(alias) || alias.includes(cNorm)
+        })
+        if (found) {
+          mapping[field] = found
+          usedCols.add(found)
+          break
+        }
+      }
+    }
+
+    // Phase 2: Value-based fallback if critical fields remain unmapped
+    if (!mapping.serial) {
+      const serialCol = columns.find((col) => {
+        if (usedCols.has(col)) return false
+        return sampleRows.some((r) => {
+          const val = String(r[col] || '').trim()
+          return val.length >= 4 && /[A-Z0-9-]/i.test(val) && !val.includes(' ')
+        })
+      })
+      if (serialCol) {
+        mapping.serial = serialCol
+        usedCols.add(serialCol)
+      }
+    }
+
+    if (!mapping.customer) {
+      const custCol = columns.find((col) => {
+        if (usedCols.has(col)) return false
+        return sampleRows.some((r) => {
+          const val = String(r[col] || '').toUpperCase()
+          return val.includes('PT') || val.includes('CV') || val.includes('TBK') || val.includes(' ')
+        })
+      })
+      if (custCol) {
+        mapping.customer = custCol
+        usedCols.add(custCol)
+      }
+    }
+
+    return mapping
+  }
+
+  // Parse raw rows using active column mapping
+    const parsedItems = useMemo<BulkImportItem[]>(() => {
+        // File SAP khusus / multi-sheet: gunakan data dari sheet yang DIPILIH user
+        if (sapItems && sapItems.length > 0) {
+          // Jika multi-sheet aktif, filter berdasarkan sheetSelections
+          if (Object.keys(sheetItems).length > 0) {
+            const selected = Object.keys(sheetItems).filter((s) => sheetSelections[s])
+            return selected.flatMap((s) => sheetItems[s] || [])
+          }
+          return sapItems
+        }
+        if (rawRows.length === 0) return []
+    const items: BulkImportItem[] = []
+    const today = todayISO()
+
+    for (const r of rawRows) {
+      const serialCol = columnMapping.serial
+      const serial = serialCol ? String(r[serialCol] ?? '').trim() : ''
+
+      if (!serial || serial.toLowerCase() === 'serial number' || serial.toLowerCase() === 'null') continue
+
+      const modelCol = columnMapping.model
+      const rawModel = modelCol ? String(r[modelCol] ?? 'Unit').trim() : 'Unit'
+      const model = cleanModel(rawModel) || rawModel || 'Unit'
+
+      const custCol = columnMapping.customer
+      const customerName = custCol ? String(r[custCol] ?? 'Customer Umum').trim() : 'Customer Umum'
+
+      const jobCol = columnMapping.job
+      const job = jobCol ? String(r[jobCol] ?? 'FGC').trim() || 'FGC' : 'FGC'
+
+      const planCol = columnMapping.planDate
+      const delCol = columnMapping.deliveryDate
+      const compCol = columnMapping.completionDate
+      const rawPlan = planCol ? r[planCol] : undefined
+      const rawDel = delCol ? r[delCol] : undefined
+      const rawComp = compCol ? r[compCol] : undefined
+
+      const parsedPlan = parseDateStr(rawPlan)
+      const parsedDel = parseDateStr(rawDel)
+      const parsedComp = parseDateStr(rawComp)
+      const deliveryDate = parsedDel || parsedPlan || today
+
+      const woCol = columnMapping.woStatus
+      const woStatus = woCol ? String(r[woCol] ?? '').trim() : ''
+      const woUp = woStatus.toUpperCase()
+      const isDone = woUp === 'TECO' || woUp === 'DONE' || woUp === 'COMPLETED' || !!parsedComp
+      // Saat status done dan tanggal aktual completion tersedia, pakai tanggal aktual pengerjaan
+      const planDate = (isDone && parsedComp) ? parsedComp : (parsedPlan || parsedDel || today)
+
+      // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+      const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === (customerName || '').trim().toLowerCase())
+      const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
+      const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || ''
+
+      const hmCol = columnMapping.hm
+      const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
+
+      const mecCol = columnMapping.mechanic
+      const mechanicName = mecCol ? String(r[mecCol] ?? '').trim() : ''
+
+      items.push({
+        serial,
+        model: model || 'Unit',
+        customerName: customerName || 'Customer Umum',
+        job: job || 'FGC',
+        deliveryDate,
+        planDate,
+        woStatus: woStatus || undefined,
+        status: isDone ? 'done' : 'planned',
+        location: location || undefined,
+        hm: hmVal,
+        mechanicName: mechanicName || undefined,
+      })
+    }
+    return items
+  }, [rawRows, columnMapping, sapItems, sheetItems, sheetSelections, db.customers, db.units])
+
+  // Setup sheet data
+    const loadSheetData = (ws: XLSX.WorkSheet) => {
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
+      if (rows.length === 0) {
+        setRawRows([])
+        setAvailableColumns([])
+        setErrorMsg('Sheet ini kosong atau tidak memiliki data baris.')
+        return
+      }
+
+      // Extract all column keys
+      const allKeys = new Set<string>()
+      rows.slice(0, 10).forEach((r) => Object.keys(r).forEach((k) => allKeys.add(k)))
+      const cols = Array.from(allKeys).filter((c) => c && !c.startsWith('__EMPTY'))
+
+      setAvailableColumns(cols)
+      setRawRows(rows)
+
+      // Auto-detect mapping
+      const detected = autoDetectMapping(cols, rows.slice(0, 5))
+      setColumnMapping(detected)
+      setErrorMsg('')
+    }
+
+    // Parse rows dengan mapping yang diberikan (dipakai multi-sheet autodetect)
+    const parseRowsWithMapping = (rows: Record<string, unknown>[], mapping: ColumnMapping): BulkImportItem[] => {
+      const items: BulkImportItem[] = []
+      const today = todayISO()
+      for (const r of rows) {
+        const serialCol = mapping.serial
+        const serial = serialCol ? String(r[serialCol] ?? '').trim() : ''
+        if (!serial || serial.toLowerCase() === 'serial number' || serial.toLowerCase() === 'null') continue
+        const modelCol = mapping.model
+        const rawModel = modelCol ? String(r[modelCol] ?? 'Unit').trim() : 'Unit'
+        const model = cleanModel(rawModel) || rawModel || 'Unit'
+        const custCol = mapping.customer
+        const customerName = custCol ? String(r[custCol] ?? 'Customer Umum').trim() : 'Customer Umum'
+        const jobCol = mapping.job
+        const job = jobCol ? String(r[jobCol] ?? 'FGC').trim() || 'FGC' : 'FGC'
+        const planCol = mapping.planDate
+        const delCol = mapping.deliveryDate
+        const compCol = mapping.completionDate
+        const rawPlan = planCol ? r[planCol] : undefined
+        const rawDel = delCol ? r[delCol] : undefined
+        const rawComp = compCol ? r[compCol] : undefined
+        const parsedPlan = parseDateStr(rawPlan)
+        const parsedDel = parseDateStr(rawDel)
+        const parsedComp = parseDateStr(rawComp)
+        const deliveryDate = parsedDel || parsedPlan || today
+        const woCol = mapping.woStatus
+        const woStatus = woCol ? String(r[woCol] ?? '').trim() : ''
+        // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+        const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
+        const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
+        const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || ''
+        const hmCol = mapping.hm
+        const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
+        const mecCol = mapping.mechanic
+        const mechanicName = mecCol ? String(r[mecCol] ?? '').trim() : ''
+        // Hitung status: done (TECO/completion), planned (overdue dihitung dinamis dari tanggal)
+        let status: BulkImportItem['status']
+        const woUp = woStatus.toUpperCase()
+        if (woUp === 'TECO' || woUp === 'DONE' || woUp === 'COMPLETED' || parsedComp) {
+          status = 'done'
+        } else {
+          status = 'planned'
+        }
+        // Jika done dan ada completion date, gunakan completion date sebagai planDate aktual
+        const planDate = (status === 'done' && parsedComp) ? parsedComp : (parsedPlan || parsedDel || today)
+        items.push({
+          serial,
+          model: model || 'Unit',
+          customerName: customerName || 'Customer Umum',
+          job: job || 'FGC',
+          deliveryDate,
+          planDate,
+          woStatus: woStatus || undefined,
+          status,
+          location: location || undefined,
+          hm: hmVal,
+          mechanicName: mechanicName || undefined,
+        })
+      }
+      return items
+    }
+
+  // Deteksi apakah sebuah sheet adalah format SAP Performance Monitoring
+  const isSapMonitoringSheet = (ws: XLSX.WorkSheet, sheetName: string): boolean => {
+    if (sheetName.toLowerCase().includes('fgc_ps')) return true
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+    for (let r = 0; r < Math.min(25, aoa.length); r++) {
+      const row = aoa[r]
+      if (!row || !Array.isArray(row)) continue
+      const rowStr = row.map((c) => String(c).toLowerCase().trim())
+      const hasPs = rowStr.some((c) => c.includes('ps1 plan') || c.includes('ps 1 plan') || c.includes('plan ps 1'))
+      const hasSerial = rowStr.some((c) => c.includes('serial') || c === 'sn' || c === 'equipment')
+      if (hasPs && hasSerial) return true
+      if (rowStr.some((c) => c.includes('maintenance plan ps') || c.includes('standard ps'))) return true
+    }
+    return false
+  }
+
+  // Parser khusus file SAP "PLB Performance Monitoring" (multi-PS: PS1, PS2, PS3, dst.)
+  // Mendukung letak header dinamis (baik baris 0 maupun baris 13), serial genset (- / .),
+  // dan menghasilkan nama job baku ('PS1', 'PS2', 'PS3').
+  const parseSapSheet = (ws: XLSX.WorkSheet): BulkImportItem[] => {
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+    const items: BulkImportItem[] = []
+    const today = todayISO()
+    const todayDate = new Date(today)
+    const cutoff = new Date(todayDate.getFullYear() - 2, todayDate.getMonth(), todayDate.getDate())
+
+    const cell = (row: unknown[], idx: number): string => {
+      if (idx < 0 || !row) return ''
+      const v = row[idx]
+      if (v === null || v === undefined || v === '') return ''
+      return String(v).trim()
+    }
+    const cellDate = (row: unknown[], idx: number): string => {
+      if (idx < 0 || !row) return ''
+      const v = row[idx]
+      if (v === null || v === undefined || v === '') return ''
+      // Excel serial date number
+      if (typeof v === 'number' && v > 20000) {
+        const d = new Date(Math.round((v - 25569) * 86400 * 1000))
+        if (!isNaN(d.getTime())) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      }
+      const s = String(v).trim()
+      const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+      const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
+      if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
+      return ''
+    }
+
+    // Deteksi letak baris header secara dinamis (misal baris 0 pada EXPORT.XLSX atau baris 12 pada SAP klasik)
+    let headerRow = -1
+    let serialIdx = 24
+    let delivIdx = 5
+    let custIdx = 9
+    let matIdx = 19
+    let mDescIdx = 17
+    let weIdx = 23
+
+    let psConfigs = [
+      { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
+      { planIdx: 36, compIdx: 37, woIdx: 40, psNum: 2 },
+      { planIdx: 43, compIdx: 44, woIdx: 47, psNum: 3 },
+    ]
+
+    for (let r = 0; r < Math.min(25, aoa.length); r++) {
+      const row = aoa[r]
+      if (!row || !Array.isArray(row)) continue
+      const strRow = row.map((c) => String(c).toLowerCase().trim())
+      const sIdx = strRow.findIndex((c) => c === 'serial number' || c === 'serial' || c === 'sn')
+      if (sIdx >= 0) {
+        headerRow = r
+        serialIdx = sIdx
+
+        const findCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n || c.includes(n)))
+        const findExactCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n))
+        const dIdx = findCol(['delivery date', 'tgl delivery', 'delivery'])
+        if (dIdx >= 0) delivIdx = dIdx
+        const cIdx = findCol(['customer name', 'customer', 'pelanggan'])
+        if (cIdx >= 0) custIdx = cIdx
+        const exactMat = findExactCol(['material', 'kode material'])
+        if (exactMat >= 0) matIdx = exactMat
+        const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
+        if (descCol >= 0) mDescIdx = descCol
+        const wEndCol = findCol(['equipment warranty end', 'warranty end', 'akhir warranty'])
+        if (wEndCol >= 0) weIdx = wEndCol
+
+        const p1Plan = findCol(['ps1 plan date', 'ps 1 plan date', 'plan ps 1'])
+        const p1Comp = findCol(['ps1 completion date', 'ps 1 completion date'])
+        const p1Wo = findCol(['ps1 wo status', 'ps 1 wo status'])
+        const p2Plan = findCol(['ps2 plan date', 'ps 2 plan date'])
+        const p2Comp = findCol(['ps2 completion date', 'ps 2 completion date'])
+        const p2Wo = findCol(['ps2 wo status', 'ps 2 wo status'])
+        const p3Plan = findCol(['ps3 plan date', 'ps 3 plan date'])
+        const p3Comp = findCol(['ps3 completion date', 'ps 3 completion date'])
+        const p3Wo = findCol(['ps3 wo status', 'ps 3 wo status'])
+
+        if (p1Plan >= 0 || p2Plan >= 0 || p3Plan >= 0) {
+          psConfigs = [
+            { planIdx: p1Plan >= 0 ? p1Plan : 29, compIdx: p1Comp >= 0 ? p1Comp : 30, woIdx: p1Wo >= 0 ? p1Wo : 33, psNum: 1 },
+            { planIdx: p2Plan >= 0 ? p2Plan : 36, compIdx: p2Comp >= 0 ? p2Comp : 37, woIdx: p2Wo >= 0 ? p2Wo : 40, psNum: 2 },
+            { planIdx: p3Plan >= 0 ? p3Plan : 43, compIdx: p3Comp >= 0 ? p3Comp : 44, woIdx: p3Wo >= 0 ? p3Wo : 47, psNum: 3 },
+          ]
+        }
+        break
+      }
+    }
+
+    const startRow = headerRow >= 0 ? headerRow + 1 : 13
+
+    for (let r = startRow; r < aoa.length; r++) {
+      const row = aoa[r]
+      if (!row) continue
+      const serial = cell(row, serialIdx)
+      // Validasi serial: alfanumerik beserta karakter umum serial seperti -, ., /
+      if (!serial || !/^[A-Za-z0-9][A-Za-z0-9-./]*$/.test(serial)) continue
+      if (['serial', 'serial number', 'sn', 'total', 'grand total'].includes(serial.toLowerCase())) continue
+
+      const delivery = cellDate(row, delivIdx)
+      // Filter: hanya unit delivery 2 tahun terakhir (jika tanggal delivery tercantum)
+      if (delivery) {
+        const d = new Date(delivery)
+        if (d < cutoff) continue
+      }
+
+      const customerName = cell(row, custIdx) || 'Customer Umum'
+      const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
+      const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
+      const model = cleanModel(rawMat) || cleanModel(rawDesc) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || 'Unit'
+      // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+      const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
+      const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
+      const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || undefined
+      const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
+
+      let ps1Item: BulkImportItem | undefined
+      let ps2Item: BulkImportItem | undefined
+      let ps3Item: BulkImportItem | undefined
+
+      for (const { planIdx, compIdx, woIdx, psNum } of psConfigs) {
+        const rawPlanDate = cellDate(row, planIdx)
+        const completion = cellDate(row, compIdx)
+        if (!rawPlanDate && !completion) continue
+        const woStatus = cell(row, woIdx)
+
+        let status: BulkImportItem['status']
+        const woUp = woStatus.toUpperCase()
+        if (woUp === 'TECO' || woUp === 'DONE' || woUp === 'COMPLETED' || completion) {
+          status = 'done'
+        } else {
+          status = 'planned'
+        }
+
+        // KETIKA STATUS DONE / TECO: Tanggal yang dipakai adalah TANGGAL AKTUAL SELESAI (completion date).
+        // Tanggal rencana awal (rawPlanDate) hanya dipakai jika status belum done atau completion date kosong.
+        const effectiveDate = (status === 'done' && completion) ? completion : (rawPlanDate || completion)
+
+        const item: BulkImportItem = {
+          serial,
+          model,
+          customerName,
+          job: `PS${psNum}`,
+          deliveryDate: delivery || undefined,
+          warrantyEndDate: warrantyEndDate || undefined,
+          planDate: effectiveDate,
+          woStatus: woStatus || undefined,
+          status,
+          location,
+        }
+        items.push(item)
+        if (psNum === 1) ps1Item = item
+        if (psNum === 2) ps2Item = item
+        if (psNum === 3) ps3Item = item
+      }
+
+      // Aturan: Jika PS1 done, dan belum ada plan PS2 dan PS3, maka otomatis dibuatkan plan sesuai bulan interval:
+      // - PS2: 3 bulan setelah PS1 (status: 'planned')
+      // - PS3: 6 bulan setelah PS2 (status: 'planned')
+      if (ps1Item && ps1Item.status === 'done') {
+        if (!ps2Item) {
+          const ps2Date = addMonths(ps1Item.planDate, 3)
+          ps2Item = {
+            serial,
+            model,
+            customerName,
+            job: 'PS2',
+            deliveryDate: delivery || undefined,
+            planDate: ps2Date,
+            status: 'planned',
+            location,
+          }
+          items.push(ps2Item)
+        }
+        if (!ps3Item && ps2Item) {
+          const ps3Date = addMonths(ps2Item.planDate, 6)
+          ps3Item = {
+            serial,
+            model,
+            customerName,
+            job: 'PS3',
+            deliveryDate: delivery || undefined,
+            planDate: ps3Date,
+            status: 'planned',
+            location,
+          }
+          items.push(ps3Item)
+        }
+      }
+    }
+    return items
+  }
+
+  // Handle uploaded binary file
+  const processFile = async (file: File) => {
+    setIsParsing(true)
+    setErrorMsg('')
+    setImportResult(null)
+    setFileName(file.name)
+
+    try {
+      const buffer = await file.arrayBuffer()
+      const wb = XLSX.read(buffer, { type: 'array' })
+      setWorkbook(wb)
+      setSheetNames(wb.SheetNames)
+
+      // MULTI-SHEET AUTODETECT: scan semua sheet, deteksi mana yang relevan (punya data plan service),
+      // gabungkan data dari semua sheet relevan, dan tampilkan pilihan sheet untuk user.
+      const perSheet: Record<string, BulkImportItem[]> = {}
+      const selections: Record<string, boolean> = {}
+      let totalItems = 0
+
+      for (const s of wb.SheetNames) {
+        const ws = wb.Sheets[s]
+        if (!ws) continue
+        const lower = s.toLowerCase()
+
+        // Sheet SAP 'FGC_PS' atau file export SAP monitoring → parser khusus SAP
+        if (isSapMonitoringSheet(ws, lower)) {
+          const items = parseSapSheet(ws)
+          if (items.length > 0) {
+            perSheet[s] = items
+            selections[s] = true
+            totalItems += items.length
+          }
+          continue
+        }
+
+              // Sheet lain → cek apakah relevan (punya kolom serial + model + customer)
+                            const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
+                            if (rows.length === 0) continue
+                            const allKeys = new Set<string>()
+                            rows.slice(0, 10).forEach((r) => Object.keys(r).forEach((k) => allKeys.add(k)))
+                            const cols = Array.from(allKeys).filter((c) => c && !c.startsWith('__EMPTY'))
+                            const detected = autoDetectMapping(cols, rows.slice(0, 5))
+                            // Relevan jika kolom serial + model + customer terdeteksi (bukan hanya serial — hindari sheet summary)
+                            if (detected.serial && detected.model && detected.customer) {
+                              const items = parseRowsWithMapping(rows, detected)
+                              if (items.length > 0) {
+                                perSheet[s] = items
+                                selections[s] = true
+                                totalItems += items.length
+                              }
+                            }
+            }
+
+            // Jika ada sheet relevan → tampilkan multi-sheet
+            if (Object.keys(perSheet).length > 0) {
+              setSheetItems(perSheet)
+              setSheetSelections(selections)
+              // Gabungkan semua data untuk preview & import
+              const all = Object.values(perSheet).flat()
+                            setSapItems(all)
+                            setActiveSheet(Object.keys(perSheet)[0])
+                            setErrorMsg('')
+                            setIsParsing(false)
+                            // Buka modal lebar untuk filter & preview data
+                            setShowFilterModal(true)
+                            return
+            }
+
+            // Fallback: sheet pertama (tidak ada sheet relevan terdeteksi)
+            const prefSheet = wb.SheetNames[0]
+            setActiveSheet(prefSheet)
+            loadSheetData(wb.Sheets[prefSheet])
+          } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err)
+        setErrorMsg('Gagal membaca file Excel/CSV: ' + msg)
+      } finally {
+        setIsParsing(false)
+      }
+    }
+
+  // Handle Sheet Switch
+  const handleSheetChange = (sheetName: string) => {
+    setActiveSheet(sheetName)
+    if (!workbook) return
+    const ws = workbook.Sheets[sheetName]
+    if (ws) loadSheetData(ws)
+  }
+
+  // Handle Pasted Text Parsing
+  const processPastedText = () => {
+    if (!pastedText.trim()) {
+      setErrorMsg('Silakan tempel teks tabel terlebih dahulu.')
+      return
+    }
+    setIsParsing(true)
+    setErrorMsg('')
+    setImportResult(null)
+    try {
+      const wb = XLSX.read(pastedText, { type: 'string' })
+      const sheetName = wb.SheetNames[0]
+      const ws = wb.Sheets[sheetName]
+      setWorkbook(wb)
+      setSheetNames(wb.SheetNames)
+      setActiveSheet(sheetName)
+      setFileName('Pasted-Table-Data.tsv')
+      loadSheetData(ws)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setErrorMsg('Gagal memproses teks: ' + msg)
+    } finally {
+      setIsParsing(false)
+    }
+  }
+
+  // Filtered preview items
+      const filteredPreview = useMemo(() => {
+        let items = parsedItems
+        // Filter per kolom (multi-choice): hanya baris yang nilainya ada di salah satu pilihan
+        for (const [field, vals] of Object.entries(colFilters)) {
+                  if (!vals || vals.length === 0) continue
+                  items = items.filter((it) => {
+                    const v = field === 'job' ? it.job : field === 'model' ? it.model : field === 'customer' ? it.customerName : statusLabel(it.status)
+                    return vals.some((val) => String(v ?? '').toLowerCase() === val.toLowerCase())
+                  })
+                }
+        if (!previewSearch.trim()) return items
+        const q = previewSearch.toLowerCase().trim()
+        return items.filter(
+          (it) =>
+            it.serial.toLowerCase().includes(q) ||
+            it.model.toLowerCase().includes(q) ||
+            it.customerName.toLowerCase().includes(q) ||
+            (it.job?.toLowerCase().includes(q) ?? false) ||
+            (it.location?.toLowerCase().includes(q) ?? false),
+        )
+      }, [parsedItems, previewSearch, colFilters])
+
+        // Check stats against existing DB — dihitung dari data yang TAMPIL (hasil filter)
+          const stats = useMemo(() => {
+            const existingSns = new Set(db.units.map((u) => u.serial.toLowerCase().trim()))
+            const existingCusts = new Set(db.customers.map((c) => c.name.toLowerCase().trim()))
+
+            let newUnitsCount = 0
+            let newCustsCount = 0
+            const uniqueSns = new Set<string>()
+            const uniqueCusts = new Set<string>()
+
+            for (const item of filteredPreview) {
+              const snKey = item.serial.toLowerCase().trim()
+              const cKey = item.customerName.toLowerCase().trim()
+
+              if (snKey && !uniqueSns.has(snKey)) {
+                uniqueSns.add(snKey)
+                if (!existingSns.has(snKey)) newUnitsCount++
+              }
+
+              if (cKey && !uniqueCusts.has(cKey)) {
+                uniqueCusts.add(cKey)
+                if (!existingCusts.has(cKey)) newCustsCount++
+              }
+            }
+
+            return {
+              totalRows: filteredPreview.length,
+              totalUnits: uniqueSns.size,
+              newUnits: newUnitsCount,
+              totalCustomers: uniqueCusts.size,
+              newCustomers: newCustsCount,
+            }
+          }, [filteredPreview, db.units, db.customers])
+
+        // Execute Final Import after Confirmation — hanya data yang TAMPIL (hasil filter) yang masuk
+    const handleConfirmAndSave = () => {
+      if (filteredPreview.length === 0) return
+      const res = importBulkData(filteredPreview, importMode, autoLinkParts)
+      setShowConfirmModal(false)
+      setImportResult(res)
+    }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Intro Banner */}
+      <div
+        style={{
+          background: 'var(--panel)',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius, 12px)',
+          padding: '16px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span>📤</span>
+            <span>Import &amp; Sinkronisasi Data Plan Service</span>
+          </div>
+          <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
+            Sistem otomatis mengenali dan memetakan nama kolom data Anda (meskipun urutan atau nama kolom berbeda). Anda dapat meninjau preview dan menyesuaikan pemetaan sebelum disimpan.
+          </div>
+        </div>
+
+        {/* Toggle Mode File / Text */}
+        <div className="seg" style={{ display: 'flex', gap: 4 }}>
+          <button
+            className={inputMode === 'file' ? 'on' : ''}
+            onClick={() => setInputMode('file')}
+            style={{ fontSize: 13 }}
+          >
+            📁 Unggah File Excel / CSV
+          </button>
+          <button
+            className={inputMode === 'text' ? 'on' : ''}
+            onClick={() => setInputMode('text')}
+            style={{ fontSize: 13 }}
+          >
+            📋 Tempel Teks (Copy-Paste)
+          </button>
+        </div>
+      </div>
+
+      {/* Success Banner */}
+      {importResult && (
+        <div
+          style={{
+            background: 'var(--good-soft)',
+            border: '1px solid var(--good)',
+            borderRadius: 'var(--radius, 12px)',
+            padding: '18px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--good)', fontWeight: 700, fontSize: 16 }}>
+            <span style={{ fontSize: 22 }}>✅</span>
+            <span>Data Berhasil Disimpan &amp; Diperbarui ke Sistem!</span>
+          </div>
+          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', fontSize: 13 }}>
+            <div><strong>🚜 {importResult.plansCount}</strong> Plan Service Berhasil Dibuat/Diperbarui</div>
+            <div><strong>🚜 {importResult.unitsCount}</strong> Unit Baru Didaftarkan</div>
+            <div><strong>🏢 {importResult.customersCount}</strong> Customer Baru Ditambahkan</div>
+            {autoLinkParts && <div><strong>📦 {importResult.partsCount}</strong> Item Spare Part Terhubung Otomatis</div>}
+          </div>
+          <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+            <button className="btn primary small" onClick={() => navigate('/plans')}>
+              🚜 Buka Menu Plan Service →
+            </button>
+            <button className="btn small ghost" onClick={() => navigate('/parts')}>
+              📦 Buka Kebutuhan Spare Parts →
+            </button>
+            <button
+              className="btn small ghost"
+              onClick={() => {
+                setImportResult(null)
+                setRawRows([])
+                setWorkbook(null)
+                setFileName('')
+                setPastedText('')
+              }}
+            >
+              ↺ Upload Data Baru
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Error Banner */}
+      {errorMsg && (
+        <div
+          style={{
+            background: 'var(--danger-soft)',
+            border: '1px solid var(--danger)',
+            color: 'var(--danger)',
+            borderRadius: 'var(--radius, 12px)',
+            padding: '12px 18px',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          ⚠️ {errorMsg}
+        </div>
+      )}
+
+      {/* Upload Box / Input Area */}
+            {!importResult && rawRows.length === 0 && !sapItems && (
+        <div>
+          {inputMode === 'file' ? (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault()
+                setIsDragging(true)
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setIsDragging(false)
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                  processFile(e.dataTransfer.files[0])
+                }
+              }}
+              style={{
+                border: isDragging ? '2px dashed var(--accent)' : '2px dashed var(--border-strong)',
+                background: isDragging ? 'var(--accent-soft)' : 'var(--panel)',
+                borderRadius: 'var(--radius-lg, 16px)',
+                padding: '40px 20px',
+                textAlign: 'center',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+              }}
+              onClick={() => document.getElementById('file-upload-input')?.click()}
+            >
+              <input
+                id="file-upload-input"
+                type="file"
+                accept=".xlsx,.xls,.csv,.tsv,.txt"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    processFile(e.target.files[0])
+                  }
+                }}
+              />
+              <div style={{ fontSize: 40, marginBottom: 8 }}>📁</div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>
+                {fileName ? `File Terpilih: ${fileName}` : 'Klik untuk memilih file atau seret file ke area ini'}
+              </div>
+              <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
+                Mendukung file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>), CSV, atau TXT dengan susunan kolom bebas.
+              </div>
+              {isParsing && <div style={{ marginTop: 12, fontWeight: 600, color: 'var(--accent)' }}>Sedang membaca file...</div>}
+            </div>
+          ) : (
+            <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius, 12px)', padding: 18 }}>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>Tempel Data Tabel (TSV / CSV dari Excel atau Notepad):</div>
+              <textarea
+                className="input"
+                rows={7}
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder={`Serial Number\tMaterial Description\tCustomer Name\tPending\tPlan PS\n2026-A060105\tBP521LADE-MOD\tPT HINDOLI\tFGC\t02.06.2026\n2026-A060106\tBP521LADE-MOD\tPT HINDOLI\tPS1\t02.06.2026`}
+                style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12, width: '100%', marginBottom: 10 }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button className="btn ghost" onClick={() => setPastedText('')}>Bersihkan</button>
+                <button className="btn primary" onClick={processPastedText}>
+                  🔍 Baca &amp; Analisa Data
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SAP Review Area — file "PLB Performance Monitoring" — dalam modal lebar untuk filter & preview */}
+            {sapItems && sapItems.length > 0 && !importResult && showFilterModal && (
+              <Modal
+                title={`📄 ${fileName} — ${sapItems.length} Plan Service`}
+                onClose={() => setShowFilterModal(false)}
+                width="min(1200px, 96vw)"
+                height="90vh"
+              >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+                        {/* Preview table */}
+          <div
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 12,
+              position: 'relative',
+            }}
+          >
+            <div
+              style={{
+                padding: '10px 18px',
+                borderBottom: '1px solid var(--border)',
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'nowrap',
+                alignItems: 'center',
+                position: 'relative',
+                zIndex: 40,
+              }}
+            >
+              {/* Filter per kolom (multi-choice + autocomplete): pilih nilai mana yang di-input/di-hapus */}
+              {(['customer', 'model', 'job', 'status'] as const).map((f) => {
+                const opts: Option[] = Array.from(new Set(parsedItems.map((it) => String(f === 'job' ? it.job : f === 'model' ? it.model : f === 'customer' ? it.customerName : statusLabel(it.status)).trim()).filter(Boolean))).sort().map((o) => ({ value: o, label: o }))
+                return (
+                  <div key={f} style={{ flex: '1 1 130px', minWidth: 110, maxWidth: 160 }}>
+                    <SearchableSelect
+                      label={f === 'job' ? 'Job' : f === 'model' ? 'Model' : f === 'customer' ? 'Customer' : 'Status'}
+                      placeholder={f === 'job' ? 'Semua Job' : f === 'model' ? 'Semua Model' : f === 'customer' ? 'Semua Customer' : 'Semua Status'}
+                      value={colFilters[f] ?? []}
+                      onChange={(vals) => setColFilters((prev) => ({ ...prev, [f]: vals }))}
+                      options={opts}
+                    />
+                  </div>
+                )
+              })}
+              {(Object.keys(colFilters).some((k) => (colFilters[k] ?? []).length > 0) || previewSearch) && (
+                <button
+                  className="btn ghost small"
+                  style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                  onClick={() => { setColFilters({}); setPreviewSearch('') }}
+                >
+                  ✕ Reset
+                </button>
+              )}
+              {/* Import Mode: dropdown merge/replace */}
+              <select
+                className="select small"
+                value={importMode}
+                onChange={(e) => setImportMode(e.target.value as 'merge' | 'replace')}
+                style={{ flex: '0 0 auto', width: 'auto', fontWeight: 600 }}
+                title="Mode penyimpanan saat import (Master Data tetap aman)"
+              >
+                <option value="merge">Gabung Plan</option>
+                <option value="replace">Reset Plan</option>
+              </select>
+              <span className="grow" style={{ flex: 1 }} />
+              <button
+                className="btn primary"
+                style={{ flex: '0 0 auto', whiteSpace: 'nowrap', fontWeight: 700 }}
+                onClick={() => setShowConfirmModal(true)}
+              >
+                ✅ Import {filteredPreview.length} Data
+              </button>
+            </div>
+            <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto', position: 'relative', zIndex: 1, borderBottomLeftRadius: 12, borderBottomRightRadius: 12 }}>
+              <table className="table" style={{ fontSize: 12, minWidth: 720 }}>
+                <thead>
+                  <tr>
+                    <th>Serial</th>
+                    <th>Model</th>
+                    <th>Customer</th>
+                    <th>Job</th>
+                    <th>Plan Date</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPreview.slice(0, 200).map((it, i) => (
+                    <tr key={i}>
+                      <td>{it.serial}</td>
+                      <td>{it.model}</td>
+                      <td>{it.customerName}</td>
+                      <td>{it.job}</td>
+                                            <td>{fmtDMY(it.planDate)}</td>
+                      <td>
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background:
+                              it.status === 'done'
+                                ? 'var(--good-soft)'
+                                : it.status === 'planned'
+                                  ? 'var(--accent-soft)'
+                                  : it.status === 'in-progress'
+                                    ? 'var(--warn-soft)'
+                                    : 'var(--danger-soft)',
+                            color:
+                              it.status === 'done'
+                                ? 'var(--good)'
+                                : it.status === 'planned'
+                                  ? 'var(--accent)'
+                                  : it.status === 'in-progress'
+                                    ? 'var(--warn)'
+                                    : 'var(--danger)',
+                          }}
+                        >
+                          {it.status === 'done'
+                            ? 'Done'
+                            : it.status === 'planned'
+                              ? 'Planned'
+                              : it.status === 'in-progress'
+                                ? 'In-Progress'
+                                : 'Overdue'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {filteredPreview.length > 200 && (
+                <div className="faint" style={{ padding: '8px 18px', fontSize: 12 }}>
+                  Menampilkan 200 dari {filteredPreview.length} baris.
+                </div>
+              )}
+                          </div>
+                        </div>
+                      </div>
+                      </Modal>
+                    )}
+
+      {/* Main Review & Preview Area */}
+      {rawRows.length > 0 && !importResult && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* File & Sheet Toolbar */}
+          <div
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 12,
+              padding: '12px 18px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700 }}>📄 Sumber: {fileName}</span>
+              {sheetNames.length > 1 && (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span className="faint" style={{ fontSize: 12 }}>Sheet:</span>
+                                <select
+                                  className="select small"
+                                  value={activeSheet}
+                                  onChange={(e) => handleSheetChange(e.target.value)}
+                                  style={{ fontWeight: 600 }}
+                                >
+                                  {sheetNames.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                            {/* Multi-sheet: pilihan sheet mana yang di-input */}
+                            {Object.keys(sheetItems).length > 0 && (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span className="faint" style={{ fontSize: 12 }}>Pilih Sheet:</span>
+                                {Object.keys(sheetItems).map((s) => (
+                                  <label
+                                    key={s}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                      fontSize: 12,
+                                      cursor: 'pointer',
+                                      padding: '2px 8px',
+                                      borderRadius: 999,
+                                      background: sheetSelections[s] ? 'var(--accent-soft)' : 'var(--panel-2)',
+                                      border: '1px solid ' + (sheetSelections[s] ? 'var(--accent)' : 'var(--border)'),
+                                      fontWeight: sheetSelections[s] ? 700 : 400,
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={!!sheetSelections[s]}
+                                      onChange={(e) =>
+                                        setSheetSelections((prev) => ({ ...prev, [s]: e.target.checked }))
+                                      }
+                                      style={{ accentColor: 'var(--accent)' }}
+                                    />
+                                    {s} ({sheetItems[s].length})
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="btn small ghost"
+                onClick={() => setShowMappingPanel((prev) => !prev)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <span>⚙️</span>
+                <span>{showMappingPanel ? 'Sembunyikan Pemetaan Kolom' : 'Sesuaikan Pemetaan Kolom'}</span>
+              </button>
+              <button
+                className="btn small ghost danger"
+                onClick={() => {
+                  setRawRows([])
+                  setWorkbook(null)
+                  setFileName('')
+                  setPastedText('')
+                }}
+              >
+                Ganti File
+              </button>
+            </div>
+          </div>
+
+          {/* Auto Column Mapping Status Bar */}
+          <div
+            style={{
+              background: 'var(--panel-2, var(--bg-soft))',
+              border: '1px solid var(--border)',
+              borderRadius: 12,
+              padding: '14px 18px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>🎯</span>
+                <span>Hasil Pemetaan Kolom Otomatis:</span>
+              </div>
+              <button
+                className="btn small ghost"
+                onClick={() => setShowMappingPanel((prev) => !prev)}
+                style={{ fontSize: 12 }}
+              >
+                {showMappingPanel ? 'Tutup Pengaturan' : 'Ubah Kolom...'}
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(Object.keys(FIELD_LABELS) as (keyof ColumnMapping)[]).map((k) => {
+                const mapped = columnMapping[k]
+                const meta = FIELD_LABELS[k]
+                return (
+                  <div
+                    key={k}
+                    style={{
+                      background: mapped ? 'var(--panel)' : 'transparent',
+                      border: mapped ? '1px solid var(--border-strong)' : '1px dashed var(--border)',
+                      borderRadius: 8,
+                      padding: '4px 10px',
+                      fontSize: 12,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <span>{meta.icon}</span>
+                    <span className="faint">{meta.label}:</span>
+                    <strong style={{ color: mapped ? 'var(--accent)' : 'var(--faint)' }}>
+                      {mapped || '(Kosong)'}
+                    </strong>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Collapsible Manual Column Mapping Overrides */}
+            {showMappingPanel && (
+              <div
+                style={{
+                  marginTop: 14,
+                  paddingTop: 14,
+                  borderTop: '1px solid var(--border)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: 12,
+                }}
+              >
+                {(Object.keys(FIELD_LABELS) as (keyof ColumnMapping)[]).map((k) => {
+                  const meta = FIELD_LABELS[k]
+                  return (
+                    <div key={k} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 11, fontWeight: 700 }}>
+                        {meta.icon} {meta.label} {meta.required && <span style={{ color: 'var(--danger)' }}>*</span>}
+                      </label>
+                      <select
+                        className="select small"
+                        value={columnMapping[k] || ''}
+                        onChange={(e) =>
+                          setColumnMapping((prev) => ({
+                            ...prev,
+                            [k]: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">-- Tidak Dipetakan / Default --</option>
+                        {availableColumns.map((col) => (
+                          <option key={col} value={col}>
+                            {col}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Summary KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+            <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
+              <div className="faint" style={{ fontSize: 12, fontWeight: 600 }}>Total Baris Valid</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--accent)' }}>{stats.totalRows}</div>
+              <div className="faint" style={{ fontSize: 11, marginTop: 2 }}>Plan service siap diproses</div>
+            </div>
+            <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
+              <div className="faint" style={{ fontSize: 12, fontWeight: 600 }}>Unit Terdeteksi</div>
+              <div style={{ fontSize: 24, fontWeight: 800 }}>{stats.totalUnits}</div>
+              <div style={{ fontSize: 11, marginTop: 2, color: stats.newUnits > 0 ? 'var(--good)' : 'var(--faint)' }}>
+                {stats.newUnits > 0 ? `+ ${stats.newUnits} Unit Baru` : 'Semua unit sudah terdaftar'}
+              </div>
+            </div>
+            <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
+              <div className="faint" style={{ fontSize: 12, fontWeight: 600 }}>Customer Terdeteksi</div>
+              <div style={{ fontSize: 24, fontWeight: 800 }}>{stats.totalCustomers}</div>
+              <div style={{ fontSize: 11, marginTop: 2, color: stats.newCustomers > 0 ? `+ ${stats.newCustomers} Customer Baru` : 'var(--faint)' }}>
+                {stats.newCustomers > 0 ? `+ ${stats.newCustomers} Customer Baru` : 'Semua customer sudah terdaftar'}
+              </div>
+            </div>
+          </div>
+
+          {/* Settings & Primary Action Bar */}
+          <div
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 12,
+              padding: '16px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 16,
+            }}
+          >
+            <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
+              {/* Import Mode */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Mode:</span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="radio"
+                    name="importMode"
+                    value="merge"
+                    checked={importMode === 'merge'}
+                    onChange={() => setImportMode('merge')}
+                  />
+                  <span>🔄 Gabung &amp; Update (Aman)</span>
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="radio"
+                    name="importMode"
+                    value="replace"
+                    checked={importMode === 'replace'}
+                    onChange={() => setImportMode('replace')}
+                  />
+                  <span>⚠️ Reset Plan &amp; Unit Import (Master Data Tetap Aman)</span>
+                </label>
+              </div>
+
+              {/* Auto Link Parts Checkbox */}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={autoLinkParts}
+                  onChange={(e) => setAutoLinkParts(e.target.checked)}
+                />
+                <span>📦 Otomatis hubungkan Spare Part dari Service Matrix</span>
+              </label>
+            </div>
+
+            {/* Execute Button triggers Confirmation Preview Modal */}
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                className="btn primary"
+                onClick={() => setShowConfirmModal(true)}
+                disabled={parsedItems.length === 0}
+                style={{ fontWeight: 700, padding: '9px 24px', fontSize: 14 }}
+              >
+                🚀 Simpan &amp; Perbarui Plan Service ({parsedItems.length} Data)
+              </button>
+            </div>
+          </div>
+
+          {/* Preview Table */}
+          <div className="table-card">
+            <div
+              style={{
+                padding: '12px 16px',
+                borderBottom: '1px solid var(--border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 14 }}>
+                Preview Hasil Pemetaan Data ({filteredPreview.length} dari {parsedItems.length} baris):
+              </div>
+              <div className="search" style={{ width: 280 }}>
+                <span className="mag">🔍</span>
+                <input
+                  className="input small"
+                  value={previewSearch}
+                  onChange={(e) => setPreviewSearch(e.target.value)}
+                  placeholder="Cari serial, model, customer..."
+                />
+              </div>
+            </div>
+
+            <div className="table-wrap" style={{ maxHeight: 440 }}>
+              <table className="data" style={{ fontSize: 12 }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 40 }}>No</th>
+                    <th>Serial Number</th>
+                    <th>Model Unit</th>
+                    <th>Customer</th>
+                    <th>Jenis Servis (Job)</th>
+                    <th>Tgl Plan</th>
+                    <th>Tgl Delivery</th>
+                    <th>Status WO</th>
+                    <th>Lokasi (Master Data)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPreview.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="empty">
+                        Tidak ada data yang cocok dengan pencarian atau pemetaan kolom belum valid.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPreview.slice(0, 100).map((it, idx) => {
+                      const existingUnit = db.units.some(
+                        (u) => u.serial.toLowerCase().trim() === it.serial.toLowerCase().trim(),
+                      )
+                      const existingCust = db.customers.some(
+                        (c) => c.name.toLowerCase().trim() === it.customerName.toLowerCase().trim(),
+                      )
+                      return (
+                        <tr key={idx}>
+                          <td className="faint" style={{ textAlign: 'center' }}>
+                            {idx + 1}
+                          </td>
+                          <td style={{ fontFamily: 'var(--mono, monospace)', fontWeight: 700 }}>
+                            {it.serial}
+                            {!existingUnit && (
+                              <span style={{ marginLeft: 6 }}>
+                                <Badge tone="green">Unit Baru</Badge>
+                              </span>
+                            )}
+                          </td>
+                          <td>{it.model}</td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {(() => {
+                                const code = getCustomerCode(it.customerName)
+                                const cTheme = getCustomerTheme(it.customerName)
+                                return (
+                                  <span
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      letterSpacing: '0.4px',
+                                      background: cTheme.bgLight,
+                                      color: cTheme.accent,
+                                      border: `1px solid ${cTheme.borderLight}`,
+                                      flexShrink: 0,
+                                      lineHeight: 1.2,
+                                    }}
+                                  >
+                                    {code}
+                                  </span>
+                                )
+                              })()}
+                              <span>{it.customerName}</span>
+                              {!existingCust && (
+                                <span style={{ marginLeft: 4 }}>
+                                  <Badge tone="amber">Baru</Badge>
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <Badge tone="blue">{it.job || 'FGC'}</Badge>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{fmtDMY(it.planDate || todayISO())}</td>
+                                                    <td className="faint">{fmtDMY(it.deliveryDate || todayISO())}</td>
+                          <td>{it.woStatus || '—'}</td>
+                          <td style={{ fontSize: 11 }}>
+                            {it.location ? (
+                              <Badge tone="blue">📍 {it.location}</Badge>
+                            ) : (
+                              <span className="faint" title="Lokasi hanya bisa diisi manual di menu Master Customer (/master)">
+                                ✎ Isi di Master
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {filteredPreview.length > 100 && (
+              <div
+                className="faint"
+                style={{
+                  padding: '8px 16px',
+                  fontSize: 11,
+                  textAlign: 'center',
+                  borderTop: '1px solid var(--border)',
+                }}
+              >
+                Menampilkan 100 baris pertama dari total {filteredPreview.length} data.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Confirmation Modal ("Apakah Data Sudah Sesuai?") */}
+      {showConfirmModal && (
+        <Modal
+          title="Konfirmasi Pembaruan Plan Service"
+          onClose={() => setShowConfirmModal(false)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setShowConfirmModal(false)}>
+                ✕ Batal
+              </button>
+              <button
+                              className="btn ghost"
+                              onClick={() => {
+                                setShowConfirmModal(false)
+                                setShowMappingPanel(true)
+                              }}
+                              style={sapItems ? { display: 'none' } : undefined}
+                            >
+                              ✏️ Periksa &amp; Ubah Kolom
+                            </button>
+              <span className="grow" />
+              <button
+                className="btn primary"
+                onClick={handleConfirmAndSave}
+                style={{ fontWeight: 700, padding: '8px 24px' }}
+              >
+                ✅ Ya, Sudah Sesuai — Simpan Sekarang
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div
+              style={{
+                background: 'var(--accent-soft)',
+                border: '1px solid var(--accent-border)',
+                borderRadius: 10,
+                padding: '14px 18px',
+                fontSize: 14,
+                fontWeight: 600,
+                color: 'var(--text)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <span style={{ fontSize: 24 }}>❓</span>
+              <span>
+                Apakah data hasil pemetaan di bawah sudah sesuai untuk dimasukkan ke sistem?
+              </span>
+            </div>
+
+            {/* Proteksi Master Customer Badge */}
+            <div
+              style={{
+                background: 'var(--panel)',
+                border: '1px solid var(--good)',
+                borderRadius: 8,
+                padding: '10px 14px',
+                fontSize: 12.5,
+                lineHeight: 1.5,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+              }}
+            >
+              <span style={{ fontSize: 18 }}>🛡️</span>
+              <div>
+                <strong style={{ color: 'var(--good)' }}>Proteksi Master Data Terjamin:</strong>
+                <div style={{ color: 'var(--muted)', marginTop: 2 }}>
+                  Alamat kantor HO Jakarta atau kontak di file Excel <u>tidak akan mengubah data Master Customer</u> Anda. Seluruh PIC, kontak HP, dan lokasi site aktual di Master Data terlindungi 100% dan hanya dapat diubah secara manual di menu Master Data.
+                </div>
+              </div>
+            </div>
+
+            {/* Summary Breakdown */}
+            <div
+              style={{
+                background: 'var(--panel)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                padding: '14px 18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                fontSize: 13,
+              }}
+            >
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>📋 Ringkasan Perubahan:</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="faint">Total Jadwal Plan Service:</span>
+                <strong>{stats.totalRows} rencana servis</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="faint">Unit yang Terlibat:</span>
+                <span>
+                  <strong>{stats.totalUnits} unit</strong>{' '}
+                  {stats.newUnits > 0 && <span style={{ color: 'var(--good)' }}>({stats.newUnits} baru)</span>}
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="faint">Customer:</span>
+                <span>
+                  <strong>{stats.totalCustomers} customer</strong>{' '}
+                  {stats.newCustomers > 0 && <span style={{ color: 'var(--good)' }}>({stats.newCustomers} baru)</span>}
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="faint">Mode Penyimpanan:</span>
+                <strong>{importMode === 'merge' ? '🔄 Gabungkan & Perbarui Plan' : '⚠️ Reset Plan & Unit Import (Master Data Tetap Aman)'}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="faint">Spare Part Auto-Link:</span>
+                <strong>{autoLinkParts ? '✅ Ya (Sesuai Service Matrix)' : '❌ Tidak'}</strong>
+              </div>
+            </div>
+
+            {/* Quick Preview Table (Top 3 items) */}
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }} className="faint">
+                Contoh 3 Baris Teratas yang Akan Disimpan:
+              </div>
+              <table className="data" style={{ fontSize: 11 }}>
+                <thead>
+                  <tr>
+                    <th>Serial Number</th>
+                    <th>Model</th>
+                    <th>Customer</th>
+                    <th>Job</th>
+                    <th>Tanggal Plan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsedItems.slice(0, 3).map((it, idx) => (
+                    <tr key={idx}>
+                      <td style={{ fontFamily: 'var(--mono, monospace)', fontWeight: 700 }}>{it.serial}</td>
+                      <td>{it.model}</td>
+                      <td>{it.customerName}</td>
+                      <td><Badge tone="blue">{it.job}</Badge></td>
+                      <td>{fmtDMY(it.planDate || todayISO())}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+            </div>
+
+            <div className="small faint">
+              Setelah dikonfirmasi, data akan langsung tersimpan dan seluruh menu (Dashboard, Plan Service, Spare Parts, Calendar) akan ter-update otomatis secara real-time.
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

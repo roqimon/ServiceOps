@@ -1,0 +1,1750 @@
+// Single localStorage-backed store — one source of truth for every menu.
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer } from './types'
+import { DB_VERSION } from './types'
+import { seedDB, SEED_EMPLOYEES } from './seed'
+import { demoToday, subscribeDemoChange } from './demo'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone } from './rules'
+import { notify } from './export'
+import { addMonths, getNextWorkingDay } from './dates'
+import { getCustomerCode } from './customerColors'
+import { findCustomer } from './selectors'
+import { getEquipmentWarrantyEnd } from './warrantyData'
+import { useEffect } from 'react'
+
+/** Hook: reseed otomatis ketika demo date bergeser (sidebar). */
+export function useDemoReseed(): void {
+  useEffect(() => reseedOnDemoChange(), [])
+}
+
+const KEY = `serviceops:data` // key TETAP (tidak bergantung DB_VERSION) agar data user tidak hilang saat versi berubah
+const ANCHOR_KEY = `serviceops:seedAnchor:v${DB_VERSION}`
+export const EMERGENCY_SNAPSHOT_KEY = 'serviceops:emergency_snapshot'
+
+export function getEmergencySnapshot(): { timestamp: string; db: DB } | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(EMERGENCY_SNAPSHOT_KEY)
+    if (!raw) return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+export function newId(): ID {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function fnv1a(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16)
+}
+
+/** Array tables in DB. */
+const TABLES = [
+  'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
+  'materials', 'mechanics', 'serviceMatrix', 'moms', 'momActions',
+  'serviceExecutions',
+] as const
+export type Table = (typeof TABLES)[number]
+
+// ---------------------------------------------------------------- store
+
+let db: DB = load()
+
+/** Upgrade idempotent: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit.
+ *  Jika sebuah unit punya plan PS2, otomatis buat PS3 (dan seterusnya) yang belum ada.
+ *  Aman dipanggil berulang — guard `jobs.has` mencegah duplikat. */
+function ensureFullChain(d: DB): boolean {
+  const today = demoToday()
+  let changed = false
+  // Map plan per unit agar tidak .filter() seluruh plan untuk setiap unit
+  const plansByUnit = new Map<string, ServicePlan[]>()
+  for (const p of d.servicePlans) {
+    if (!p.unitId) continue
+    const arr = plansByUnit.get(p.unitId)
+    if (arr) arr.push(p)
+    else plansByUnit.set(p.unitId, [p])
+  }
+  for (const unit of d.units) {
+    const unitPlans = plansByUnit.get(unit.id) || []
+    const jobs = new Set(unitPlans.map((p) => (p.job || '').trim().toUpperCase()))
+    // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
+    for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
+      const nextJob = JOB_SEQUENCE[idx]
+      if (jobs.has(nextJob)) continue
+      if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+      const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+      // baseDate: dari plan terakhir yang ada (atau deliveryDate)
+      const lastPlan = unitPlans[unitPlans.length - 1]
+      const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today
+      d.servicePlans.push({
+        id: newId(),
+        unitId: unit.id,
+        job: nextJob,
+        basis: 'time',
+        basisLabel: `${nextJob} Plan`,
+        baseDate,
+        plannedDate: addMonths(baseDate, months),
+        areaZone: unit.areaZone,
+        location: unit.location,
+        partStatus: 'not-ready',
+        status: 'planned',
+        importedFrom: 'import',
+        autoFilled: true,
+        createdAt: nowISO(),
+        updatedAt: nowISO(),
+      })
+      unitPlans.push(d.servicePlans[d.servicePlans.length - 1])
+      jobs.add(nextJob)
+      changed = true
+    }
+  }
+  return changed
+}
+
+  /** Migrasi: tandai plan yang diisi otomatis oleh ensureFullChain (autoFilled=true).
+   *  Data lama (sebelum field autoFilled ada) sudah full-chain tanpa penanda.
+   *  Deteksi: plan yang TIDAK ada di set plan asli seed = auto-filled.
+   *  Idempotent — aman dipanggil berulang. */
+  function markAutoFilled(d: DB): boolean {
+    let changed = false
+    // Set plan asli dari seed: (unitId, job) yang dihasilkan seedDB() (bukan ensureFullChain)
+    const original = new Set<string>()
+    for (const p of seedDB().servicePlans) {
+      if (p.unitId) original.add(`${p.unitId}|${(p.job || '').trim().toUpperCase()}`)
+    }
+    for (const p of d.servicePlans) {
+      if (p.autoFilled) continue
+      const key = p.unitId ? `${p.unitId}|${(p.job || '').trim().toUpperCase()}` : ''
+      if (key && !original.has(key)) {
+        p.autoFilled = true
+        changed = true
+      }
+    }
+    return changed
+  }
+
+/**
+ * Idempotent sync: Pastikan setiap ServicePlan tersinkronisasi sempurna dengan Unit & Customer master data.
+ * 1. Plan yang belum punya unitId (misal dibuat manual via form) dicocokkan dengan db.units berdasarkan Serial Number.
+ * 2. Customer name pada plan diseragamkan dengan nama kanonikal customer master data (cegah dobel "PT." vs "PT").
+ * 3. Unit yang belum punya HM aktual diupdate jika plan manual membawa nilai HM yang lebih baru/tinggi.
+ * 4. Jika plan manual membawa SN baru yang belum terdaftar di db.units, unit otomatis didaftarkan ke master unit.
+ */
+export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
+  if (!d.servicePlans || !d.units || !d.customers) return false
+  let changed = false
+  const today = demoToday()
+
+  // Map serial/id -> unit
+  const unitBySerial = new Map<string, Unit>()
+  const unitById = new Map<string, Unit>()
+  for (const u of d.units) {
+    unitById.set(u.id, u)
+    if (u.serial && u.serial.trim()) {
+      unitBySerial.set(u.serial.trim().toUpperCase(), u)
+    }
+  }
+  const customerById = new Map(d.customers.map((customer) => [customer.id, customer]))
+
+  for (const p of d.servicePlans) {
+    let u = p.unitId ? unitById.get(p.unitId) : undefined
+    if (!u && p.serial && p.serial.trim()) {
+      u = unitBySerial.get(p.serial.trim().toUpperCase())
+      if (u) {
+        p.unitId = u.id
+        changed = true
+      }
+    }
+
+    // Resolusi Customer kanonikal
+    let c = u?.customerId ? customerById.get(u.customerId) : undefined
+    if (!c && p.customerName) {
+      c = findCustomer(d, p.customerName)
+    }
+
+    if (c) {
+      if (p.customerName !== c.name) {
+        p.customerName = c.name
+        changed = true
+      }
+      if (u && (!u.customerId || u.customerId !== c.id)) {
+        u.customerId = c.id
+        changed = true
+      }
+    }
+
+    // Jika serial ada tapi unit belum terdaftar sama sekali di db.units -> daftarkan otomatis
+    if (!u && p.serial && p.serial.trim()) {
+      const rawSerial = p.serial.trim()
+      const rawModel = p.unitModel?.trim() || 'Unit'
+      const family = inferProductFamily(rawModel, rawSerial)
+      const targetCust = c || findCustomer(d, p.customerName) || d.customers[0]
+      const newUnitId = newId()
+      const newUnit: Unit = {
+        id: newUnitId,
+        customerId: targetCust ? targetCust.id : '',
+        model: rawModel,
+        serial: rawSerial,
+        productFamily: family,
+        deliveryDate: p.baseDate || p.plannedDate || today,
+        hm: p.currentHm ? Number(p.currentHm) : 0,
+        hmUpdatedAt: today,
+        location: p.location || targetCust?.location || 'Palembang',
+        areaZone: p.areaZone || targetCust?.areaZone || 'Zona Palembang',
+      }
+      d.units.push(newUnit)
+      unitBySerial.set(rawSerial.toUpperCase(), newUnit)
+      p.unitId = newUnitId
+      u = newUnit
+      changed = true
+    }
+
+    // Update HM unit jika plan membawa HM aktual yang lebih baru/tinggi
+    if (u && p.currentHm && Number(p.currentHm) > (u.hm || 0)) {
+      u.hm = Number(p.currentHm)
+      u.hmUpdatedAt = today
+      changed = true
+    }
+  }
+
+  // 5. Penyelarasan Rantai Base Date (Chained Rolling Maintenance):
+  // Untuk unit yang memiliki tahapan servis berurutan (PS1 -> PS2 -> PS3):
+  // - Data yang sudah 'done' adalah aktual dan TIDAK DIUBAH tanggal plannedDate-nya.
+  // - Base Date untuk PS2 mengambil tanggal PS1.
+  // - Base Date untuk PS3 mengambil tanggal PS2.
+  // - Jika servis masih 'planned' dan tidak di-override manual, target tanggal dihitung dari baseDate + interval bulan.
+  for (const u of d.units) {
+    const unitPlans = d.servicePlans.filter((p) => p.unitId === u.id)
+    if (unitPlans.length < 2) continue
+
+    const ps1 = unitPlans.find((p) => standardJobKey(p.job) === 'PS1')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS1')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+    const ps2 = unitPlans.find((p) => standardJobKey(p.job) === 'PS2')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS2')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+    const ps3 = unitPlans.find((p) => standardJobKey(p.job) === 'PS3')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS3')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+
+    if (ps2 && ps1 && ps1.plannedDate) {
+      if (ps2.baseDate !== ps1.plannedDate) {
+        ps2.baseDate = ps1.plannedDate
+        changed = true
+      }
+      if (ps2.status !== 'done' && !ps2.plannedDateManual && ps2.basis === 'time') {
+        const target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
+        if (ps2.plannedDate !== target) {
+          ps2.plannedDate = target
+          changed = true
+        }
+      }
+    }
+
+    if (ps3 && ps2 && ps2.plannedDate) {
+      if (ps3.baseDate !== ps2.plannedDate) {
+        ps3.baseDate = ps2.plannedDate
+        changed = true
+      }
+      if (ps3.status !== 'done' && !ps3.plannedDateManual && ps3.basis === 'time') {
+        const target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
+        if (ps3.plannedDate !== target) {
+          ps3.plannedDate = target
+          changed = true
+        }
+      }
+    }
+  }
+
+  // 5b. Bersihkan plan 'planned' usang jika sudah ada servis 'done' pada unit & tahap servis yang sama
+  const doneStagesByUnit = new Map<string, Set<string>>()
+  for (const p of d.servicePlans) {
+    if (p.unitId && p.status === 'done') {
+      let set = doneStagesByUnit.get(p.unitId)
+      if (!set) {
+        set = new Set()
+        doneStagesByUnit.set(p.unitId, set)
+      }
+      const st = standardJobKey(p.job)
+      if (st) set.add(st)
+    }
+  }
+
+  const beforeLen = d.servicePlans.length
+  d.servicePlans = d.servicePlans.filter((p) => {
+    if (!p.unitId || p.status !== 'planned') return true
+    const doneSet = doneStagesByUnit.get(p.unitId)
+    if (!doneSet) return true
+    const st = standardJobKey(p.job)
+    return !doneSet.has(st)
+  })
+  if (d.servicePlans.length !== beforeLen) {
+    changed = true
+  }
+
+  // 6. Sinkronisasi Satuan (UoM) Suku Cadang:
+  // Default satuan seluruh sistem adalah 'PC'.
+  // Satuan non-PC (seperti 'Liter') HANYA dipakai jika secara eksplisit tercantum pada file Excel sumber (Matrix Excel).
+  // Menghapus semua tebakan heuristik berbasis nama part (misal: 'OIL', '(5 L)' bukan berarti 5 literan, melainkan kemasan jerigen 5L per PC).
+  const TOWERLAMP_EXPLICIT_LITERS = new Set([
+    'HEO-ISOVG-46-D200',
+    'HEO-15W40-CI4-P18',
+    'CC2869-P20',
+    'SOLAR',
+  ])
+
+  const uomLookup = new Map<string, string>()
+  if (Array.isArray(d.serviceMatrix)) {
+    for (const fam of d.serviceMatrix) {
+      if (!Array.isArray(fam.rows)) continue
+      const isTowerlamp = (fam.productFamily || '').toLowerCase().includes('towerlamp')
+      for (const r of fam.rows) {
+        const matKey = (r.material || '').trim().toUpperCase()
+        const targetUom = isTowerlamp && TOWERLAMP_EXPLICIT_LITERS.has(matKey) ? 'Liter' : 'PC'
+        if (r.uom !== targetUom) {
+          r.uom = targetUom
+          changed = true
+        }
+        if (r.material) {
+          uomLookup.set(matKey, r.uom)
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(d.partRequirements)) {
+    for (const pr of d.partRequirements) {
+      const matKey = (pr.material || '').trim().toUpperCase()
+      const expectedUom = uomLookup.get(matKey) || (TOWERLAMP_EXPLICIT_LITERS.has(matKey) ? 'Liter' : 'PC')
+      if (pr.uom !== expectedUom) {
+        pr.uom = expectedUom
+        changed = true
+      }
+    }
+  }
+
+  if (Array.isArray(d.pendingParts)) {
+    for (const pp of d.pendingParts) {
+      const matKey = (pp.pn || '').trim().toUpperCase()
+      const expectedUom = uomLookup.get(matKey) || (TOWERLAMP_EXPLICIT_LITERS.has(matKey) ? 'Liter' : 'PC')
+      if (pp.uom !== expectedUom) {
+        pp.uom = expectedUom
+        changed = true
+      }
+    }
+  }
+
+  return changed
+}
+
+/** Reseed + catat anchor demo date — semua tanggal seed relatif terhadap anchor. */
+function seedFresh(): DB {
+  const snap = getEmergencySnapshot()
+  if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+    return snap.db
+  }
+  const fresh = seedDB()
+  ensureFullChain(fresh)
+  try {
+    localStorage.setItem(ANCHOR_KEY, demoToday())
+  } catch { /* non-fatal */ }
+  return fresh
+}
+
+/** Demo date digeser di sidebar → TIDAK mereset data pengguna. */
+export function reseedOnDemoChange(): () => void {
+  return () => {}
+}
+
+function load(): DB {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null
+    if (!raw || raw === 'undefined' || raw === 'null') {
+      const snap = getEmergencySnapshot()
+      if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+        return snap.db
+      }
+      return seedFresh()
+    }
+    const parsed = JSON.parse(raw)
+    if (!parsed?.db) {
+      const snap = getEmergencySnapshot()
+      if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+        return snap.db
+      }
+      return seedFresh()
+    }
+    const loadedDb = parsed.db as DB
+    // Validasi integritas: pastikan array utama ada
+    if (!Array.isArray(loadedDb.customers) || !Array.isArray(loadedDb.units) || !Array.isArray(loadedDb.servicePlans)) {
+      const snap = getEmergencySnapshot()
+      if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+        return snap.db
+      }
+      return seedFresh()
+    }
+
+    if (!loadedDb.serviceExecutions) loadedDb.serviceExecutions = []
+    if (!loadedDb.pendingParts) loadedDb.pendingParts = []
+    // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
+    loadedDb.version = DB_VERSION
+    // Upgrade: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit (idempotent)
+    if (ensureFullChain(loadedDb)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: tandai plan auto-filled (data lama tanpa penanda)
+    if (markAutoFilled(loadedDb)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Sinkronisasi otomatis: pastikan setiap plan manual terhubung ke unit & customer
+    if (syncPlansWithUnitsAndCustomers(loadedDb)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: upgrade kode customer legacy (CUST-01 dll) ke singkatan 3 digit otomatis & pastikan nama uppercase
+    let custCodesUpdated = false
+    if (loadedDb.customers) {
+      for (const c of loadedDb.customers) {
+        if (c.name && c.name !== c.name.toUpperCase()) {
+          c.name = c.name.toUpperCase()
+          custCodesUpdated = true
+        }
+        if (!c.code || /^CUST-\d+$/i.test(c.code)) {
+          c.code = getCustomerCode(c.name)
+          custCodesUpdated = true
+        }
+      }
+    }
+    if (loadedDb.servicePlans) {
+      for (const p of loadedDb.servicePlans) {
+        if (p.customerName && p.customerName !== p.customerName.toUpperCase()) {
+          p.customerName = p.customerName.toUpperCase()
+          custCodesUpdated = true
+        }
+      }
+    }
+    if (custCodesUpdated) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: enrich data unit dengan Equipment Warranty End dari SAP PLB Performance Monitoring
+    let unitsWarrantyUpdated = false
+    if (loadedDb.units) {
+      for (const u of loadedDb.units) {
+        if (!u.warrantyEndDate && u.serial) {
+          const we = getEquipmentWarrantyEnd(u.serial)
+          if (we) {
+            u.warrantyEndDate = we
+            unitsWarrantyUpdated = true
+          }
+        }
+      }
+    }
+    if (unitsWarrantyUpdated) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: pastikan PIN editor default adalah 1993
+    if (!loadedDb.editorPin || loadedDb.editorPin === '1234') {
+      loadedDb.editorPin = '1993'
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: pastikan master data karyawan lengkap dari DATA KARYAWAN.xlsx (21 karyawan)
+    if (loadedDb.mechanics) {
+      let mechUpdated = false
+      // Update data mekanik yang sudah ada
+      for (const m of loadedDb.mechanics) {
+        const match = SEED_EMPLOYEES.find((se) =>
+          se.id === m.id ||
+          se.name.toLowerCase() === m.name.toLowerCase() ||
+          se.name.toLowerCase().includes(m.name.toLowerCase()) ||
+          m.name.toLowerCase().includes(se.name.toLowerCase())
+        )
+        if (match) {
+          if (m.name !== match.name) {
+            m.name = match.name
+            mechUpdated = true
+          }
+          if (m.role !== match.role) {
+            m.role = match.role
+            m.specialty = match.role
+            mechUpdated = true
+          }
+          if (m.phone !== match.phone) {
+            m.phone = match.phone
+            mechUpdated = true
+          }
+          if (!m.location && match.location) {
+            m.location = match.location
+            m.areaZone = match.areaZone || match.location
+            mechUpdated = true
+          }
+        } else {
+          if (!m.role) {
+            m.role = m.specialty || 'Mekanik'
+            mechUpdated = true
+          }
+          if (m.phone === undefined) {
+            m.phone = ''
+            mechUpdated = true
+          }
+          if (!m.location) {
+            m.location = 'Palembang'
+            m.areaZone = 'Palembang'
+            mechUpdated = true
+          }
+        }
+      }
+
+      // Tambahkan karyawan baru yang belum ada di database lokal
+      for (const se of SEED_EMPLOYEES) {
+        const exists = loadedDb.mechanics.some((m) =>
+          m.id === se.id ||
+          m.name.toLowerCase().trim() === se.name.toLowerCase().trim()
+        )
+        if (!exists) {
+          loadedDb.mechanics.push({ ...se })
+          mechUpdated = true
+        }
+      }
+
+      if (mechUpdated) {
+        try {
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi: Arahkan PIC seluruh MOM Action Items (open) ke Rohim dan pasang default alert hari kerja berikutnya jam 08:00
+    if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
+      let momUpdated = false
+      const MIGRATION_MOM_ROHIM_KEY = 'serviceops:migrated_mom_rohim_v1'
+      const alreadyMigrated = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_MOM_ROHIM_KEY)
+      if (!alreadyMigrated) {
+        const nextWorkday = getNextWorkingDay()
+        for (const act of loadedDb.momActions) {
+          if (act.status === 'open') {
+            act.pic = ['Rohim']
+            if (!act.alertDate) {
+              act.alertDate = nextWorkday
+              act.alertTime = '08:00'
+            }
+            momUpdated = true
+          }
+        }
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(MIGRATION_MOM_ROHIM_KEY, 'true')
+          } catch { /* non-fatal */ }
+        }
+      }
+      if (momUpdated) {
+        try {
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Set test alert jam 11:00 hari ini (09/09/2026) untuk task ma3 Rohim
+    if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
+      const ma3 = loadedDb.momActions.find((a) => a.id === 'ma3')
+      if (ma3 && (ma3.alertTime !== '11:00' || ma3.alertDate !== '2026-09-09')) {
+        ma3.alertDate = '2026-09-09'
+        ma3.alertTime = '11:00'
+        ma3.pic = ['Rohim']
+        try {
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi: Arahkan Kontak dan Nomor HP seluruh Customer ke Andre Batubara (0821-4315-9596) untuk testing
+    if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
+      let custUpdated = false
+      const MIGRATION_CUST_ANDRE_KEY = 'serviceops:migrated_cust_andre_v1'
+      const alreadyMigratedCust = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_ANDRE_KEY)
+      if (!alreadyMigratedCust) {
+        for (const c of loadedDb.customers) {
+          c.contact = 'Andre Batubara'
+          c.phone = '0821-4315-9596'
+          custUpdated = true
+        }
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(MIGRATION_CUST_ANDRE_KEY, 'true')
+          } catch { /* non-fatal */ }
+        }
+      }
+      if (custUpdated) {
+        try {
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi: Set Lokasi/Alamat Site seluruh Customer diambil dari zona (mis. 'Zona Palembang' -> 'Palembang')
+    if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
+      let custLocUpdated = false
+      const MIGRATION_CUST_LOC_KEY = 'serviceops:migrated_cust_loc_from_zone_v1'
+      const alreadyMigratedLoc = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_LOC_KEY)
+      if (!alreadyMigratedLoc) {
+        for (const c of loadedDb.customers) {
+          c.location = cleanZoneName(c.areaZone) || 'Palembang'
+          custLocUpdated = true
+        }
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(MIGRATION_CUST_LOC_KEY, 'true')
+          } catch { /* non-fatal */ }
+        }
+      }
+      if (custLocUpdated) {
+        try {
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi: Bersihkan sisa alamat HO Jakarta (Sudirman, Gedung Office 8, Senayan, Bekasi, dsb.)
+    // dari Customer, Unit, dan Service Plan — gantikan dengan lokasi site aktual dari Master Customer / Zona
+    const HO_JAKARTA_REGEX = /(GEDUNG\s+OFFICE|SUDIRMAN\s+KAV|JAKARTA\s+SELATAN|RAYA\s+BEKASI|SENAYAN|DKI\s+JAKARTA)/i
+    let hoCleaned = false
+    if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
+      for (const c of loadedDb.customers) {
+        if (c.location && HO_JAKARTA_REGEX.test(c.location)) {
+          c.location = cleanZoneName(c.areaZone) || 'Palembang'
+          hoCleaned = true
+        }
+      }
+    }
+    if (loadedDb.units && Array.isArray(loadedDb.units)) {
+      const custMap = new Map((loadedDb.customers || []).map((c) => [c.id, c]))
+      for (const u of loadedDb.units) {
+        if (u.location && HO_JAKARTA_REGEX.test(u.location)) {
+          const c = u.customerId ? custMap.get(u.customerId) : undefined
+          u.location = c?.location?.trim() || cleanZoneName(u.areaZone || c?.areaZone) || 'Palembang'
+          hoCleaned = true
+        }
+      }
+    }
+    if (loadedDb.servicePlans && Array.isArray(loadedDb.servicePlans)) {
+      const unitMap = new Map((loadedDb.units || []).map((u) => [u.id, u]))
+      const custMap = new Map((loadedDb.customers || []).map((c) => [c.id, c]))
+      for (const p of loadedDb.servicePlans) {
+        if (p.location && HO_JAKARTA_REGEX.test(p.location)) {
+          const u = p.unitId ? unitMap.get(p.unitId) : undefined
+          const c = u?.customerId ? custMap.get(u.customerId) : (p.customerName ? loadedDb.customers?.find((cust) => cust.name.toLowerCase() === p.customerName!.toLowerCase()) : undefined)
+          p.location = c?.location?.trim() || cleanZoneName(p.areaZone || u?.areaZone || c?.areaZone) || 'Palembang'
+          hoCleaned = true
+        }
+      }
+    }
+    if (hoCleaned) {
+      try {
+        const serialized = JSON.stringify(loadedDb)
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+      } catch { /* non-fatal */ }
+    }
+
+    // Migrasi: Terapkan lokasi site aktual untuk seluruh customer dari Master Site Geo Map
+    if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
+      let siteMigrated = false
+      const MIGRATION_CUST_SITE_KEY = 'serviceops:migrated_customer_site_locations_v4'
+      const alreadyMigratedSite = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_SITE_KEY)
+      if (!alreadyMigratedSite) {
+        // Bersihkan customer dummy jika ada (misal baris kosong tanpa nama)
+        loadedDb.customers = loadedDb.customers.filter((c) => c.name && c.name.trim())
+
+        const updatedCustMap = new Map<string, { loc: string; zone: string }>()
+        for (const c of loadedDb.customers) {
+          const geo = getCustomerSiteGeo(c.name)
+          if (geo && (c.location !== geo.loc || c.areaZone !== geo.zone)) {
+            c.location = geo.loc
+            c.areaZone = geo.zone
+            updatedCustMap.set(c.id, geo)
+            siteMigrated = true
+          }
+        }
+
+        // Sinkronisasi unit lokasi & zona
+        if (loadedDb.units && Array.isArray(loadedDb.units)) {
+          for (const u of loadedDb.units) {
+            if (u.customerId && updatedCustMap.has(u.customerId)) {
+              const geo = updatedCustMap.get(u.customerId)!
+              u.location = geo.loc
+              u.areaZone = geo.zone
+              siteMigrated = true
+            }
+          }
+        }
+
+        // Sinkronisasi service plans lokasi & zona
+        if (loadedDb.servicePlans && Array.isArray(loadedDb.servicePlans)) {
+          const unitMap = new Map((loadedDb.units || []).map((u) => [u.id, u]))
+          const custById = new Map(loadedDb.customers.map((c) => [c.id, c]))
+          const custByUpper = new Map(loadedDb.customers.map((c) => [c.name.trim().toUpperCase(), c]))
+          for (const p of loadedDb.servicePlans) {
+            const u = p.unitId ? unitMap.get(p.unitId) : undefined
+            const c = u?.customerId ? custById.get(u.customerId) : (p.customerName ? custByUpper.get(p.customerName.trim().toUpperCase()) : undefined)
+            if (c) {
+              const loc = c.location || cleanZoneName(c.areaZone) || 'Palembang'
+              const zone = c.areaZone || 'Zona Palembang'
+              if (p.location !== loc || p.areaZone !== zone) {
+                p.location = loc
+                p.areaZone = zone
+                siteMigrated = true
+              }
+            }
+          }
+        }
+
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(MIGRATION_CUST_SITE_KEY, 'true')
+          } catch { /* non-fatal */ }
+        }
+      }
+
+      if (siteMigrated) {
+        try {
+          const serialized = JSON.stringify(loadedDb)
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    return loadedDb
+  } catch {
+    const snap = getEmergencySnapshot()
+    if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+      return snap.db
+    }
+    return seedFresh()
+  }
+}
+
+let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+export function scheduleDiskSync(currentDb: DB): void {
+  if (typeof window === 'undefined') return
+  if (diskSyncTimer) clearTimeout(diskSyncTimer)
+  diskSyncTimer = setTimeout(async () => {
+    try {
+      const res = await fetch('/api/save-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(currentDb),
+      })
+      if (res.ok) {
+        try {
+          const meta = await res.json()
+          if (meta?.lastSaved) {
+            lastSyncTimestamp = meta.lastSaved
+          } else {
+            lastSyncTimestamp = Date.now()
+          }
+        } catch {
+          lastSyncTimestamp = Date.now()
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }, 1200)
+}
+
+let lastSyncTimestamp = Date.now()
+
+/** Sinkronisasi otomatis antar-perangkat (Laptop <-> HP) via WiFi kantor */
+export function startNetworkSync(): () => void {
+  if (typeof window === 'undefined') return () => {}
+
+  const interval = setInterval(async () => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+    try {
+      const res = await fetch('/api/db-meta')
+      if (res.ok) {
+        const meta = await res.json()
+        if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
+          lastSyncTimestamp = meta.lastSaved
+          const loadRes = await fetch('/api/load-db')
+          if (loadRes.ok) {
+            const diskData = await loadRes.json()
+            if (diskData && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
+              db = {
+                ...diskData,
+                serviceExecutions: diskData.serviceExecutions || [],
+                pendingParts: diskData.pendingParts || [],
+              }
+              try {
+                const serialized = JSON.stringify(db)
+                localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+              } catch { /* non-fatal */ }
+
+              listeners.forEach((l) => {
+                try { l() } catch { /* ignore */ }
+              })
+            }
+          }
+        }
+      }
+    } catch {
+      /* non-fatal jika offline */
+    }
+  }, 3500)
+
+  return () => clearInterval(interval)
+}
+
+let isInitializedFromDisk = false
+
+export async function initDiskSync(): Promise<void> {
+  if (typeof window === 'undefined' || isInitializedFromDisk) return
+  isInitializedFromDisk = true
+
+  try {
+    const res = await fetch('/api/load-db')
+    if (res.ok) {
+      const diskData = await res.json()
+      if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
+        const localRaw = localStorage.getItem(KEY)
+        const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
+
+        const diskTime = diskData.updatedAt || diskData.exportedAt || diskData.seededAt || ''
+        const localTime = localParsed?.updatedAt || localParsed?.exportedAt || localParsed?.seededAt || ''
+
+        // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
+        if (!localParsed || !localParsed.customers || localParsed.customers.length === 0 || (diskTime && (!localTime || diskTime > localTime))) {
+          console.info('[ServiceOps Persistence] Memulihkan database dari disk data/db.json...')
+          db = {
+            ...diskData,
+            serviceExecutions: diskData.serviceExecutions || [],
+            pendingParts: diskData.pendingParts || [],
+          }
+          syncPlansWithUnitsAndCustomers(db)
+          try {
+            const serialized = JSON.stringify(db)
+            localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+            localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+              timestamp: new Date().toISOString(),
+              db,
+            }))
+          } catch { /* non-fatal */ }
+
+          listeners.forEach((l) => {
+            try { l() } catch { /* ignore */ }
+          })
+          return
+        }
+      }
+    } else if (res.status === 404) {
+      // data/db.json belum ada → buat sekarang dari db saat ini
+      scheduleDiskSync(db)
+    }
+  } catch (err) {
+    console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
+  }
+
+  // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini
+  if (syncPlansWithUnitsAndCustomers(db)) {
+    try {
+      const serialized = JSON.stringify(db)
+      localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    } catch { /* non-fatal */ }
+  }
+  scheduleDiskSync(db)
+}
+
+const listeners = new Set<() => void>()
+
+// Real-time broadcast channel for multi-tab / multi-window sync
+let syncChannel: BroadcastChannel | null = null
+if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+  try {
+    syncChannel = new BroadcastChannel('serviceops_db_sync')
+    syncChannel.onmessage = (msg) => {
+      if (msg.data?.type === 'SYNC_DB') {
+        db = load()
+        listeners.forEach((l) => {
+          try {
+            l()
+          } catch { /* ignore */ }
+        })
+      }
+    }
+  } catch { /* non-fatal */ }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) {
+      db = load()
+      listeners.forEach((l) => {
+        try {
+          l()
+        } catch { /* ignore */ }
+      })
+    }
+  })
+}
+
+function persist() {
+  // PENTING: Buat referensi object baru (immutable clone) agar useSyncExternalStore
+  // mendeteksi snapshot berubah (Object.is(prevSnapshot, newSnapshot) === false)
+  // sehingga seluruh komponen React merender ulang secara REAL-TIME tanpa perlu refresh!
+  db = {
+    ...db,
+    updatedAt: new Date().toISOString(),
+    customers: [...db.customers],
+    units: [...db.units],
+    servicePlans: [...db.servicePlans],
+    partRequirements: [...db.partRequirements],
+    pendingParts: [...(db.pendingParts || [])],
+    materials: [...db.materials],
+    mechanics: [...db.mechanics],
+    serviceMatrix: [...db.serviceMatrix],
+    moms: [...db.moms],
+    momActions: [...db.momActions],
+    serviceExecutions: [...(db.serviceExecutions || [])],
+  }
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      // Stringify SEKALI, dipakai untuk localStorage + checksum + emergency snapshot
+      const serialized = JSON.stringify(db)
+      localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+      localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+        timestamp: new Date().toISOString(),
+        db,
+      }))
+    } catch (err) {
+      console.error('Failed to save to localStorage:', err)
+    }
+  }
+
+  // Simpan otomatis ke disk fisik (data/db.json)
+  scheduleDiskSync(db)
+
+  // Notifikasi real-time ke tab lain
+  if (syncChannel) {
+    try {
+      syncChannel.postMessage({ type: 'SYNC_DB', timestamp: Date.now() })
+    } catch { /* non-fatal */ }
+  }
+
+  // Notifikasi semua listener di tab saat ini
+  listeners.forEach((l) => {
+    try {
+      l()
+    } catch (e) {
+      console.error('Error executing DB listener:', e)
+    }
+  })
+}
+
+export function getDB(): DB {
+  return db
+}
+
+export function subscribeDB(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => {
+    listeners.delete(cb)
+  }
+}
+
+// ---------------------------------------------------------------- mutations
+
+export function upsert<T extends { id: ID }>(table: Table, item: T): void {
+  const arr = [...(db[table] as unknown as T[])]
+  const i = arr.findIndex((x) => x.id === item.id)
+  if (i >= 0) arr[i] = item
+  else arr.push(item)
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+}
+
+export function insert<T>(table: Table, item: T): void {
+  const arr = [...(db[table] as unknown as T[]), item]
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+}
+
+export function remove(table: Table, id: ID): void {
+  const arr = (db[table] as unknown as { id: ID }[]).filter((x) => x.id !== id)
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+}
+
+/** Touch updatedAt on operational records. */
+export function touch(id: ID, table: 'servicePlans'): void {
+  const arr = (db[table] as unknown as Array<{ id: ID; updatedAt: string }>).map((r) =>
+    r.id === id ? { ...r, updatedAt: new Date().toISOString() } : r
+  )
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+}
+
+export function savePlanParts(
+  planId: ID,
+  partStatus: PartStatus,
+  parts: Array<{ id?: ID; material: string; description: string; qty: number; uom?: string }>,
+): void {
+  // 1. Update status pada servicePlans
+  db.servicePlans = db.servicePlans.map((p) =>
+    p.id === planId
+      ? {
+          ...p,
+          partStatus,
+          partReady: partStatus === 'ready',
+          updatedAt: new Date().toISOString(),
+        }
+      : p
+  )
+
+  // 2. Filter out part requirements lama untuk plan ini
+  const remainingReqs = db.partRequirements.filter((r) => r.servicePlanId !== planId)
+
+  // 3. Masukkan part requirements baru
+  const plan = db.servicePlans.find((p) => p.id === planId)
+  const reqDate = plan?.plannedDate || demoToday()
+  const newReqs = parts
+    .map((p) => ({
+      id: p.id || newId(),
+      servicePlanId: planId,
+      requiredDate: reqDate,
+      material: (p.material || '').trim(),
+      description: (p.description || '').trim() || (p.material || '').trim(),
+      qty: Math.max(1, Number(p.qty) || 1),
+      uom: p.uom || 'PC',
+    }))
+    .filter((p) => p.material.length > 0)
+
+  db.partRequirements = [...remainingReqs, ...newReqs]
+
+  persist()
+}
+
+export interface BulkImportItem {
+  serial: string
+  model: string
+  customerName: string
+  job?: string
+  deliveryDate?: string
+  warrantyEndDate?: string
+  planDate?: string
+  woStatus?: string
+  location?: string
+  hm?: number
+  mechanicName?: string
+  status?: PlanStatus
+  partStatus?: PartStatus
+}
+
+export function importBulkData(
+  items: BulkImportItem[],
+  mode: 'merge' | 'replace' = 'merge',
+  autoLinkParts: boolean = true,
+): {
+  plansCount: number
+  unitsCount: number
+  customersCount: number
+  partsCount: number
+} {
+  let customersCreated = 0
+  let unitsCreated = 0
+  let plansCreated = 0
+  let partsCreated = 0
+
+  if (mode === 'replace') {
+    // PENTING: db.customers, db.mechanics, db.serviceMatrix adalah MASTER DATA acuan
+    // yang HANYA boleh dihapus atau diedit secara manual oleh user di menu Master Data (/master).
+    // Mode replace HANYA mereset service plans & unit hasil import, BUKAN master data!
+    db.servicePlans = db.servicePlans.filter((p) => p.importedFrom !== 'import')
+    const remainingUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
+    db.units = db.units.filter((u) => u.importedFrom !== 'import' || remainingUnitIds.has(u.id))
+    const validPlanIds = new Set(db.servicePlans.map((p) => p.id))
+    db.partRequirements = db.partRequirements.filter((pr) => validPlanIds.has(pr.servicePlanId))
+  }
+
+  const today = demoToday()
+  const custMap = new Map(db.customers.map((c) => [c.name.trim().toLowerCase(), c]))
+  const unitMap = new Map(db.units.map((u) => [u.serial.trim().toUpperCase(), u]))
+
+  // Urutan prioritas job: FGC < PS1 < PS2 < PS3 < PS4 < PS5 < PS6
+  const jobRank = (j: string): number => {
+    const up = (j || '').toUpperCase()
+    if (up.includes('PS6')) return 6
+    if (up.includes('PS5')) return 5
+    if (up.includes('PS4')) return 4
+    if (up.includes('PS3')) return 3
+    if (up.includes('PS2')) return 2
+    if (up.includes('PS1')) return 1
+    return 0 // FGC / lainnya
+  }
+
+  // Urutan hierarki status servis: planned (1) < in-progress (2) < done (3)
+  const statusRank = (s?: PlanStatus): number => {
+    if (s === 'done') return 3
+    if (s === 'in-progress') return 2
+    return 1 // 'planned' / undefined
+  }
+
+  // Kumpulkan plan yang akan di-import per (SN, job) — job & status lebih tinggi menang
+  const planByKey = new Map<string, BulkImportItem>()
+  for (const item of items) {
+    const sn = (item.serial || '').trim().toUpperCase()
+    if (!sn) continue
+    const job = (item.job || 'FGC').trim()
+    const stJobKey = standardJobKey(job)
+    const key = `${sn}::${stJobKey || job.toUpperCase()}`
+    const existing = planByKey.get(key)
+    if (
+      !existing ||
+      statusRank(item.status) > statusRank(existing.status) ||
+      (statusRank(item.status) === statusRank(existing.status) && jobRank(job) >= jobRank(existing.job || 'FGC'))
+    ) {
+      planByKey.set(key, item)
+    }
+  }
+
+  for (const item of planByKey.values()) {
+    const rawSn = (item.serial || '').trim()
+    const sn = rawSn.toUpperCase()
+    if (!sn) continue
+
+    const custName = (item.customerName || 'CUSTOMER UMUM').trim().toUpperCase()
+    const custKey = custName.toLowerCase()
+    let customer = custMap.get(custKey)
+
+    // 1. Customer — Master data di http://localhost:5174/master adalah Single Source of Truth
+    // JIKA CUSTOMER SUDAH ADA: DILARANG KERAS menimpa/mengganti nama, PIC, nomor HP, lokasi, maupun zona!
+    // File upload biasanya membawa alamat kantor HO Jakarta dan PIC kantor HO, bukan lokasi aktual unit di lapangan.
+    if (!customer) {
+      // Prioritaskan lokasi site aktual dari Master Site Geo Map atau parsing cerdas alamat
+      const siteGeo = getCustomerSiteGeo(custName)
+      let defaultZone = siteGeo?.zone
+      let locFromZone = siteGeo?.loc
+
+      if (!defaultZone && item.location) {
+        const detected = normalizeAreaZone(item.location)
+        if (detected) {
+          defaultZone = detected
+          locFromZone = cleanZoneName(detected)
+        }
+      }
+
+      if (!defaultZone) {
+        defaultZone = 'Zona Palembang'
+        locFromZone = 'Palembang'
+      }
+
+      customer = {
+        id: newId(),
+        name: custName,
+        code: getCustomerCode(custName),
+        areaZone: defaultZone,
+        location: locFromZone,
+        contact: 'Andre Batubara',
+        phone: '0821-4315-9596',
+      }
+      db.customers.push(customer)
+      custMap.set(custKey, customer)
+      customersCreated++
+    }
+
+    // 2. Unit
+    const model = (item.model || 'Unit').trim()
+    const delivery = item.deliveryDate || item.planDate || today
+    let unit = unitMap.get(sn)
+
+    if (!unit) {
+      const family = inferProductFamily(model, sn)
+      // Lokasi unit mengacu pada lokasi Master Customer (lokasi site aktual), BUKAN alamat HO Jakarta di file upload
+      const unitLoc = customer.location?.trim() || cleanZoneName(customer.areaZone) || 'Palembang'
+      unit = {
+        id: newId(),
+        customerId: customer.id,
+        model,
+        serial: rawSn,
+        productFamily: family,
+        deliveryDate: delivery,
+        warrantyEndDate: item.warrantyEndDate || getEquipmentWarrantyEnd(rawSn),
+        hm: Number(item.hm) || 0,
+        hmUpdatedAt: today,
+        location: unitLoc,
+        areaZone: customer.areaZone || 'Zona Palembang',
+        importedFrom: 'import',
+      }
+      db.units.push(unit)
+      unitMap.set(sn, unit)
+      unitsCreated++
+    } else {
+      // Unit sudah ada — pertahankan zona/lokasi Master Data, hanya update HM & delivery jika ada
+      if (item.hm) {
+        unit.hm = Number(item.hm)
+        unit.hmUpdatedAt = today
+      }
+      if (item.deliveryDate) {
+        unit.deliveryDate = item.deliveryDate
+      }
+      if (!unit.warrantyEndDate) {
+        unit.warrantyEndDate = item.warrantyEndDate || getEquipmentWarrantyEnd(rawSn)
+      }
+    }
+
+    // 3. Service Plan — dedupe & proteksi status: jika plan sudah ada di sistem, ambil status yang lebih tinggi
+    const job = (item.job || 'FGC').trim()
+    const plannedDate = item.planDate || delivery || today
+    const jobKey = job.toUpperCase()
+    const stJobKey = standardJobKey(job)
+
+    // Cari apakah sudah ada plan untuk unit & job yang sama (cocokkan standard job key atau string eksak)
+    const existingPlan = db.servicePlans.find(
+      (p) => p.unitId === unit.id && (standardJobKey(p.job) === stJobKey || (p.job || '').toUpperCase() === jobKey),
+    )
+
+    // Lokasi plan selalu mengacu pada lokasi Master Customer aktual, BUKAN alamat HO Jakarta di Excel
+    const actualSiteLocation = customer.location?.trim() || cleanZoneName(customer.areaZone) || unit.location || 'Palembang'
+
+    if (existingPlan) {
+      const incomingStatus = item.status || 'planned'
+      const existingRank = statusRank(existingPlan.status)
+      const incomingRank = statusRank(incomingStatus)
+
+      // Ambil status yang lebih tinggi (misal: Done vs Planned -> TETAP Done)
+      const finalStatus: PlanStatus = incomingRank > existingRank ? incomingStatus : existingPlan.status
+
+      // Update data plan yang ada TANPA mengubah ID (menjaga relasi Execution Tracking & riwayat pengerjaan)
+      existingPlan.status = finalStatus
+      if (item.woStatus) existingPlan.basisLabel = `WO ${item.woStatus}`
+      // Pastikan lokasi mengacu ke lokasi Master Customer aktual (jangan ditimpa alamat HO Jakarta)
+      existingPlan.location = actualSiteLocation
+      existingPlan.areaZone = customer.areaZone || unit.areaZone || existingPlan.areaZone
+      // PENTING: Jika status adalah 'done', selalu perbarui tanggal ke tanggal selesai aktual (item.planDate)!
+      if (finalStatus === 'done') {
+        if (item.planDate) existingPlan.plannedDate = item.planDate
+      } else if (existingPlan.status !== 'done') {
+        if (item.planDate) existingPlan.plannedDate = item.planDate
+        if (item.partStatus) existingPlan.partStatus = item.partStatus
+      }
+      existingPlan.updatedAt = nowISO()
+      plansCreated++
+
+      // Bersihkan plan duplikat redundan untuk unit ini yang masih 'planned' pada tahap yang sama
+      if (finalStatus === 'done' && stJobKey) {
+        db.servicePlans = db.servicePlans.filter(
+          (p) => p.id === existingPlan.id || p.unitId !== unit.id || standardJobKey(p.job) !== stJobKey,
+        )
+      }
+
+      // Jika belum ada part requirements pada plan ini dan autoLinkParts aktif, buatkan part dari matrix
+      if (autoLinkParts && !db.partRequirements.some((pr) => pr.servicePlanId === existingPlan.id)) {
+        const matrixParts = getMatrixPartsForPlan(db, existingPlan, unit)
+        for (const pr of matrixParts) {
+          db.partRequirements.push({
+            id: newId(),
+            servicePlanId: existingPlan.id,
+            requiredDate: existingPlan.plannedDate,
+            material: pr.material,
+            description: pr.description,
+            qty: pr.qty,
+            uom: pr.uom || 'PC',
+          })
+          partsCreated++
+        }
+      }
+      continue // Selesai update existing plan, lanjut ke item berikutnya
+    }
+
+    // Jika membuat plan baru berstatus 'done', bersihkan plan 'planned' lama yang memiliki tahap yang sama untuk unit ini
+    if (item.status === 'done' && stJobKey) {
+      db.servicePlans = db.servicePlans.filter(
+        (p) => p.unitId !== unit.id || standardJobKey(p.job) !== stJobKey,
+      )
+    }
+
+    const planId = newId()
+
+    // Find mechanic if specified
+    const mecIds: ID[] = []
+    if (item.mechanicName) {
+      const mMatch = db.mechanics.find((m) => m.name.toLowerCase().includes(item.mechanicName!.toLowerCase()))
+      if (mMatch) mecIds.push(mMatch.id)
+    }
+
+    const plan: ServicePlan = {
+      id: planId,
+      unitId: unit.id,
+      job,
+      basis: 'time',
+      basisLabel: item.woStatus ? `WO ${item.woStatus}` : `${job} Plan`,
+      baseDate: unit.deliveryDate || today,
+      plannedDate,
+      mechanicIds: mecIds.length ? mecIds : undefined,
+      areaZone: customer.areaZone || unit.areaZone || 'Zona Palembang',
+      location: actualSiteLocation,
+      partStatus: item.partStatus || 'not-ready',
+      status: item.status || 'planned',
+      importedFrom: 'import',
+      createdAt: nowISO(),
+      updatedAt: nowISO(),
+    }
+    db.servicePlans.push(plan)
+    plansCreated++
+
+    // 4. Auto-link parts from ServiceMatrix (dengan Qty eksak dari Matrix Excel)
+    if (autoLinkParts) {
+      const matrixParts = getMatrixPartsForPlan(db, plan, unit)
+      for (const pr of matrixParts) {
+        db.partRequirements.push({
+          id: newId(),
+          servicePlanId: planId,
+          requiredDate: plannedDate,
+          material: pr.material,
+          description: pr.description,
+          qty: pr.qty,
+          uom: pr.uom || 'PC',
+        })
+        partsCreated++
+      }
+    }
+  }
+
+    // 5. AUTO-GENERATE plan berikutnya — lengkapi rantai FGC → PS1 → PS2 → PS3 untuk setiap unit
+      //    (SN 12345 punya PS2 → otomatis buat PS3, dst) sehingga setiap SN punya rantai lengkap.
+      const today2 = demoToday()
+      for (const unit of db.units) {
+        const unitPlans = db.servicePlans.filter((p) => p.unitId === unit.id)
+        const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
+        // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
+        for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
+          const nextJob = JOB_SEQUENCE[idx]
+          if (jobs.has(nextJob)) continue
+          if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+          const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+          const lastPlan = unitPlans[unitPlans.length - 1]
+          const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today2
+          const plan: ServicePlan = {
+            id: newId(),
+            unitId: unit.id,
+            job: nextJob,
+            basis: 'time',
+            basisLabel: `${nextJob} Plan`,
+            baseDate,
+            plannedDate: addMonths(baseDate, months),
+            areaZone: unit.areaZone,
+            location: unit.location,
+            partStatus: 'not-ready',
+            status: 'planned',
+            importedFrom: 'import',
+            createdAt: nowISO(),
+            updatedAt: nowISO(),
+          }
+          db.servicePlans.push(plan)
+          plansCreated++
+          unitPlans.push(plan)
+          jobs.add(nextJob)
+          // Auto-link parts dari matrix
+          if (autoLinkParts) {
+            const matrixParts = getMatrixPartsForPlan(db, plan, unit)
+            for (const pr of matrixParts) {
+              db.partRequirements.push({
+                id: newId(),
+                servicePlanId: plan.id,
+                requiredDate: plan.plannedDate,
+                material: pr.material,
+                description: pr.description,
+                qty: pr.qty,
+                uom: pr.uom || 'PC',
+              })
+              partsCreated++
+            }
+          }
+        }
+      }
+
+    persist()
+    return {
+      plansCount: plansCreated,
+      unitsCount: unitsCreated,
+      customersCount: customersCreated,
+      partsCount: partsCreated,
+    }
+  }
+
+export function resetDB(): void {
+  db = seedFresh()
+  persist()
+  notify('Data di-reset ke seed awal')
+}
+
+/** Hapus data hasil import file (plan/unit dengan importedFrom='import').
+ *  Master data (Customer, Mekanik/Karyawan, Service Matrix) 100% TERLINDUNGI dan TIDAK AKAN PERNAH DIHAPUS.
+ *  Master data hanya bisa diedit atau dihapus secara manual oleh user di menu Master Data (/master). */
+export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { plansRemoved: number; unitsRemoved: number } {
+  const importedPlans = db.servicePlans.filter((p) => p.importedFrom === 'import')
+  // mode 'done-only': hanya plan yang sudah selesai service (status 'done')
+  const plansToRemove = mode === 'all' ? importedPlans : importedPlans.filter((p) => p.status === 'done')
+  const importedPlanIds = new Set(plansToRemove.map((p) => p.id))
+  const importedUnitIds = new Set(
+    db.units.filter((u) => u.importedFrom === 'import').map((u) => u.id),
+  )
+
+  // Hapus part requirement milik plan yang dihapus
+  db.partRequirements = db.partRequirements.filter((pr) => !importedPlanIds.has(pr.servicePlanId))
+  // Hapus plan yang dipilih
+  db.servicePlans = db.servicePlans.filter((p) => !importedPlanIds.has(p.id))
+  // Hapus unit import (yang tidak punya plan tersisa — manual atau import yang belum dihapus)
+  const remainingPlanUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
+  const unitsToRemove = db.units.filter(
+    (u) => importedUnitIds.has(u.id) && !remainingPlanUnitIds.has(u.id),
+  )
+  const removedUnitIds = new Set(unitsToRemove.map((u) => u.id))
+  db.units = db.units.filter((u) => !removedUnitIds.has(u.id))
+
+  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
+
+  persist()
+  notify(`Data import dibersihkan: ${importedPlanIds.size} plan, ${removedUnitIds.size} unit. (Master Data Customer, Mekanik & Matrix aman)`)
+  return { plansRemoved: importedPlanIds.size, unitsRemoved: removedUnitIds.size }
+}
+
+/** Hapus SELURUH Plan Service + Part Requirement terkait.
+ *  Master data (Customer, Karyawan/Mekanik, Unit, Service Matrix) 100% TERLINDUNGI dan TIDAK DIHAPUS.
+ *  Part Requirement otomatis terisi ulang saat plan dibuat/diimport (auto-link dari Service Matrix). */
+export function clearAllPlans(): { plansRemoved: number; partsRemoved: number } {
+  const planIds = new Set(db.servicePlans.map((p) => p.id))
+  const partsRemoved = db.partRequirements.filter((pr) => planIds.has(pr.servicePlanId)).length
+  // Hapus part requirement milik plan yang dihapus
+  db.partRequirements = db.partRequirements.filter((pr) => !planIds.has(pr.servicePlanId))
+  // Hapus seluruh plan service
+  db.servicePlans = []
+  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.units, db.serviceMatrix tetap utuh 100%
+
+  persist()
+  notify(`Semua Plan Service dibersihkan: ${planIds.size} plan, ${partsRemoved} kebutuhan part. (Master Data Customer, Karyawan, Unit & Matrix aman)`)
+  return { plansRemoved: planIds.size, partsRemoved }
+}
+export function nowISO(): string {
+  return new Date().toISOString()
+}
+
+export interface BackupPreviewSummary {
+  customers: number
+  units: number
+  plans: number
+  mechanics: number
+  matrix: number
+  partRequirements: number
+  date?: string
+}
+
+export function parseBackupFile(json: string): {
+  ok: boolean
+  error?: string
+  data?: DB
+  summary?: BackupPreviewSummary
+} {
+  try {
+    const parsed = JSON.parse(json)
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
+      return { ok: false, error: 'Format file tidak valid — bukan file backup ServiceOps yang benar.' }
+    }
+    return {
+      ok: true,
+      data: parsed,
+      summary: {
+        customers: parsed.customers?.length || 0,
+        units: parsed.units?.length || 0,
+        plans: parsed.servicePlans?.length || 0,
+        mechanics: parsed.mechanics?.length || 0,
+        matrix: parsed.serviceMatrix?.length || 0,
+        partRequirements: parsed.partRequirements?.length || 0,
+        date: parsed.seededAt || parsed.exportedAt,
+      },
+    }
+  } catch (e) {
+    return { ok: false, error: `Gagal membaca file JSON: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+export function rollbackEmergencySnapshot(): { ok: boolean; error?: string } {
+  const snap = getEmergencySnapshot()
+  if (!snap || !snap.db) return { ok: false, error: 'Tidak ada snapshot cadangan darurat' }
+  db = snap.db
+  persist()
+  try {
+    localStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+  } catch { /* ignore */ }
+  notify('Database berhasil dikembalikan ke kondisi sebelum restore terakhir')
+  return { ok: true }
+}
+
+/** Export seluruh DB sebagai JSON string (round-trip: import ulang menghasilkan data identik). */
+export function exportDBJson(): string {
+  const payload = {
+    ...db,
+    exportedAt: new Date().toISOString(),
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
+/** Import JSON hasil export — mengganti seluruh DB (restore penuh, data identik). */
+export function importDBJson(json: string): { ok: boolean; error?: string } {
+  try {
+    const parsed = JSON.parse(json)
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
+      return { ok: false, error: 'Format JSON tidak valid — bukan file backup ServiceOps.' }
+    }
+
+    // Buat emergency snapshot dari DB saat ini sebelum ditimpa
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+          timestamp: new Date().toISOString(),
+          db,
+        }))
+      }
+    } catch (err) {
+      console.warn('Gagal menyimpan emergency snapshot:', err)
+    }
+
+    // Pastikan semua tabel ada
+    const fresh: DB = {
+      version: DB_VERSION,
+      seededAt: parsed.seededAt || new Date().toISOString(),
+      customers: parsed.customers || [],
+      units: parsed.units || [],
+      servicePlans: parsed.servicePlans || [],
+      partRequirements: parsed.partRequirements || [],
+      pendingParts: parsed.pendingParts || [],
+      materials: parsed.materials || [],
+      mechanics: parsed.mechanics || [],
+      serviceMatrix: parsed.serviceMatrix || [],
+      editorPin: parsed.editorPin || db.editorPin || '1993',
+      moms: parsed.moms || [],
+      momActions: parsed.momActions || [],
+      serviceExecutions: parsed.serviceExecutions || [],
+    }
+    db = fresh
+    persist()
+    notify('Database berhasil dipulihkan (Restore Full Backup)')
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export function getEditorPin(): string {
+  return db.editorPin || '1993'
+}
+
+export function setEditorPin(newPin: string): void {
+  db.editorPin = newPin.trim() || '1993'
+  persist()
+  notify('PIN Editor berhasil diperbarui!')
+}
+
+// ---------------------------------------------------------------- Execution & Costing Helpers
+
+export function getExecutionForPlan(planId: ID): ServiceExecution | undefined {
+  return db.serviceExecutions?.find((e) => e.servicePlanId === planId)
+}
+
+export function saveExecution(exec: ServiceExecution): void {
+  if (!db.serviceExecutions) db.serviceExecutions = []
+  const idx = db.serviceExecutions.findIndex((e) => e.id === exec.id || e.servicePlanId === exec.servicePlanId)
+  const updatedExec: ServiceExecution = {
+    ...exec,
+    updatedAt: nowISO(),
+  }
+  if (idx >= 0) {
+    db.serviceExecutions[idx] = updatedExec
+  } else {
+    db.serviceExecutions.push(updatedExec)
+  }
+
+  // Sinkronisasi status plan jika selesai/in-progress
+  const plan = db.servicePlans.find((p) => p.id === exec.servicePlanId)
+  if (plan) {
+    if (exec.stage === 'selesai' && plan.status !== 'done') {
+      plan.status = 'done'
+      plan.updatedAt = nowISO()
+    } else if (exec.stage !== 'selesai' && plan.status === 'done') {
+      plan.status = 'in-progress'
+      plan.updatedAt = nowISO()
+    }
+  }
+
+  persist()
+}
+
+export function calculateExecutionCosts(exec?: ServiceExecution): {
+  totalParts: number
+  totalLabor: number
+  additionalCost: number
+  grandTotal: number
+} {
+  if (!exec) {
+    return { totalParts: 0, totalLabor: 0, additionalCost: 0, grandTotal: 0 }
+  }
+
+  const totalParts = (exec.partsUsed || []).reduce((sum, p) => sum + (Number(p.qty) || 0) * (Number(p.unitPrice) || 0), 0)
+  const totalLabor = (exec.laborCosts || []).reduce((sum, l) => sum + (Number(l.subtotal) || (Number(l.rateValue) || 0) * (Number(l.duration) || 0)), 0)
+  const additionalCost = Number(exec.additionalCost) || 0
+  const grandTotal = totalParts + totalLabor + additionalCost
+
+  return { totalParts, totalLabor, additionalCost, grandTotal }
+}
+
+/** Assign 1 atau lebih mekanik sekaligus ke seluruh plan di area/zona yang sama */
+export function batchAssignMechanicToArea(areaZone: string, mechanicIds: ID[], targetDate?: string): number {
+  if (!areaZone || mechanicIds.length === 0) return 0
+  let count = 0
+  const cleanZone = areaZone.trim().toLowerCase()
+
+  db.servicePlans = db.servicePlans.map((plan) => {
+    const unit = db.units.find((u) => u.id === plan.unitId)
+    const planZone = (plan.areaZone || unit?.areaZone || '').trim().toLowerCase()
+
+    if (planZone === cleanZone && plan.status !== 'done') {
+      count++
+      return {
+        ...plan,
+        mechanicIds,
+        ...(targetDate ? { plannedDate: targetDate } : {}),
+        updatedAt: nowISO(),
+      }
+    }
+    return plan
+  })
+
+  if (count > 0) {
+    persist()
+    notify(`Berhasil menugaskan mekanik ke ${count} unit di ${areaZone}`)
+  }
+  return count
+}
+
+// ---------------------------------------------------------------- Auto-Backup System Helpers
+
+export interface BackupEntry {
+  name: string
+  type: 'daily' | 'intraday'
+  size: number
+  mtime: string
+  summary?: {
+    plans?: number
+    units?: number
+    customers?: number
+    mechanics?: number
+    partRequirements?: number
+    matrix?: number
+  }
+}
+
+export interface BackupListResponse {
+  ok: boolean
+  daily: BackupEntry[]
+  intraday: BackupEntry[]
+  totalDaily: number
+  totalIntraday: number
+  error?: string
+}
+
+export async function fetchBackupList(): Promise<BackupListResponse> {
+  try {
+    const res = await fetch('/api/backups/list')
+    if (res.ok) {
+      return await res.json()
+    }
+  } catch (e) {
+    console.error('Failed to fetch backup list:', e)
+  }
+  return { ok: false, daily: [], intraday: [], totalDaily: 0, totalIntraday: 0 }
+}
+
+export async function createManualCheckpoint(): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const res = await fetch('/api/backups/create-checkpoint', { method: 'POST' })
+    if (res.ok) {
+      const data = await res.json()
+      notify('⚡ Checkpoint snapshot baru berhasil dibuat!')
+      return data
+    }
+  } catch (e) {
+    console.error('Failed to create manual checkpoint:', e)
+  }
+  return { ok: false }
+}
+
+export async function restoreFromServerBackup(
+  type: 'daily' | 'intraday',
+  filename: string,
+): Promise<{ ok: boolean; error?: string; data?: DB }> {
+  try {
+    // 1. Simpan emergency snapshot lokal sebelum restore
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(
+          EMERGENCY_SNAPSHOT_KEY,
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            db,
+          }),
+        )
+      } catch { /* ignore */ }
+    }
+
+    const res = await fetch('/api/backups/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, filename }),
+    })
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}))
+      return { ok: false, error: errData.error || 'Gagal memulihkan data dari server' }
+    }
+
+    const result = await res.json()
+    if (result.ok && result.data) {
+      const fresh: DB = {
+        version: DB_VERSION,
+        seededAt: result.data.seededAt || new Date().toISOString(),
+        customers: result.data.customers || [],
+        units: result.data.units || [],
+        servicePlans: result.data.servicePlans || [],
+        partRequirements: result.data.partRequirements || [],
+        pendingParts: result.data.pendingParts || [],
+        materials: result.data.materials || [],
+        mechanics: result.data.mechanics || [],
+        serviceMatrix: result.data.serviceMatrix || [],
+        editorPin: result.data.editorPin || db.editorPin || '1993',
+        moms: result.data.moms || [],
+        momActions: result.data.momActions || [],
+        serviceExecutions: result.data.serviceExecutions || [],
+      }
+      db = fresh
+      persist()
+      notify(`Database berhasil dipulihkan dari ${type === 'daily' ? 'Backup Harian' : 'Checkpoint'} (${filename})`)
+      return { ok: true, data: db }
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+  return { ok: false, error: 'Respons tidak valid dari server' }
+}

@@ -1,0 +1,54 @@
+================================================================================
+          PANDUAN MEMINDAHKAN & MENGINSTALL APLIKASI DI LAPTOP LAIN
+                         PLAN SERVICE - BP PALEMBANG
+================================================================================
+
+Aplikasi ini dirancang sangat fleksibel dan dapat dipindahkan ke laptop mana saja
+hanya dengan menyalin (copy-paste) folder ini.
+
+--------------------------------------------------------------------------------
+LANGKAH 1: SALIN FOLDER INI KE LAPTOP BARU
+--------------------------------------------------------------------------------
+1. Salin seluruh folder "ServiceOps" ini ke Flashdisk atau Google Drive.
+2. Di laptop baru, letakkan / paste folder ini di lokasi yang Anda inginkan,
+   misalnya di:
+   - D:\Apps\ServiceOps   (Direkomendasikan)
+   - atau C:\Apps\ServiceOps
+   - atau di folder Documents / Desktop laptop baru.
+
+--------------------------------------------------------------------------------
+LANGKAH 2: JALANKAN INSTALLER OTOMATIS (CUKUP 1 KLIK)
+--------------------------------------------------------------------------------
+Di dalam folder pada laptop baru:
+👉 Klik 2x file: "INSTALL_DAN_JALANKAN.bat"
+
+Apa yang dilakukan script ini secara otomatis?
+1. Mengecek apakah laptop sudah memiliki Node.js.
+   - Jika belum ada, script akan otomatis mendownload dan menginstall Node.js resmi.
+2. Menyiapkan seluruh modul dan pustaka pendukung aplikasi.
+3. Otomatis membuat Shortcut / Ikon di DESKTOP laptop baru bernama:
+   "Plan Service - BP Palembang" (dengan logo kalender).
+4. Otomatis membuka aplikasi di browser Anda (Google Chrome / Edge).
+
+--------------------------------------------------------------------------------
+LANGKAH 3: CARA MEMBUKA APLIKASI SETERUSNYA
+--------------------------------------------------------------------------------
+Setelah instalasi selesai, untuk membuka aplikasi setiap hari di laptop baru:
+👉 Cukup klik 2x icon "Plan Service - BP Palembang" yang ada di Desktop Anda!
+(Atau klik 2x file "Plan.bat" di dalam folder aplikasi).
+
+--------------------------------------------------------------------------------
+FILE BACKUP DATA SUDAH DISERTAKAN LENGKAP:
+--------------------------------------------------------------------------------
+Di dalam folder ini sudah tersedia file backup data terbaru dan terlengkap:
+📄 "ServiceOps_Backup_Lengkap.json"
+
+Jika di laptop baru data belum muncul atau Anda ingin mengembalikan data ke kondisi penuh:
+1. Buka aplikasi di browser (http://localhost:5174/master)
+2. Klik tab "Backup / Restore Database"
+3. Pilih "Import / Restore JSON", lalu pilih file:
+   👉 ServiceOps_Backup_Lengkap.json
+4. Seluruh data (15 Customer, 36 Unit, 144 Plan, Part Requirements, dan Matriks)
+   akan langsung terisi lengkap dan siap digunakan!
+
+================================================================================

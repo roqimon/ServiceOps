@@ -3,7 +3,7 @@ import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, Pen
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation } from './rules'
 import { notify } from './export'
 import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
@@ -774,6 +774,20 @@ function load(): DB {
 
       if (siteMigrated) {
         try {
+          const serialized = JSON.stringify(loadedDb)
+          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // Migrasi otomatis: Bersihkan alamat jalanan panjang di Customer, Unit, dan Service Plan menjadi nama kota/site bersih
+    const MIGRATION_CLEAN_LONG_KEY = 'serviceops:migrated_clean_long_addresses_v2'
+    const alreadyMigratedLong = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CLEAN_LONG_KEY)
+    if (!alreadyMigratedLong) {
+      autoDetectAllCustomerSites(loadedDb)
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(MIGRATION_CLEAN_LONG_KEY, 'true')
           const serialized = JSON.stringify(loadedDb)
           localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
@@ -1923,7 +1937,7 @@ export async function restoreFromServerBackup(
 
 /**
  * Pindai dan deteksi otomatis lokasi site & zona operasional aktual untuk seluruh customer
- * serta sinkronkan ke unit-unit terkait di seluruh Indonesia (menghilangkan alamat HO Jakarta).
+ * serta sinkronkan ke unit-unit terkait di seluruh Indonesia (menyederhanakan alamat jalan panjang jadi nama kota/site bersih).
  */
 export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: number; updatedUnits: number } {
   const d = targetDb || db
@@ -1946,15 +1960,18 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
     }
   }
 
-  // 2. Perbarui lokasi customer
+  // 2. Perbarui lokasi customer: sederhanakan alamat panjang dan deteksi site sesungguhnya
   d.customers = d.customers.map((c) => {
     const branch = custBranchMap.get(c.id) || ''
     const isHo = HO_JAKARTA_REGEX.test(c.location || '')
+    const isLongAddr = LONG_ADDRESS_REGEX.test(c.location || '') || (c.location && c.location.length > 25)
     const isDefaultPlb = !c.location || c.location.trim().toLowerCase() === 'palembang'
     const knownGeo = getCustomerSiteGeo(c.name)
+    const simplifiedLoc = simplifyLocation(c.location, branch, c.name)
+    const needsSimplification = !!simplifiedLoc && simplifiedLoc !== c.location
 
-    // Deteksi jika HO Jakarta, default Palembang pada cabang non-PLB, kosong, atau ada site map khusus
-    const shouldDetect = isHo || (isDefaultPlb && branch && branch.toUpperCase() !== 'PLB') || !c.location || !!knownGeo
+    // Deteksi jika HO Jakarta, alamat panjang, default Palembang pada cabang non-PLB, kosong, ada site map khusus, atau bisa disederhanakan
+    const shouldDetect = isHo || isLongAddr || needsSimplification || (isDefaultPlb && branch && branch.toUpperCase() !== 'PLB') || !c.location || !!knownGeo
     if (shouldDetect) {
       const detected = detectActualSiteLocation(c.name, branch, c.location)
       if (detected.loc !== c.location || detected.zone !== c.areaZone) {
@@ -1969,41 +1986,43 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
     return c
   })
 
-  // 3. Sinkronkan ke semua unit: bersihkan alamat HO Jakarta pada unit dan ikuti master customer
+  // 3. Sinkronkan ke semua unit: bersihkan alamat HO Jakarta & alamat jalan panjang pada unit
   d.units = d.units.map((u) => {
     const cust = d.customers.find((c) => c.id === u.customerId)
-    if (!cust) return u
-    const unitHasHo = HO_JAKARTA_REGEX.test(u.location || '')
-    const custValidLoc = cust.location && !HO_JAKARTA_REGEX.test(cust.location)
+    const targetLoc = cust?.location || simplifyLocation(u.location, u.branch) || 'Palembang'
+    const targetZone = cust?.areaZone || normalizeAreaZone(targetLoc, u.branch)
 
-    if (unitHasHo && custValidLoc) {
+    const unitHasHo = HO_JAKARTA_REGEX.test(u.location || '')
+    const unitIsLong = LONG_ADDRESS_REGEX.test(u.location || '') || (u.location && u.location.length > 25)
+    const unitNeedsUpdate = unitHasHo || unitIsLong || !u.location || (cust && u.location !== cust.location)
+
+    if (unitNeedsUpdate && targetLoc && targetLoc !== u.location) {
       updatedUnits++
       return {
         ...u,
-        location: cust.location,
-        areaZone: cust.areaZone,
-      }
-    } else if (!u.location && custValidLoc) {
-      updatedUnits++
-      return {
-        ...u,
-        location: cust.location,
-        areaZone: cust.areaZone,
+        location: targetLoc,
+        areaZone: targetZone,
       }
     }
     return u
   })
 
-  // 4. Sinkronkan ke servicePlans yang lokasinya HO Jakarta
+  // 4. Sinkronkan ke servicePlans yang lokasinya HO Jakarta atau alamat panjang
   d.servicePlans = d.servicePlans.map((p) => {
-    if (p.location && HO_JAKARTA_REGEX.test(p.location)) {
-      const u = d.units.find((unit) => unit.id === p.unitId)
-      if (u && u.location && !HO_JAKARTA_REGEX.test(u.location)) {
-        return {
-          ...p,
-          location: u.location,
-          areaZone: u.areaZone,
-        }
+    const u = d.units.find((unit) => unit.id === p.unitId)
+    const cust = u ? d.customers.find((c) => c.id === u.customerId) : undefined
+    const targetLoc = cust?.location || u?.location || simplifyLocation(p.location, p.branch) || 'Palembang'
+    const targetZone = cust?.areaZone || u?.areaZone || normalizeAreaZone(targetLoc, p.branch)
+
+    const planHasHo = HO_JAKARTA_REGEX.test(p.location || '')
+    const planIsLong = LONG_ADDRESS_REGEX.test(p.location || '') || (p.location && p.location.length > 25)
+    const planNeedsUpdate = planHasHo || planIsLong || !p.location || (targetLoc && p.location !== targetLoc)
+
+    if (planNeedsUpdate && targetLoc && targetLoc !== p.location) {
+      return {
+        ...p,
+        location: targetLoc,
+        areaZone: targetZone,
       }
     }
     return p

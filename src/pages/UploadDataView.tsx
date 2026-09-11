@@ -8,7 +8,7 @@ import { Modal } from '../ui'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
-import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX } from '../rules'
+import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation } from '../rules'
 import { getEquipmentWarrantyEnd } from '../warrantyData'
 import { useAuth } from '../auth'
 
@@ -281,11 +281,11 @@ export function UploadDataView() {
       // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === (customerName || '').trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
       if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
-        location = rawUnit.location
+        location = simplifyLocation(rawUnit.location, branch, customerName)
       }
-      if (!location) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
         const detected = detectActualSiteLocation(customerName, branch, rawAddr)
         location = detected.loc
       }
@@ -386,11 +386,11 @@ export function UploadDataView() {
         // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
         const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
         const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
         if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
-          location = rawUnit.location
+          location = simplifyLocation(rawUnit.location, branch, customerName)
         }
-        if (!location) {
+        if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
           const detected = detectActualSiteLocation(customerName, branch, rawAddr)
           location = detected.loc
         }
@@ -575,11 +575,11 @@ export function UploadDataView() {
       // Jika belum ada atau masih kosong / alamat HO, gunakan deteksi otomatis lokasi aktual se-Indonesia.
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? simplifyLocation(rawCust.location, branch, customerName) : undefined
       if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
-        location = rawUnit.location
+        location = simplifyLocation(rawUnit.location, branch, customerName)
       }
-      if (!location) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25) {
         const detected = detectActualSiteLocation(customerName, branch, rawAddr)
         location = detected.loc
       }

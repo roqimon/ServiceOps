@@ -564,56 +564,227 @@ export function planLabel(db: DB, plan: ServicePlan): string {
 
 // ---------------------------------------------------------------- area clustering & smart routing
 
-/** Normalisasi penulisan nama zona: 'Palembang' maupun 'Zona Palembang' otomatis menghasilkan 'Zona Palembang' */
-export function normalizeAreaZone(raw: string | undefined | null): string {
-  if (!raw) return ''
-  const trimmed = raw.trim()
-  if (!trimmed) return ''
+export const HO_JAKARTA_REGEX =
+  /(GEDUNG|OFFICE|SUDIRMAN|KAV|JAKARTA|BEKASI|SENAYAN|DKI|KEMAYORAN|TANAH\s+ABANG|KARET\s+TENGSIN|MELAWAI|KEBAYORAN|MATRAMAN|UTAN\s+KAYU|CITRA\s+TOWER|WISMA\s+46|KOTA\s+BNI|JL\.\s+RAYA|JL\s+SUNAN|JL\s+UTAN|SCBD|PULOGADUNG|SLIPI|BINTARO|BSD|TB\s+SIMATUPANG|KUNINGAN|RASUNA\s+SAID)/i
 
-  const lower = trimmed.toLowerCase()
+export const LONG_ADDRESS_REGEX =
+  /\b(jl\.?|jalan|gang|gg\.?|komplek|blok|rt\.?\s*\d+|rw\.?\s*\d+|kel\.?|kec\.?|no\.\s*\d+)\b/i
 
-  // Standard Known Zones Mapping
-  if (lower.includes('palembang')) return 'Zona Palembang'
-  if (lower.includes('muara') || lower.includes('enim')) return 'Zona Muara Enim'
-  if (lower.includes('lahat') || lower.includes('merapi')) return 'Zona Lahat'
-  if (lower.includes('belitung') || lower.includes('manggar') || lower.includes('tanjung pandan')) return 'Zona Belitung'
-  if (lower.includes('bayung') || lower.includes('lencir')) return 'Zona Bayung Lencir'
-  if (lower.includes('sekayu') || lower.includes('babat toman')) return 'Zona Sekayu'
-  if (lower.includes('sungai') || lower.includes('lilin')) return 'Zona Sungai Lilin'
-  if (lower.includes('bangka') || lower.includes('sawindo') || lower.includes('pangkalpinang')) return 'Zona Bangka'
-  if (lower.includes('banyuasin') || lower.includes('pangkalan balai') || lower.includes('betung') || lower.includes('gasing') || lower.includes('tanjung api-api')) return 'Zona Banyuasin'
-  if (lower.includes('ogan') || lower.includes('ilir') || lower.includes('indralaya')) return 'Zona Ogan Ilir'
-  if (lower.includes('pali') || lower.includes('pendopo')) return 'Zona Pali'
-  if (lower.includes('lubuk') || lower.includes('linggau') || lower.includes('musi rawas')) return 'Zona Lubuk Linggau'
-  if (lower.includes('lampung') || lower.includes('tanjungkarang')) return 'Zona Lampung'
-  if (lower.includes('jambi') || lower.includes('bungo') || lower.includes('jelutung')) return 'Zona Jambi'
-  if (lower.includes('bengkulu') || lower.includes('seluma') || lower.includes('mukomuko')) return 'Zona Bengkulu'
-  if (lower.includes('betung')) return 'Zona Betung'
-
-  // Generic case: e.g. "Jambi" -> "Zona Jambi", "Zona Jambi" -> "Zona Jambi"
-  const cleanName = trimmed.replace(/^zona\s+/i, '').trim()
-  if (!cleanName) return 'Zona Palembang'
-
-  // Title case each word
-  const titleCased = cleanName
-    .split(/\s+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-
-  return `Zona ${titleCased}`
+export const BRANCH_HUB_MAP: Record<string, { city: string; zone: string; province: string }> = {
+  PLB: { city: 'Palembang', zone: 'Zona Palembang', province: 'Sumatera Selatan' },
+  SDP: { city: 'Sidrap', zone: 'Zona Sidrap', province: 'Sulawesi Selatan' },
+  BJM: { city: 'Banjarmasin', zone: 'Zona Banjarmasin', province: 'Kalimantan Selatan' },
+  TBT: { city: 'Tebing Tinggi', zone: 'Zona Tebing Tinggi', province: 'Sumatera Utara' },
+  BLP: { city: 'Balikpapan', zone: 'Zona Balikpapan', province: 'Kalimantan Timur' },
+  SMD: { city: 'Samarinda', zone: 'Zona Samarinda', province: 'Kalimantan Timur' },
+  PKB: { city: 'Pekanbaru', zone: 'Zona Pekanbaru', province: 'Riau' },
+  SBY: { city: 'Surabaya', zone: 'Zona Surabaya', province: 'Jawa Timur' },
+  JKT: { city: 'Jakarta', zone: 'Zona Jakarta', province: 'DKI Jakarta' },
+  FRP: { city: 'Timika', zone: 'Zona Timika', province: 'Papua' },
+  ADR: { city: 'Tabalong', zone: 'Zona Tabalong', province: 'Kalimantan Selatan' },
+  SPT: { city: 'Sampit', zone: 'Zona Sampit', province: 'Kalimantan Tengah' },
+  MDN: { city: 'Medan', zone: 'Zona Medan', province: 'Sumatera Utara' },
+  PDG: { city: 'Padang', zone: 'Zona Padang', province: 'Sumatera Barat' },
+  LMK: { city: 'Lampung', zone: 'Zona Lampung', province: 'Lampung' },
+  JMB: { city: 'Jambi', zone: 'Zona Jambi', province: 'Jambi' },
+  BKL: { city: 'Bengkulu', zone: 'Zona Bengkulu', province: 'Bengkulu' },
+  PGP: { city: 'Pangkalpinang', zone: 'Zona Bangka', province: 'Bangka Belitung' },
+  TJP: { city: 'Tanjung Pandan', zone: 'Zona Belitung', province: 'Bangka Belitung' },
+  PTK: { city: 'Pontianak', zone: 'Zona Pontianak', province: 'Kalimantan Barat' },
+  PKY: { city: 'Palangkaraya', zone: 'Zona Palangkaraya', province: 'Kalimantan Tengah' },
+  MKS: { city: 'Makassar', zone: 'Zona Makassar', province: 'Sulawesi Selatan' },
+  MND: { city: 'Manado', zone: 'Zona Manado', province: 'Sulawesi Utara' },
+  KDI: { city: 'Kendari', zone: 'Zona Kendari', province: 'Sulawesi Tenggara' },
+  PAL: { city: 'Palu', zone: 'Zona Palu', province: 'Sulawesi Tengah' },
+  SOQ: { city: 'Sorong', zone: 'Zona Sorong', province: 'Papua Barat' },
+  JYP: { city: 'Jayapura', zone: 'Zona Jayapura', province: 'Papua' },
 }
 
-/** Bersihkan nama zona agar murni nama kota/daerah saja tanpa awalan kata 'Zona' (mis. 'Zona Palembang' -> 'Palembang') */
-export function cleanZoneName(raw?: string | null): string {
+export function cleanLocationTitleCase(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')
+}
+
+export interface CitySiteRule {
+  pattern: RegExp
+  loc: string
+  zone: string
+}
+
+export const INDONESIA_CITY_SITE_RULES: CitySiteRule[] = [
+  // 1. Kalimantan Timur & Kalimantan Utara (BLP / SMD)
+  { pattern: /\bbalikpapan\b/i, loc: 'Balikpapan', zone: 'Zona Balikpapan' },
+  { pattern: /\bsamarinda\b/i, loc: 'Samarinda', zone: 'Zona Samarinda' },
+  { pattern: /\b(sangatta|bengalon|kaliorang|wahau|kombeng|rantau pulung|kutai timur)\b/i, loc: 'Kutai Timur', zone: 'Zona Kutai Timur' },
+  { pattern: /\b(tenggarong|samboja|muara badak|loa janan|loa kulu|kota bangun|tabang|marangkayu|sebulu|muara jawa|kutai kartanegara|kukar)\b/i, loc: 'Kutai Kartanegara', zone: 'Zona Kutai Kartanegara' },
+  { pattern: /\bbontang\b/i, loc: 'Bontang', zone: 'Zona Bontang' },
+  { pattern: /\b(berau|tanjung redeb|derawan)\b/i, loc: 'Berau', zone: 'Zona Berau' },
+  { pattern: /\b(bulungan|tanjung selor|sabanar)\b/i, loc: 'Bulungan', zone: 'Zona Bulungan' },
+  { pattern: /\b(nunukan|sei menggaris|sungai menggaris|sebatik|sebuku)\b/i, loc: 'Nunukan', zone: 'Zona Nunukan' },
+  { pattern: /\btarakan\b/i, loc: 'Tarakan', zone: 'Zona Tarakan' },
+  { pattern: /\b(batu kajang|batu sopang|tanah grogot|paser|pasir)\b/i, loc: 'Pasir', zone: 'Zona Pasir' },
+  { pattern: /\b(penajam|sepaku|ikn|paser utara)\b/i, loc: 'Penajam', zone: 'Zona Penajam' },
+  { pattern: /\b(sendawar|melak|kutai barat|kubar)\b/i, loc: 'Kutai Barat', zone: 'Zona Kutai Barat' },
+  { pattern: /\b(mahakam ulu|mahulu)\b/i, loc: 'Mahakam Ulu', zone: 'Zona Mahakam Ulu' },
+  { pattern: /\bmalinau\b/i, loc: 'Malinau', zone: 'Zona Malinau' },
+  { pattern: /\btana tidung\b/i, loc: 'Tana Tidung', zone: 'Zona Tana Tidung' },
+
+  // 2. Kalimantan Selatan & Kalimantan Tengah (BJM / ADR / SPT)
+  { pattern: /\bbanjarmasin\b/i, loc: 'Banjarmasin', zone: 'Zona Banjarmasin' },
+  { pattern: /\bbanjarbaru\b/i, loc: 'Banjarbaru', zone: 'Zona Banjarbaru' },
+  { pattern: /\b(tabalong|adaro|kelua|murung pudak)\b/i, loc: 'Tabalong', zone: 'Zona Tabalong' },
+  { pattern: /\b(batulicin|satui|tanah bumbu|simpang empat|sungai danau)\b/i, loc: 'Tanah Bumbu', zone: 'Zona Tanah Bumbu' },
+  { pattern: /\b(kotabaru|pulau laut)\b/i, loc: 'Kotabaru', zone: 'Zona Kotabaru' },
+  { pattern: /\b(balangan|paringin)\b/i, loc: 'Balangan', zone: 'Zona Balangan' },
+  { pattern: /\b(barito kuala|marabahan)\b/i, loc: 'Barito Kuala', zone: 'Zona Barito Kuala' },
+  { pattern: /\b(hulu sungai|kandangan|barabai|amuntai|rantau)\b/i, loc: 'Hulu Sungai', zone: 'Zona Hulu Sungai' },
+  { pattern: /\b(sampit|kotawaringin timur|kotim|mentawa baru)\b/i, loc: 'Sampit', zone: 'Zona Sampit' },
+  { pattern: /\b(pangkalan bun|kotawaringin barat|kobar|kumai)\b/i, loc: 'Pangkalan Bun', zone: 'Zona Pangkalan Bun' },
+  { pattern: /\b(palangka raya|palangkaraya)\b/i, loc: 'Palangka Raya', zone: 'Zona Palangka Raya' },
+  { pattern: /\b(seruyan|kuala pembuang)\b/i, loc: 'Seruyan', zone: 'Zona Seruyan' },
+  { pattern: /\b(katingan|kasongan)\b/i, loc: 'Katingan', zone: 'Zona Katingan' },
+  { pattern: /\b(muara teweh|barito utara)\b/i, loc: 'Barito Utara', zone: 'Zona Barito Utara' },
+  { pattern: /\b(buntok|barito selatan)\b/i, loc: 'Barito Selatan', zone: 'Zona Barito Selatan' },
+  { pattern: /\b(pontianak|siantan)\b/i, loc: 'Pontianak', zone: 'Zona Pontianak' },
+  { pattern: /\b(ketapang|kendawangan)\b/i, loc: 'Ketapang', zone: 'Zona Ketapang' },
+
+  // 3. Sumatera Bagian Selatan (PLB)
+  { pattern: /\bpalembang\b/i, loc: 'Palembang', zone: 'Zona Palembang' },
+  { pattern: /\b(muara enim|tanjung enim|lawang kidul)\b/i, loc: 'Muara Enim', zone: 'Zona Muara Enim' },
+  { pattern: /\b(lahat|merapi)\b/i, loc: 'Lahat', zone: 'Zona Lahat' },
+  { pattern: /\b(belitung|tanjung pandan|manggar|gantung)\b/i, loc: 'Belitung', zone: 'Zona Belitung' },
+  { pattern: /\b(bangka|pangkalpinang|sungailiat|koba|muntok|toboali|sawindo)\b/i, loc: 'Bangka', zone: 'Zona Bangka' },
+  { pattern: /\b(bayung lencir|tungkal jaya)\b/i, loc: 'Bayung Lencir', zone: 'Zona Bayung Lencir' },
+  { pattern: /\b(sungai lilin|keluang)\b/i, loc: 'Sungai Lilin', zone: 'Zona Sungai Lilin' },
+  { pattern: /\b(sekayu|babat toman|musi banyuasin|muba)\b/i, loc: 'Sekayu', zone: 'Zona Sekayu' },
+  { pattern: /\b(banyuasin|pangkalan balai|betung|gasing|tanjung api-api)\b/i, loc: 'Banyuasin', zone: 'Zona Banyuasin' },
+  { pattern: /\b(ogan ilir|indralaya)\b/i, loc: 'Ogan Ilir', zone: 'Zona Ogan Ilir' },
+  { pattern: /\b(kayuagung|ogan komering ilir|oki)\b/i, loc: 'Kayuagung', zone: 'Zona Kayuagung' },
+  { pattern: /\b(baturaja|martapura|muaradua|oku)\b/i, loc: 'Baturaja', zone: 'Zona Baturaja' },
+  { pattern: /\b(pali|pendopo|talang ubi)\b/i, loc: 'Pali', zone: 'Zona Pali' },
+  { pattern: /\b(lubuk linggau|lubuklinggau|musi rawas|muratara)\b/i, loc: 'Lubuk Linggau', zone: 'Zona Lubuk Linggau' },
+  { pattern: /\bprabumulih\b/i, loc: 'Prabumulih', zone: 'Zona Prabumulih' },
+  { pattern: /\b(lampung|bandar lampung|tanjungkarang|metro|tulang bawang|mesuji)\b/i, loc: 'Lampung', zone: 'Zona Lampung' },
+  { pattern: /\b(jambi|muaro jambi|batanghari|sarolangun|merangin|bungo|tebo)\b/i, loc: 'Jambi', zone: 'Zona Jambi' },
+  { pattern: /\b(bengkulu|seluma|mukomuko)\b/i, loc: 'Bengkulu', zone: 'Zona Bengkulu' },
+
+  // 4. Sulawesi (SDP)
+  { pattern: /\b(sidrap|sidenreng rappang|panca rijang)\b/i, loc: 'Sidrap', zone: 'Zona Sidrap' },
+  { pattern: /\b(makassar|ujung pandang)\b/i, loc: 'Makassar', zone: 'Zona Makassar' },
+  { pattern: /\b(maros|pangkep|gowa|barru)\b/i, loc: 'Maros', zone: 'Zona Maros' },
+  { pattern: /\b(parepare|pare-pare)\b/i, loc: 'Parepare', zone: 'Zona Parepare' },
+  { pattern: /\b(pinrang|enrekang)\b/i, loc: 'Pinrang', zone: 'Zona Pinrang' },
+  { pattern: /\b(luwu|palopo|malili|sorowako|masamba)\b/i, loc: 'Luwu', zone: 'Zona Luwu' },
+  { pattern: /\b(wajo|sengkang|soppeng|bone|watampone|sinjai|bulukumba)\b/i, loc: 'Wajo', zone: 'Zona Wajo' },
+  { pattern: /\b(palu|morowali|luwuk|poso)\b/i, loc: 'Palu', zone: 'Zona Palu' },
+  { pattern: /\b(kendari|kolaka|konawe)\b/i, loc: 'Kendari', zone: 'Zona Kendari' },
+  { pattern: /\b(manado|bitung|minahasa)\b/i, loc: 'Manado', zone: 'Zona Manado' },
+
+  // 5. Sumatera Utara & Riau (TBT / PKB)
+  { pattern: /\b(tebing tinggi|tebingtinggi)\b/i, loc: 'Tebing Tinggi', zone: 'Zona Tebing Tinggi' },
+  { pattern: /\b(medan|deli serdang|binjai)\b/i, loc: 'Medan', zone: 'Zona Medan' },
+  { pattern: /\b(pematang siantar|siantar|simalungun)\b/i, loc: 'Pematang Siantar', zone: 'Zona Pematang Siantar' },
+  { pattern: /\b(kisaran|asahan|batu bara|tanjung balai)\b/i, loc: 'Asahan', zone: 'Zona Asahan' },
+  { pattern: /\b(rantau prapat|rantauprapat|labuhan batu|labura|labusel)\b/i, loc: 'Labuhan Batu', zone: 'Zona Labuhan Batu' },
+  { pattern: /\bpekanbaru\b/i, loc: 'Pekanbaru', zone: 'Zona Pekanbaru' },
+  { pattern: /\bdumai\b/i, loc: 'Dumai', zone: 'Zona Dumai' },
+  { pattern: /\b(duri|mandau|bengkalis)\b/i, loc: 'Duri', zone: 'Zona Duri' },
+  { pattern: /\b(siak|perawang)\b/i, loc: 'Siak', zone: 'Zona Siak' },
+  { pattern: /\b(pelalawan|pangkalan kerinci)\b/i, loc: 'Pelalawan', zone: 'Zona Pelalawan' },
+  { pattern: /\b(kampar|bangkinang)\b/i, loc: 'Kampar', zone: 'Zona Kampar' },
+  { pattern: /\b(padang|bukittinggi)\b/i, loc: 'Padang', zone: 'Zona Padang' },
+  { pattern: /\b(batam|tanjung pinang)\b/i, loc: 'Batam', zone: 'Zona Batam' },
+  { pattern: /\b(aceh|banda aceh|lhokseumawe|langsa)\b/i, loc: 'Aceh', zone: 'Zona Aceh' },
+
+  // 6. Jawa & Papua (SBY / JKT / FRP)
+  { pattern: /\b(surabaya|sidoarjo|gresik)\b/i, loc: 'Surabaya', zone: 'Zona Surabaya' },
+  { pattern: /\b(mojokerto|pasuruan|probolinggo)\b/i, loc: 'Pasuruan', zone: 'Zona Pasuruan' },
+  { pattern: /\b(malang|blitar|kediri)\b/i, loc: 'Malang', zone: 'Zona Malang' },
+  { pattern: /\b(jember|banyuwangi|lumajang)\b/i, loc: 'Jember', zone: 'Zona Jember' },
+  { pattern: /\b(semarang|solo|surakarta|cilacap|kudus)\b/i, loc: 'Semarang', zone: 'Zona Semarang' },
+  { pattern: /\b(jakarta|menteng|kebon sirih|kuningan|sudirman|thamrin|senayan|tangerang|bekasi|bogor|depok)\b/i, loc: 'Jakarta', zone: 'Zona Jakarta' },
+  { pattern: /\b(bandung|cirebon|karawang)\b/i, loc: 'Bandung', zone: 'Zona Bandung' },
+  { pattern: /\b(timika|mimika|tembagapura|freeport)\b/i, loc: 'Timika', zone: 'Zona Timika' },
+  { pattern: /\bmerauke\b/i, loc: 'Merauke', zone: 'Zona Merauke' },
+  { pattern: /\bsorong\b/i, loc: 'Sorong', zone: 'Zona Sorong' },
+  { pattern: /\bjayapura\b/i, loc: 'Jayapura', zone: 'Zona Jayapura' },
+]
+
+/**
+ * Sederhanakan alamat panjang (misal: "JL LETKOL H ASNAWI ARBAIN... BALIKPAPAN SELATAN")
+ * menjadi nama kota/site bersih yang ringkas (misal: "Balikpapan").
+ */
+export function simplifyLocation(raw?: string | null, fallbackBranch?: string | null, customerName?: string | null): string {
   if (!raw) return ''
   const trimmed = raw.trim()
   if (!trimmed || trimmed === '—' || trimmed === '-') return ''
+
+  // 0. Cek nama customer korporasi spesifik jika diberikan
+  if (customerName) {
+    const cUpper = customerName.toUpperCase()
+    if (cUpper.includes('BORNEO JAYA BARU')) return 'Balikpapan'
+    if (cUpper.includes('KAYAN PLANTATION')) return 'Bulungan'
+    if (cUpper.includes('NATURA PASIFIC') || cUpper.includes('BERAU COAL')) return 'Berau'
+    if (cUpper.includes('NUNUKAN JAYA')) return 'Nunukan'
+    if (cUpper.includes('SIMS JAYA KALTIM')) return 'Pasir'
+    if (cUpper.includes('ETAM BERSAMA')) return 'Kutai Timur'
+  }
+
+  // 1. Cek pencocokan dengan daftar kota/site resmi di Indonesia
+  for (const rule of INDONESIA_CITY_SITE_RULES) {
+    if (rule.pattern.test(trimmed)) {
+      return rule.loc
+    }
+  }
+
+  // 2. Cek ekstraksi pola KABUPATEN / KOTA / KECAMATAN
+  const kabKotaMatch = trimmed.match(/(?:KABUPATEN|KAB\.?|KOTA(?:\s+ADM\.)?|KECAMATAN|KEC\.?)\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)/i)
+  if (kabKotaMatch) {
+    const rawName = kabKotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
+    if (rawName.length >= 3 && !HO_JAKARTA_REGEX.test(rawName)) {
+      return cleanLocationTitleCase(rawName)
+    }
+  }
+
+  // 3. Jika alamat mengandung kata-kata jalan/RT/RW panjang, buang bagian jalan dan ambil nama kota dari fallback cabang
+  if (LONG_ADDRESS_REGEX.test(trimmed) || trimmed.length > 25) {
+    if (fallbackBranch && BRANCH_HUB_MAP[fallbackBranch.toUpperCase()]) {
+      return BRANCH_HUB_MAP[fallbackBranch.toUpperCase()].city
+    }
+  }
+
+  // 4. Bersihkan prefiks Zona/Zone jika ada
   const cleaned = trimmed.replace(/^(zona|zone)\s+/i, '').trim()
   if (!cleaned) return ''
-  return cleaned
-    .split(/\s+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
+  return cleanLocationTitleCase(cleaned)
+}
+
+/**
+ * Normalisasi penulisan nama zona: 'Palembang', 'Balikpapan',
+ * maupun alamat jalan panjang otomatis menghasilkan 'Zona [Kota Bersih]'
+ */
+export function normalizeAreaZone(raw: string | undefined | null, branch?: string | null): string {
+  if (!raw) return 'Zona Palembang'
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '—' || trimmed === '-') return 'Zona Palembang'
+
+  const loc = simplifyLocation(trimmed, branch)
+  if (loc) return `Zona ${loc}`
+
+  const cleaned = trimmed.replace(/^(zona|zone)\s+/i, '').trim()
+  if (!cleaned) return 'Zona Palembang'
+  return `Zona ${cleanLocationTitleCase(cleaned)}`
+}
+
+/**
+ * Bersihkan nama lokasi agar murni nama kota/daerah/site ringkas saja tanpa alamat jalan panjang
+ * (mis. "JL LETKOL H ASNAWI ARBAIN... BALIKPAPAN SELATAN" -> "Balikpapan", "Zona Palembang" -> "Palembang")
+ */
+export function cleanZoneName(raw?: string | null, branch?: string | null): string {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '—' || trimmed === '-') return ''
+  return simplifyLocation(trimmed, branch)
 }
 
 /**
@@ -734,44 +905,6 @@ export function getCustomerSiteGeo(customerName?: string | null): { loc: string;
   return CUSTOMER_SITE_GEO_MAP[upper]
 }
 
-export const HO_JAKARTA_REGEX =
-  /(GEDUNG|OFFICE|SUDIRMAN|KAV|JAKARTA|BEKASI|SENAYAN|DKI|KEMAYORAN|TANAH\s+ABANG|KARET\s+TENGSIN|MELAWAI|KEBAYORAN|MATRAMAN|UTAN\s+KAYU|CITRA\s+TOWER|WISMA\s+46|KOTA\s+BNI|JL\.\s+RAYA|JL\s+SUNAN|JL\s+UTAN|SCBD|PULOGADUNG|SLIPI|BINTARO|BSD|TB\s+SIMATUPANG|KUNINGAN|RASUNA\s+SAID)/i
-
-export const BRANCH_HUB_MAP: Record<string, { city: string; zone: string; province: string }> = {
-  PLB: { city: 'Palembang', zone: 'Zona Palembang', province: 'Sumatera Selatan' },
-  SDP: { city: 'Sidrap', zone: 'Zona Sidrap', province: 'Sulawesi Selatan' },
-  BJM: { city: 'Banjarmasin', zone: 'Zona Banjarmasin', province: 'Kalimantan Selatan' },
-  TBT: { city: 'Tebing Tinggi', zone: 'Zona Tebing Tinggi', province: 'Sumatera Utara' },
-  BLP: { city: 'Balikpapan', zone: 'Zona Balikpapan', province: 'Kalimantan Timur' },
-  SMD: { city: 'Samarinda', zone: 'Zona Samarinda', province: 'Kalimantan Timur' },
-  PKB: { city: 'Pekanbaru', zone: 'Zona Pekanbaru', province: 'Riau' },
-  SBY: { city: 'Surabaya', zone: 'Zona Surabaya', province: 'Jawa Timur' },
-  JKT: { city: 'Jakarta', zone: 'Zona Jakarta', province: 'DKI Jakarta' },
-  FRP: { city: 'Timika', zone: 'Zona Timika', province: 'Papua' },
-  ADR: { city: 'Tabalong', zone: 'Zona Tabalong', province: 'Kalimantan Selatan' },
-  SPT: { city: 'Sampit', zone: 'Zona Sampit', province: 'Kalimantan Tengah' },
-  MDN: { city: 'Medan', zone: 'Zona Medan', province: 'Sumatera Utara' },
-  PDG: { city: 'Padang', zone: 'Zona Padang', province: 'Sumatera Barat' },
-  LMK: { city: 'Lampung', zone: 'Zona Lampung', province: 'Lampung' },
-  JMB: { city: 'Jambi', zone: 'Zona Jambi', province: 'Jambi' },
-  BKL: { city: 'Bengkulu', zone: 'Zona Bengkulu', province: 'Bengkulu' },
-  PGP: { city: 'Pangkalpinang', zone: 'Zona Bangka', province: 'Bangka Belitung' },
-  TJP: { city: 'Tanjung Pandan', zone: 'Zona Belitung', province: 'Bangka Belitung' },
-  PTK: { city: 'Pontianak', zone: 'Zona Pontianak', province: 'Kalimantan Barat' },
-  PKY: { city: 'Palangkaraya', zone: 'Zona Palangkaraya', province: 'Kalimantan Tengah' },
-  MKS: { city: 'Makassar', zone: 'Zona Makassar', province: 'Sulawesi Selatan' },
-  MND: { city: 'Manado', zone: 'Zona Manado', province: 'Sulawesi Utara' },
-  KDI: { city: 'Kendari', zone: 'Zona Kendari', province: 'Sulawesi Tenggara' },
-  PAL: { city: 'Palu', zone: 'Zona Palu', province: 'Sulawesi Tengah' },
-  SOQ: { city: 'Sorong', zone: 'Zona Sorong', province: 'Papua Barat' },
-  JYP: { city: 'Jayapura', zone: 'Zona Jayapura', province: 'Papua' },
-}
-
-function cleanLocationTitleCase(name: string): string {
-  const parts = name.trim().split(/\s+/)
-  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')
-}
-
 /**
  * Deteksi Lokasi Site & Zona Aktual Unit/Customer untuk seluruh Cabang se-Indonesia.
  * Mengabaikan alamat kantor Head Office (HO) Jakarta dan memetakan lokasi operasional lapangan sesungguhnya.
@@ -803,6 +936,30 @@ export function detectActualSiteLocation(
   if (custUpper.includes('KALIMANTAN PRIMA') || custUpper.includes(' KPP')) {
     if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Banjarbaru', zone: 'Zona Banjarbaru' }
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Kutai Kartanegara', zone: 'Zona Kutai' }
+  }
+
+  if (custUpper.includes('BORNEO JAYA BARU')) {
+    return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+  }
+
+  if (custUpper.includes('KAYAN PLANTATION')) {
+    return { loc: 'Bulungan', zone: 'Zona Bulungan' }
+  }
+
+  if (custUpper.includes('NATURA PASIFIC') || custUpper.includes('BERAU COAL')) {
+    return { loc: 'Berau', zone: 'Zona Berau' }
+  }
+
+  if (custUpper.includes('NUNUKAN JAYA')) {
+    return { loc: 'Nunukan', zone: 'Zona Nunukan' }
+  }
+
+  if (custUpper.includes('SIMS JAYA KALTIM')) {
+    return { loc: 'Pasir', zone: 'Zona Pasir' }
+  }
+
+  if (custUpper.includes('ETAM BERSAMA')) {
+    return { loc: 'Kutai Timur', zone: 'Zona Kutai Timur' }
   }
 
   if (custUpper.includes('HINDOLI')) {
@@ -853,6 +1010,11 @@ export function detectActualSiteLocation(
 
   // 3. Ekstraksi Geografis Cerdas dari Alamat (Jika alamat BUKAN kantor HO Jakarta)
   if (addr && !HO_JAKARTA_REGEX.test(addr)) {
+    const simplified = simplifyLocation(addr, branchUpper, customerName)
+    if (simplified && !HO_JAKARTA_REGEX.test(simplified) && simplified !== 'Palembang') {
+      return { loc: simplified, zone: normalizeAreaZone(simplified, branchUpper) }
+    }
+
     // A. Cari pola "KAB. [NAMA KABUPATEN]" atau "KABUPATEN [NAMA KABUPATEN]" (mendukung tanpa spasi spt KAB.CILACAP)
     const kabMatch = addr.match(/KAB(?:UPATEN|\.)?\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)/i)
     if (kabMatch) {
@@ -884,9 +1046,9 @@ export function detectActualSiteLocation(
     }
 
     // D. Deteksi kata kunci zona lokal yang dikenal (normalizeAreaZone)
-    const detectedZone = normalizeAreaZone(addr)
+    const detectedZone = normalizeAreaZone(addr, branchUpper)
     if (detectedZone && detectedZone !== 'Zona Palembang') {
-      const clean = cleanZoneName(detectedZone)
+      const clean = cleanZoneName(detectedZone, branchUpper)
       if (clean && !HO_JAKARTA_REGEX.test(clean)) {
         return { loc: clean, zone: detectedZone }
       }

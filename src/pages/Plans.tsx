@@ -708,8 +708,8 @@ export default function Plans() {
       .filter((p) => {
         if (branchFilter.length === 0 || branchFilter.includes('all')) return true
         const u = resolvePlanUnit(db, p)
-        const b = (p.branch || u?.branch || '').trim().toUpperCase()
-        return branchFilter.some((bf) => bf.toUpperCase() === b || (!b && bf === '(Tanpa Cabang)'))
+        const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
+        return branchFilter.some((bf) => bf.toUpperCase() === b)
       })
       .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
@@ -967,8 +967,8 @@ export default function Plans() {
       return db.servicePlans.filter((p) => {
         if (exclude !== 'branch' && branchFilter.length > 0 && !branchFilter.includes('all')) {
           const u = resolvePlanUnit(db, p)
-          const b = (p.branch || u?.branch || '').trim().toUpperCase()
-          if (!branchFilter.some((bf) => bf.toUpperCase() === b || (!b && bf === '(Tanpa Cabang)'))) return false
+          const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
+          if (!branchFilter.some((bf) => bf.toUpperCase() === b)) return false
         }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
           const b = bucketOf(p, today, db)
@@ -1430,18 +1430,22 @@ export default function Plans() {
     const counts = new Map<string, number>()
     for (const p of base) {
       const u = resolvePlanUnit(db, p)
-      const b = (p.branch || u?.branch || '').trim()
-      const key = b || '(Tanpa Cabang)'
-      counts.set(key, (counts.get(key) ?? 0) + 1)
+      const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
+      if (b && b !== '(TANPA CABANG)') {
+        counts.set(b, (counts.get(b) ?? 0) + 1)
+      }
     }
     if (counts.size === 0) return []
     return [
       { value: 'all', label: 'Semua Cabang', sublabel: `${base.length} plan` },
-      ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({
-        value: k,
-        label: k,
-        sublabel: `${n} plan`,
-      })),
+      ...[...counts.entries()]
+        .filter(([k]) => k && k !== '(Tanpa Cabang)' && k !== '(TANPA CABANG)')
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => ({
+          value: k,
+          label: k,
+          sublabel: `${n} plan`,
+        })),
     ]
   }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, readinessFilter])
 

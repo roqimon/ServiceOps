@@ -1150,15 +1150,49 @@ export function detectActualSiteLocation(
 }
 
 /**
+ * Normalisasi kode cabang atau input nama cabang menjadi kode standar 3 huruf
+ * (PLB, BLP, BJM, SMD, SDP, SPT, TBT, PKB, FRP, SBY, JKT, SMG, HO)
+ */
+export function normalizeBranchCode(val?: string): string | undefined {
+  if (!val) return undefined
+  const v = val.trim().toUpperCase()
+  if (!v) return undefined
+  if (['PLB', 'BLP', 'BJM', 'SMD', 'SDP', 'SPT', 'TBT', 'PKB', 'FRP', 'SBY', 'JKT', 'SMG', 'HO'].includes(v)) {
+    return v
+  }
+  if (v.includes('BALIKPAPAN')) return 'BLP'
+  if (v.includes('BANJARMASIN') || v.includes('BANJARBARU')) return 'BJM'
+  if (v.includes('SAMARINDA')) return 'SMD'
+  if (v.includes('SIDRAP')) return 'SDP'
+  if (v.includes('SAMPIT')) return 'SPT'
+  if (v.includes('TEBING')) return 'TBT'
+  if (v.includes('PEKANBARU')) return 'PKB'
+  if (v.includes('FREEPORT') || v.includes('TIMIKA')) return 'FRP'
+  if (v.includes('SURABAYA')) return 'SBY'
+  if (v.includes('SEMARANG')) return 'SMG'
+  if (v.includes('JAKARTA') || v.includes('PUSAT') || v.includes('HEAD OFFICE')) return 'HO'
+  if (v.includes('PALEMBANG')) return 'PLB'
+  return undefined
+}
+
+/**
  * Dapatkan kode cabang (PLB, BLP, BJM, SDP, dll) dari sebuah customer
  * berdasarkan properti branch, unit yang dimiliki, atau lokasi geografisnya.
  */
-export function getCustomerBranch(customer: Customer, customerUnits?: Unit[]): string {
-  if (customer.branch && customer.branch.trim()) return customer.branch.toUpperCase()
+export function getCustomerBranch(customer: Partial<Customer> | { name?: string; location?: string; areaZone?: string; branch?: string }, customerUnits?: Unit[]): string {
+  if (customer.branch && customer.branch.trim()) {
+    const norm = normalizeBranchCode(customer.branch)
+    if (norm) return norm
+    return customer.branch.toUpperCase()
+  }
 
   if (customerUnits && customerUnits.length > 0) {
     const uBranch = customerUnits.find((u) => u.branch)?.branch
-    if (uBranch) return uBranch.toUpperCase()
+    if (uBranch) {
+      const norm = normalizeBranchCode(uBranch)
+      if (norm) return norm
+      return uBranch.toUpperCase()
+    }
   }
 
   const loc = `${customer.location || ''} ${customer.areaZone || ''}`.toUpperCase()

@@ -47,6 +47,15 @@ function diskStoragePlugin() {
   let lastSaved = Date.now()
   let lastIntradayTime = 0
 
+  function getDbPaths(branchCode?: string) {
+    const code = (branchCode || '').trim().toUpperCase()
+    const suffix = code && code !== 'HO' ? `_${code}` : ''
+    const bDbFile = path.join(dataDir, `db${suffix}.json`)
+    const bBakFile = path.join(dataDir, `db${suffix}.json.bak`)
+    const bTmpFile = path.join(dataDir, `db${suffix}.json.tmp`)
+    return { dbFile: bDbFile, bakFile: bBakFile, tmpFile: bTmpFile, suffix, code }
+  }
+
   // Pastikan direktori backup tersedia
   for (const dir of [dataDir, backupsDir, dailyDir, intradayDir]) {
     if (!fs.existsSync(dir)) {
@@ -119,16 +128,17 @@ function diskStoragePlugin() {
     }
   }
 
-  function performAutoBackup(data: any, forceIntraday = false) {
+  function performAutoBackup(data: any, branchCode = '', forceIntraday = false) {
     try {
       const now = new Date()
       const ymd = getLocalYMD(now)
       const timeCode = getLocalTimeCode(now)
       const content = JSON.stringify(data, null, 2)
       const summary = extractSummary(data)
+      const prefix = branchCode && branchCode !== 'HO' ? `${branchCode.toUpperCase()}_` : ''
 
       // 1. Daily Backup: 1 snapshot per hari (update snapshot hari ini jika ada perubahan baru)
-      const dailyFileName = `ServiceOps_Daily_${ymd}.json`
+      const dailyFileName = `ServiceOps_Daily_${prefix}${ymd}.json`
       const dailyPath = path.join(dailyDir, dailyFileName)
       fs.writeFileSync(dailyPath, content, 'utf8')
       summaryCache.set(dailyFileName, summary)
@@ -141,7 +151,7 @@ function diskStoragePlugin() {
       const shouldSaveIntraday = forceIntraday || (isWorkTime && Date.now() - lastIntradayTime >= oneHour)
 
       if (shouldSaveIntraday) {
-        const intradayFileName = `checkpoint_${ymd}_${timeCode}.json`
+        const intradayFileName = `checkpoint_${prefix}${ymd}_${timeCode}.json`
         const intradayPath = path.join(intradayDir, intradayFileName)
         fs.writeFileSync(intradayPath, content, 'utf8')
         lastIntradayTime = Date.now()
@@ -177,6 +187,10 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/save-db', (req: any, res: any, next: any) => {
       if (req.method === 'POST') {
+        const url = new URL(req.url, 'http://localhost')
+        const branchParam = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || ''
+        const { dbFile: targetDbFile, bakFile: targetBakFile, tmpFile: targetTmpFile, code: targetBranch } = getDbPaths(branchParam)
+
         let body = ''
         req.on('data', (chunk: any) => {
           body += chunk
@@ -189,26 +203,26 @@ function diskStoragePlugin() {
             const parsed = JSON.parse(body)
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.customers)) {
               // 1. Tulis ke file sementara (.tmp)
-              fs.writeFileSync(tmpFile, JSON.stringify(parsed, null, 2), 'utf8')
-              // 2. Simpan backup file sebelumnya (.bak) jika dbFile sudah ada
-              if (fs.existsSync(dbFile)) {
+              fs.writeFileSync(targetTmpFile, JSON.stringify(parsed, null, 2), 'utf8')
+              // 2. Simpan backup file sebelumnya (.bak) jika targetDbFile sudah ada
+              if (fs.existsSync(targetDbFile)) {
                 try {
-                  fs.copyFileSync(dbFile, bakFile)
+                  fs.copyFileSync(targetDbFile, targetBakFile)
                 } catch { /* non-fatal */ }
               }
               // 3. Rename atomic (mencegah file corrupt jika server mati mendadak saat write)
-              fs.renameSync(tmpFile, dbFile)
+              fs.renameSync(targetTmpFile, targetDbFile)
               lastSaved = Date.now()
 
               // 4. Jalankan Smart Auto-Backup Engine (1 Daily + 5 Intraday Rolling)
-              performAutoBackup(parsed)
+              performAutoBackup(parsed, targetBranch)
 
               res.writeHead(200, { 'Content-Type': 'application/json' })
-              res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved }))
+              res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved, branch: targetBranch }))
               return
             }
           } catch (err) {
-            console.error('[disk-storage] Failed to save db.json:', err)
+            console.error('[disk-storage] Failed to save db file:', err)
           }
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ ok: false }))
@@ -220,30 +234,36 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/load-db', (req: any, res: any, next: any) => {
       if (req.method === 'GET') {
-        // Coba baca file utama
-        if (fs.existsSync(dbFile)) {
+        const url = new URL(req.url, 'http://localhost')
+        const branchParam = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || ''
+        const { dbFile: targetDbFile, bakFile: targetBakFile, code: targetBranch } = getDbPaths(branchParam)
+
+        // Coba baca file utama cabang
+        if (fs.existsSync(targetDbFile)) {
           try {
-            const content = fs.readFileSync(dbFile, 'utf8')
+            const content = fs.readFileSync(targetDbFile, 'utf8')
             JSON.parse(content) // pastikan bukan file rusak/terpotong
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(content)
             return
           } catch (err) {
-            console.error('[disk-storage] db.json rusak, mencoba memulihkan dari db.json.bak:', err)
+            console.error('[disk-storage] db file rusak, mencoba memulihkan dari .bak:', err)
           }
         }
         // Jika file utama rusak/kosong, coba pulihkan dari cadangan (.bak)
-        if (fs.existsSync(bakFile)) {
+        if (fs.existsSync(targetBakFile)) {
           try {
-            const content = fs.readFileSync(bakFile, 'utf8')
+            const content = fs.readFileSync(targetBakFile, 'utf8')
             JSON.parse(content)
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(content)
             return
           } catch { /* non-fatal */ }
         }
+        // Jika cabang spesifik belum ada file di disk, JANGAN fallback ke db.json pusat jika cabang dispesifikasikan!
+        // Return 404 agar client memuat database bersih atau data cloud khusus cabang tersebut.
         res.writeHead(404, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: false, message: 'File not found' }))
+        res.end(JSON.stringify({ ok: false, message: `Branch ${targetBranch || 'default'} file not found on disk` }))
         return
       }
       next()

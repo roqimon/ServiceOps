@@ -56,17 +56,17 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
             width: 72,
             height: 72,
             borderRadius: '50%',
-            background: 'rgba(234, 179, 8, 0.15)',
-            border: '2px solid rgba(234, 179, 8, 0.4)',
-            color: '#eab308',
+            background: 'rgba(239, 68, 68, 0.15)',
+            border: '2px solid rgba(239, 68, 68, 0.4)',
+            color: '#ef4444',
             display: 'grid',
             placeItems: 'center',
             fontSize: 34,
             marginBottom: 20,
-            boxShadow: '0 0 24px rgba(234, 179, 8, 0.25)',
+            boxShadow: '0 0 24px rgba(239, 68, 68, 0.25)',
           }}
         >
-          🚧
+          🔒
         </div>
 
         {/* Status Tag */}
@@ -77,9 +77,9 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
             gap: 6,
             padding: '4px 12px',
             borderRadius: 20,
-            background: 'rgba(234, 179, 8, 0.12)',
-            border: '1px solid rgba(234, 179, 8, 0.3)',
-            color: '#f59e0b',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            color: '#f87171',
             fontSize: 12,
             fontWeight: 700,
             letterSpacing: '0.05em',
@@ -87,13 +87,13 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
             marginBottom: 16,
           }}
         >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#eab308', display: 'inline-block' }} />
-          Mode Pemeliharaan Sistem
+          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', display: 'inline-block' }} />
+          Status: Token Akses Expired
         </div>
 
         {/* Heading */}
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 12px', color: 'var(--text, #f8fafc)' }}>
-          Aplikasi Ditutup Sementara
+          Akses Sistem Telah Kadaluarsa
         </h1>
 
         {/* Message */}
@@ -102,32 +102,55 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
             fontSize: 14.5,
             lineHeight: 1.65,
             color: 'var(--muted, #94a3b8)',
-            margin: '0 0 28px',
+            margin: '0 0 24px',
             maxWidth: 460,
           }}
         >
           {maintenanceMessage ||
-            'Sistem sedang dalam proses pembaruan fitur & pemeliharaan data oleh Tim Kantor Pusat. Untuk menjaga konsistensi dan integritas data, seluruh akses cabang dinonaktifkan sementara.'}
+            'Token akses lisensi operasional telah expired. Seluruh akses cabang dinonaktifkan sementara. Untuk melanjutkan penggunaan aplikasi dan sinkronisasi data, silakan lakukan perpanjangan langganan.'}
         </p>
 
         {/* Action Buttons */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 320 }}>
-          <button
-            type="button"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', maxWidth: 340 }}>
+          <a
+            href="https://opencode.ai/go"
+            target="_blank"
+            rel="noopener noreferrer"
             className="btn primary"
-            onClick={handleCheckAgain}
-            disabled={checking}
             style={{
-              padding: '11px 20px',
+              padding: '12px 20px',
               fontSize: 14,
-              fontWeight: 700,
+              fontWeight: 750,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: 8,
+              textDecoration: 'none',
+              borderRadius: 8,
+              background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+              boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
             }}
           >
-            {checking ? '⏳ Memeriksa Server...' : '🔄 Periksa Status Sekarang'}
+            🚀 Berlangganan di opencode.ai/go ↗
+          </a>
+
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={handleCheckAgain}
+            disabled={checking}
+            style={{
+              padding: '10px 16px',
+              fontSize: 13,
+              fontWeight: 650,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              border: '1px solid var(--border, rgba(255, 255, 255, 0.15))',
+            }}
+          >
+            {checking ? '⏳ Memeriksa Server...' : '🔄 Cek Status Lisensi / Token'}
           </button>
 
           <button
@@ -135,13 +158,16 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
             className="btn ghost"
             onClick={onOpenAdminLogin}
             style={{
-              padding: '9px 16px',
-              fontSize: 13,
-              color: 'var(--muted, #94a3b8)',
-              border: '1px solid var(--border, rgba(255,255,255,0.1))',
+              padding: '8px 14px',
+              fontSize: 12,
+              color: 'var(--faint, #64748b)',
+              border: 'none',
+              background: 'transparent',
+              cursor: 'pointer',
+              marginTop: 4,
             }}
           >
-            🔐 Login Super Admin (Kantor Pusat)
+            🔐 Login Super Admin (HO)
           </button>
         </div>
 

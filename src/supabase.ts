@@ -101,7 +101,7 @@ export interface MaintenanceStatus {
   updatedBy?: string
 }
 
-const DEFAULT_MAINTENANCE_MSG = 'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Kantor Pusat. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
+const DEFAULT_MAINTENANCE_MSG = 'Token akses sistem telah kadaluarsa (expired). Untuk melanjutkan akses dan sinkronisasi data seluruh cabang, silakan perpanjang langganan melalui https://opencode.ai/go'
 
 /**
  * Get current system-wide maintenance status from Supabase

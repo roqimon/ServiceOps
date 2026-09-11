@@ -26,8 +26,8 @@ export const KNOWN_BRANCHES: BranchInfo[] = [
 const fallbackUrl = 'https://bfajxpjrokbrbxxsnhnf.supabase.co'
 const fallbackKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmYWp4cGpyb2ticmJ4eHNuaG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQzNDQsImV4cCI6MjEwNDY3MDM0NH0.yzah4OTZmgeZc6ZlzP_CogIX-UieyiS0Yd1TZUZyVi0'
 
-export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || fallbackUrl
-export const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || fallbackKey
+export const supabaseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || fallbackUrl
+export const supabaseAnonKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || fallbackKey
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 

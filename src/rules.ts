@@ -751,6 +751,15 @@ export const INDONESIA_CITY_SITE_RULES: CitySiteRule[] = [
   { pattern: /\bjayapura\b/i, loc: 'Jayapura', zone: 'Zona Jayapura' },
 ]
 
+export const NON_SULAWESI_LOCATIONS = new Set([
+  'BALIKPAPAN', 'SAMARINDA', 'BANJARMASIN', 'BANJARBARU', 'TABALONG', 'SANGATTA', 'BERAU',
+  'BULUNGAN', 'PASIR', 'NUNUKAN', 'SAMPIT', 'TANAH BUMBU', 'SEMARANG', 'SOLO', 'CILACAP',
+  'JAKARTA', 'TANGERANG', 'PASAR KEMIS', 'BEKASI', 'BOGOR', 'DEPOK', 'BANDUNG', 'SURABAYA',
+  'GRESIK', 'JEMBER', 'PADANG', 'MEDAN', 'TEBING TINGGI', 'PEKANBARU', 'DUMAI', 'BATAM',
+  'PALEMBANG', 'MUARA ENIM', 'TANJUNG ENIM', 'LAHAT', 'BANYUASIN', 'SEKAYU', 'PRABUMULIH',
+  'JAMBI', 'SUNGAI LILIN', 'BAYUNG LENCIR', 'BENGKULU', 'LUBUK LINGGAU', 'BANGKA', 'BELITUNG', 'LAMPUNG'
+])
+
 /**
  * Sederhanakan alamat panjang (misal: "JL LETKOL H ASNAWI ARBAIN... BALIKPAPAN SELATAN")
  * menjadi nama kota/site bersih yang ringkas (misal: "Balikpapan").
@@ -759,6 +768,21 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
   if (!raw) return ''
   const trimmed = raw.trim()
   if (!trimmed || trimmed === '—' || trimmed === '-') return ''
+
+  const branchNorm = fallbackBranch ? (normalizeBranchCode(fallbackBranch) || fallbackBranch.toUpperCase().trim()) : ''
+  const isNonPlb = branchNorm && branchNorm !== 'PLB'
+
+  const isTerritoryMismatch = (name: string) => {
+    if (!name) return false
+    const upper = name.toUpperCase()
+    if (isNonPlb && (SOUTH_SUMATRA_LOCATIONS.has(name) || upper.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === upper))) {
+      return true
+    }
+    if (branchNorm === 'SDP' && NON_SULAWESI_LOCATIONS.has(upper)) {
+      return true
+    }
+    return false
+  }
 
   // 0. Cek nama customer korporasi spesifik jika diberikan
   if (customerName) {
@@ -771,15 +795,29 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
     if (cUpper.includes('ETAM BERSAMA')) return 'Samarinda'
     if (cUpper.includes('KARYA BHUMI LESTARI')) return 'Samarinda'
     if (cUpper.includes('PESONA KHATULISTIWA')) return 'Bulungan'
-    if (cUpper.includes('UNITED TRACTORS') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Balikpapan'
-    if (cUpper.includes('PAMA PERSADA') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Sangatta'
-    if (cUpper.includes('PETROSEA') && fallbackBranch && ['SMD', 'BLP'].includes(fallbackBranch.toUpperCase())) return 'Balikpapan'
+    if (cUpper.includes('UNITED TRACTORS')) {
+      if (['SMD', 'BLP'].includes(branchNorm)) return 'Balikpapan'
+      if (branchNorm === 'SDP') return 'Makassar'
+      if (isNonPlb && BRANCH_HUB_MAP[branchNorm]) return BRANCH_HUB_MAP[branchNorm].city
+    }
+    if (cUpper.includes('PAMA PERSADA') && ['SMD', 'BLP'].includes(branchNorm)) return 'Sangatta'
+    if (cUpper.includes('PETROSEA')) {
+      if (['SMD', 'BLP'].includes(branchNorm)) return 'Balikpapan'
+      if (branchNorm === 'SDP') return 'Sidrap'
+    }
+    if (cUpper.includes('BERLIAN SAMUDERA')) {
+      if (branchNorm === 'SDP') return 'Makassar'
+      return 'Balikpapan'
+    }
+    if (cUpper.includes('KURNIA KARYA')) {
+      if (branchNorm === 'SDP') return 'Makassar'
+    }
   }
 
   // 1. Cek pencocokan dengan daftar kota/site resmi di Indonesia
   for (const rule of INDONESIA_CITY_SITE_RULES) {
     if (rule.pattern.test(trimmed)) {
-      if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(rule.loc)) {
+      if (isTerritoryMismatch(rule.loc)) {
         continue
       }
       return rule.loc
@@ -792,8 +830,8 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
     const rawName = kabKotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
     if (rawName.length >= 3 && !HO_JAKARTA_REGEX.test(rawName)) {
       const clean = cleanLocationTitleCase(rawName)
-      if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(clean)) {
-        return 'Balikpapan'
+      if (isTerritoryMismatch(clean)) {
+        return branchNorm && BRANCH_HUB_MAP[branchNorm] ? BRANCH_HUB_MAP[branchNorm].city : clean
       }
       return clean
     }
@@ -801,8 +839,8 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
 
   // 3. Jika alamat mengandung kata-kata jalan/RT/RW panjang, buang bagian jalan dan ambil nama kota dari fallback cabang
   if (LONG_ADDRESS_REGEX.test(trimmed) || trimmed.length > 25) {
-    if (fallbackBranch && BRANCH_HUB_MAP[fallbackBranch.toUpperCase()]) {
-      return BRANCH_HUB_MAP[fallbackBranch.toUpperCase()].city
+    if (branchNorm && BRANCH_HUB_MAP[branchNorm]) {
+      return BRANCH_HUB_MAP[branchNorm].city
     }
   }
 
@@ -811,9 +849,9 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
   if (!cleaned) return ''
   const result = cleanLocationTitleCase(cleaned)
 
-  // Territory protection: jika cabang BLP, tidak boleh mereturn lokasi Sumatera Bagian Selatan
-  if (fallbackBranch && fallbackBranch.toUpperCase() === 'BLP' && SOUTH_SUMATRA_LOCATIONS.has(result)) {
-    return 'Balikpapan'
+  // Territory protection: pastikan tidak ada kebocoran wilayah non-PLB
+  if (isTerritoryMismatch(result)) {
+    return branchNorm && BRANCH_HUB_MAP[branchNorm] ? BRANCH_HUB_MAP[branchNorm].city : result
   }
   return result
 }
@@ -823,15 +861,17 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
  * maupun alamat jalan panjang otomatis menghasilkan 'Zona [Kota Bersih]'
  */
 export function normalizeAreaZone(raw: string | undefined | null, branch?: string | null): string {
-  if (!raw) return 'Zona Palembang'
+  const branchNorm = branch ? (normalizeBranchCode(branch) || branch.toUpperCase().trim()) : ''
+  const fallbackZone = (branchNorm && BRANCH_HUB_MAP[branchNorm]?.zone) || 'Zona Palembang'
+  if (!raw) return fallbackZone
   const trimmed = raw.trim()
-  if (!trimmed || trimmed === '—' || trimmed === '-') return 'Zona Palembang'
+  if (!trimmed || trimmed === '—' || trimmed === '-') return fallbackZone
 
   const loc = simplifyLocation(trimmed, branch)
   if (loc) return `Zona ${loc}`
 
   const cleaned = trimmed.replace(/^(zona|zone)\s+/i, '').trim()
-  if (!cleaned) return 'Zona Palembang'
+  if (!cleaned) return fallbackZone
   return `Zona ${cleanLocationTitleCase(cleaned)}`
 }
 
@@ -980,14 +1020,31 @@ export function detectActualSiteLocation(
   rawAddress?: string | null
 ): { loc: string; zone: string } {
   const custUpper = (customerName || '').trim().toUpperCase()
-  const branchUpper = (branchOrPlant || '').trim().toUpperCase()
+  const branchNorm = branchOrPlant ? (normalizeBranchCode(branchOrPlant) || branchOrPlant.trim().toUpperCase()) : ''
+  const branchUpper = branchNorm
   const addr = (rawAddress || '').trim()
+
+  const isTerritoryMismatch = (name: string) => {
+    if (!name) return false
+    const upper = name.toUpperCase()
+    if (branchUpper && branchUpper !== 'PLB' && (SOUTH_SUMATRA_LOCATIONS.has(name) || upper.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === upper))) {
+      return true
+    }
+    if (branchUpper === 'SDP' && NON_SULAWESI_LOCATIONS.has(upper)) {
+      return true
+    }
+    return false
+  }
 
   // 1. Cek Matriks Korporasi Nasional (Perusahaan Tambang/Perkebunan besar yang alamatnya selalu HO Jakarta)
   if (custUpper.includes('PAMA PERSADA')) {
     if (['PLB', 'TBT'].includes(branchUpper)) return { loc: 'Tanjung Enim', zone: 'Zona Muara Enim' }
     if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Tabalong', zone: 'Zona Tabalong' }
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Sangatta', zone: 'Zona Kutai Timur' }
+    if (branchUpper === 'SDP') return { loc: 'Sidrap', zone: 'Zona Sidrap' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
     return { loc: 'Tanjung Enim', zone: 'Zona Muara Enim' }
   }
 
@@ -995,17 +1052,52 @@ export function detectActualSiteLocation(
     if (branchUpper === 'ADR') return { loc: 'Tabalong', zone: 'Zona Tabalong' }
     if (branchUpper === 'PLB') return { loc: 'Muara Enim', zone: 'Zona Muara Enim' }
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+    if (branchUpper === 'SDP') return { loc: 'Sidrap', zone: 'Zona Sidrap' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
     return { loc: 'Muara Enim', zone: 'Zona Muara Enim' }
   }
 
   if (custUpper.includes('UNITED TRACTORS')) {
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+    if (branchUpper === 'SDP') return { loc: 'Makassar', zone: 'Zona Makassar' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
     return { loc: 'Palembang', zone: 'Zona Palembang' }
+  }
+
+  if (custUpper.includes('BANK INDONESIA')) {
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
+    return { loc: 'Palembang', zone: 'Zona Palembang' }
+  }
+
+  if (custUpper.includes('BERLIAN SAMUDERA')) {
+    if (branchUpper === 'SDP') return { loc: 'Makassar', zone: 'Zona Makassar' }
+    if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
+    return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+  }
+
+  if (custUpper.includes('KURNIA KARYA')) {
+    if (branchUpper === 'SDP') return { loc: 'Makassar', zone: 'Zona Makassar' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
   }
 
   if (custUpper.includes('KALIMANTAN PRIMA') || custUpper.includes(' KPP')) {
     if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Banjarbaru', zone: 'Zona Banjarbaru' }
     if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Kutai Kartanegara', zone: 'Zona Kutai' }
+    if (branchUpper === 'SDP') return { loc: 'Sidrap', zone: 'Zona Sidrap' }
+    if (branchUpper && branchUpper !== 'PLB' && BRANCH_HUB_MAP[branchUpper]) {
+      return { loc: BRANCH_HUB_MAP[branchUpper].city, zone: BRANCH_HUB_MAP[branchUpper].zone }
+    }
   }
 
   if (custUpper.includes('BORNEO JAYA BARU')) {
@@ -1075,8 +1167,12 @@ export function detectActualSiteLocation(
   // 2. Cek Master CUSTOMER_SITE_GEO_MAP untuk mapping spesifik yang sudah ada
   const knownGeo = CUSTOMER_SITE_GEO_MAP[custUpper]
   if (knownGeo) {
-    if (branchUpper === 'BLP') {
-      if (!SOUTH_SUMATRA_LOCATIONS.has(knownGeo.loc)) return knownGeo
+    if (branchUpper && branchUpper !== 'PLB') {
+      if (!SOUTH_SUMATRA_LOCATIONS.has(knownGeo.loc) && knownGeo.loc.toUpperCase() !== 'PALEMBANG') {
+        if (branchUpper !== 'SDP' || !NON_SULAWESI_LOCATIONS.has(knownGeo.loc.toUpperCase())) {
+          return knownGeo
+        }
+      }
     } else if (!branchUpper || branchUpper === 'PLB' || knownGeo.loc !== 'Palembang') {
       return knownGeo
     }
@@ -1085,10 +1181,8 @@ export function detectActualSiteLocation(
   // 3. Ekstraksi Geografis Cerdas dari Alamat (Jika alamat BUKAN kantor HO Jakarta)
   if (addr && !HO_JAKARTA_REGEX.test(addr)) {
     const simplified = simplifyLocation(addr, branchUpper, customerName)
-    if (simplified && !HO_JAKARTA_REGEX.test(simplified) && simplified !== 'Palembang') {
-      if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(simplified)) {
-        return { loc: simplified, zone: normalizeAreaZone(simplified, branchUpper) }
-      }
+    if (simplified && !HO_JAKARTA_REGEX.test(simplified) && !isTerritoryMismatch(simplified)) {
+      return { loc: simplified, zone: normalizeAreaZone(simplified, branchUpper) }
     }
 
     // A. Cari pola "KAB. [NAMA KABUPATEN]" atau "KABUPATEN [NAMA KABUPATEN]" (mendukung tanpa spasi spt KAB.CILACAP)
@@ -1097,7 +1191,7 @@ export function detectActualSiteLocation(
       const name = kabMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+        if (!isTerritoryMismatch(clean)) {
           return { loc: clean, zone: `Zona ${clean}` }
         }
       }
@@ -1109,7 +1203,7 @@ export function detectActualSiteLocation(
       const name = kotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+        if (!isTerritoryMismatch(clean)) {
           return { loc: clean, zone: `Zona ${clean}` }
         }
       }
@@ -1121,7 +1215,7 @@ export function detectActualSiteLocation(
       const name = kecMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
       if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
         const clean = cleanLocationTitleCase(name)
-        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+        if (!isTerritoryMismatch(clean)) {
           return { loc: clean, zone: `Zona ${clean}` }
         }
       }
@@ -1132,7 +1226,7 @@ export function detectActualSiteLocation(
     if (detectedZone && detectedZone !== 'Zona Palembang') {
       const clean = cleanZoneName(detectedZone, branchUpper)
       if (clean && !HO_JAKARTA_REGEX.test(clean)) {
-        if (branchUpper !== 'BLP' || !SOUTH_SUMATRA_LOCATIONS.has(clean)) {
+        if (!isTerritoryMismatch(clean)) {
           return { loc: clean, zone: detectedZone }
         }
       }
@@ -1223,21 +1317,25 @@ export function getCustomerBranch(customer: Partial<Customer> | { name?: string;
 
 /** Ambil zona/area dari sebuah plan (mewarisi dari unit atau customer jika tidak dispesifikasikan di plan) */
 export function getAreaZoneOfPlan(db: DB, plan: ServicePlan): string {
-  if (plan.areaZone && plan.areaZone.trim()) return normalizeAreaZone(plan.areaZone)
   const cache = getFastLookupCache(db)
   const unit = plan.unitId ? cache.unitById.get(plan.unitId) : undefined
-  if (unit?.areaZone && unit.areaZone.trim()) return normalizeAreaZone(unit.areaZone)
+  const planBranch = normalizeBranchCode(plan.branch) || normalizeBranchCode(unit?.branch)
+  if (plan.areaZone && plan.areaZone.trim()) return normalizeAreaZone(plan.areaZone, planBranch)
+  if (unit?.areaZone && unit.areaZone.trim()) return normalizeAreaZone(unit.areaZone, planBranch)
   if (unit?.customerId) {
     const cust = cache.customerById.get(unit.customerId)
-    if (cust?.areaZone && cust.areaZone.trim()) return normalizeAreaZone(cust.areaZone)
+    if (cust?.areaZone && cust.areaZone.trim()) return normalizeAreaZone(cust.areaZone, planBranch)
   }
   if (plan.customerName) {
     const cust = cache.customerByLowerName.get(plan.customerName.trim().toLowerCase())
-    if (cust?.areaZone && cust.areaZone.trim()) return normalizeAreaZone(cust.areaZone)
+    if (cust?.areaZone && cust.areaZone.trim()) return normalizeAreaZone(cust.areaZone, planBranch)
   }
   if (unit?.location && unit.location.trim()) {
-    const norm = normalizeAreaZone(unit.location)
+    const norm = normalizeAreaZone(unit.location, planBranch)
     if (norm) return norm
+  }
+  if (planBranch && BRANCH_HUB_MAP[planBranch]) {
+    return BRANCH_HUB_MAP[planBranch].zone
   }
   return 'Zona Palembang'
 }

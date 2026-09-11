@@ -123,6 +123,7 @@ export interface Mechanic {
   areaZone?: string // Zona wilayah (Nama Zona saja)
   specialty?: string // Spesialisasi / Catatan (kompatibilitas lama)
   active: boolean
+  branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT, BLP)
 }
 
 export type Employee = Mechanic

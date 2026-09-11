@@ -11,7 +11,7 @@ import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
-import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval } from '../rules'
+import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode } from '../rules'
 import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } from '../refSettings'
 import { notify } from '../export'
 import {
@@ -466,7 +466,7 @@ function PaginationBar({
 
 export default function Plans() {
   const { db } = useApp()
-  const { canEdit } = useAuth()
+  const { canEdit, currentBranch, isSuperAdmin } = useAuth()
   const [viewMode, setViewMode] = useState<'timeline' | 'area' | 'calendar'>('timeline')
 
   // Screen size detection: unmount mobile DOM on desktop, unmount desktop DOM on mobile
@@ -489,7 +489,6 @@ export default function Plans() {
   const [jobFilter, setJobFilter] = useState<string[]>([])
   const [areaFilter, setAreaFilter] = useState<string[]>([])
   const [readinessFilter, setReadinessFilter] = useState<string[]>([])
-  const [branchFilter, setBranchFilter] = useState<string[]>([])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const handleHeaderSort = (col: 'date' | 'customer' | 'job' | 'model' | 'location' | 'mechanic' | 'status' | 'partready') => {
@@ -672,8 +671,18 @@ export default function Plans() {
   const [refModalOpen, setRefModalOpen] = useState(false)
   const refSettings = useRefSettings()
   const [draftRefSettings, setDraftRefSettings] = useState<RefSettings>(refSettings)
+  const [expandedZoneNames, setExpandedZoneNames] = useState<Set<string>>(new Set())
   const [expandedCustKeys, setExpandedCustKeys] = useState<Set<string>>(new Set())
   const today = todayISO()
+
+  const toggleZoneExpand = (zoneName: string) => {
+    setExpandedZoneNames((prev) => {
+      const next = new Set(prev)
+      if (next.has(zoneName)) next.delete(zoneName)
+      else next.add(zoneName)
+      return next
+    })
+  }
 
   const toggleCustExpand = (custKey: string) => {
     setExpandedCustKeys((prev) => {
@@ -684,33 +693,61 @@ export default function Plans() {
     })
   }
 
-  const expandAllCusts = () => {
-    const allKeys = new Set<string>()
+  // Buka Semua bertahap:
+  // Tahap 1: Buka semua Zona (tampil list model/customer)
+  // Tahap 2: Buka semua Customer (tampil list SN)
+  const handleExpandAll = () => {
+    const allZoneNames = plansHierarchy.map((zg) => zg.zoneName)
+    const allCustKeys: string[] = []
     for (const zg of plansHierarchy) {
       for (const cg of zg.customers) {
-        allKeys.add(`${zg.zoneName}__${cg.customerName}`)
+        allCustKeys.push(`${zg.zoneName}__${cg.customerName}`)
       }
     }
-    setExpandedCustKeys(allKeys)
+
+    const allZonesOpen = allZoneNames.length > 0 && allZoneNames.every((z) => expandedZoneNames.has(z))
+    if (!allZonesOpen) {
+      setExpandedZoneNames(new Set(allZoneNames))
+      return
+    }
+
+    setExpandedCustKeys(new Set(allCustKeys))
   }
 
-  const collapseAllCusts = () => {
-    setExpandedCustKeys(new Set())
+  // Tutup Semua bertahap (naik 1 tingkat):
+  // Jika list SN (Customer) terbuka -> tutup semua customer (kembali ke Zona terbuka)
+  // Jika list SN sudah tertutup -> tutup semua Zona (kembali ke default tertutup)
+  const handleCollapseAll = () => {
+    if (expandedCustKeys.size > 0) {
+      setExpandedCustKeys(new Set())
+      return
+    }
+    if (expandedZoneNames.size > 0) {
+      setExpandedZoneNames(new Set())
+    }
   }
 
   const plans = useMemo(() => {
       return db.servicePlans
         .filter((p) => {
+          if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+            const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+            const pb = p.branch ? (normalizeBranchCode(p.branch) || p.branch).toUpperCase() : undefined
+            if (pb && pb !== curUpper) return false
+            const u = resolvePlanUnit(db, p)
+            const ub = u?.branch ? (normalizeBranchCode(u.branch) || u.branch).toUpperCase() : undefined
+            if (ub && ub !== curUpper) return false
+            if (!pb && !ub) {
+              if (curUpper !== 'PLB') return false
+            }
+          }
+          return true
+        })
+        .filter((p) => {
           if (periodFilter.length === 0 || periodFilter.includes('all')) return true
           const b = bucketOf(p, today, db)
           return periodFilter.includes(b) || (b === 'thisWeek' && periodFilter.includes('beli')) || (b === 'beli' && periodFilter.includes('thisWeek'))
         })
-      .filter((p) => {
-        if (branchFilter.length === 0 || branchFilter.includes('all')) return true
-        const u = resolvePlanUnit(db, p)
-        const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
-        return branchFilter.some((bf) => bf.toUpperCase() === b)
-      })
       .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
         const k = p.job.trim().toUpperCase()
@@ -824,12 +861,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, today, periodFilter, branchFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir, refSettings])
+  }, [db.servicePlans, db.units, db.customers, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
     setPage(1)
-  }, [periodFilter, branchFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir])
+  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -963,12 +1000,18 @@ export default function Plans() {
 
   // --- FILTER SALING TERINTEGRASI (cascading) ---
   // --- FILTER SALING TERINTEGRASI (cascading) ---
-  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area' | 'branch'): ServicePlan[] {
+  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area'): ServicePlan[] {
       return db.servicePlans.filter((p) => {
-        if (exclude !== 'branch' && branchFilter.length > 0 && !branchFilter.includes('all')) {
+        if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+          const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+          const pb = p.branch ? (normalizeBranchCode(p.branch) || p.branch).toUpperCase() : undefined
+          if (pb && pb !== curUpper) return false
           const u = resolvePlanUnit(db, p)
-          const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
-          if (!branchFilter.some((bf) => bf.toUpperCase() === b)) return false
+          const ub = u?.branch ? (normalizeBranchCode(u.branch) || u.branch).toUpperCase() : undefined
+          if (ub && ub !== curUpper) return false
+          if (!pb && !ub) {
+            if (curUpper !== 'PLB') return false
+          }
         }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
           const b = bucketOf(p, today, db)
@@ -1285,9 +1328,9 @@ export default function Plans() {
         label: `${b.label} (${counts.get(b.key) ?? 0} Plan)`,
       })),
     ]
-  }, [db.servicePlans, db.units, db.customers, today, refSettings, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
+  }, [db.servicePlans, db.units, db.customers, today, refSettings, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
 
-  // Opsi Customer — dibatasi filter periode/job/unit/sn/readiness/area/cabang (mendukung pencarian alias SWP, AKS, AMM, UTT, dll)
+  // Opsi Customer — dibatasi filter periode/job/unit/sn/readiness/area (mendukung pencarian alias SWP, AKS, AMM, UTT, dll)
   const customerOptions: Option[] = useMemo(() => {
     const base = plansExcluding('customer')
     const counts = new Map<string, { label: string; count: number }>()
@@ -1322,9 +1365,9 @@ export default function Plans() {
         }
       }),
     ]
-  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter, branchFilter])
+  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
 
-  // Opsi Model Unit — dibatasi filter periode/job/customer/sn/readiness/area/cabang
+  // Opsi Model Unit — dibatasi filter periode/job/customer/sn/readiness/area
   const unitOptions: Option[] = useMemo(() => {
     const base = plansExcluding('unit')
     const counts = new Map<string, number>()
@@ -1341,9 +1384,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter, branchFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
 
-  // Opsi Serial Number (SN) — dibatasi filter periode/job/customer/unit/readiness/area/cabang
+  // Opsi Serial Number (SN) — dibatasi filter periode/job/customer/unit/readiness/area
   const snOptions: Option[] = useMemo(() => {
     const base = plansExcluding('sn')
     const counts = new Map<string, number>()
@@ -1360,9 +1403,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
 
-  // Opsi Pekerjaan — dibatasi filter periode/unit/sn/customer/readiness/area/cabang
+  // Opsi Pekerjaan — dibatasi filter periode/unit/sn/customer/readiness/area
   const jobOptions: Option[] = useMemo(() => {
     const base = plansExcluding('job')
     const counts = new Map<string, number>()
@@ -1378,9 +1421,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
+  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
 
-  // Opsi Lokasi — dibatasi filter periode/job/unit/sn/customer/readiness/cabang
+  // Opsi Lokasi — dibatasi filter periode/job/unit/sn/customer/readiness
   const areaOptions: Option[] = useMemo(() => {
     const base = plansExcluding('area')
     const counts = new Map<string, number>()
@@ -1396,7 +1439,7 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, branchFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, currentBranch, isSuperAdmin])
 
   // Opsi Readiness — dibatasi filter periode/job/unit/sn/customer/area
   const readinessOptions: Option[] = useMemo(() => {
@@ -1422,36 +1465,10 @@ export default function Plans() {
           sublabel: `${counts.get(s.v) ?? 0} plan`,
         })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, branchFilter])
-
-  // Opsi Cabang - dinamis mengikuti data plan & unit
-  const branchOptions: Option[] = useMemo(() => {
-    const base = plansExcluding('branch')
-    const counts = new Map<string, number>()
-    for (const p of base) {
-      const u = resolvePlanUnit(db, p)
-      const b = (p.branch || u?.branch || 'PLB').trim().toUpperCase()
-      if (b && b !== '(TANPA CABANG)') {
-        counts.set(b, (counts.get(b) ?? 0) + 1)
-      }
-    }
-    if (counts.size === 0) return []
-    return [
-      { value: 'all', label: 'Semua Cabang', sublabel: `${base.length} plan` },
-      ...[...counts.entries()]
-        .filter(([k]) => k && k !== '(Tanpa Cabang)' && k !== '(TANPA CABANG)')
-        .sort((a, b) => b[1] - a[1])
-        .map(([k, n]) => ({
-          value: k,
-          label: k,
-          sublabel: `${n} plan`,
-        })),
-    ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, readinessFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, currentBranch, isSuperAdmin])
 
   const hasActiveFilters =
     periodFilter.length > 0 ||
-    branchFilter.length > 0 ||
     customerFilter.length > 0 ||
     unitFilter.length > 0 ||
     snFilter.length > 0 ||
@@ -1461,7 +1478,6 @@ export default function Plans() {
 
   const resetFilters = () => {
     setPeriodFilter([])
-    setBranchFilter([])
     setCustomerFilter([])
     setUnitFilter([])
     setSnFilter([])
@@ -1654,15 +1670,6 @@ export default function Plans() {
                 onChange={setPeriodFilter}
                 options={periodOptions}
               />
-              {branchOptions.length > 0 && (
-                <SearchableSelect
-                  label="🏢 Cabang"
-                  placeholder="🏢 Cabang"
-                  value={branchFilter}
-                  onChange={setBranchFilter}
-                  options={branchOptions}
-                />
-              )}
               <SearchableSelect
                 label="🏢 Customer"
                 placeholder="🏢 Customer"
@@ -1726,20 +1733,33 @@ export default function Plans() {
                       🛣️ Diurutkan berdasarkan Rute Sejalan: Betung ➔ Sungai Lilin ➔ Bayung Lencir, Jalinsum, Sekayu, Bangka &amp; Belitung.
                     </strong>
                   ) : (
-                    <>💡 <em>Klik pada baris Customer untuk membuka/menutup dropdown unit &amp; mekanik.</em></>
+                    <>💡 <em>Klik pada Zona atau Customer untuk membuka/menutup rincian secara bertingkat.</em></>
                   )}
                 </span>
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  <button type="button" className="btn small ghost" onClick={expandAllCusts} style={{ fontSize: '11px', padding: '2px 8px' }}>
-                    📂 Buka Semua Detail
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={handleExpandAll}
+                    title="Klik 1x: Buka semua Zona. Klik lagi: Buka semua list SN."
+                    style={{ fontSize: '11px', padding: '2px 8px' }}
+                  >
+                    📂 Buka Semua
                   </button>
-                  <button type="button" className="btn small ghost" onClick={collapseAllCusts} style={{ fontSize: '11px', padding: '2px 8px' }}>
-                    📁 Tutup Semua Detail
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={handleCollapseAll}
+                    title="Klik untuk menutup bertahap 1 tingkat (list SN ➔ Zona tertutup)"
+                    style={{ fontSize: '11px', padding: '2px 8px' }}
+                  >
+                    📁 Tutup Semua
                   </button>
                 </div>
               </div>
 
               {plansHierarchy.map((zg) => {
+                const isZoneExpanded = expandedZoneNames.has(zg.zoneName)
                 return (
                   <div
                     key={zg.zoneName}
@@ -1751,20 +1771,27 @@ export default function Plans() {
                       boxShadow: 'var(--shadow-xs)',
                     }}
                   >
-                    {/* LEVEL 1: ZONA HEADER BANNER */}
+                    {/* LEVEL 1: ZONA HEADER BANNER (CLICKABLE ACCORDION) */}
                     <div
+                      onClick={() => toggleZoneExpand(zg.zoneName)}
                       style={{
                         padding: '8px 12px',
                         background: 'var(--panel-2)',
-                        borderBottom: '1px solid var(--border)',
+                        borderBottom: isZoneExpanded ? '1px solid var(--border)' : 'none',
+                        borderRadius: isZoneExpanded ? '7px 7px 0 0' : '7px',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         flexWrap: 'wrap',
                         gap: '8px',
+                        cursor: 'pointer',
+                        userSelect: 'none',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '10px', color: 'var(--accent)', fontWeight: 800, width: '12px', textAlign: 'center' }}>
+                          {isZoneExpanded ? '▼' : '▶'}
+                        </span>
                         <span style={{ fontSize: '16px' }}>📍</span>
                         <span style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text)' }}>
                           {zg.zoneName}
@@ -1809,7 +1836,7 @@ export default function Plans() {
 
                       {/* Quick Zone-Level Actions: Batch Mechanic Dispatch */}
                       {canEdit && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
                           <MechanicMultiSelectDropdown
                             selectedIds={allActiveMechs.filter((m) => zg.allZonePlans.every((p) => getPlanMechanicIds(p).includes(m.id))).map((m) => m.id)}
                             partialIds={allActiveMechs.filter((m) => zg.allZonePlans.some((p) => getPlanMechanicIds(p).includes(m.id))).map((m) => m.id)}
@@ -1825,7 +1852,8 @@ export default function Plans() {
                     </div>
 
                     {/* LEVEL 2: LIST CUSTOMER / PT DALAM ZONA INI */}
-                    <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {isZoneExpanded && (
+                      <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       {zg.customers.map((cg) => {
                         const custKey = `${zg.zoneName}__${cg.customerName}`
                         const isExpanded = expandedCustKeys.has(custKey)
@@ -2217,19 +2245,20 @@ export default function Plans() {
                                          </tr>
                                        )
                                      })}
-                                   </tbody>
-                                 </table>
-                               </div>
-                             )}
-                           </div>
-                         )
-                       })}
-                     </div>
-                   </div>
-                 )
-               })}
-             </div>
-           )}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
             {/* VIEW 3: CALENDAR */}
             {viewMode === 'calendar' && (

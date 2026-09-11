@@ -17,6 +17,7 @@ interface AuthContextType {
   logout: () => void
   switchBranch: (branchCode: string, pin?: string) => Promise<{ ok: boolean; error?: string }>
   switchBranchWithCredentials: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>
+  switchBranchAsViewer: (branchCode: string) => Promise<{ ok: boolean; error?: string }>
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -33,6 +34,7 @@ const AuthContext = createContext<AuthContextType>({
   logout: () => {},
   switchBranch: async () => ({ ok: false }),
   switchBranchWithCredentials: async () => ({ ok: false }),
+  switchBranchAsViewer: async () => ({ ok: false }),
 })
 
 const AUTH_KEY = 'serviceops:auth_token'
@@ -50,9 +52,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [canEdit, setCanEdit] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
-    if (isHost) return true
     const token = localStorage.getItem(AUTH_KEY)
-    return token === 'editor'
+    if (token === 'viewer') return false
+    if (token === 'editor') return true
+    if (isHost) return true
+    return false
   })
 
   const [maintenanceMode, setMaintenanceMode] = useState<boolean>(false)
@@ -83,13 +87,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMaintenanceStatus])
 
   useEffect(() => {
+    const token = localStorage.getItem(AUTH_KEY)
+    if (token === 'viewer') {
+      setCanEdit(false)
+      return
+    }
+    if (token === 'editor') {
+      setCanEdit(true)
+      return
+    }
     if (isHost) {
       setCanEdit(true)
       return
     }
-    const token = localStorage.getItem(AUTH_KEY)
-    setCanEdit(token === 'editor')
+    setCanEdit(false)
   }, [isHost])
+
+  // Deteksi URL parameter (?cabang=SDP atau ?branch=SDP) untuk link langsung per cabang
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const urlBranch = (params.get('cabang') || params.get('branch'))?.trim().toUpperCase()
+      if (urlBranch && (getBranchByCode(urlBranch) || urlBranch === 'HO')) {
+        const cur = localStorage.getItem(BRANCH_KEY)
+        if (cur !== urlBranch) {
+          switchBranchAsViewer(urlBranch)
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
 
   const activeBranchInfo = getBranchByCode(currentBranch)
   const isSuperAdmin = currentBranch === 'HO'
@@ -117,7 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(AUTH_KEY)
+      localStorage.setItem(AUTH_KEY, 'viewer')
     }
     setCanEdit(false)
   }
@@ -155,6 +184,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { ok: true }
   }
 
+  const switchBranchAsViewer = async (branchCode: string): Promise<{ ok: boolean; error?: string }> => {
+    const targetCode = branchCode.trim().toUpperCase()
+    const branch = getBranchByCode(targetCode)
+    if (!branch && targetCode !== 'HO') {
+      return { ok: false, error: `Kode cabang ${targetCode} tidak valid.` }
+    }
+
+    // Muat database cabang terpilih
+    const success = await switchBranchDatabase(targetCode)
+    if (!success) {
+      return { ok: false, error: `Gagal memuat database cabang ${targetCode}.` }
+    }
+
+    // Set mode Peninjau (Read-Only)
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BRANCH_KEY, targetCode)
+      localStorage.setItem(AUTH_KEY, 'viewer')
+    }
+
+    startTransition(() => {
+      setCurrentBranch(targetCode)
+      setCanEdit(false)
+    })
+
+    refreshMaintenanceStatus()
+    return { ok: true }
+  }
+
   const switchBranch = async (branchCode: string, inputPin?: string): Promise<{ ok: boolean; error?: string }> => {
     return switchBranchWithCredentials(branchCode, inputPin || '')
   }
@@ -175,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         switchBranch,
         switchBranchWithCredentials,
+        switchBranchAsViewer,
       }}
     >
       {children}

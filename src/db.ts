@@ -3,7 +3,7 @@ import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, Pen
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, getCustomerBranch, normalizeBranchCode } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP } from './rules'
 import { notify } from './export'
 import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
@@ -205,12 +205,44 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
 
 /**
  * Isolasi Cabang Ketat: Pastikan database cabang tertentu bersih dari data cabang lain.
- * Contoh: Cabang SDP (Sidrap) tidak boleh memuat unit/plan milik Palembang (PLB), dsb.
+ * Contoh: Cabang SDP (Sidrap) tidak boleh memuat unit/plan milik Palembang (PLB), Muara Enim, Balikpapan, dsb.
  */
 export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
   if (!branchCode || branchCode === 'HO' || !d) return false
   const code = normalizeBranchCode(branchCode) || branchCode.trim().toUpperCase()
   let changed = false
+
+  const NON_SDP_FOREIGN_CUST_KEYWORDS = [
+    'DINAS PEMADAM KEBAKARAN', 'ARUM MAKMUR', 'MUKTI JAYA', 'GUTHRIE PECCONINA',
+    'DHIO WIRA ALANDA', 'BUKIT BINTANG SAWIT', 'BRAHMA BINABAKTI', 'HINDOLI',
+    'KARYA SAWITINDO MAS', 'DASA ANUGRAH SEJATI', 'INTI INDOSAWIT SUBUR',
+    'SAWIT JUJUHAN ABADI', 'BINA SAINS CEMERLANG', 'PAMA PERSADA NUSANTARA',
+    'A&T ENGINEERING', 'KUMALA JAMBI PRAKASA', 'DINAMIKA SELARAS JAYA',
+    'PUTRA PERKASA ABADI', 'MUSI HUTAN PERSADA', 'KERETA API INDONESIA',
+    'REZEKI BERSAMA ENERGY', 'PERTAMINA GEOTHERMAL',
+  ]
+
+  const NON_SULAWESI_WORDS = [
+    'muara enim', 'tanjung enim', 'balikpapan', 'palembang', 'jambi', 'sungai lilin',
+    'lahat', 'batu kajang', 'bengkulu', 'lampung', 'lubuk linggau', 'banyuasin',
+    'sekayu', 'prabumulih', 'bangka', 'belitung', 'samarinda', 'banjarmasin',
+    'pontianak', 'tarakan', 'surabaya', 'semarang', 'jakarta', 'bandung', 'medan',
+    'pekanbaru', 'padang', 'tanjung pinang', 'batam', 'tanjung redieb', 'berau',
+    'sangatta', 'bontang', 'pasar kemis',
+  ]
+
+  const isMismatchSulawesi = (val?: string) => {
+    if (!val) return false
+    const lower = val.toLowerCase().trim()
+    const upper = val.toUpperCase().trim()
+    return (
+      NON_SULAWESI_LOCATIONS.has(upper) ||
+      SOUTH_SUMATRA_LOCATIONS.has(val) ||
+      NON_SULAWESI_WORDS.some((w) => lower === w || lower.includes(w))
+    )
+  }
+
+  const custMap = new Map((d.customers || []).map((c) => [c.id, c]))
 
   // 1. Bersihkan unit yang bukan milik cabang ini
   if (Array.isArray(d.units)) {
@@ -219,6 +251,15 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
       const ub = normalizeBranchCode(u.branch) || (u.branch ? u.branch.trim().toUpperCase() : undefined)
       // Jika unit memiliki cabang eksplisit dan bukan cabang ini, buang!
       if (ub && ub !== code) return false
+
+      const c = u.customerId ? custMap.get(u.customerId) : undefined
+      const cName = (c?.name || '').toUpperCase()
+
+      // Khusus Cabang SDP (Sidrap): Tolak unit-unit korporasi luar pulau dari sisa database lama
+      if (code === 'SDP') {
+        if (NON_SDP_FOREIGN_CUST_KEYWORDS.some((k) => cName.includes(k))) return false
+        if (['61528', '61543', '61520', '61069', '362756', '72551', '16469', '16472', '15710', '16486', '16480', '16475'].includes(u.serial)) return false
+      }
 
       // Jika unit tidak memiliki cabang (misal seed data Palembang u1 s/d u204):
       // Jika kita berada di cabang selain PLB, jangan izinkan unit seed Palembang masuk!
@@ -239,19 +280,114 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
     })
     if (d.units.length !== prevUnitsCount) changed = true
 
-    // Pastikan semua unit yang tersisa di cabang ini diberi label branch = code
+    // Pastikan semua unit yang tersisa di cabang ini disinkronkan lokasinya & diberi branch = code
     for (const u of d.units) {
       if (!u.branch || normalizeBranchCode(u.branch) !== code) {
         u.branch = code
         changed = true
+      }
+      const c = u.customerId ? custMap.get(u.customerId) : undefined
+      const cName = (c?.name || '').toUpperCase()
+
+      if (code === 'SDP') {
+        if (cName.includes('BERLIAN SAMUDERA') || cName.includes('UNITED TRACTORS')) {
+          if (u.location !== 'Makassar' || u.areaZone !== 'Zona Makassar') {
+            u.location = 'Makassar'
+            u.areaZone = 'Zona Makassar'
+            changed = true
+          }
+        } else if (cName.includes('PETROSEA')) {
+          if (u.location !== 'Sidrap' || u.areaZone !== 'Zona Sidrap') {
+            u.location = 'Sidrap'
+            u.areaZone = 'Zona Sidrap'
+            changed = true
+          }
+        } else if (isMismatchSulawesi(u.location) || isMismatchSulawesi(u.areaZone)) {
+          const detected = detectActualSiteLocation(c?.name, 'SDP', u.location)
+          u.location = detected.loc
+          u.areaZone = detected.zone
+          changed = true
+        }
+      } else if (code !== 'PLB') {
+        const hub = BRANCH_HUB_MAP[code]
+        if (hub) {
+          const locUpper = (u.location || '').toUpperCase()
+          const isInvalid = SOUTH_SUMATRA_LOCATIONS.has(u.location || '') || locUpper.includes('PALEMBANG') || (u.areaZone && u.areaZone.includes('Palembang'))
+          if (isInvalid) {
+            const detected = detectActualSiteLocation(c?.name, code, u.location)
+            u.location = detected.loc
+            u.areaZone = detected.zone
+            changed = true
+          }
+        }
       }
     }
   }
 
   const validUnitIds = new Set(d.units.map((u) => u.id))
   const validSerials = new Set(d.units.map((u) => (u.serial || '').trim().toUpperCase()))
+  const validUnitMap = new Map(d.units.map((u) => [u.id, u]))
 
-  // 2. Bersihkan plan yang unitnya tidak valid atau cabangnya bukan cabang ini
+  // 2. Bersihkan customer yang tidak memiliki unit/plan lagi di cabang ini atau milik cabang asing
+  if (Array.isArray(d.customers)) {
+    const activeCustIds = new Set(d.units.map((u) => u.customerId).filter(Boolean))
+    const prevCustCount = d.customers.length
+    d.customers = d.customers.filter((c) => {
+      const cb = normalizeBranchCode(c.branch) || (c.branch ? c.branch.trim().toUpperCase() : undefined)
+      if (cb && cb !== code && !activeCustIds.has(c.id)) return false
+      if (/^c\d+$/i.test(c.id) && code !== 'PLB' && !activeCustIds.has(c.id)) return false
+
+      const cName = (c.name || '').toUpperCase()
+      if (code === 'SDP') {
+        if (NON_SDP_FOREIGN_CUST_KEYWORDS.some((k) => cName.includes(k))) return false
+        if (!activeCustIds.has(c.id)) return false
+      }
+      return true
+    })
+    if (d.customers.length !== prevCustCount) changed = true
+
+    for (const c of d.customers) {
+      if (!c.branch || normalizeBranchCode(c.branch) !== code) {
+        c.branch = code
+        changed = true
+      }
+      const cName = (c.name || '').toUpperCase()
+      if (code === 'SDP') {
+        if (cName.includes('BERLIAN SAMUDERA') || cName.includes('UNITED TRACTORS')) {
+          if (c.location !== 'Makassar' || c.areaZone !== 'Zona Makassar') {
+            c.location = 'Makassar'
+            c.areaZone = 'Zona Makassar'
+            changed = true
+          }
+        } else if (cName.includes('PETROSEA')) {
+          if (c.location !== 'Sidrap' || c.areaZone !== 'Zona Sidrap') {
+            c.location = 'Sidrap'
+            c.areaZone = 'Zona Sidrap'
+            changed = true
+          }
+        } else if (isMismatchSulawesi(c.location) || isMismatchSulawesi(c.areaZone)) {
+          const detected = detectActualSiteLocation(c.name, 'SDP', c.location)
+          c.location = detected.loc
+          c.areaZone = detected.zone
+          changed = true
+        }
+      } else if (code !== 'PLB') {
+        const hub = BRANCH_HUB_MAP[code]
+        if (hub) {
+          const locUpper = (c.location || '').toUpperCase()
+          const isInvalid = SOUTH_SUMATRA_LOCATIONS.has(c.location || '') || locUpper.includes('PALEMBANG') || (c.areaZone && c.areaZone.includes('Palembang'))
+          if (isInvalid) {
+            const detected = detectActualSiteLocation(c.name, code, c.location)
+            c.location = detected.loc
+            c.areaZone = detected.zone
+            changed = true
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Bersihkan plan yang unitnya tidak valid atau cabangnya bukan cabang ini
   if (Array.isArray(d.servicePlans)) {
     const prevPlansCount = d.servicePlans.length
     d.servicePlans = d.servicePlans.filter((p) => {
@@ -262,6 +398,9 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
       if (sn && !validSerials.has(sn)) return false
       // Seed plan p1 s/d p204 milik Palembang jika di luar PLB
       if (/^p\d+$/i.test(p.id) && code !== 'PLB') return false
+
+      const cName = (p.customerName || '').toUpperCase()
+      if (code === 'SDP' && NON_SDP_FOREIGN_CUST_KEYWORDS.some((k) => cName.includes(k))) return false
       return true
     })
     if (d.servicePlans.length !== prevPlansCount) changed = true
@@ -271,28 +410,91 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         p.branch = code
         changed = true
       }
+      const u = p.unitId ? validUnitMap.get(p.unitId) : undefined
+      if (u) {
+        if (p.location !== u.location || p.areaZone !== u.areaZone) {
+          p.location = u.location
+          p.areaZone = u.areaZone
+          changed = true
+        }
+      } else {
+        const cName = (p.customerName || '').toUpperCase()
+        if (code === 'SDP') {
+          if (cName.includes('BERLIAN SAMUDERA') || cName.includes('UNITED TRACTORS')) {
+            p.location = 'Makassar'
+            p.areaZone = 'Zona Makassar'
+            changed = true
+          } else if (cName.includes('PETROSEA')) {
+            p.location = 'Sidrap'
+            p.areaZone = 'Zona Sidrap'
+            changed = true
+          } else if (isMismatchSulawesi(p.location) || isMismatchSulawesi(p.areaZone)) {
+            const detected = detectActualSiteLocation(p.customerName, 'SDP', p.location)
+            p.location = detected.loc
+            p.areaZone = detected.zone
+            changed = true
+          }
+        } else if (code !== 'PLB') {
+          const hub = BRANCH_HUB_MAP[code]
+          if (hub) {
+            const locUpper = (p.location || '').toUpperCase()
+            const isInvalid = SOUTH_SUMATRA_LOCATIONS.has(p.location || '') || locUpper.includes('PALEMBANG') || (p.areaZone && p.areaZone.includes('Palembang'))
+            if (isInvalid) {
+              const detected = detectActualSiteLocation(p.customerName, code, p.location)
+              p.location = detected.loc
+              p.areaZone = detected.zone
+              changed = true
+            }
+          }
+        }
+      }
     }
   }
 
-  // 3. Bersihkan part requirements yatim
+  const validPlanIds = new Set(d.servicePlans.map((p) => p.id))
+
+  // 4. Bersihkan part requirements yatim
   if (Array.isArray(d.partRequirements)) {
-    const validPlanIds = new Set(d.servicePlans.map((p) => p.id))
     const prevPartsCount = d.partRequirements.length
     d.partRequirements = d.partRequirements.filter((pr) => validPlanIds.has(pr.servicePlanId))
     if (d.partRequirements.length !== prevPartsCount) changed = true
   }
 
-  // 4. Bersihkan customer yang tidak memiliki unit/plan lagi di cabang ini
-  if (Array.isArray(d.customers)) {
-    const activeCustIds = new Set(d.units.map((u) => u.customerId).filter(Boolean))
-    const prevCustCount = d.customers.length
-    d.customers = d.customers.filter((c) => {
-      const cb = normalizeBranchCode(c.branch) || (c.branch ? c.branch.trim().toUpperCase() : undefined)
-      if (cb && cb !== code && !activeCustIds.has(c.id)) return false
-      if (/^c\d+$/i.test(c.id) && code !== 'PLB' && !activeCustIds.has(c.id)) return false
-      return true
-    })
-    if (d.customers.length !== prevCustCount) changed = true
+  // 5. Bersihkan service executions yatim & sesuaikan catatan
+  if (Array.isArray(d.serviceExecutions)) {
+    const prevExecCount = d.serviceExecutions.length
+    d.serviceExecutions = d.serviceExecutions.filter((ex) => validPlanIds.has(ex.servicePlanId))
+    if (d.serviceExecutions.length !== prevExecCount) changed = true
+
+    if (code === 'SDP') {
+      for (const ex of d.serviceExecutions) {
+        if (ex.additionalCostNote && isMismatchSulawesi(ex.additionalCostNote)) {
+          ex.additionalCostNote = 'Transport & Mobilisasi ke Zona Sidrap'
+          changed = true
+        }
+      }
+    }
+  }
+
+  // 6. Sinkronkan data mekanik cabang
+  if (Array.isArray(d.mechanics)) {
+    for (const m of d.mechanics) {
+      if (code === 'SDP') {
+        if (m.location === 'Palembang' || m.areaZone === 'Palembang' || m.areaZone === 'Zona Palembang') {
+          m.location = 'Sidrap'
+          m.areaZone = 'Zona Sidrap'
+          m.branch = 'SDP'
+          changed = true
+        }
+      } else if (code === 'BLP') {
+        if (m.location === 'Palembang' || m.areaZone === 'Palembang' || m.areaZone === 'Zona Palembang') {
+          m.location = 'Balikpapan'
+          m.areaZone = 'Zona Balikpapan'
+          m.branch = 'BLP'
+          changed = true
+        }
+      }
+    }
   }
 
   return changed
@@ -593,6 +795,10 @@ function load(): DB {
     if (!loadedDb.pendingParts) loadedDb.pendingParts = []
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
+    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    if (currentBranch && currentBranch !== 'HO') {
+      sanitizeBranchDatabase(loadedDb, currentBranch)
+    }
     // Upgrade: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit (idempotent)
     if (ensureFullChain(loadedDb)) {
       try {
@@ -979,10 +1185,14 @@ export function scheduleDiskSync(currentDb: DB): void {
   if (typeof window === 'undefined') return
   if (diskSyncTimer) clearTimeout(diskSyncTimer)
   diskSyncTimer = setTimeout(async () => {
+    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
     try {
-      const res = await fetch('/api/save-db', {
+      const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-branch-code': currentBranch,
+        },
         body: JSON.stringify(currentDb),
       })
       if (res.ok) {
@@ -1004,7 +1214,6 @@ export function scheduleDiskSync(currentDb: DB): void {
     // Sinkronisasi otomatis ke cloud database Supabase per cabang
     if (isSupabaseConfigured) {
       try {
-        const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
         saveBranchDbToSupabase(currentBranch, currentDb)
       } catch (err) {
         console.warn('[Supabase Sync Error]', err)
@@ -1022,12 +1231,13 @@ export function startNetworkSync(): () => void {
   const interval = setInterval(async () => {
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
     try {
+      const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
       const res = await fetch('/api/db-meta')
       if (res.ok) {
         const meta = await res.json()
         if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
           lastSyncTimestamp = meta.lastSaved
-          const loadRes = await fetch('/api/load-db')
+          const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
           if (loadRes.ok) {
             const diskData = await loadRes.json()
             if (diskData && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
@@ -1035,6 +1245,9 @@ export function startNetworkSync(): () => void {
                 ...diskData,
                 serviceExecutions: diskData.serviceExecutions || [],
                 pendingParts: diskData.pendingParts || [],
+              }
+              if (currentBranch !== 'HO') {
+                sanitizeBranchDatabase(db, currentBranch)
               }
               cleanObsoleteAutoFilledPlans(db)
               try {
@@ -1063,8 +1276,10 @@ export async function initDiskSync(): Promise<void> {
   if (typeof window === 'undefined' || isInitializedFromDisk) return
   isInitializedFromDisk = true
 
+  const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+
   try {
-    const res = await fetch('/api/load-db')
+    const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
     if (res.ok) {
       const diskData = await res.json()
       if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers) && diskData.customers.length > 0) {
@@ -1076,11 +1291,14 @@ export async function initDiskSync(): Promise<void> {
 
         // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
         if (!localParsed || !localParsed.customers || localParsed.customers.length === 0 || (diskTime && (!localTime || diskTime > localTime))) {
-          console.info('[ServiceOps Persistence] Memulihkan database dari disk data/db.json...')
+          console.info(`[ServiceOps Persistence] Memulihkan database cabang ${currentBranch} dari disk...`)
           db = {
             ...diskData,
             serviceExecutions: diskData.serviceExecutions || [],
             pendingParts: diskData.pendingParts || [],
+          }
+          if (currentBranch !== 'HO') {
+            sanitizeBranchDatabase(db, currentBranch)
           }
           cleanObsoleteAutoFilledPlans(db)
           syncPlansWithUnitsAndCustomers(db)
@@ -1100,7 +1318,7 @@ export async function initDiskSync(): Promise<void> {
         }
       }
     } else if (res.status === 404) {
-      // data/db.json belum ada → buat sekarang dari db saat ini
+      // data disk belum ada untuk cabang ini → simpan sekarang
       scheduleDiskSync(db)
     }
   } catch (err) {
@@ -1110,13 +1328,15 @@ export async function initDiskSync(): Promise<void> {
   // Sinkronisasi awal dengan Supabase untuk cabang aktif
   if (isSupabaseConfigured) {
     try {
-      const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
       const remoteData = await loadBranchDbFromSupabase(currentBranch)
       if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && remoteData.units.length > 0) {
         db = {
           ...remoteData,
           serviceExecutions: remoteData.serviceExecutions || [],
           pendingParts: remoteData.pendingParts || [],
+        }
+        if (currentBranch !== 'HO') {
+          sanitizeBranchDatabase(db, currentBranch)
         }
         syncPlansWithUnitsAndCustomers(db)
         try {
@@ -1133,6 +1353,9 @@ export async function initDiskSync(): Promise<void> {
   }
 
   // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini
+  if (currentBranch !== 'HO') {
+    sanitizeBranchDatabase(db, currentBranch)
+  }
   if (syncPlansWithUnitsAndCustomers(db)) {
     try {
       const serialized = JSON.stringify(db)
@@ -1161,7 +1384,20 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
     }
   }
 
-  // 3. Fallback: Cek apakah ada di cache localStorage cabang tersebut
+  // 3. Fallback A: Cek apakah ada file disk khusus cabang tersebut
+  if (!loadedBranchDb && typeof window !== 'undefined') {
+    try {
+      const diskRes = await fetch(`/api/load-db?branch=${encodeURIComponent(code)}`)
+      if (diskRes.ok) {
+        const diskJson = await diskRes.json()
+        if (diskJson && Array.isArray(diskJson.units)) {
+          loadedBranchDb = diskJson as DB
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  // 4. Fallback B: Cek apakah ada di cache localStorage cabang tersebut
   if (!loadedBranchDb && typeof localStorage !== 'undefined') {
     const localRaw = localStorage.getItem(`serviceops:db:${code}`)
     if (localRaw) {
@@ -1171,7 +1407,7 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
     }
   }
 
-  // 4. Jika cabang baru belum memiliki data di cloud, inisialisasi ruang kerja bersih
+  // 5. Jika cabang baru belum memiliki data di cloud, inisialisasi ruang kerja bersih
   if (!loadedBranchDb) {
     loadedBranchDb = {
       version: 1,
@@ -1195,8 +1431,11 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
     }
   }
 
-  // 5. Terapkan database cabang ke memori aktif dan cache lokal
+  // 6. Terapkan database cabang ke memori aktif dan cache lokal dengan isolasi cabang
   db = loadedBranchDb
+  if (code !== 'HO') {
+    sanitizeBranchDatabase(db, code)
+  }
   syncPlansWithUnitsAndCustomers(db)
 
   if (typeof localStorage !== 'undefined') {
@@ -1414,6 +1653,7 @@ export function importBulkData(
   items: BulkImportItem[],
   mode: 'merge' | 'replace' = 'merge',
   autoLinkParts: boolean = true,
+  currentBranch?: string,
 ): {
   plansCount: number
   unitsCount: number
@@ -1425,13 +1665,36 @@ export function importBulkData(
   let plansCreated = 0
   let partsCreated = 0
 
+  const normCurBranch = currentBranch ? normalizeBranchCode(currentBranch) : undefined
+  if (normCurBranch && normCurBranch !== 'HO') {
+    // Saring ketat: abaikan data milik cabang lain saat mengimpor di cabang tertentu
+    items = items.filter((it) => {
+      const b = it.branch ? normalizeBranchCode(it.branch) : undefined
+      return !b || b === normCurBranch
+    })
+  }
+
   if (mode === 'replace') {
     // PENTING: db.customers, db.mechanics, db.serviceMatrix adalah MASTER DATA acuan
     // yang HANYA boleh dihapus atau diedit secara manual oleh user di menu Master Data (/master).
     // Mode replace HANYA mereset service plans & unit hasil import, BUKAN master data!
-    db.servicePlans = db.servicePlans.filter((p) => p.importedFrom !== 'import')
-    const remainingUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
-    db.units = db.units.filter((u) => u.importedFrom !== 'import' || remainingUnitIds.has(u.id))
+    if (normCurBranch && normCurBranch !== 'HO') {
+      db.servicePlans = db.servicePlans.filter((p) => {
+        const pb = p.branch ? normalizeBranchCode(p.branch) : undefined
+        if (pb && pb !== normCurBranch) return true
+        return p.importedFrom !== 'import'
+      })
+      const remainingUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
+      db.units = db.units.filter((u) => {
+        const ub = u.branch ? normalizeBranchCode(u.branch) : undefined
+        if (ub && ub !== normCurBranch) return true
+        return u.importedFrom !== 'import' || remainingUnitIds.has(u.id)
+      })
+    } else {
+      db.servicePlans = db.servicePlans.filter((p) => p.importedFrom !== 'import')
+      const remainingUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
+      db.units = db.units.filter((u) => u.importedFrom !== 'import' || remainingUnitIds.has(u.id))
+    }
     const validPlanIds = new Set(db.servicePlans.map((p) => p.id))
     db.partRequirements = db.partRequirements.filter((pr) => validPlanIds.has(pr.servicePlanId))
   }
@@ -1491,7 +1754,7 @@ export function importBulkData(
     // File upload biasanya membawa alamat kantor HO Jakarta dan PIC kantor HO, bukan lokasi aktual unit di lapangan.
     if (!customer) {
       // Prioritaskan deteksi lokasi site aktual untuk seluruh cabang se-Indonesia (menolak alamat HO Jakarta)
-      const detectedSite = detectActualSiteLocation(custName, item.branch, item.location)
+      const detectedSite = detectActualSiteLocation(custName, item.branch || normCurBranch, item.location)
 
       customer = {
         id: newId(),
@@ -1499,26 +1762,47 @@ export function importBulkData(
         code: getCustomerCode(custName),
         areaZone: detectedSite.zone,
         location: detectedSite.loc,
-        branch: item.branch || getCustomerBranch({ name: custName, location: detectedSite.loc, areaZone: detectedSite.zone }) || 'PLB',
+        branch: item.branch || normCurBranch || getCustomerBranch({ name: custName, location: detectedSite.loc, areaZone: detectedSite.zone }) || 'PLB',
         contact: 'Andre Batubara',
         phone: '0821-4315-9596',
       }
       db.customers.push(customer)
       custMap.set(custKey, customer)
       customersCreated++
-    } else if (!customer.branch) {
-      customer.branch = item.branch || getCustomerBranch(customer) || 'PLB'
+    } else {
+      const uBranch = item.branch || normCurBranch || customer.branch
+      if (uBranch && uBranch !== 'PLB') {
+        const isMismatched = SOUTH_SUMATRA_LOCATIONS.has(customer.location) || (customer.location || '').toUpperCase().includes('PALEMBANG') || (customer.areaZone && customer.areaZone.includes('Palembang'))
+        if (isMismatched) {
+          const detectedSite = detectActualSiteLocation(custName, uBranch, item.location)
+          customer.location = detectedSite.loc
+          customer.areaZone = detectedSite.zone
+          customer.branch = uBranch
+        }
+      }
+      if (!customer.branch) {
+        customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
+      }
     }
 
     // 2. Unit
     const model = (item.model || 'Unit').trim()
     const delivery = item.deliveryDate || item.planDate || today
     let unit = unitMap.get(sn)
+    const uBranch = item.branch || normCurBranch || customer.branch || 'PLB'
+    const branchHub = BRANCH_HUB_MAP[uBranch]
+    const defaultHubLoc = branchHub ? branchHub.city : 'Palembang'
+    const defaultHubZone = branchHub ? branchHub.zone : 'Zona Palembang'
 
     if (!unit) {
       const family = inferProductFamily(model, sn)
       // Lokasi unit mengacu pada lokasi Master Customer (lokasi site aktual), BUKAN alamat HO Jakarta di file upload
-      const unitLoc = customer.location?.trim() || cleanZoneName(customer.areaZone) || 'Palembang'
+      let unitLoc = customer.location?.trim() || cleanZoneName(customer.areaZone, uBranch) || defaultHubLoc
+      let unitZone = customer.areaZone || defaultHubZone
+      if (uBranch !== 'PLB' && (SOUTH_SUMATRA_LOCATIONS.has(unitLoc) || unitLoc.toUpperCase().includes('PALEMBANG'))) {
+        unitLoc = defaultHubLoc
+        unitZone = defaultHubZone
+      }
       unit = {
         id: newId(),
         customerId: customer.id,
@@ -1530,21 +1814,24 @@ export function importBulkData(
         hm: Number(item.hm) || 0,
         hmUpdatedAt: today,
         location: unitLoc,
-        areaZone: customer.areaZone || 'Zona Palembang',
-        branch: item.branch || customer.branch || 'PLB',
+        areaZone: unitZone,
+        branch: uBranch,
         importedFrom: 'import',
       }
       db.units.push(unit)
       unitMap.set(sn, unit)
       unitsCreated++
     } else {
-      // Unit sudah ada — jika lokasi unit saat ini masih alamat HO Jakarta, perbarui ke lokasi site customer
-      if (unit.location && HO_JAKARTA_REGEX.test(unit.location) && customer.location && !HO_JAKARTA_REGEX.test(customer.location)) {
+      // Unit sudah ada — jika lokasi unit saat ini masih alamat HO Jakarta atau salah wilayah cabang, perbarui
+      if (uBranch !== 'PLB' && (SOUTH_SUMATRA_LOCATIONS.has(unit.location || '') || (unit.location || '').toUpperCase().includes('PALEMBANG'))) {
+        unit.location = customer.location || defaultHubLoc
+        unit.areaZone = customer.areaZone || defaultHubZone
+      } else if (unit.location && HO_JAKARTA_REGEX.test(unit.location) && customer.location && !HO_JAKARTA_REGEX.test(customer.location)) {
         unit.location = customer.location
         unit.areaZone = customer.areaZone
       }
       if (!unit.branch) {
-        unit.branch = item.branch || customer.branch || 'PLB'
+        unit.branch = uBranch
       }
       // Pertahankan zona/lokasi Master Data, hanya update HM & delivery jika ada
       if (item.hm) {
@@ -1571,7 +1858,12 @@ export function importBulkData(
     )
 
     // Lokasi plan selalu mengacu pada lokasi Master Customer aktual, BUKAN alamat HO Jakarta di Excel
-    const actualSiteLocation = customer.location?.trim() || cleanZoneName(customer.areaZone) || unit.location || 'Palembang'
+    let actualSiteLocation = customer.location?.trim() || cleanZoneName(customer.areaZone, uBranch) || unit.location || defaultHubLoc
+    let actualSiteZone = customer.areaZone || unit.areaZone || defaultHubZone
+    if (uBranch !== 'PLB' && (SOUTH_SUMATRA_LOCATIONS.has(actualSiteLocation) || actualSiteLocation.toUpperCase().includes('PALEMBANG'))) {
+      actualSiteLocation = defaultHubLoc
+      actualSiteZone = defaultHubZone
+    }
 
     if (existingPlan) {
       const incomingStatus = item.status || 'planned'
@@ -1586,8 +1878,8 @@ export function importBulkData(
       if (item.woStatus) existingPlan.basisLabel = `WO ${item.woStatus}`
       // Pastikan lokasi mengacu ke lokasi Master Customer aktual (jangan ditimpa alamat HO Jakarta)
       existingPlan.location = actualSiteLocation
-      existingPlan.areaZone = customer.areaZone || unit.areaZone || existingPlan.areaZone
-      if (!existingPlan.branch) existingPlan.branch = item.branch || unit.branch || customer.branch || 'PLB'
+      existingPlan.areaZone = actualSiteZone
+      if (!existingPlan.branch) existingPlan.branch = uBranch
       // PENTING: Jika status adalah 'done', selalu perbarui tanggal ke tanggal selesai aktual (item.planDate)!
       if (finalStatus === 'done') {
         if (item.planDate) existingPlan.plannedDate = item.planDate
@@ -1649,9 +1941,9 @@ export function importBulkData(
       baseDate: unit.deliveryDate || today,
       plannedDate,
       mechanicIds: mecIds.length ? mecIds : undefined,
-      areaZone: customer.areaZone || unit.areaZone || 'Zona Palembang',
+      areaZone: actualSiteZone,
       location: actualSiteLocation,
-      branch: item.branch || unit.branch || customer.branch || 'PLB',
+      branch: uBranch,
       partStatus: item.partStatus || 'not-ready',
       status: item.status || 'planned',
       importedFrom: 'import',
@@ -1684,6 +1976,12 @@ export function importBulkData(
     const today2 = demoToday()
     const cutoff2 = addMonths(today2, -6)
     for (const unit of db.units) {
+      // PROTEKSI MULTI-CABANG: Jangan auto-generate untuk unit cabang lain jika sedang di cabang spesifik
+      if (normCurBranch && normCurBranch !== 'HO') {
+        const uBranch = unit.branch ? normalizeBranchCode(unit.branch) : undefined
+        if (uBranch && uBranch !== normCurBranch) continue
+      }
+
       // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
       if (unit.warrantyEndDate && unit.warrantyEndDate < cutoff2) continue
 
@@ -1712,7 +2010,7 @@ export function importBulkData(
           plannedDate,
           areaZone: unit.areaZone,
           location: unit.location,
-          branch: unit.branch,
+          branch: unit.branch || normCurBranch || undefined,
           partStatus: 'not-ready',
           status: 'planned',
           importedFrom: 'import',

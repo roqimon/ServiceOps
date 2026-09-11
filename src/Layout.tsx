@@ -107,9 +107,10 @@ export function Layout() {
             type="button"
             className="mobile-mode-chip"
             onClick={() => setShowBranchModal(true)}
-            style={{ border: 'none', cursor: 'pointer' }}
+            style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
-            🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch} ▾
+            🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}
+            {!isSuperAdmin && !canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>} ▾
           </button>
           <button
             type="button"
@@ -137,7 +138,7 @@ export function Layout() {
             <div className="brand-info">
               <span className="brand-title">Plan Service</span>
               <span className="brand-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                {branchName} ▾
+                {branchName} {!isSuperAdmin && !canEdit && <span style={{ fontSize: 9.5, background: 'rgba(234, 179, 8, 0.2)', color: 'var(--warn)', padding: '0 4px', borderRadius: 3, fontWeight: 700 }}>👁️ Peninjau</span>} ▾
               </span>
             </div>
           </div>

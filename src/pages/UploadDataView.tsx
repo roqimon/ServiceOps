@@ -8,7 +8,7 @@ import { Modal } from '../ui'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
-import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, getCustomerBranch, normalizeBranchCode } from '../rules'
+import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode } from '../rules'
 import { getEquipmentWarrantyEnd } from '../warrantyData'
 import { useAuth } from '../auth'
 import type { Customer, Unit } from '../types'
@@ -278,11 +278,19 @@ export function UploadDataView() {
         // File SAP khusus / multi-sheet: gunakan data dari sheet yang DIPILIH user
         if (sapItems && sapItems.length > 0) {
           // Jika multi-sheet aktif, filter berdasarkan sheetSelections
+          let baseList = sapItems
           if (Object.keys(sheetItems).length > 0) {
             const selected = Object.keys(sheetItems).filter((s) => sheetSelections[s])
-            return selected.flatMap((s) => sheetItems[s] || [])
+            baseList = selected.flatMap((s) => sheetItems[s] || [])
           }
-          return sapItems
+          if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+            const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+            return baseList.filter((it) => {
+              const b = (normalizeBranchCode(it.branch) || it.branch || '').toUpperCase()
+              return b === curUpper
+            })
+          }
+          return baseList
         }
         if (rawRows.length === 0) return []
     const items: BulkImportItem[] = []
@@ -333,20 +341,38 @@ export function UploadDataView() {
       // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
       // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
       // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
-      const isBlp = (rawBranch || '').toUpperCase() === 'BLP'
+      const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
+      const isNonPlb = branchNorm && branchNorm !== 'PLB'
+      const isInvalidLoc = (loc?: string | null) => {
+        if (!loc || HO_JAKARTA_REGEX.test(loc)) return true
+        const up = loc.toUpperCase()
+        if (isNonPlb && (SOUTH_SUMATRA_LOCATIONS.has(loc) || up.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === up))) return true
+        if (branchNorm === 'SDP' && NON_SULAWESI_LOCATIONS.has(up)) return true
+        return false
+      }
+
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === (customerName || '').trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
-      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
+      let location = rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
+      if (!location && rawUnit?.location && !isInvalidLoc(rawUnit.location)) {
         location = simplifyLocation(rawUnit.location, rawBranch, customerName)
       }
-      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || isInvalidLoc(location)) {
         const detected = detectActualSiteLocation(customerName, rawBranch, rawAddr)
         location = detected.loc
       }
 
       // Deteksi cabang cerdas: tidak akan pernah 'Tanpa Cabang'
       const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
+
+      // Multi-Cabang: jika bukan Super Admin (JKT), lewati data milik cabang lain
+      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+        const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+        const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
+        if (bUpper !== curUpper) {
+          continue
+        }
+      }
 
       const hmCol = columnMapping.hm
       const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
@@ -370,7 +396,7 @@ export function UploadDataView() {
       })
     }
     return items
-  }, [rawRows, columnMapping, sapItems, sheetItems, sheetSelections, db.customers, db.units, currentBranch])
+  }, [rawRows, columnMapping, sapItems, sheetItems, sheetSelections, db.customers, db.units, currentBranch, isSuperAdmin])
 
   // Setup sheet data
     const loadSheetData = (ws: XLSX.WorkSheet) => {
@@ -433,14 +459,23 @@ export function UploadDataView() {
         // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
         // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
         // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
-        const isBlp = (rawBranch || '').toUpperCase() === 'BLP'
+        const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
+        const isNonPlb = branchNorm && branchNorm !== 'PLB'
+        const isInvalidLoc = (loc?: string | null) => {
+          if (!loc || HO_JAKARTA_REGEX.test(loc)) return true
+          const up = loc.toUpperCase()
+          if (isNonPlb && (SOUTH_SUMATRA_LOCATIONS.has(loc) || up.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === up))) return true
+          if (branchNorm === 'SDP' && NON_SULAWESI_LOCATIONS.has(up)) return true
+          return false
+        }
+
         const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
         const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
-        if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
+        let location = rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
+        if (!location && rawUnit?.location && !isInvalidLoc(rawUnit.location)) {
           location = simplifyLocation(rawUnit.location, rawBranch, customerName)
         }
-        if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
+        if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || isInvalidLoc(location)) {
           const detected = detectActualSiteLocation(customerName, rawBranch, rawAddr)
           location = detected.loc
         }
@@ -449,10 +484,10 @@ export function UploadDataView() {
         const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
 
         // Multi-Cabang: jika bukan Super Admin (JKT), lewati data milik cabang lain
-        if (!isSuperAdmin && finalBranch) {
-          const bUpper = finalBranch.toUpperCase()
-          const curUpper = currentBranch.toUpperCase()
-          if (bUpper !== curUpper && !bUpper.includes(curUpper)) {
+        if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+          const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+          const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
+          if (bUpper !== curUpper) {
             continue
           }
         }
@@ -491,7 +526,22 @@ export function UploadDataView() {
 
   // Deteksi apakah sebuah sheet adalah format SAP Performance Monitoring
   const isSapMonitoringSheet = (ws: XLSX.WorkSheet, sheetName: string): boolean => {
-    if (sheetName.toLowerCase().includes('fgc_ps')) return true
+    const sNameLower = sheetName.toLowerCase()
+    // Abaikan sheet ringkasan/analisa/alasan pending/chart/pivot dsb.
+    if (
+      sNameLower.includes('reason') ||
+      sNameLower.includes('achiev') ||
+      sNameLower.includes('pending plan') ||
+      sNameLower.includes('pending fgc') ||
+      sNameLower.includes('summary') ||
+      sNameLower.includes('ringkasan') ||
+      sNameLower.includes('grafik') ||
+      sNameLower.includes('chart') ||
+      sNameLower.includes('pivot')
+    ) {
+      return false
+    }
+    if (sNameLower.includes('fgc_ps')) return true
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
     for (let r = 0; r < Math.min(25, aoa.length); r++) {
       const row = aoa[r]
@@ -547,6 +597,7 @@ export function UploadDataView() {
     let mDescIdx = 17
     let weIdx = 23
     let plantIdx = 15
+    let routeIdx = -1
 
     let psConfigs = [
       { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
@@ -571,6 +622,8 @@ export function UploadDataView() {
         if (cIdx >= 0) custIdx = cIdx
         const pIdx = findCol(['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang'])
         if (pIdx >= 0) plantIdx = pIdx
+        const rIdx = findCol(['shipment route', 'shipping route', 'route', 'rute pengiriman', 'rute'])
+        if (rIdx >= 0) routeIdx = rIdx
         const exactMat = findExactCol(['material', 'kode material'])
         if (exactMat >= 0) matIdx = exactMat
         const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
@@ -617,7 +670,25 @@ export function UploadDataView() {
       }
 
       const customerName = cell(row, custIdx) || 'Customer Umum'
-      const rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim()
+      let rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim()
+      const shipmentRoute = (routeIdx >= 0 ? cell(row, routeIdx) : '').trim().toUpperCase()
+
+      // Jika plant kosong tetapi shipment route ada (misal JKTPLB, JKTSDP, JKTPKB, dsb.)
+      if (!rawBranch && shipmentRoute) {
+        if (shipmentRoute.includes('SDP') || shipmentRoute.includes('SIDRAP')) rawBranch = 'SDP'
+        else if (shipmentRoute.includes('PLB') || shipmentRoute.includes('PALEMBANG')) rawBranch = 'PLB'
+        else if (shipmentRoute.includes('PKB') || shipmentRoute.includes('PEKANBARU')) rawBranch = 'PKB'
+        else if (shipmentRoute.includes('JKT') || shipmentRoute.includes('JAKARTA')) rawBranch = 'JKT'
+        else if (shipmentRoute.includes('BDG') || shipmentRoute.includes('BANDUNG')) rawBranch = 'BDG'
+        else if (shipmentRoute.includes('SMG') || shipmentRoute.includes('SEMARANG')) rawBranch = 'SMG'
+        else if (shipmentRoute.includes('SUB') || shipmentRoute.includes('SBY') || shipmentRoute.includes('SURABAYA')) rawBranch = 'SUB'
+        else if (shipmentRoute.includes('BPN') || shipmentRoute.includes('BALIKPAPAN')) rawBranch = 'BPN'
+        else if (shipmentRoute.includes('MKS') || shipmentRoute.includes('MAKASSAR')) rawBranch = 'MKS'
+        else if (shipmentRoute.includes('MND') || shipmentRoute.includes('MANADO')) rawBranch = 'MND'
+        else if (shipmentRoute.includes('BJM') || shipmentRoute.includes('BANJARMASIN')) rawBranch = 'BJM'
+        else if (shipmentRoute.includes('SPT') || shipmentRoute.includes('SAMPIT')) rawBranch = 'SPT'
+        else if (shipmentRoute.includes('PTK') || shipmentRoute.includes('PONTIANAK')) rawBranch = 'PTK'
+      }
 
       const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
       const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
@@ -627,14 +698,23 @@ export function UploadDataView() {
 
       // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta), gunakan.
       // Jika belum ada atau masih kosong / alamat HO, gunakan deteksi otomatis lokasi aktual se-Indonesia.
-      const isBlp = (rawBranch || '').toUpperCase() === 'BLP'
+      const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
+      const isNonPlb = branchNorm && branchNorm !== 'PLB'
+      const isInvalidLoc = (loc?: string | null) => {
+        if (!loc || HO_JAKARTA_REGEX.test(loc)) return true
+        const up = loc.toUpperCase()
+        if (isNonPlb && (SOUTH_SUMATRA_LOCATIONS.has(loc) || up.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === up))) return true
+        if (branchNorm === 'SDP' && NON_SULAWESI_LOCATIONS.has(up)) return true
+        return false
+      }
+
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawCust.location)) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
-      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location) && (!isBlp || !SOUTH_SUMATRA_LOCATIONS.has(rawUnit.location))) {
+      let location = rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
+      if (!location && rawUnit?.location && !isInvalidLoc(rawUnit.location)) {
         location = simplifyLocation(rawUnit.location, rawBranch, customerName)
       }
-      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || (isBlp && SOUTH_SUMATRA_LOCATIONS.has(location))) {
+      if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || isInvalidLoc(location)) {
         const detected = detectActualSiteLocation(customerName, rawBranch, rawAddr)
         location = detected.loc
       }
@@ -643,10 +723,10 @@ export function UploadDataView() {
       const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
 
       // Multi-Cabang Isolation: jika bukan Super Admin (JKT), saring hanya unit untuk cabang aktif
-      if (!isSuperAdmin && finalBranch) {
-        const bUpper = finalBranch.toUpperCase()
-        const curUpper = currentBranch.toUpperCase()
-        if (bUpper !== curUpper && !bUpper.includes(curUpper)) {
+      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+        const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+        const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
+        if (bUpper !== curUpper) {
           continue
         }
       }
@@ -923,7 +1003,7 @@ export function UploadDataView() {
         // Execute Final Import after Confirmation — hanya data yang TAMPIL (hasil filter) yang masuk
     const handleConfirmAndSave = () => {
       if (filteredPreview.length === 0) return
-      const res = importBulkData(filteredPreview, importMode, autoLinkParts)
+      const res = importBulkData(filteredPreview, importMode, autoLinkParts, currentBranch)
       setShowConfirmModal(false)
       setImportResult(res)
     }

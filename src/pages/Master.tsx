@@ -792,7 +792,7 @@ export default function Master() {
                   <option value="ALL">Semua Cabang ({db.customers.length} Customer)</option>
                   {uniqueCustBranches.map((b) => (
                     <option key={b.code} value={b.code}>
-                      Cabang {b.code} ({b.count} Customer)
+                      {b.code === 'HO' ? 'Kantor Pusat' : `Cabang ${b.code}`} ({b.count} Customer)
                     </option>
                   ))}
                 </select>
@@ -1287,7 +1287,7 @@ export default function Master() {
                                     border: `1px solid ${branch === 'PLB' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
                                   }}
                                 >
-                                  {branch}
+                                  {branch === 'HO' ? 'Kantor Pusat' : branch}
                                 </span>
                               )
                             })()}

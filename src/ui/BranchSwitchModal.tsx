@@ -76,7 +76,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           <div>
             <div style={{ color: 'var(--muted)', fontSize: 11.5 }}>Sesi Aktif Saat Ini:</div>
             <div style={{ fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
-              🏢 {branchName} ({currentBranch})
+              🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : `${branchName} (${currentBranch})`}
             </div>
           </div>
           <span

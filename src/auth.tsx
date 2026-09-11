@@ -165,7 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canEdit,
         isHost,
         currentBranch,
-        branchName: activeBranchInfo?.name || (currentBranch === 'HO' ? 'Head Office (Super Admin)' : `Cabang ${currentBranch}`),
+        branchName: activeBranchInfo?.name || (currentBranch === 'HO' ? 'Kantor Pusat' : `Cabang ${currentBranch}`),
         isSuperAdmin,
         maintenanceMode,
         maintenanceMessage,

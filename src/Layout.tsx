@@ -109,7 +109,7 @@ export function Layout() {
             onClick={() => setShowBranchModal(true)}
             style={{ border: 'none', cursor: 'pointer' }}
           >
-            🏢 {currentBranch} ▾
+            🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch} ▾
           </button>
           <button
             type="button"

@@ -8,7 +8,7 @@ export interface BranchInfo {
 }
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
-  { code: 'HO', name: 'Head Office (Kantor Pusat)', region: 'Kantor Pusat - Super Admin', defaultPin: '@123#.com' },
+  { code: 'HO', name: 'Kantor Pusat', region: 'Kantor Pusat - Super Admin', defaultPin: '@123#.com' },
   { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
   { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
   { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
@@ -101,7 +101,7 @@ export interface MaintenanceStatus {
   updatedBy?: string
 }
 
-const DEFAULT_MAINTENANCE_MSG = 'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Head Office. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
+const DEFAULT_MAINTENANCE_MSG = 'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Kantor Pusat. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
 
 /**
  * Get current system-wide maintenance status from Supabase
@@ -126,7 +126,7 @@ export async function getMaintenanceStatus(): Promise<MaintenanceStatus> {
       active: Boolean(d.maintenanceMode),
       message: d.maintenanceMessage || DEFAULT_MAINTENANCE_MSG,
       updatedAt: d.updatedAt || data.updated_at,
-      updatedBy: d.updatedBy || 'Head Office',
+      updatedBy: d.updatedBy || 'Kantor Pusat',
     }
   } catch {
     return { active: false, message: DEFAULT_MAINTENANCE_MSG }

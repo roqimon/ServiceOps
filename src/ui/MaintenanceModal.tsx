@@ -13,7 +13,7 @@ export function MaintenanceModal({ open, onClose }: Props) {
   const [active, setActive] = useState(maintenanceMode)
   const [msg, setMsg] = useState(
     maintenanceMessage ||
-      'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Head Office. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
+      'Sistem sedang dalam pemeliharaan & pembaruan fitur oleh Tim Kantor Pusat. Mohon tunggu sebentar, aplikasi akan segera aktif kembali.'
   )
   const [loading, setLoading] = useState(false)
 
@@ -42,7 +42,7 @@ export function MaintenanceModal({ open, onClose }: Props) {
   }
 
   return (
-    <Modal onClose={onClose} title="Kontrol Mode Pemeliharaan Sistem (Head Office)" width={520}>
+    <Modal onClose={onClose} title="Kontrol Mode Pemeliharaan Sistem (Kantor Pusat)" width={520}>
       <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div
           style={{

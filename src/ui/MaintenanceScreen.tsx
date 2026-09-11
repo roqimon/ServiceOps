@@ -107,7 +107,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
           }}
         >
           {maintenanceMessage ||
-            'Sistem sedang dalam proses pembaruan fitur & pemeliharaan data oleh Tim Head Office (HO). Untuk menjaga konsistensi dan integritas data, seluruh akses cabang dinonaktifkan sementara.'}
+            'Sistem sedang dalam proses pembaruan fitur & pemeliharaan data oleh Tim Kantor Pusat. Untuk menjaga konsistensi dan integritas data, seluruh akses cabang dinonaktifkan sementara.'}
         </p>
 
         {/* Action Buttons */}
@@ -141,13 +141,13 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
               border: '1px solid var(--border, rgba(255,255,255,0.1))',
             }}
           >
-            🔐 Login Super Admin (HO)
+            🔐 Login Super Admin (Kantor Pusat)
           </button>
         </div>
 
         {/* Footer Note */}
         <div style={{ marginTop: 24, fontSize: 11.5, color: 'var(--faint, #64748b)' }}>
-          Hubungi tim Head Office (HO) jika Anda memerlukan update jadwal pemeliharaan ini.
+          Hubungi tim Kantor Pusat jika Anda memerlukan update jadwal pemeliharaan ini.
         </div>
       </div>
     </div>

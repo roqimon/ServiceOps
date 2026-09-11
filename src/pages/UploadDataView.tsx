@@ -997,7 +997,7 @@ export function UploadDataView() {
           </div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
             {isSuperAdmin
-              ? 'Mode Head Office (Super Admin): Seluruh data unit dari semua cabang akan diproses.'
+              ? 'Mode Kantor Pusat (Super Admin): Seluruh data unit dari semua cabang akan diproses.'
               : `Sistem otomatis menyaring file Excel hanya untuk Plant: ${currentBranch}. Data cabang lain aman dan tidak tertimpa.`}
           </div>
         </div>

@@ -13,7 +13,7 @@ export function MaintenanceModal({ open, onClose }: Props) {
   const [active, setActive] = useState(maintenanceMode)
   const [msg, setMsg] = useState(
     maintenanceMessage ||
-      'Token akses sistem telah kadaluarsa (expired). Untuk melanjutkan akses dan sinkronisasi data seluruh cabang, silakan perpanjang langganan melalui https://opencode.ai/go'
+      'Aplikasi sedang down karena token akses API telah expired dan kuota sistem gratis telah habis. Seluruh layanan cabang dihentikan sementara sampai lisensi diperbarui. Silakan lakukan perpanjangan token melalui https://opencode.ai/go'
   )
   const [loading, setLoading] = useState(false)
 

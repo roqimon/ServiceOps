@@ -93,7 +93,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
 
         {/* Heading */}
         <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 12px', color: 'var(--text, #f8fafc)' }}>
-          Akses Sistem Telah Kadaluarsa
+          Aplikasi Sedang Down (Token Expired)
         </h1>
 
         {/* Message */}
@@ -107,7 +107,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
           }}
         >
           {maintenanceMessage ||
-            'Token akses lisensi operasional telah expired. Seluruh akses cabang dinonaktifkan sementara. Untuk melanjutkan penggunaan aplikasi dan sinkronisasi data, silakan lakukan perpanjangan langganan.'}
+            'Aplikasi sedang down karena token akses API telah expired dan kuota sistem gratis telah habis. Seluruh layanan cabang dihentikan sementara sampai lisensi diperbarui. Silakan lakukan perpanjangan token melalui https://opencode.ai/go'}
         </p>
 
         {/* Action Buttons */}
@@ -131,7 +131,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
               boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
             }}
           >
-            🚀 Berlangganan di opencode.ai/go ↗
+            🚀 Perpanjang Token di opencode.ai/go ↗
           </a>
 
           <button
@@ -150,7 +150,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
               border: '1px solid var(--border, rgba(255, 255, 255, 0.15))',
             }}
           >
-            {checking ? '⏳ Memeriksa Server...' : '🔄 Cek Status Lisensi / Token'}
+            {checking ? '⏳ Memeriksa Server...' : '🔄 Cek Status Token / Server'}
           </button>
 
           <button
@@ -173,7 +173,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
 
         {/* Footer Note */}
         <div style={{ marginTop: 24, fontSize: 11.5, color: 'var(--faint, #64748b)' }}>
-          Hubungi tim Kantor Pusat jika Anda memerlukan update jadwal pemeliharaan ini.
+          Hubungi Head Office (HO) jika Anda membutuhkan informasi lebih lanjut mengenai token lisensi ini.
         </div>
       </div>
     </div>

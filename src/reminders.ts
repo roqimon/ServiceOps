@@ -3,6 +3,8 @@ import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement, MOMAct
 import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
 import { cleanModel, cleanZoneName } from './rules'
 import { getEquipmentWarrantyEnd } from './warrantyData'
+import { loadWATemplates, applyWATokens } from './waTemplates'
+import { isMechanic } from './selectors'
 
 export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
 
@@ -91,7 +93,9 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
       : plan.customerName
         ? db.customers.find((c) => c.name.toLowerCase() === plan.customerName!.toLowerCase())
         : undefined
-    const mechanics = (plan.mechanicIds ?? []).map((id) => mechsById.get(id)).filter(Boolean) as Mechanic[]
+    const mechanics = (plan.mechanicIds ?? [])
+      .map((id) => mechsById.get(id))
+      .filter((m): m is Mechanic => !!m && isMechanic(m))
     const parts = db.partRequirements.filter((r) => r.servicePlanId === plan.id)
 
     const d = plan.plannedDate
@@ -247,14 +251,23 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     return da.localeCompare(dbVal)
   })
 
-  // 3. END WARRANTY ALERTS (H-30 Masa Garansi Habis)
+  // 3. END WARRANTY ALERTS (H-30 Masa Garansi Habis - Hanya unit yang masih memiliki pendingan pekerjaan/PS)
   const endWarrantyAlerts: WarrantyReminderItem[] = []
   const plansByUnitId = new Map<string, ServicePlan[]>()
+  const plansBySerial = new Map<string, ServicePlan[]>()
   for (const p of db.servicePlans) {
-    if (p.status !== 'done' && p.unitId) {
-      const arr = plansByUnitId.get(p.unitId)
-      if (arr) arr.push(p)
-      else plansByUnitId.set(p.unitId, [p])
+    if (p.status !== 'done') {
+      if (p.unitId) {
+        const arr = plansByUnitId.get(p.unitId)
+        if (arr) arr.push(p)
+        else plansByUnitId.set(p.unitId, [p])
+      }
+      if (p.serial) {
+        const snKey = p.serial.trim().toUpperCase()
+        const arr = plansBySerial.get(snKey)
+        if (arr) arr.push(p)
+        else plansBySerial.set(snKey, [p])
+      }
     }
   }
 
@@ -270,8 +283,19 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     const diff = diffDays(today, wEnd)
     // Notif jika unit -30 H, sebelum masa garansi habis (diff >= 0 && diff <= 30)
     if (diff >= 0 && diff <= 30) {
+      const snKey = unit.serial?.trim().toUpperCase()
+      const openPlansFromUnit = unit.id ? (plansByUnitId.get(unit.id) ?? []) : []
+      const openPlansFromSerial = snKey ? (plansBySerial.get(snKey) ?? []) : []
+      const openPlansMap = new Map<string, ServicePlan>()
+      for (const p of openPlansFromUnit) openPlansMap.set(p.id, p)
+      for (const p of openPlansFromSerial) openPlansMap.set(p.id, p)
+      const openPlans = Array.from(openPlansMap.values())
+
+      // SYARAT MUTLAK: Hanya unit yang MASIH MEMILIKI PENDINGAN PS / pekerjaan belum selesai yang masuk alert!
+      // Jika semua pekerjaan sudah clear (selesai/done), tidak perlu alert atau notifikasi.
+      if (openPlans.length === 0) continue
+
       const cust = unit.customerId ? custsById.get(unit.customerId) : undefined
-      const openPlans = plansByUnitId.get(unit.id) ?? []
 
       let urgencyLabel = ''
       let urgencyTone: 'red' | 'amber' | 'blue' | 'green' = 'blue'
@@ -529,18 +553,48 @@ export function getTimeGreeting(now: Date = new Date()): string {
 
 /** Generate format teks pesan WhatsApp siap kirim / broadcast per item reminder (bersih, rapi, minimal bintang) */
 export function formatWhatsAppMessage(item: ReminderItem, today: string = todayISO()): string {
+  const customTemplates = loadWATemplates()
   const greeting = getTimeGreeting()
   const recipient = formatCustomerSalutation(item.customer?.contact, item.customer?.name)
   const model = cleanModel(item.unit?.model || item.plan.unitModel) || 'Unit'
   const serial = item.unit?.serial || item.plan.serial || ''
   const unitLabel = serial ? `${model} (SN: ${serial})` : model
   const job = item.plan.job || 'Servis Berkala'
+  const schedDate = item.plan.plannedDate ? fmt(item.plan.plannedDate) : '-'
+  const loc =
+    item.customer?.location?.trim() ||
+    cleanZoneName(item.customer?.areaZone || item.plan.areaZone || item.unit?.areaZone) ||
+    'Site'
+  const hmTarget = item.plan.hmInterval ? `${item.plan.hmInterval} HM` : item.unit?.hm ? `${item.unit.hm} HM` : '250 HM'
+  const validMechs = item.mechanics.filter(isMechanic)
+  const mechs = validMechs.map((m) => m.name).join(', ') || 'Mekanik'
+  const partsSummary = item.parts.length > 0
+    ? item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ')
+    : 'Paket filter & oli standar'
+  const branchName = item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   // 1. OVERDUE (Mengingatkan unit sudah melewati waktu servis)
   if (item.category === 'overdue') {
     const overdueDays = Math.abs(item.diffDays)
+    const sisaHariStr = overdueDays > 0 ? `Lewat ${overdueDays} hari` : 'Hari ini'
+    if (customTemplates.serviceOverdue) {
+      return applyWATokens(customTemplates.serviceOverdue, {
+        salam: greeting,
+        pic: recipient,
+        customer: item.customer?.name || item.plan.customerName || 'Customer',
+        model,
+        sn: serial,
+        job,
+        tanggal: schedDate,
+        sisaHari: sisaHariStr,
+        lokasi: loc,
+        hm: hmTarget,
+        teknisi: mechs,
+        part: partsSummary,
+        cabang: branchName,
+      })
+    }
     const overdueNotice = overdueDays > 0 ? ` (Lewat ${overdueDays} hari)` : ''
-    const schedDate = item.plan.plannedDate ? fmt(item.plan.plannedDate) : ''
     const schedLine = schedDate ? `Jadwal: ${schedDate}${overdueNotice}\n` : ''
 
     return (
@@ -558,6 +612,25 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
 
   // 2. SERVICE H-7 & HARI INI (Mengingatkan & membuat janjian servis yang fleksibel)
   if (item.category === 'upcoming_7d' || item.category === 'today') {
+    const sisaDays = item.diffDays
+    const sisaHariStr = sisaDays === 0 ? 'Hari ini' : `H-${sisaDays} hari lagi`
+    if (customTemplates.serviceUpcoming) {
+      return applyWATokens(customTemplates.serviceUpcoming, {
+        salam: greeting,
+        pic: recipient,
+        customer: item.customer?.name || item.plan.customerName || 'Customer',
+        model,
+        sn: serial,
+        job,
+        tanggal: schedDate,
+        sisaHari: sisaHariStr,
+        lokasi: loc,
+        hm: hmTarget,
+        teknisi: mechs,
+        part: partsSummary,
+        cabang: branchName,
+      })
+    }
     return (
       `${greeting} ${recipient}\n\n` +
       `Saya Planner dari PT Bina Pertiwi.\n` +
@@ -570,6 +643,24 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   }
 
   // 3. SERVICE -30 (Konfirmasi kebutuhan part & penawaran oli)
+  if (customTemplates.serviceUpcoming30d) {
+    return applyWATokens(customTemplates.serviceUpcoming30d, {
+      salam: greeting,
+      pic: recipient,
+      customer: item.customer?.name || item.plan.customerName || 'Customer',
+      model,
+      sn: serial,
+      job,
+      tanggal: schedDate,
+      sisaHari: item.diffDays > 0 ? `H-${item.diffDays} hari lagi` : 'Bulan depan',
+      lokasi: loc,
+      hm: hmTarget,
+      teknisi: mechs,
+      part: partsSummary,
+      cabang: branchName,
+    })
+  }
+
   return (
     `${greeting} ${recipient}\n\n` +
     `Saya Planner dari PT Bina Pertiwi.\n` +
@@ -584,37 +675,54 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   )
 }
 
-/** Generate format teks pesan WhatsApp untuk follow-up MOM Action Item (ke PIC Karyawan) - bersih tanpa icon emoji dan tanda bintang (*) */
+/** Generate format teks pesan WhatsApp untuk follow-up MOM Action Item (ke PIC Karyawan) */
 export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?: Mechanic): string {
+  const customTemplates = loadWATemplates()
   const shortName = targetEmployee
     ? getEmployeeShortName(targetEmployee.name)
     : item.action.pic && item.action.pic.length > 0
       ? item.action.pic.map((p) => getPicDisplayName(p, [])).join(', ')
-      : ''
-  const greeting = targetEmployee
-    ? `Halo Mas ${shortName}`
-    : shortName
-      ? `Halo ${shortName}`
-      : 'Halo'
+      : 'PIC'
+  const greeting = getTimeGreeting()
   const task = item.action.description || 'Task MOM'
-  const targetStr = item.dueDate ? `\nTarget: ${fmt(item.dueDate)}` : ''
-  const noteStr = item.alertNote ? `\nCatatan: ${item.alertNote}` : ''
+  const dueDateStr = item.dueDate ? fmt(item.dueDate) : '-'
+  const noteStr = item.alertNote ? item.alertNote : 'Sedang dalam proses follow up'
+  const momTitle = item.mom?.title || 'Rapat Operasional'
+  const custName = item.customer?.name || 'Customer'
+
+  if (customTemplates.momFollowup) {
+    return applyWATokens(customTemplates.momFollowup, {
+      salam: greeting,
+      pic: shortName,
+      customer: custName,
+      tugas: task,
+      tanggal: dueDateStr,
+      sisaHari: item.urgencyLabel || 'Segera',
+      catatan: noteStr,
+      rapat: momTitle,
+      cabang: 'Bina Pertiwi',
+    })
+  }
+
+  const targetLine = item.dueDate ? `\nTarget: ${dueDateStr}` : ''
+  const noteLine = item.alertNote ? `\nCatatan: ${item.alertNote}` : ''
   const closing = targetEmployee
     ? 'Gimana progresnya, aman? Info ya Mas, makasih!'
     : 'Gimana progresnya, aman? Info ya, makasih!'
 
   return (
-    `${greeting}\n\n` +
+    `Halo Mas ${shortName}\n\n` +
     `Mau follow up task:\n` +
     `${task}` +
-    targetStr +
-    noteStr +
+    targetLine +
+    noteLine +
     `\n\n${closing}`
   )
 }
 
 /** Generate format teks pesan WhatsApp briefing penugasan servis ke Mekanik / Karyawan - bersih tanpa icon emoji dan tanda bintang (*) */
 export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechanic: Mechanic, today: string = todayISO()): string {
+  const customTemplates = loadWATemplates()
   const greeting = getTimeGreeting()
   const shortName = getEmployeeShortName(mechanic.name) || mechanic.name
   const model = cleanModel(item.unit?.model || item.plan.unitModel) || 'Unit'
@@ -630,6 +738,23 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
   const partsSummary = item.parts.length > 0
     ? `\nPart (${item.parts.length} line): ` + item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ') + (item.parts.length > 3 ? '...' : '')
     : ''
+
+  if (customTemplates.mechanicDispatch) {
+    return applyWATokens(customTemplates.mechanicDispatch, {
+      salam: greeting,
+      pic: item.customer?.contact || 'Customer',
+      customer: custName,
+      model,
+      sn: serial,
+      job,
+      tanggal: dateStr,
+      sisaHari: item.diffDays <= 0 ? 'Hari Ini' : `H-${item.diffDays} hari lagi`,
+      lokasi: loc,
+      teknisi: shortName,
+      part: partsSummary.trim() || 'Paket filter & oli standar',
+      cabang: item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
+    })
+  }
 
   return (
     `${greeting} Mas ${shortName}\n\n` +
@@ -647,6 +772,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
 
 /** Generate format teks pesan WhatsApp siap kirim untuk notifikasi H-30 masa garansi berakhir */
 export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today: string = todayISO()): string {
+  const customTemplates = loadWATemplates()
   const greeting = getTimeGreeting()
   const recipient = formatCustomerSalutation(item.customer?.contact, item.customer?.name)
   const model = cleanModel(item.unit.model) || 'Unit'
@@ -662,6 +788,20 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
     daysInfo = `Masa garansi akan berakhir BESOK (${wEnd})`
   } else {
     daysInfo = `Masa garansi akan berakhir ${daysLeft} hari lagi (${wEnd})`
+  }
+
+  if (customTemplates.warrantyReminder) {
+    return applyWATokens(customTemplates.warrantyReminder, {
+      salam: greeting,
+      pic: recipient,
+      customer: item.customer?.name || 'Customer',
+      model,
+      sn: serial,
+      garansi: wEnd,
+      sisaHari: daysInfo,
+      lokasi: item.customer?.location || 'Site',
+      cabang: item.unit.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
+    })
   }
 
   return (

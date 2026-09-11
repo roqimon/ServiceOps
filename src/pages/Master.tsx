@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { Customer, Mechanic, ServiceMatrixEntry, MatrixRowItem } from '../types'
@@ -6,6 +7,7 @@ import {
   newId,
   upsert,
   remove,
+  removeMany,
   clearAllPlans,
   clearImportedData,
   exportDBJson,
@@ -14,17 +16,25 @@ import {
   getEmergencySnapshot,
   rollbackEmergencySnapshot,
   autoDetectAllCustomerSites,
+  bulkImportCustomers,
+  bulkImportEmployees,
+  restoreDefaultServiceMatrix,
+  normalizePhoneNumber,
+  type CustomerImportRow,
+  type EmployeeImportRow,
   type BackupPreviewSummary,
 } from '../db'
 import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX } from '../rules'
 import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import { UploadDataView } from './UploadDataView'
+import { WhatsAppTemplateView } from './WhatsAppTemplateView'
 import { copyTsv, notify, saveWorkbook } from '../export'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanWhatsAppNumber } from '../reminders'
+import { PaginationBar } from '../ui/PaginationBar'
 
-type Tab = 'import' | 'customers' | 'mechanics' | 'matrix'
+type Tab = 'import' | 'customers' | 'mechanics' | 'matrix' | 'whatsapp'
 type CustSortField = 'code' | 'name' | 'areaZone' | 'location' | 'contact' | 'phone'
 type SortDir = 'asc' | 'desc'
 
@@ -39,7 +49,7 @@ interface MatrixGroup {
 
 export default function Master() {
   const { db } = useApp()
-  const { canEdit } = useAuth()
+  const { canEdit, currentBranch } = useAuth()
   const [tab, setTab] = useState<Tab>('import')
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
@@ -96,6 +106,405 @@ export default function Master() {
   // Full Backup & Restore State
   const [pendingRestore, setPendingRestore] = useState<{ rawJson: string; fileName: string; summary: BackupPreviewSummary } | null>(null)
   const [emergencySnapshot, setEmergencySnapshot] = useState<{ timestamp: string } | null>(() => getEmergencySnapshot())
+  // Multi-select Checkbox State
+  const [selectedCustIds, setSelectedCustIds] = useState<Set<string>>(new Set())
+  const [selectedMechIds, setSelectedMechIds] = useState<Set<string>>(new Set())
+
+  // Excel Import Modals State
+  const [showCustImportModal, setShowCustImportModal] = useState(false)
+  const [custImportPreview, setCustImportPreview] = useState<CustomerImportRow[]>([])
+  const [custPasteText, setCustPasteText] = useState('')
+  const [isProcessingCustFile, setIsProcessingCustFile] = useState(false)
+
+  const [showMechImportModal, setShowMechImportModal] = useState(false)
+  const [mechImportPreview, setMechImportPreview] = useState<EmployeeImportRow[]>([])
+  const [mechPasteText, setMechPasteText] = useState('')
+  const [isProcessingMechFile, setIsProcessingMechFile] = useState(false)
+
+  // Pengaman Worksheet: batasi range ke baris/kolom aktual agar tidak membaca 1 juta baris kosong (A1:XFD1048576)
+  const clampWorksheetRange = (ws: XLSX.WorkSheet | undefined, maxRows = 5000): void => {
+    if (!ws || !ws['!ref']) return
+    try {
+      let maxR = 0
+      let maxC = 0
+      for (const key of Object.keys(ws)) {
+        if (key.charCodeAt(0) === 33) continue // Abaikan properti yang diawali '!' (metadata)
+        const cell = XLSX.utils.decode_cell(key)
+        if (cell.r > maxR) maxR = cell.r
+        if (cell.c > maxC) maxC = cell.c
+      }
+      const range = XLSX.utils.decode_range(ws['!ref'])
+      range.s.r = 0
+      range.s.c = 0
+      range.e.r = Math.min(Math.max(maxR, 0), maxRows)
+      range.e.c = Math.max(maxC, range.e.c)
+      ws['!ref'] = XLSX.utils.encode_range(range)
+    } catch {
+      // Non-fatal jika perhitungan range gagal
+    }
+  }
+
+  // Parsing data Customer dengan skor multi-baris cerdas & anti-hang
+  const parseCustomerRows = (sheetData: any[][]): CustomerImportRow[] => {
+    if (!sheetData || sheetData.length === 0) return []
+
+    const cleanStr = (val: any) => String(val ?? '').trim()
+    const cleanLower = (val: any) =>
+      String(val ?? '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]/g, '')
+
+    const matchHeader = (val: any): 'name' | 'contact' | 'phone' | 'location' | null => {
+      const s = cleanLower(val)
+      if (!s) return null
+      if (['nohp', 'nomorhp', 'hp', 'telepon', 'telp', 'notelp', 'nowa', 'nomorwa', 'whatsapp', 'phone', 'mobile'].some((k) => s.includes(k))) return 'phone'
+      if (['pic', 'namapic', 'contact', 'contactperson', 'kontak', 'penanggungjawab', 'namakontak'].some((k) => s.includes(k))) return 'contact'
+      if (['lokasi', 'site', 'alamat', 'location', 'wilayah', 'area', 'projectsite', 'proyek'].some((k) => s.includes(k))) return 'location'
+      if (['customer', 'namacustomer', 'namapt', 'perusahaan', 'namaperusahaan', 'client', 'company', 'account', 'pelanggan'].some((k) => s.includes(k))) return 'name'
+      if (s === 'nama' || s === 'namalengkap') return 'name'
+      return null
+    }
+
+    let bestHeaderRow = -1
+    let bestScore = 0
+    let bestColMap = { name: -1, contact: -1, phone: -1, location: -1 }
+
+    const maxScan = Math.min(sheetData.length, 15)
+    for (let r = 0; r < maxScan; r++) {
+      const row = sheetData[r]
+      if (!Array.isArray(row)) continue
+      const currentMap = { name: -1, contact: -1, phone: -1, location: -1 }
+      let score = 0
+      row.forEach((cell, idx) => {
+        const type = matchHeader(cell)
+        if (type === 'name' && currentMap.name === -1) { currentMap.name = idx; score += 3 }
+        if (type === 'contact' && currentMap.contact === -1) { currentMap.contact = idx; score += 2 }
+        if (type === 'phone' && currentMap.phone === -1) { currentMap.phone = idx; score += 2 }
+        if (type === 'location' && currentMap.location === -1) { currentMap.location = idx; score += 2 }
+      })
+      if (score > bestScore) {
+        bestScore = score
+        bestHeaderRow = r
+        bestColMap = currentMap
+      }
+    }
+
+    let headerRowIndex = bestHeaderRow >= 0 ? bestHeaderRow : 0
+    let colMap = { ...bestColMap }
+
+    if (colMap.name === -1) {
+      const firstRowSample = sheetData[headerRowIndex + 1] || sheetData[headerRowIndex]
+      const col0 = cleanStr(firstRowSample?.[0])
+      if (/^\d+$/.test(col0)) {
+        colMap = { name: 1, contact: 2, phone: 3, location: 4 }
+      } else {
+        colMap = { name: 0, contact: 1, phone: 2, location: 3 }
+      }
+    }
+
+    const result: CustomerImportRow[] = []
+    const startRow = bestHeaderRow >= 0 ? headerRowIndex + 1 : 0
+
+    for (let r = startRow; r < sheetData.length; r++) {
+      const row = sheetData[r]
+      if (!row || !Array.isArray(row)) continue
+      const rawName = cleanStr(row[colMap.name])
+      const upperName = rawName.toUpperCase()
+      if (!upperName || /^\d+$/.test(upperName)) continue
+      if (['NAMA', 'CUSTOMER', 'NAMA CUSTOMER', 'PERUSAHAAN', 'CLIENT', 'PELANGGAN'].includes(upperName)) continue
+
+      const contact = colMap.contact !== -1 ? cleanStr(row[colMap.contact]) : ''
+      const rawPhone = colMap.phone !== -1 ? cleanStr(row[colMap.phone]) : ''
+      const location = colMap.location !== -1 ? cleanStr(row[colMap.location]) : ''
+
+      result.push({
+        name: upperName,
+        contact: contact || undefined,
+        phone: rawPhone || undefined,
+        location: location || undefined,
+      })
+    }
+    return result
+  }
+
+  // Parsing data Karyawan dengan skor multi-baris cerdas & anti-hang
+  const parseEmployeeRows = (sheetData: any[][]): EmployeeImportRow[] => {
+    if (!sheetData || sheetData.length === 0) return []
+
+    const cleanStr = (val: any) => String(val ?? '').trim()
+    const cleanLower = (val: any) =>
+      String(val ?? '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]/g, '')
+
+    const matchHeader = (val: any): 'name' | 'role' | 'phone' | null => {
+      const s = cleanLower(val)
+      if (!s) return null
+      // Tolak jika mengindikasikan kolom data non-karyawan
+      if (['namaperusahaan', 'namapt', 'namacustomer', 'namaclient', 'namacabang', 'lokasi', 'site', 'alamat'].some((k) => s.includes(k))) return null
+
+      // Phone
+      if (['nohp', 'nomorhp', 'hp', 'telepon', 'telp', 'notelp', 'nowa', 'nomorwa', 'whatsapp', 'phone', 'mobile', 'kontak'].some((k) => s.includes(k))) return 'phone'
+
+      // Role / Bagian / Jabatan
+      if (['bagian', 'jabatan', 'role', 'posisi', 'position', 'divisi', 'departemen', 'jobtitle', 'job', 'specialty', 'kategori'].some((k) => s.includes(k))) return 'role'
+
+      // Nama Karyawan
+      if (['namakaryawan', 'namamekanik', 'namateknisi', 'namapegawai', 'employee', 'karyawan', 'teknisi', 'pegawai', 'personnel', 'nama'].some((k) => s.includes(k))) return 'name'
+
+      if (s === 'mekanik') return 'role'
+
+      return null
+    }
+
+    let bestHeaderRow = -1
+    let bestScore = 0
+    let bestColMap = { name: -1, role: -1, phone: -1 }
+
+    const maxScan = Math.min(sheetData.length, 15)
+    for (let r = 0; r < maxScan; r++) {
+      const row = sheetData[r]
+      if (!Array.isArray(row)) continue
+      const currentMap = { name: -1, role: -1, phone: -1 }
+      let score = 0
+      row.forEach((cell, idx) => {
+        const type = matchHeader(cell)
+        if (type === 'name' && currentMap.name === -1) { currentMap.name = idx; score += 3 }
+        if (type === 'role' && currentMap.role === -1) { currentMap.role = idx; score += 2 }
+        if (type === 'phone' && currentMap.phone === -1) { currentMap.phone = idx; score += 2 }
+      })
+      if (score > bestScore) {
+        bestScore = score
+        bestHeaderRow = r
+        bestColMap = currentMap
+      }
+    }
+
+    let headerRowIndex = bestHeaderRow >= 0 ? bestHeaderRow : 0
+    let colMap = { ...bestColMap }
+
+    if (colMap.name === -1) {
+      const firstRowSample = sheetData[headerRowIndex + 1] || sheetData[headerRowIndex]
+      const col0 = cleanStr(firstRowSample?.[0])
+      if (/^\d+$/.test(col0)) {
+        colMap = { name: 1, role: 2, phone: 3 }
+      } else {
+        colMap = { name: 0, role: 1, phone: 2 }
+      }
+    }
+
+    const result: EmployeeImportRow[] = []
+    const startRow = bestHeaderRow >= 0 ? headerRowIndex + 1 : 0
+
+    for (let r = startRow; r < sheetData.length; r++) {
+      const row = sheetData[r]
+      if (!row || !Array.isArray(row)) continue
+      const rawName = cleanStr(row[colMap.name])
+      const upperName = rawName.toUpperCase()
+      if (!upperName || /^\d+$/.test(upperName)) continue
+      if (['NAMA', 'NAMA KARYAWAN', 'EMPLOYEE', 'NAMA PEGAWAI', 'NAMA LENGKAP', 'MEKANIK', 'TEKNISI'].includes(upperName)) continue
+
+      const rawRole = colMap.role !== -1 ? cleanStr(row[colMap.role]) : ''
+      const rawPhone = colMap.phone !== -1 ? cleanStr(row[colMap.phone]) : ''
+
+      result.push({
+        name: upperName,
+        role: rawRole || 'MEKANIK',
+        phone: rawPhone || undefined,
+      })
+    }
+    return result
+  }
+
+  // Unduh Template Excel Customer
+  const handleDownloadCustomerTemplate = () => {
+    try {
+      const wb = XLSX.utils.book_new()
+      const headers = ['Nama Customer', 'Nama PIC', 'No HP', 'Lokasi']
+      const sample = [
+        ['PT BINA PERTIWI', 'Bpk. Hendra', '0812-3456-7890', 'Palembang'],
+        ['PT UNITED TRACTORS', 'Ibu Ratna', '0852-1122-3344', 'Muara Enim'],
+        ['PT BUKIT ASAM', 'Bpk. Dedi', '0813-7788-9900', 'Tanjung Enim'],
+      ]
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...sample])
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_Customer')
+      saveWorkbook(XLSX, wb, 'Template_Import_Customer.xlsx')
+      notify('Template Excel Customer berhasil diunduh.')
+    } catch {
+      notify('Gagal mengunduh template', 'err')
+    }
+  }
+
+  // Unduh Template Excel Karyawan
+  const handleDownloadEmployeeTemplate = () => {
+    try {
+      const wb = XLSX.utils.book_new()
+      const headers = ['Nama Karyawan', 'Bagian', 'No HP']
+      const sample = [
+        ['WIRA ADMAJAYA', 'MEKANIK', '0853-1168-6892'],
+        ['ANDRI BATUBARA', 'SPV SERVICE', '0821-4315-9596'],
+        ['BUDI SETIAWAN', 'ADMIN SERVICE', '0812-7686-8140'],
+      ]
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...sample])
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_Karyawan')
+      saveWorkbook(XLSX, wb, 'Template_Import_Karyawan.xlsx')
+      notify('Template Excel Karyawan berhasil diunduh.')
+    } catch {
+      notify('Gagal mengunduh template', 'err')
+    }
+  }
+
+  // Helper membaca file secara non-blocking via FileReader native browser
+  const readFileAsArrayBuffer = (file: File): Promise<ArrayBuffer> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        if (e.target?.result instanceof ArrayBuffer) {
+          resolve(e.target.result)
+        } else {
+          reject(new Error('Format file tidak dapat dibaca sebagai ArrayBuffer'))
+        }
+      }
+      reader.onerror = () => reject(new Error('Gagal membaca file dari media penyimpanan'))
+      reader.readAsArrayBuffer(file)
+    })
+  }
+
+  // Baca file Excel Customer
+  const handleFileImportCustomers = async (file: File) => {
+    if (file.name && !file.name.match(/\.(xlsx|xls|csv|tsv|txt)$/i)) {
+      notify('Format file tidak didukung. Harap pilih file Excel (.xlsx, .xls) atau CSV (.csv).', 'err')
+      return
+    }
+    setIsProcessingCustFile(true)
+    try {
+      // Biarkan UI merender feedback visual sebelum memproses
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      const buffer = await readFileAsArrayBuffer(file)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      const wb = XLSX.read(buffer, { type: 'array' })
+      if (!wb.SheetNames || wb.SheetNames.length === 0) {
+        notify('File Excel tidak memiliki lembar kerja (sheet).', 'err')
+        return
+      }
+      const firstSheet = wb.Sheets[wb.SheetNames[0]]
+      clampWorksheetRange(firstSheet)
+      const aoa = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1, defval: '', blankrows: false })
+      const parsed = parseCustomerRows(aoa)
+      if (parsed.length === 0) {
+        notify('Tidak ada baris data customer yang ditemukan dalam file.', 'err')
+        return
+      }
+      setCustImportPreview(parsed)
+      notify(`Berhasil membaca ${parsed.length} data customer.`)
+    } catch (err: any) {
+      notify(`Gagal membaca file Excel: ${err.message}`, 'err')
+    } finally {
+      setIsProcessingCustFile(false)
+    }
+  }
+
+  // Baca file Excel Karyawan
+  const handleFileImportEmployees = async (file: File) => {
+    if (file.name && !file.name.match(/\.(xlsx|xls|csv|tsv|txt)$/i)) {
+      notify('Format file tidak didukung. Harap pilih file Excel (.xlsx, .xls) atau CSV (.csv).', 'err')
+      return
+    }
+    setIsProcessingMechFile(true)
+    try {
+      // Biarkan UI merender feedback visual sebelum memproses
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      const buffer = await readFileAsArrayBuffer(file)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      const wb = XLSX.read(buffer, { type: 'array' })
+      if (!wb.SheetNames || wb.SheetNames.length === 0) {
+        notify('File Excel tidak memiliki lembar kerja (sheet).', 'err')
+        return
+      }
+      const firstSheet = wb.Sheets[wb.SheetNames[0]]
+      clampWorksheetRange(firstSheet)
+      const aoa = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1, defval: '', blankrows: false })
+      const parsed = parseEmployeeRows(aoa)
+      if (parsed.length === 0) {
+        notify('Tidak ada baris data karyawan yang ditemukan dalam file.', 'err')
+        return
+      }
+      setMechImportPreview(parsed)
+      notify(`Berhasil membaca ${parsed.length} data karyawan.`)
+    } catch (err: any) {
+      notify(`Gagal membaca file Excel: ${err.message}`, 'err')
+    } finally {
+      setIsProcessingMechFile(false)
+    }
+  }
+
+  // Parse Clipboard Paste Customer
+  const handleParsePasteCustomer = (text: string) => {
+    if (!text.trim()) {
+      setCustImportPreview([])
+      return
+    }
+    const rows = text
+      .trim()
+      .split('\n')
+      .map((line) => line.split(/\t|,|;/))
+    const parsed = parseCustomerRows(rows)
+    setCustImportPreview(parsed)
+  }
+
+  // Parse Clipboard Paste Karyawan
+  const handleParsePasteEmployee = (text: string) => {
+    if (!text.trim()) {
+      setMechImportPreview([])
+      return
+    }
+    const rows = text
+      .trim()
+      .split('\n')
+      .map((line) => line.split(/\t|,|;/))
+    const parsed = parseEmployeeRows(rows)
+    setMechImportPreview(parsed)
+  }
+
+  // Simpan hasil import Customer
+  const handleSaveImportedCustomers = () => {
+    if (custImportPreview.length === 0) return
+    bulkImportCustomers(custImportPreview, currentBranch)
+    setShowCustImportModal(false)
+    setCustImportPreview([])
+    setCustPasteText('')
+  }
+
+  // Simpan hasil import Karyawan
+  const handleSaveImportedEmployees = () => {
+    if (mechImportPreview.length === 0) return
+    bulkImportEmployees(mechImportPreview, currentBranch)
+    setShowMechImportModal(false)
+    setMechImportPreview([])
+    setMechPasteText('')
+  }
+
+  // Hapus massal Customer terpilih
+  const handleBulkDeleteCustomers = () => {
+    if (selectedCustIds.size === 0) return
+    if (confirm(`Apakah Anda yakin ingin menghapus ${selectedCustIds.size} customer yang dipilih?`)) {
+      const count = removeMany('customers', Array.from(selectedCustIds))
+      setSelectedCustIds(new Set())
+      notify(`${count} customer berhasil dihapus.`)
+    }
+  }
+
+  // Hapus massal Karyawan terpilih
+  const handleBulkDeleteMechanics = () => {
+    if (selectedMechIds.size === 0) return
+    if (confirm(`Apakah Anda yakin ingin menghapus ${selectedMechIds.size} karyawan yang dipilih?`)) {
+      const count = removeMany('mechanics', Array.from(selectedMechIds))
+      setSelectedMechIds(new Set())
+      notify(`${count} karyawan berhasil dihapus.`)
+    }
+  }
 
   const toggleModelCollapse = (key: string) => {
     setCollapsedModels((prev) => {
@@ -107,9 +516,8 @@ export default function Master() {
       }
 
       // Export semua data (Customer, Mekanik, Unit, Plan, Part Requirement, Matrix Part) ke satu file Excel multi-sheet
-            const handleExportAllData = async () => {
+            const handleExportAllData = () => {
               try {
-                const XLSX = await import('xlsx')
                 const wb = XLSX.utils.book_new()
 
                 const addSheet = (name: string, headers: string[], rows: string[][]) => {
@@ -232,10 +640,11 @@ export default function Master() {
     }
   }
 
-  const tabs: { key: Tab; label: string; icon: string }[] = [
+  const tabs: { key: Tab; label: string; icon: string; count?: number }[] = [
     { key: 'matrix', label: 'Matrix Part', icon: '📊' },
-    { key: 'customers', label: 'Data Customer', icon: '🏢' },
-    { key: 'mechanics', label: 'Data Karyawan', icon: '👥' },
+    { key: 'customers', label: 'Data Customer', icon: '🏢', count: db.customers.length },
+    { key: 'mechanics', label: 'Data Karyawan', icon: '👥', count: db.mechanics.length },
+    { key: 'whatsapp', label: 'Custom Pesan WA', icon: '💬' },
     { key: 'import', label: 'Import/Export', icon: '📥' },
   ]
 
@@ -398,6 +807,22 @@ export default function Master() {
     return filtered
   }, [db.customers, db.units, q, selectedCustBranchFilter, custSortField, custSortDir, newlyAddedCustId])
 
+  // Customer Pagination State (Min. 25 data per halaman)
+  const [pageCust, setPageCust] = useState(1)
+  const [pageSizeCust, setPageSizeCust] = useState<number | 'all'>(25)
+
+  useEffect(() => {
+    setPageCust(1)
+  }, [q, selectedCustBranchFilter, custSortField, custSortDir])
+
+  const paginatedCustomers = useMemo(() => {
+    if (pageSizeCust === 'all') return filteredCustomers
+    const total = Math.max(1, Math.ceil(filteredCustomers.length / pageSizeCust))
+    const vPage = Math.min(pageCust, total)
+    const start = (vPage - 1) * pageSizeCust
+    return filteredCustomers.slice(start, start + pageSizeCust)
+  }, [filteredCustomers, pageCust, pageSizeCust])
+
   // Employee Sorting State (Default: Name A-Z)
   // Employee Sorting State (Default: original Excel order, click header to sort)
   const [empSortField, setEmpSortField] = useState<'name' | 'role' | 'location' | 'phone' | null>(null)
@@ -465,6 +890,22 @@ export default function Master() {
 
     return list
   }, [db.mechanics, q, empSortField, empSortDir])
+
+  // Employee / Mechanics Pagination State (Min. 25 data per halaman)
+  const [pageMech, setPageMech] = useState(1)
+  const [pageSizeMech, setPageSizeMech] = useState<number | 'all'>(25)
+
+  useEffect(() => {
+    setPageMech(1)
+  }, [q, empSortField, empSortDir])
+
+  const paginatedMechanics = useMemo(() => {
+    if (pageSizeMech === 'all') return filteredMechanics
+    const total = Math.max(1, Math.ceil(filteredMechanics.length / pageSizeMech))
+    const vPage = Math.min(pageMech, total)
+    const start = (vPage - 1) * pageSizeMech
+    return filteredMechanics.slice(start, start + pageSizeMech)
+  }, [filteredMechanics, pageMech, pageSizeMech])
 
   // Generate automatic 3-digit customer code
   const generateNextCustCode = (name?: string): string => {
@@ -726,27 +1167,93 @@ export default function Master() {
 
       <div className="content">
               {/* Navigation Tabs */}
-              <div className="seg mb" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        {tabs.map((t) => (
-                    <button
-                      key={t.key}
-                      className={tab === t.key ? 'on' : ''}
-                      onClick={() => {
-                        setTab(t.key)
-                        setSearch('')
-                        setEditingCustId(null)
-                        setDraftCust(null)
-                        setNewlyAddedCustId(null)
-                      }}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                    >
-                      <span>{t.icon}</span>
-                      <span>{t.label}</span>
-                    </button>
-                  ))}
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+                <div
+                  className="seg"
+                  style={{
+                    display: 'inline-flex',
+                    gap: 4,
+                    padding: 4,
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                  }}
+                >
+                  {tabs.map((t) => {
+                    const isActive = tab === t.key
+                    return (
+                      <button
+                        key={t.key}
+                        className={isActive ? 'on active' : ''}
+                        onClick={() => {
+                          setTab(t.key)
+                          setSearch('')
+                          setEditingCustId(null)
+                          setDraftCust(null)
+                          setNewlyAddedCustId(null)
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          padding: '7px 15px',
+                          fontSize: 13,
+                          borderRadius: 7,
+                          fontWeight: isActive ? 750 : 600,
+                          background: isActive ? 'var(--accent, #2563eb)' : 'transparent',
+                          color: isActive ? '#ffffff' : 'var(--muted)',
+                          border: 'none',
+                          boxShadow: isActive ? '0 2px 6px var(--accent-glow, rgba(37, 99, 235, 0.35))' : 'none',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <span style={{ fontSize: 14 }}>{t.icon}</span>
+                        <span>{t.label}</span>
+                        {t.count !== undefined && (
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 10,
+                              background: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--border)',
+                              color: isActive ? '#ffffff' : 'var(--muted)',
+                              marginLeft: 2,
+                            }}
+                          >
+                            {t.count}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                     {canEdit && tab === 'customers' && (
                       <>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={handleDownloadCustomerTemplate}
+                          title="Unduh format template Excel untuk Data Customer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <span>📄</span> Template Excel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small"
+                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          onClick={() => {
+                            setCustImportPreview([])
+                            setCustPasteText('')
+                            setShowCustImportModal(true)
+                          }}
+                          title="Import massal Data Customer dari file Excel (.xlsx, .csv)"
+                        >
+                          <span>📥</span> Import Excel Customer
+                        </button>
                         <button
                           className="btn small"
                           style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
@@ -759,16 +1266,55 @@ export default function Master() {
                       </>
                     )}
                     {canEdit && tab === 'mechanics' && (
-                      <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={handleDownloadEmployeeTemplate}
+                          title="Unduh format template Excel untuk Data Karyawan"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <span>📄</span> Template Excel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small"
+                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          onClick={() => {
+                            setMechImportPreview([])
+                            setMechPasteText('')
+                            setShowMechImportModal(true)
+                          }}
+                          title="Import massal Data Karyawan dari file Excel (.xlsx, .csv)"
+                        >
+                          <span>📥</span> Import Excel Karyawan
+                        </button>
+                        <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
+                      </>
                     )}
                     {canEdit && tab === 'matrix' && (
-                      <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => {
+                            if (confirm('Kembalikan seluruh data Matrix Part bawaan pabrik (Komatsu Forklift, Kubota, Bomag, Towerlamp)?')) {
+                              restoreDefaultServiceMatrix()
+                            }
+                          }}
+                          title="Pulihkan seluruh data matriks part bawaan standar (Komatsu, Kubota, Bomag, dll)"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <span>🔄</span> Pulihkan Matrix Bawaan
+                        </button>
+                        <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
+                      </>
                     )}
                   </div>
                 </div>
 
         {/* Search Toolbar (Hanya untuk Customers, Karyawan, Matrix) */}
-        {tab !== 'import' && (
+        {tab !== 'import' && tab !== 'whatsapp' && (
           <div className="toolbar" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <div className="search" style={{ width: 340 }}>
               <span className="mag">🔍</span>
@@ -839,6 +1385,13 @@ export default function Master() {
                 Menampilkan: {totalFilteredMatrixParts} Part ({filteredMatrixGroups.length} Model Unit)
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB: CUSTOM PESAN WHATSAPP */}
+        {tab === 'whatsapp' && (
+          <div style={{ marginTop: 4 }}>
+            <WhatsAppTemplateView />
           </div>
         )}
 
@@ -941,7 +1494,7 @@ export default function Master() {
 
 
             {canEdit ? (
-              <UploadDataView />
+              <UploadDataView onSwitchTab={setTab} />
             ) : (
               <div style={{ padding: '24px', textAlign: 'center', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--muted)', fontSize: 13 }}>
                 🔒 <strong>Mode Lihat Saja (Viewer)</strong>: Unggah data import SAP/Excel dikunci. Silakan masuk sebagai Editor untuk mengunggah file.
@@ -953,10 +1506,60 @@ export default function Master() {
         {/* TAB 2: DATA CUSTOMER (INLINE DIRECT EDITABLE, TANPA POPUP MODAL) */}
         {tab === 'customers' && (
           <div className="table-card">
+            {canEdit && selectedCustIds.size > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '10px 16px',
+                  background: 'var(--panel-2)',
+                  borderBottom: '1px solid var(--border)',
+                  color: 'var(--text)',
+                }}
+              >
+                <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
+                  ✓ {selectedCustIds.size} Customer Terpilih
+                </span>
+                <span className="grow" />
+                <button
+                  type="button"
+                  className="btn small danger"
+                  onClick={handleBulkDeleteCustomers}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                >
+                  <span>🗑️</span> Hapus ({selectedCustIds.size}) Terpilih
+                </button>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  onClick={() => setSelectedCustIds(new Set())}
+                >
+                  ✕ Batal Pilihan
+                </button>
+              </div>
+            )}
             <div className="table-wrap">
               <table className="data" style={{ width: '100%' }}>
                 <thead>
                   <tr>
+                    {canEdit && (
+                      <th style={{ width: 44, textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={filteredCustomers.length > 0 && selectedCustIds.size === filteredCustomers.length}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCustIds(new Set(filteredCustomers.map((c) => c.id)))
+                            } else {
+                              setSelectedCustIds(new Set())
+                            }
+                          }}
+                          title="Pilih Semua Customer"
+                          style={{ width: 16, height: 16, cursor: 'pointer' }}
+                        />
+                      </th>
+                    )}
                     <th
                       style={{ width: 130, cursor: 'pointer', userSelect: 'none' }}
                       onClick={() => handleSortCustomer('code')}
@@ -1064,10 +1667,10 @@ export default function Master() {
                 <tbody>
                   {filteredCustomers.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="empty">Tidak ada customer sesuai pencarian. Klik <b>＋ Tambah Customer</b> untuk menambah baru.</td>
+                      <td colSpan={canEdit ? 8 : 7} className="empty">Tidak ada customer sesuai pencarian. Klik <b>＋ Tambah Customer</b> untuk menambah baru.</td>
                     </tr>
                   ) : (
-                    filteredCustomers.map((c) => {
+                    paginatedCustomers.map((c) => {
                       const isEditing = editingCustId === c.id && draftCust !== null
 
                       if (isEditing) {
@@ -1079,6 +1682,23 @@ export default function Master() {
                               boxShadow: 'inset 3px 0 0 var(--accent, #2563eb)',
                             }}
                           >
+                            {canEdit && (
+                              <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  checked={selectedCustIds.has(c.id)}
+                                  onChange={() => {
+                                    setSelectedCustIds((prev) => {
+                                      const next = new Set(prev)
+                                      if (next.has(c.id)) next.delete(c.id)
+                                      else next.add(c.id)
+                                      return next
+                                    })
+                                  }}
+                                  style={{ width: 16, height: 16, cursor: 'pointer' }}
+                                />
+                              </td>
+                            )}
                             <td>
                               <input
                                 id={`cust-input-${c.id}-code`}
@@ -1226,9 +1846,26 @@ export default function Master() {
                         <tr
                           key={c.id}
                           onClick={canEdit ? () => handleStartEditCustomer(c, 'name') : undefined}
-                          style={{ cursor: canEdit ? 'pointer' : 'default' }}
+                          style={{ cursor: canEdit ? 'pointer' : 'default', background: selectedCustIds.has(c.id) ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))' : undefined }}
                           title={canEdit ? 'Klik kolom untuk langsung mengedit customer ini' : 'Detail Customer'}
                         >
+                          {canEdit && (
+                            <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={selectedCustIds.has(c.id)}
+                                onChange={() => {
+                                  setSelectedCustIds((prev) => {
+                                    const next = new Set(prev)
+                                    if (next.has(c.id)) next.delete(c.id)
+                                    else next.add(c.id)
+                                    return next
+                                  })
+                                }}
+                                style={{ width: 16, height: 16, cursor: 'pointer' }}
+                              />
+                            </td>
+                          )}
                           <td
                             onClick={canEdit ? (e) => { e.stopPropagation(); handleStartEditCustomer(c, 'code') } : undefined}
                             style={{ fontFamily: 'var(--mono, monospace)', fontWeight: 700 }}
@@ -1349,16 +1986,78 @@ export default function Master() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={pageCust}
+              pageSize={pageSizeCust}
+              totalCount={filteredCustomers.length}
+              itemLabel="customer"
+              pageSizeOptions={[25, 50, 100, 'all']}
+              onPageChange={setPageCust}
+              onPageSizeChange={(s) => {
+                setPageSizeCust(s)
+                setPageCust(1)
+              }}
+            />
           </div>
         )}
 
         {/* TAB 3: DATA KARYAWAN */}
         {tab === 'mechanics' && (
           <div className="table-card">
+            {canEdit && selectedMechIds.size > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '10px 16px',
+                  background: 'var(--panel-2)',
+                  borderBottom: '1px solid var(--border)',
+                  color: 'var(--text)',
+                }}
+              >
+                <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
+                  ✓ {selectedMechIds.size} Karyawan Terpilih
+                </span>
+                <span className="grow" />
+                <button
+                  type="button"
+                  className="btn small danger"
+                  onClick={handleBulkDeleteMechanics}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                >
+                  <span>🗑️</span> Hapus ({selectedMechIds.size}) Terpilih
+                </button>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  onClick={() => setSelectedMechIds(new Set())}
+                >
+                  ✕ Batal Pilihan
+                </button>
+              </div>
+            )}
             <div className="table-wrap">
               <table className="data">
                 <thead>
                   <tr>
+                    {canEdit && (
+                      <th style={{ width: 44, textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={filteredMechanics.length > 0 && selectedMechIds.size === filteredMechanics.length}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedMechIds(new Set(filteredMechanics.map((m) => m.id)))
+                            } else {
+                              setSelectedMechIds(new Set())
+                            }
+                          }}
+                          title="Pilih Semua Karyawan"
+                          style={{ width: 16, height: 16, cursor: 'pointer' }}
+                        />
+                      </th>
+                    )}
                     <th
                       style={{ cursor: 'pointer', userSelect: 'none' }}
                       onClick={() => handleSortEmp('name')}
@@ -1446,13 +2145,30 @@ export default function Master() {
                 <tbody>
                   {filteredMechanics.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="empty">
+                      <td colSpan={canEdit ? 7 : 6} className="empty">
                         Tidak ada data karyawan sesuai pencarian. Klik <b>＋ Tambah Karyawan</b> untuk menambah baru.
                       </td>
                     </tr>
                   ) : (
-                    filteredMechanics.map((m) => (
-                      <tr key={m.id}>
+                    paginatedMechanics.map((m) => (
+                      <tr key={m.id} style={{ background: selectedMechIds.has(m.id) ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))' : undefined }}>
+                        {canEdit && (
+                          <td style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedMechIds.has(m.id)}
+                              onChange={() => {
+                                setSelectedMechIds((prev) => {
+                                  const next = new Set(prev)
+                                  if (next.has(m.id)) next.delete(m.id)
+                                  else next.add(m.id)
+                                  return next
+                                })
+                              }}
+                              style={{ width: 16, height: 16, cursor: 'pointer' }}
+                            />
+                          </td>
+                        )}
                         <td style={{ fontWeight: 650 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span style={{ fontSize: 16 }}>👤</span>
@@ -1542,6 +2258,18 @@ export default function Master() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={pageMech}
+              pageSize={pageSizeMech}
+              totalCount={filteredMechanics.length}
+              itemLabel="karyawan"
+              pageSizeOptions={[25, 50, 100, 'all']}
+              onPageChange={setPageMech}
+              onPageSizeChange={(s) => {
+                setPageSizeMech(s)
+                setPageMech(1)
+              }}
+            />
           </div>
         )}
 
@@ -1600,7 +2328,25 @@ export default function Master() {
               </div>
             </div>
 
-            {filteredMatrixGroups.length === 0 ? (
+            {db.serviceMatrix.length === 0 ? (
+              <div className="table-card">
+                <div className="empty" style={{ padding: 36, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+                  <span style={{ fontSize: 40 }}>📊</span>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>Data Matrix Part Sedang Kosong</div>
+                  <div style={{ color: 'var(--muted)', fontSize: 13, maxWidth: 450, textAlign: 'center', lineHeight: 1.5 }}>
+                    Data matriks suku cadang berkala (Komatsu Forklift, Kubota, Bomag, Towerlamp) belum termuat. Anda dapat mengembalikannya secara instan.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    onClick={() => restoreDefaultServiceMatrix()}
+                    style={{ fontWeight: 700, padding: '8px 20px', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4 }}
+                  >
+                    <span>🔄</span> Pulihkan Seluruh Data Matrix Bawaan
+                  </button>
+                </div>
+              </div>
+            ) : filteredMatrixGroups.length === 0 ? (
               <div className="table-card">
                 <div className="empty" style={{ padding: 24, fontSize: '12px' }}>
                   Tidak ada part matrix sesuai pencarian/filter. Klik <b>＋ Tambah Item Part</b> untuk menambahkan part baru.
@@ -1856,7 +2602,7 @@ export default function Master() {
     {/* Modal Konfirmasi Clear Data */}
         {showClearConfirm && (
           <Modal
-            title="🧹 Clear Data"
+            title="🧹 Clear Data Operasional"
             onClose={() => {
               setShowClearConfirm(false)
               setClearConfirmCode('')
@@ -1879,7 +2625,7 @@ export default function Master() {
                   onClick={() => {
                     if (clearConfirmCode.trim().toLowerCase() !== 'hapus') return
                     if (clearTargets === 'all-plans') {
-                      clearAllPlans()
+                      clearAllPlans(currentBranch)
                     } else {
                       clearImportedData(clearMode)
                     }
@@ -1915,70 +2661,70 @@ export default function Master() {
               >
                 <span style={{ fontSize: 24 }}>⚠️</span>
                 <span>
-                  Pilih data yang akan dihapus
+                  Pilih data yang akan dibersihkan
                 </span>
               </div>
 
               {/* Daftar pilihan */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              <label
-                                style={{
-                                  display: 'flex', alignItems: 'center', gap: 10,
-                                  padding: '10px 14px',
-                                  background: clearTargets === 'all-plans' ? 'var(--danger-soft)' : 'var(--panel)',
-                                  border: `1px solid ${clearTargets === 'all-plans' ? 'var(--danger)' : 'var(--border)'}`,
-                                  borderRadius: 8, cursor: 'pointer',
-                                }}
-                              >
-                                <input
-                                  type="radio"
-                                  name="clearTarget"
-                                  checked={clearTargets === 'all-plans'}
-                                  onChange={() => setClearTargets('all-plans')}
-                                  style={{ width: 18, height: 18, cursor: 'pointer' }}
-                                />
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                  <span style={{ fontWeight: 700, fontSize: 14 }}>
-                                    🗑️ Hapus Semua Plan Service
-                                  </span>
-                                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                                    Menghapus seluruh rencana penugasan (service plan) + kebutuhan part terkait.
-                                    Part Requirement otomatis terisi ulang saat plan dibuat/diimport.
-                                    Data Raw Data (Customer, Karyawan, Unit, Matrix Part) tetap aman.
-                                  </span>
-                                </div>
-                              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <label
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 10,
+                    padding: '10px 14px',
+                    background: clearTargets === 'all-plans' ? 'var(--danger-soft)' : 'var(--panel)',
+                    border: `1px solid ${clearTargets === 'all-plans' ? 'var(--danger)' : 'var(--border)'}`,
+                    borderRadius: 8, cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="clearTarget"
+                    checked={clearTargets === 'all-plans'}
+                    onChange={() => setClearTargets('all-plans')}
+                    style={{ width: 18, height: 18, cursor: 'pointer' }}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>
+                      🗑️ Hapus Plan Service, Unit & Part Cabang ({currentBranch})
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Menghapus seluruh rencana penugasan (service plan), kebutuhan part, dan data unit aktif cabang ini.
+                      Data Unit akan otomatis terisi kembali saat mengunggah file baru.
+                      Data Customer, Karyawan, dan Service Matrix tetap 100% aman.
+                    </span>
+                  </div>
+                </label>
 
-                              <label
-                                style={{
-                                  display: 'flex', alignItems: 'center', gap: 10,
-                                  padding: '10px 14px',
-                                  background: clearTargets === 'import-only' ? 'var(--danger-soft)' : 'var(--panel)',
-                                  border: `1px solid ${clearTargets === 'import-only' ? 'var(--danger)' : 'var(--border)'}`,
-                                  borderRadius: 8, cursor: 'pointer',
-                                }}
-                              >
-                                <input
-                                  type="radio"
-                                  name="clearTarget"
-                                  checked={clearTargets === 'import-only'}
-                                  onChange={() => setClearTargets('import-only')}
-                                  style={{ width: 18, height: 18, cursor: 'pointer' }}
-                                />
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                  <span style={{ fontWeight: 700, fontSize: 14 }}>
-                                    📄 Hapus Data Import (SAP/Excel) Saja
-                                  </span>
-                                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                                    Hanya menghapus plan & unit hasil import file. Data manual di Raw Data dipertahankan.
-                                  </span>
-                                </div>
-                              </label>
-                            </div>
+                <label
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 10,
+                    padding: '10px 14px',
+                    background: clearTargets === 'import-only' ? 'var(--danger-soft)' : 'var(--panel)',
+                    border: `1px solid ${clearTargets === 'import-only' ? 'var(--danger)' : 'var(--border)'}`,
+                    borderRadius: 8, cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="clearTarget"
+                    checked={clearTargets === 'import-only'}
+                    onChange={() => setClearTargets('import-only')}
+                    style={{ width: 18, height: 18, cursor: 'pointer' }}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>
+                      📄 Hapus Data Import (SAP/Excel) Saja
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Hanya menghapus plan & unit hasil import file. Data manual tetap dipertahankan.
+                    </span>
+                  </div>
+                </label>
+              </div>
 
               {/* Opsi cakupan untuk mode import */}
               {clearTargets === 'import-only' && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
                     Cakupan Hapus
                   </label>
@@ -1996,7 +2742,7 @@ export default function Master() {
                   <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                     {clearMode === 'done-only'
                       ? 'Hanya menghapus plan & unit import yang statusnya Done. Plan yang masih berjalan/planned dipertahankan.'
-                      : 'Menghapus semua plan & unit import. Data manual di Raw Data tetap dipertahankan.'}
+                      : 'Menghapus semua plan & unit import. Data manual tetap dipertahankan.'}
                   </span>
                 </div>
               )}
@@ -2014,9 +2760,9 @@ export default function Master() {
               >
                 <div style={{ color: 'var(--good)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                   <span>🛡️</span>
-                  <span>Master Data Terlindungi 100% (Tidak Terhapus)</span>
+                  <span>Data Profil Customer & Karyawan Terlindungi 100% (Tidak Terhapus)</span>
                 </div>
-                Data <strong>Customer</strong> (PIC, Nomor HP, Lokasi Site), <strong>Karyawan / Mekanik</strong>, <strong>Unit</strong>, dan <strong>Matrix Part</strong> <u>TIDAK AKAN PERNAH TERHAPUS</u> oleh proses ini. Master data adalah acuan utama sistem dan hanya bisa diubah/dihapus secara manual oleh Anda satu per satu di tabel Master.
+                Data <strong>Customer</strong> (PIC, Nomor HP, Lokasi Site), <strong>Karyawan / Mekanik</strong>, dan <strong>Matrix Part</strong> <u>TIDAK AKAN DIHAPUS</u> oleh proses ini. Data ini adalah acuan profil utama yang Anda kelola sendiri lewat tabel Master.
               </div>
 
               {/* Konfirmasi Keamanan Ketik "hapus" */}
@@ -2045,7 +2791,7 @@ export default function Master() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && clearConfirmCode.trim().toLowerCase() === 'hapus') {
                       if (clearTargets === 'all-plans') {
-                        clearAllPlans()
+                        clearAllPlans(currentBranch)
                       } else {
                         clearImportedData(clearMode)
                       }
@@ -2074,6 +2820,382 @@ export default function Master() {
             </div>
           </Modal>
         )}
+
+      {/* Modal Import Excel Customer */}
+      {showCustImportModal && (
+        <Modal
+          title="📥 Import Data Customer dari Excel"
+          onClose={() => {
+            setShowCustImportModal(false)
+            setCustImportPreview([])
+            setCustPasteText('')
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setShowCustImportModal(false)
+                  setCustImportPreview([])
+                  setCustPasteText('')
+                }}
+              >
+                ✕ Batal
+              </button>
+              <span className="grow" />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={custImportPreview.length === 0}
+                onClick={handleSaveImportedCustomers}
+                style={{ fontWeight: 700, padding: '8px 24px' }}
+              >
+                💾 Simpan ({custImportPreview.length}) Customer
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+              Unggah file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>, <strong>.csv</strong>) atau tempel (paste) data tabel customer langsung dari spreadsheet.
+              Sistem otomatis mendeteksi kolom: <strong>Nama Customer</strong>, <strong>Nama PIC</strong>, <strong>No HP</strong>, dan <strong>Lokasi</strong>.
+            </div>
+
+            <input
+              id="cust-excel-file-input"
+              type="file"
+              style={{ display: 'none' }}
+              onClick={(e) => {
+                // Reset value saat user mengklik tombol/label, BUKAN di dalam onChange
+                (e.target as HTMLInputElement).value = ''
+              }}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) {
+                  // Berikan jeda 50ms agar dialog OS tertutup sempurna sebelum membaca file
+                  setTimeout(() => {
+                    handleFileImportCustomers(file)
+                  }, 50)
+                }
+              }}
+            />
+
+            {/* Drag & Drop Zone menggunakan native <label> */}
+            <label
+              htmlFor="cust-excel-file-input"
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                  handleFileImportCustomers(e.dataTransfer.files[0])
+                }
+              }}
+              style={{
+                border: '2px dashed var(--border-strong, var(--border))',
+                borderRadius: 10,
+                padding: '20px 14px',
+                textAlign: 'center',
+                background: isProcessingCustFile ? 'var(--accent-soft)' : 'var(--panel-2)',
+                cursor: isProcessingCustFile ? 'wait' : 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 6,
+                transition: 'all 0.2s ease',
+              }}
+            >
+              {isProcessingCustFile ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, color: 'var(--accent)', fontSize: 13 }}>
+                  <span style={{ fontSize: 18, animation: 'spin 1s linear infinite' }}>⏳</span>
+                  <span>Sedang membaca &amp; memproses file Excel...</span>
+                </div>
+              ) : (
+                <>
+                  <span style={{ fontSize: 28 }}>📂</span>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>
+                    Tarik &amp; lepas file Excel di sini atau <span style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Klik untuk Memilih File</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    Mendukung format .xlsx, .xls, .csv
+                  </div>
+                </>
+              )}
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={handleDownloadCustomerTemplate}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+              >
+                <span>📄</span> Unduh Template Excel Customer
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
+                  Atau Paste Langsung dari Excel (Ctrl+V):
+                </label>
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                  ⚡ Praktis &amp; bebas kendala file explorer
+                </span>
+              </div>
+              <textarea
+                className="input"
+                rows={4}
+                placeholder="Blok sel tabel di Excel (Nama Customer, PIC, No HP, Lokasi) -> Tekan Ctrl+C -> Lalu klik di sini dan tekan Ctrl+V..."
+                value={custPasteText}
+                onChange={(e) => {
+                  setCustPasteText(e.target.value)
+                  handleParsePasteCustomer(e.target.value)
+                }}
+                style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12 }}
+              />
+            </div>
+
+            {custImportPreview.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
+                    ✓ Pratinjau: {custImportPreview.length} Baris Data Terdeteksi
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => {
+                      setCustImportPreview([])
+                      setCustPasteText('')
+                    }}
+                    style={{ fontSize: 11 }}
+                  >
+                    Bersihkan
+                  </button>
+                </div>
+                <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                  <table className="data" style={{ width: '100%', fontSize: 12 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40, textAlign: 'center' }}>No</th>
+                        <th>Nama Customer</th>
+                        <th>Nama PIC</th>
+                        <th>No HP</th>
+                        <th>Lokasi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {custImportPreview.slice(0, 50).map((c, idx) => (
+                        <tr key={idx}>
+                          <td style={{ textAlign: 'center', color: 'var(--muted)' }}>{idx + 1}</td>
+                          <td style={{ fontWeight: 650 }}>{c.name}</td>
+                          <td>{c.contact || <span className="faint">—</span>}</td>
+                          <td style={{ fontFamily: 'var(--mono, monospace)' }}>{c.phone || <span className="faint">—</span>}</td>
+                          <td>{c.location || <span className="faint">—</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {custImportPreview.length > 50 && (
+                  <span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
+                    Menampilkan 50 dari total {custImportPreview.length} baris. Semua data akan disimpan saat tombol Simpan ditekan.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal Import Excel Karyawan */}
+      {showMechImportModal && (
+        <Modal
+          title="📥 Import Data Karyawan / Mekanik dari Excel"
+          onClose={() => {
+            setShowMechImportModal(false)
+            setMechImportPreview([])
+            setMechPasteText('')
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setShowMechImportModal(false)
+                  setMechImportPreview([])
+                  setMechPasteText('')
+                }}
+              >
+                ✕ Batal
+              </button>
+              <span className="grow" />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={mechImportPreview.length === 0}
+                onClick={handleSaveImportedEmployees}
+                style={{ fontWeight: 700, padding: '8px 24px' }}
+              >
+                💾 Simpan ({mechImportPreview.length}) Karyawan
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+              Unggah file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>, <strong>.csv</strong>) atau tempel (paste) data tabel karyawan langsung dari spreadsheet.
+              Sistem otomatis mendeteksi kolom: <strong>Nama Karyawan</strong>, <strong>Bagian / Jabatan</strong>, dan <strong>No HP</strong>.
+            </div>
+
+            <input
+              id="mech-excel-file-input"
+              type="file"
+              style={{ display: 'none' }}
+              onClick={(e) => {
+                // Reset value saat user mengklik tombol/label, BUKAN di dalam onChange
+                (e.target as HTMLInputElement).value = ''
+              }}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) {
+                  // Berikan jeda 50ms agar dialog OS tertutup sempurna sebelum membaca file
+                  setTimeout(() => {
+                    handleFileImportEmployees(file)
+                  }, 50)
+                }
+              }}
+            />
+
+            {/* Drag & Drop Zone menggunakan native <label> */}
+            <label
+              htmlFor="mech-excel-file-input"
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                  handleFileImportEmployees(e.dataTransfer.files[0])
+                }
+              }}
+              style={{
+                border: '2px dashed var(--border-strong, var(--border))',
+                borderRadius: 10,
+                padding: '20px 14px',
+                textAlign: 'center',
+                background: isProcessingMechFile ? 'var(--accent-soft)' : 'var(--panel-2)',
+                cursor: isProcessingMechFile ? 'wait' : 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 6,
+                transition: 'all 0.2s ease',
+              }}
+            >
+              {isProcessingMechFile ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, color: 'var(--accent)', fontSize: 13 }}>
+                  <span style={{ fontSize: 18, animation: 'spin 1s linear infinite' }}>⏳</span>
+                  <span>Sedang membaca &amp; memproses file Excel...</span>
+                </div>
+              ) : (
+                <>
+                  <span style={{ fontSize: 28 }}>📂</span>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>
+                    Tarik &amp; lepas file Excel di sini atau <span style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Klik untuk Memilih File</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    Mendukung format .xlsx, .xls, .csv
+                  </div>
+                </>
+              )}
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={handleDownloadEmployeeTemplate}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+              >
+                <span>📄</span> Unduh Template Excel Karyawan
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
+                  Atau Paste Langsung dari Excel (Ctrl+V):
+                </label>
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                  ⚡ Praktis &amp; bebas kendala file explorer
+                </span>
+              </div>
+              <textarea
+                className="input"
+                rows={4}
+                placeholder="Blok sel tabel di Excel (Nama Karyawan, Bagian, No HP) -> Tekan Ctrl+C -> Lalu klik di sini dan tekan Ctrl+V..."
+                value={mechPasteText}
+                onChange={(e) => {
+                  setMechPasteText(e.target.value)
+                  handleParsePasteEmployee(e.target.value)
+                }}
+                style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12 }}
+              />
+            </div>
+
+            {mechImportPreview.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
+                    ✓ Pratinjau: {mechImportPreview.length} Baris Data Terdeteksi
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => {
+                      setMechImportPreview([])
+                      setMechPasteText('')
+                    }}
+                    style={{ fontSize: 11 }}
+                  >
+                    Bersihkan
+                  </button>
+                </div>
+                <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                  <table className="data" style={{ width: '100%', fontSize: 12 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40, textAlign: 'center' }}>No</th>
+                        <th>Nama Karyawan</th>
+                        <th>Bagian / Jabatan</th>
+                        <th>No HP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mechImportPreview.slice(0, 50).map((m, idx) => (
+                        <tr key={idx}>
+                          <td style={{ textAlign: 'center', color: 'var(--muted)' }}>{idx + 1}</td>
+                          <td style={{ fontWeight: 650 }}>{m.name}</td>
+                          <td>{m.role || 'MEKANIK'}</td>
+                          <td style={{ fontFamily: 'var(--mono, monospace)' }}>{m.phone || <span className="faint">—</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {mechImportPreview.length > 50 && (
+                  <span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
+                    Menampilkan 50 dari total {mechImportPreview.length} baris. Semua data akan disimpan saat tombol Simpan ditekan.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
 
       {/* Modal Edit / Tambah Part di Service Matrix */}
       {editMatrixRow && (
@@ -2211,8 +3333,11 @@ function EmployeeModal({ mechanic, onClose }: { mechanic?: Mechanic; onClose: ()
             className="input"
             value={role}
             onChange={(e) => setRole(e.target.value)}
-            placeholder="mis. Mekanik, Supervisor, Teknisi, Driver, Admin"
+            placeholder="mis. Mekanik, BOH, BC, SPV Service, Admin, dll."
           />
+          <p style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '4px', lineHeight: 1.3 }}>
+            💡 Hanya karyawan dengan Bagian <strong>Mekanik</strong> yang dapat ditugaskan pada Plan Service.
+          </p>
         </Field>
         <Field label="Lokasi / Site (Nama Zona Saja)">
           <input

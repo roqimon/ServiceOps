@@ -18,6 +18,7 @@ import {
   type BackupEntry,
 } from '../db'
 import { Modal } from '../ui/Modal'
+import { PaginationBar } from '../ui/PaginationBar'
 import { notify, saveWorkbook } from '../export'
 import { IconSun, IconMoon, IconCopy, IconDownload } from '../ui/Icons'
 import { cleanZoneName } from '../rules'
@@ -221,6 +222,16 @@ export default function Settings() {
     lastActivity: null,
   })
   const [waHistory, setWaHistory] = useState<WaHistoryItem[]>([])
+  const [waPage, setWaPage] = useState(1)
+  const [waPageSize, setWaPageSize] = useState<number | 'all'>(25)
+
+  const paginatedWaHistory = useMemo(() => {
+    if (waPageSize === 'all') return waHistory
+    const total = Math.max(1, Math.ceil(waHistory.length / waPageSize))
+    const vPage = Math.min(waPage, total)
+    const start = (vPage - 1) * waPageSize
+    return waHistory.slice(start, start + waPageSize)
+  }, [waHistory, waPage, waPageSize])
   const [waLoading, setWaLoading] = useState(false)
   const [waSendingTest, setWaSendingTest] = useState(false)
   const [waTestPhone, setWaTestPhone] = useState('0821-8968-2825')
@@ -1482,61 +1493,75 @@ export default function Settings() {
                     Belum ada riwayat pesan yang terkirim dari bot hari ini.
                   </div>
                 ) : (
-                  <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                    <table className="table" style={{ fontSize: 12, width: '100%' }}>
-                      <thead>
-                        <tr>
-                          <th style={{ width: 140 }}>Waktu</th>
-                          <th style={{ width: 150 }}>Penerima</th>
-                          <th>Task / Pesan</th>
-                          <th style={{ width: 100 }}>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {waHistory.map((h, i) => (
-                          <tr key={h.id || i}>
-                            <td className="faint">
-                              {new Date(h.timestamp).toLocaleTimeString('id-ID', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                second: '2-digit',
-                              })}
-                            </td>
-                            <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
-                            <td>
-                              {h.taskTitle && (
-                                <strong style={{ display: 'block', color: 'var(--accent)', marginBottom: 2 }}>
-                                  {h.taskTitle}
-                                </strong>
-                              )}
-                              <span
-                                className="faint"
-                                style={{
-                                  display: 'block',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  maxWidth: 420,
-                                }}
-                                title={h.text}
-                              >
-                                {h.text}
-                              </span>
-                            </td>
-                            <td>
-                              {h.status === 'sent' ? (
-                                <span style={{ color: 'var(--good, #10b981)', fontWeight: 700 }}>✓ Terkirim</span>
-                              ) : (
-                                <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={h.error}>
-                                  ✕ Gagal
-                                </span>
-                              )}
-                            </td>
+                  <>
+                    <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                      <table className="table" style={{ fontSize: 12, width: '100%' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ width: 140 }}>Waktu</th>
+                            <th style={{ width: 150 }}>Penerima</th>
+                            <th>Task / Pesan</th>
+                            <th style={{ width: 100 }}>Status</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {paginatedWaHistory.map((h, i) => (
+                            <tr key={h.id || i}>
+                              <td className="faint">
+                                {new Date(h.timestamp).toLocaleTimeString('id-ID', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit',
+                                })}
+                              </td>
+                              <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
+                              <td>
+                                {h.taskTitle && (
+                                  <strong style={{ display: 'block', color: 'var(--accent)', marginBottom: 2 }}>
+                                    {h.taskTitle}
+                                  </strong>
+                                )}
+                                <span
+                                  className="faint"
+                                  style={{
+                                    display: 'block',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    maxWidth: 420,
+                                  }}
+                                  title={h.text}
+                                >
+                                  {h.text}
+                                </span>
+                              </td>
+                              <td>
+                                {h.status === 'sent' ? (
+                                  <span style={{ color: 'var(--good, #10b981)', fontWeight: 700 }}>✓ Terkirim</span>
+                                ) : (
+                                  <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={h.error}>
+                                    ✕ Gagal
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <PaginationBar
+                      page={waPage}
+                      pageSize={waPageSize}
+                      totalCount={waHistory.length}
+                      itemLabel="pesan"
+                      pageSizeOptions={[25, 50, 100, 'all']}
+                      onPageChange={setWaPage}
+                      onPageSizeChange={(s) => {
+                        setWaPageSize(s)
+                        setWaPage(1)
+                      }}
+                    />
+                  </>
                 )}
               </div>
             </div>

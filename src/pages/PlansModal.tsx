@@ -8,18 +8,12 @@ import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixParts
 import { fmt, todayISO, MONTHS } from '../dates'
 import { notify } from '../export'
 import { getCustomerCode, getCustomerAliases } from '../customerColors'
-import { findCustomer, normalizeCustomerName } from '../selectors'
+import { findCustomer, normalizeCustomerName, isMechanic } from '../selectors'
 import { Badge } from '../ui/Badge'
 import { IconCheckCircle } from '../ui/Icons'
 import { getEquipmentWarrantyEnd, EQUIPMENT_WARRANTY_LIST } from '../warrantyData'
 
-function fmtDateLabel(d?: string): string {
-  if (!d) return ''
-  const [y, m, day] = d.split('-').map(Number)
-  if (!y || !m || !day) return d
-  const monthName = MONTHS[m - 1] || String(m)
-  return `${day} ${monthName} ${y}`
-}
+
 
 export interface SuggestionItem {
   value: string
@@ -1051,6 +1045,8 @@ export function PlanServiceModal({
   }
 
   function toggleMechanic(mId: string) {
+    const m = db.mechanics.find((x) => x.id === mId)
+    if (m && !isMechanic(m)) return // Syarat mutlak: hanya bagian Mekanik yang dapat ditugaskan
     setMechanicIds((prev) =>
       prev.includes(mId) ? prev.filter((id) => id !== mId) : [...prev, mId]
     )
@@ -1398,27 +1394,7 @@ export function PlanServiceModal({
 
             <div>
               <label className="label" style={{ fontWeight: 700 }}>
-                Planned Date{' '}
-                {effectiveWarrantyEnd ? (
-                  <span>
-                    (
-                    <span
-                      style={{
-                        color: '#ef4444',
-                        fontWeight: 800,
-                      }}
-                      title="Tanggal habis masa garansi (Equipment Warranty End) dari SAP PLB Performance Monitoring"
-                    >
-                      {fmtDateLabel(effectiveWarrantyEnd)}
-                    </span>
-                    )
-                  </span>
-                ) : (
-                  <span style={{ color: 'var(--muted)', fontWeight: 500, fontSize: 12 }}>
-                    (Garansi: -)
-                  </span>
-                )}{' '}
-                *
+                Planned Date *
               </label>
               <DatePicker
                 inputStyle={{ fontWeight: 750, color: 'var(--accent)' }}
@@ -1433,14 +1409,14 @@ export function PlanServiceModal({
               <div className="small faint" style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {effectiveWarrantyEnd && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <span>
-                      🛡️ Akhir Warranty: <b style={{ color: 'var(--accent)' }}>{fmt(effectiveWarrantyEnd)}</b>
+                    <span style={{ color: '#ef4444', fontWeight: 600 }}>
+                      🛡️ Akhir Warranty: <b style={{ color: '#ef4444', fontWeight: 750 }}>{fmt(effectiveWarrantyEnd)}</b>
                     </span>
                     {plannedDate !== effectiveWarrantyEnd && (
                       <button
                         type="button"
                         className="btn small ghost"
-                        style={{ padding: '0 6px', height: 20, fontSize: 10.5, color: 'var(--accent)' }}
+                        style={{ padding: '0 6px', height: 20, fontSize: 10.5, color: '#ef4444' }}
                         onClick={() => {
                           setPlannedDate(effectiveWarrantyEnd)
                           setPlannedDateManual(false)
@@ -1449,27 +1425,6 @@ export function PlanServiceModal({
                         title="Gunakan tanggal Equipment Warranty End dari SAP PLB Performance Monitoring"
                       >
                         ↺ Gunakan Akhir Warranty
-                      </button>
-                    )}
-                  </div>
-                )}
-                {basis !== 'manual' && calculatedPlannedDate && (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <span>
-                      Auto ({basis === 'time' ? 'Interval Bulan' : 'Jam Kerja'}): <b>{fmt(calculatedPlannedDate)}</b>
-                    </span>
-                    {plannedDateManual && calculatedPlannedDate && plannedDate !== calculatedPlannedDate && (
-                      <button
-                        type="button"
-                        className="btn small ghost"
-                        style={{ padding: '0 6px', height: 20, fontSize: 10.5, color: 'var(--muted)' }}
-                        onClick={() => {
-                          setPlannedDate(calculatedPlannedDate)
-                          setPlannedDateManual(false)
-                        }}
-                        title="Gunakan tanggal hasil perhitungan interval otomatis"
-                      >
-                        ↺ Samakan ke Auto
                       </button>
                     )}
                   </div>
@@ -1672,7 +1627,7 @@ export function PlanServiceModal({
             </label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {db.mechanics
-                .filter((m) => m.active && (m.role?.trim().toUpperCase() === 'MEKANIK' || m.specialty?.trim().toUpperCase() === 'MEKANIK'))
+                .filter((m) => m.active && isMechanic(m))
                 .map((m) => {
                   const isSelected = mechanicIds.includes(m.id)
                   return (

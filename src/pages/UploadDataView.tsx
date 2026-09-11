@@ -31,9 +31,29 @@ function resolveItemBranch(
   dbCustomers: Customer[],
   dbUnits: Unit[]
 ): string {
+  const normRaw = normalizeBranchCode(rawBranch)
+  const custUpper = customerName.toUpperCase()
+  const locUpper = (location || '').toUpperCase()
+  const isExportOrHoniara = custUpper.includes('NEW BRITAIN') || locUpper.includes('HONIARA') || locUpper.includes('SOLOMON')
+
+  // Khusus jika rawBranch adalah JKT (atau tidak ada):
+  // Cek apakah lokasi fisik unit sebenarnya berada di cabang daerah lain (Opsi 1)
+  if (normRaw === 'JKT' && !isExportOrHoniara) {
+    if (
+      locUpper.includes('SAMARINDA') || locUpper.includes('KUTAI') || locUpper.includes('SANGATTA') || locUpper.includes('BERAU')
+    ) return 'SMD'
+    if (locUpper.includes('BANJARMASIN') || locUpper.includes('BANJARBARU') || locUpper.includes('TABALONG')) return 'BJM'
+    if (locUpper.includes('BALIKPAPAN') || locUpper.includes('PASIR') || locUpper.includes('PENAJAM')) return 'BLP'
+    if (locUpper.includes('MEDAN') || locUpper.includes('DELI SERDANG') || locUpper.includes('TEBING TINGGI') || locUpper.includes('LABURA')) return 'TBT'
+    if (locUpper.includes('PALEMBANG') || locUpper.includes('MUARA ENIM') || locUpper.includes('LAHAT') || locUpper.includes('BANYUASIN') || locUpper.includes('LAMPUNG')) return 'PLB'
+    if (locUpper.includes('PEKANBARU') || locUpper.includes('DUMAI') || locUpper.includes('RIAU')) return 'PKB'
+    if (locUpper.includes('SIDRAP') || locUpper.includes('MAKASSAR') || locUpper.includes('LUWU') || locUpper.includes('WAJO')) return 'SDP'
+    if (locUpper.includes('SURABAYA') || locUpper.includes('GRESIK') || locUpper.includes('JEMBER')) return 'SBY'
+    if (locUpper.includes('SEMARANG') || locUpper.includes('DEMAK') || locUpper.includes('KUDUS') || locUpper.includes('SOLO')) return 'SMG'
+  }
+
   // 1. Dari kolom cabang/plant di baris data
-  const normalized = normalizeBranchCode(rawBranch)
-  if (normalized) return normalized
+  if (normRaw) return normRaw
 
   // 2. Dari Master Unit jika unit sudah terdaftar
   const existingUnit = dbUnits.find((u) => u.serial.trim().toUpperCase() === serial.trim().toUpperCase())
@@ -70,6 +90,8 @@ interface ColumnMapping {
   serial: string
   model: string
   customer: string
+  customerContact: string
+  customerPhone: string
   job: string
   planDate: string
   completionDate: string
@@ -85,6 +107,8 @@ const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; r
   serial: { label: 'Serial Number (SN)', icon: '🔢', required: true },
   model: { label: 'Model / Tipe Unit', icon: '🚜', required: true },
   customer: { label: 'Nama Customer', icon: '🏢', required: true },
+  customerContact: { label: 'PIC Customer', icon: '👤' },
+  customerPhone: { label: 'No HP Customer', icon: '📱' },
   branch: { label: 'Cabang', icon: '🏢' },
   job: { label: 'Jenis Servis / Job', icon: '🔧' },
   planDate: { label: 'Tanggal Plan Servis', icon: '📅' },
@@ -100,6 +124,8 @@ const ALIASES: Record<keyof ColumnMapping, string[]> = {
   serial: ['serial number', 'serial', 'sn', 's/n', 'no seri', 'nomor seri', 'equipment', 'equip', 'no unit', 'asset', 'serial no', 'equipment number'],
   model: ['material', 'material description', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'deskripsi unit', 'product', 'item', 'unit'],
   customer: ['customer name', 'customer', 'pelanggan', 'nama cust', 'nama customer', 'nama pelanggan', 'sold-to party', 'sold to', 'client', 'perusahaan', 'name 1'],
+  customerContact: ['pic customer', 'pic cust', 'nama pic', 'kontak customer', 'contact person', 'pic client', 'kontak cust'],
+  customerPhone: ['no hp customer', 'no hp', 'no telp', 'no telepon', 'telepon', 'phone', 'whatsapp', 'no wa', 'handphone', 'hp customer', 'no hp pic'],
   branch: ['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang', 'depo', 'site', 'lokasi plant'],
   address: ['address', 'alamat', 'street', 'street 2', 'street 3', 'lokasi', 'site', 'lokasi unit', 'site project', 'kota', 'kabupaten'],
   job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
@@ -108,10 +134,37 @@ const ALIASES: Record<keyof ColumnMapping, string[]> = {
   deliveryDate: ['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'invoice date', 'tgl faktur', 'delivery', 'kirim', 'fgc date'],
   woStatus: ['pending wo', 'wo status', 'order status', 'status wo', 'wo', 'no wo', 'order', 'notif', 'notification', 'work order'],
   hm: ['hm', 'hour meter', 'hourmeter', 'running hours', 'jam kerja', 'hm saat ini', 'current hm'],
-  mechanic: ['mechanic', 'mekanik', 'pic mekanik', 'teknisi', 'assigned to', 'pic', 'teknisi lapangan'],
+  mechanic: ['mechanic', 'mekanik', 'pic mekanik', 'teknisi', 'assigned to', 'teknisi lapangan'],
 }
 
-export function UploadDataView() {
+/** Batasi dan amankan dimensi worksheet agar tidak membaca jutaan baris kosong (A1:C1048576) */
+function clampWorksheetRange(ws: XLSX.WorkSheet | undefined, maxRows = 5000): void {
+  if (!ws || !ws['!ref']) return
+  try {
+    let maxR = 0
+    let maxC = 0
+    for (const key of Object.keys(ws)) {
+      if (key.charCodeAt(0) === 33) continue
+      const cell = XLSX.utils.decode_cell(key)
+      if (cell.r > maxR) maxR = cell.r
+      if (cell.c > maxC) maxC = cell.c
+    }
+    const range = XLSX.utils.decode_range(ws['!ref'])
+    range.s.r = 0
+    range.s.c = 0
+    range.e.r = Math.min(Math.max(maxR, 0), maxRows)
+    range.e.c = Math.max(maxC, range.e.c)
+    ws['!ref'] = XLSX.utils.encode_range(range)
+  } catch {
+    // Non-fatal jika perhitungan range gagal
+  }
+}
+
+export function UploadDataView({
+  onSwitchTab,
+}: {
+  onSwitchTab?: (tab: 'import' | 'customers' | 'mechanics' | 'matrix') => void
+} = {}) {
   const { db } = useApp()
   const { currentBranch, branchName, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
@@ -122,6 +175,7 @@ export function UploadDataView() {
   const [activeSheet, setActiveSheet] = useState<string>('')
   const [fileName, setFileName] = useState<string>('')
   const [pastedText, setPastedText] = useState<string>('')
+  const [detectedSpecialType, setDetectedSpecialType] = useState<'employee' | 'customer' | null>(null)
 
   // Raw data & Column mapping state
   const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([])
@@ -134,6 +188,8 @@ export function UploadDataView() {
     serial: '',
     model: '',
     customer: '',
+    customerContact: '',
+    customerPhone: '',
     job: '',
     planDate: '',
     completionDate: '',
@@ -201,6 +257,8 @@ export function UploadDataView() {
       serial: '',
       model: '',
       customer: '',
+      customerContact: '',
+      customerPhone: '',
       branch: '',
       address: '',
       job: '',
@@ -400,7 +458,8 @@ export function UploadDataView() {
 
   // Setup sheet data
     const loadSheetData = (ws: XLSX.WorkSheet) => {
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
+      clampWorksheetRange(ws)
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '', blankrows: false })
       if (rows.length === 0) {
         setRawRows([])
         setAvailableColumns([])
@@ -496,6 +555,10 @@ export function UploadDataView() {
         const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
         const mecCol = mapping.mechanic
         const mechanicName = mecCol ? String(r[mecCol] ?? '').trim() : ''
+        const picCol = mapping.customerContact
+        const rawPic = picCol ? String(r[picCol] ?? '').trim() : ''
+        const phoneCol = mapping.customerPhone
+        const rawPhone = phoneCol ? String(r[phoneCol] ?? '').trim() : ''
         // Hitung status: done (TECO/completion), planned (overdue dihitung dinamis dari tanggal)
         let status: BulkImportItem['status']
         const woUp = woStatus.toUpperCase()
@@ -510,6 +573,8 @@ export function UploadDataView() {
           serial,
           model: model || 'Unit',
           customerName: customerName || 'Customer Umum',
+          customerContact: rawPic || undefined,
+          customerPhone: rawPhone || undefined,
           branch: finalBranch,
           job: job || 'FGC',
           deliveryDate,
@@ -542,7 +607,8 @@ export function UploadDataView() {
       return false
     }
     if (sNameLower.includes('fgc_ps')) return true
-    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+    clampWorksheetRange(ws)
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
     for (let r = 0; r < Math.min(25, aoa.length); r++) {
       const row = aoa[r]
       if (!row || !Array.isArray(row)) continue
@@ -559,7 +625,8 @@ export function UploadDataView() {
   // Mendukung letak header dinamis (baik baris 0 maupun baris 13), serial genset (- / .),
   // dan menghasilkan nama job baku ('PS1', 'PS2', 'PS3').
   const parseSapSheet = (ws: XLSX.WorkSheet): BulkImportItem[] => {
-    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+    clampWorksheetRange(ws)
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
     const items: BulkImportItem[] = []
     const today = todayISO()
     const todayDate = new Date(today)
@@ -598,6 +665,8 @@ export function UploadDataView() {
     let weIdx = 23
     let plantIdx = 15
     let routeIdx = -1
+    let picIdx = -1
+    let phoneIdx = -1
 
     let psConfigs = [
       { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
@@ -624,6 +693,10 @@ export function UploadDataView() {
         if (pIdx >= 0) plantIdx = pIdx
         const rIdx = findCol(['shipment route', 'shipping route', 'route', 'rute pengiriman', 'rute'])
         if (rIdx >= 0) routeIdx = rIdx
+        const picCol = findCol(['pic customer', 'pic cust', 'nama pic', 'kontak customer', 'contact person', 'pic client', 'kontak'])
+        if (picCol >= 0) picIdx = picCol
+        const phoneCol = findCol(['no hp customer', 'no hp', 'no telp', 'no telepon', 'telepon', 'phone', 'whatsapp', 'no wa', 'handphone'])
+        if (phoneCol >= 0) phoneIdx = phoneCol
         const exactMat = findExactCol(['material', 'kode material'])
         if (exactMat >= 0) matIdx = exactMat
         const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
@@ -670,38 +743,74 @@ export function UploadDataView() {
       }
 
       const customerName = cell(row, custIdx) || 'Customer Umum'
-      let rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim()
+      let rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim().toUpperCase()
       const shipmentRoute = (routeIdx >= 0 ? cell(row, routeIdx) : '').trim().toUpperCase()
+      const rawAddr = [cell(row, 10), cell(row, 11), cell(row, 12)].filter(Boolean).join(' ')
+      const upperAddr = rawAddr.toUpperCase()
+      const upperCust = customerName.toUpperCase()
+      const isExportOrHoniara = upperCust.includes('NEW BRITAIN') || upperAddr.includes('HONIARA') || upperAddr.includes('SOLOMON')
 
-      // Jika plant kosong tetapi shipment route ada (misal JKTPLB, JKTSDP, JKTPKB, dsb.)
-      if (!rawBranch && shipmentRoute) {
+      // Jika plant JKT atau kosong, cek apakah rute tujuan atau site fisik mengarah ke cabang daerah lain
+      if (rawBranch === 'JKT' || !rawBranch) {
+        let routedBranch = ''
+        if (!isExportOrHoniara) {
+          if (shipmentRoute.startsWith('JKT') || shipmentRoute.startsWith('JAK')) {
+            if (shipmentRoute.includes('SPT') || shipmentRoute.endsWith('SPT')) routedBranch = 'SPT'
+            else if (shipmentRoute.includes('TBT') || shipmentRoute.endsWith('TBT') || shipmentRoute.endsWith('MDN')) routedBranch = 'TBT'
+            else if (shipmentRoute.includes('PLB') || shipmentRoute.endsWith('PLB')) routedBranch = 'PLB'
+            else if (shipmentRoute.includes('SBY') || shipmentRoute.endsWith('SBY')) routedBranch = 'SBY'
+            else if (shipmentRoute.includes('SMG') || shipmentRoute.endsWith('SMG')) routedBranch = 'SMG'
+            else if (shipmentRoute.includes('BJM') || shipmentRoute.endsWith('BJM')) routedBranch = 'BJM'
+            else if (shipmentRoute.includes('PKB') || shipmentRoute.endsWith('PKB') || shipmentRoute.endsWith('PDG')) routedBranch = 'PKB'
+            else if (shipmentRoute.includes('SMD') || shipmentRoute.endsWith('SMD') || shipmentRoute.endsWith('TJR')) routedBranch = 'SMD'
+            else if (shipmentRoute.includes('BLP') || shipmentRoute.endsWith('BLP')) routedBranch = 'BLP'
+            else if (shipmentRoute.includes('SDP') || shipmentRoute.endsWith('SDP') || shipmentRoute.endsWith('MKS')) routedBranch = 'SDP'
+            else if (shipmentRoute.includes('FRP') || shipmentRoute.endsWith('FRP') || shipmentRoute.endsWith('TIM')) routedBranch = 'FRP'
+          } else if (shipmentRoute === 'CBPTJR') {
+            routedBranch = 'SMD'
+          }
+
+          // Cek alamat site fisik jika rute belum mengarahkan ke cabang lain
+          if (!routedBranch) {
+            if (upperAddr.includes('SAMARINDA') || upperAddr.includes('KUTAI') || upperAddr.includes('SANGATTA') || upperAddr.includes('BERAU')) routedBranch = 'SMD'
+            else if (upperAddr.includes('BANJARMASIN') || upperAddr.includes('BANJARBARU') || upperAddr.includes('TABALONG')) routedBranch = 'BJM'
+            else if (upperAddr.includes('BALIKPAPAN') || upperAddr.includes('PASIR') || upperAddr.includes('PENAJAM')) routedBranch = 'BLP'
+            else if (upperAddr.includes('MEDAN') || upperAddr.includes('DELI SERDANG') || upperAddr.includes('TEBING TINGGI') || upperAddr.includes('LABURA')) routedBranch = 'TBT'
+            else if (upperAddr.includes('PALEMBANG') || upperAddr.includes('MUARA ENIM') || upperAddr.includes('LAHAT') || upperAddr.includes('BANYUASIN') || upperAddr.includes('LAMPUNG')) routedBranch = 'PLB'
+            else if (upperAddr.includes('PEKANBARU') || upperAddr.includes('DUMAI') || upperAddr.includes('RIAU')) routedBranch = 'PKB'
+            else if (upperAddr.includes('SIDRAP') || upperAddr.includes('MAKASSAR') || upperAddr.includes('LUWU') || upperAddr.includes('WAJO')) routedBranch = 'SDP'
+            else if (upperAddr.includes('SURABAYA') || upperAddr.includes('GRESIK') || upperAddr.includes('JEMBER')) routedBranch = 'SBY'
+            else if (upperAddr.includes('SEMARANG') || upperAddr.includes('DEMAK') || upperAddr.includes('KUDUS') || upperAddr.includes('SOLO')) routedBranch = 'SMG'
+          }
+        }
+
+        if (routedBranch) {
+          rawBranch = routedBranch
+        } else if (!rawBranch) {
+          rawBranch = 'JKT'
+        }
+      } else if (!rawBranch && shipmentRoute) {
         if (shipmentRoute.includes('SDP') || shipmentRoute.includes('SIDRAP')) rawBranch = 'SDP'
         else if (shipmentRoute.includes('PLB') || shipmentRoute.includes('PALEMBANG')) rawBranch = 'PLB'
         else if (shipmentRoute.includes('PKB') || shipmentRoute.includes('PEKANBARU')) rawBranch = 'PKB'
-        else if (shipmentRoute.includes('JKT') || shipmentRoute.includes('JAKARTA')) rawBranch = 'JKT'
-        else if (shipmentRoute.includes('BDG') || shipmentRoute.includes('BANDUNG')) rawBranch = 'BDG'
         else if (shipmentRoute.includes('SMG') || shipmentRoute.includes('SEMARANG')) rawBranch = 'SMG'
         else if (shipmentRoute.includes('SUB') || shipmentRoute.includes('SBY') || shipmentRoute.includes('SURABAYA')) rawBranch = 'SUB'
         else if (shipmentRoute.includes('BPN') || shipmentRoute.includes('BALIKPAPAN')) rawBranch = 'BPN'
         else if (shipmentRoute.includes('MKS') || shipmentRoute.includes('MAKASSAR')) rawBranch = 'MKS'
-        else if (shipmentRoute.includes('MND') || shipmentRoute.includes('MANADO')) rawBranch = 'MND'
         else if (shipmentRoute.includes('BJM') || shipmentRoute.includes('BANJARMASIN')) rawBranch = 'BJM'
         else if (shipmentRoute.includes('SPT') || shipmentRoute.includes('SAMPIT')) rawBranch = 'SPT'
-        else if (shipmentRoute.includes('PTK') || shipmentRoute.includes('PONTIANAK')) rawBranch = 'PTK'
       }
 
       const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
       const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
       const model = cleanModel(rawMat) || cleanModel(rawDesc) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || 'Unit'
-      // Ekstraksi alamat dari baris SAP (kolom 10, 11, 12: Address, Street 2, Street 3)
-      const rawAddr = [cell(row, 10), cell(row, 11), cell(row, 12)].filter(Boolean).join(' ')
 
-      // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta), gunakan.
-      // Jika belum ada atau masih kosong / alamat HO, gunakan deteksi otomatis lokasi aktual se-Indonesia.
+      // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta jika di luar JKT), gunakan.
       const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
       const isNonPlb = branchNorm && branchNorm !== 'PLB'
       const isInvalidLoc = (loc?: string | null) => {
-        if (!loc || HO_JAKARTA_REGEX.test(loc)) return true
+        if (!loc) return true
+        if (branchNorm !== 'JKT' && HO_JAKARTA_REGEX.test(loc)) return true
         const up = loc.toUpperCase()
         if (isNonPlb && (SOUTH_SUMATRA_LOCATIONS.has(loc) || up.includes('PALEMBANG') || Array.from(SOUTH_SUMATRA_LOCATIONS).some((s) => s.toUpperCase() === up))) return true
         if (branchNorm === 'SDP' && NON_SULAWESI_LOCATIONS.has(up)) return true
@@ -710,13 +819,13 @@ export function UploadDataView() {
 
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      let location = rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
+      let location = isExportOrHoniara ? 'Honiara, Solomon Islands' : rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
       if (!location && rawUnit?.location && !isInvalidLoc(rawUnit.location)) {
         location = simplifyLocation(rawUnit.location, rawBranch, customerName)
       }
       if (!location || LONG_ADDRESS_REGEX.test(location) || location.length > 25 || isInvalidLoc(location)) {
         const detected = detectActualSiteLocation(customerName, rawBranch, rawAddr)
-        location = detected.loc
+        location = isExportOrHoniara ? 'Honiara, Solomon Islands' : detected.loc
       }
 
       // Deteksi cabang cerdas: tidak akan pernah 'Tanpa Cabang'
@@ -732,6 +841,8 @@ export function UploadDataView() {
       }
 
       const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
+      const customerContact = picIdx >= 0 ? cell(row, picIdx) : undefined
+      const customerPhone = phoneIdx >= 0 ? cell(row, phoneIdx) : undefined
 
       let ps1Item: BulkImportItem | undefined
       let ps2Item: BulkImportItem | undefined
@@ -759,6 +870,8 @@ export function UploadDataView() {
           serial,
           model,
           customerName,
+          customerContact: customerContact || undefined,
+          customerPhone: customerPhone || undefined,
           branch: finalBranch,
           job: `PS${psNum}`,
           deliveryDate: delivery || undefined,
@@ -787,6 +900,8 @@ export function UploadDataView() {
               serial,
               model,
               customerName,
+              customerContact: customerContact || undefined,
+              customerPhone: customerPhone || undefined,
               branch: finalBranch,
               job: 'PS2',
               deliveryDate: delivery || undefined,
@@ -804,6 +919,8 @@ export function UploadDataView() {
               serial,
               model,
               customerName,
+              customerContact: customerContact || undefined,
+              customerPhone: customerPhone || undefined,
               branch: finalBranch,
               job: 'PS3',
               deliveryDate: delivery || undefined,
@@ -821,6 +938,10 @@ export function UploadDataView() {
 
   // Handle uploaded binary file
   const processFile = async (file: File) => {
+    if (file.name && !file.name.match(/\.(xlsx|xls|csv|tsv|txt)$/i)) {
+      setErrorMsg('Format file tidak didukung. Harap pilih file Excel (.xlsx, .xls) atau teks (.csv, .tsv, .txt).')
+      return
+    }
     setIsParsing(true)
     setErrorMsg('')
     setImportResult(null)
@@ -854,23 +975,32 @@ export function UploadDataView() {
           continue
         }
 
-              // Sheet lain → cek apakah relevan (punya kolom serial + model + customer)
-                            const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
-                            if (rows.length === 0) continue
-                            const allKeys = new Set<string>()
-                            rows.slice(0, 10).forEach((r) => Object.keys(r).forEach((k) => allKeys.add(k)))
-                            const cols = Array.from(allKeys).filter((c) => c && !c.startsWith('__EMPTY'))
-                            const detected = autoDetectMapping(cols, rows.slice(0, 5))
-                            // Relevan jika kolom serial + model + customer terdeteksi (bukan hanya serial — hindari sheet summary)
-                            if (detected.serial && detected.model && detected.customer) {
-                              const items = parseRowsWithMapping(rows, detected)
-                              if (items.length > 0) {
-                                perSheet[s] = items
-                                selections[s] = true
-                                totalItems += items.length
-                              }
-                            }
-            }
+        // Sheet lain → cek apakah relevan (punya kolom serial + model + customer)
+        clampWorksheetRange(ws)
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '', blankrows: false })
+        if (rows.length === 0) continue
+        const allKeys = new Set<string>()
+        rows.slice(0, 10).forEach((r) => Object.keys(r).forEach((k) => allKeys.add(k)))
+        const cols = Array.from(allKeys).filter((c) => c && !c.startsWith('__EMPTY'))
+        const detected = autoDetectMapping(cols, rows.slice(0, 5))
+        // Relevan jika kolom serial + model + customer terdeteksi (bukan hanya serial — hindari sheet summary)
+        if (detected.serial && detected.model && detected.customer) {
+          const items = parseRowsWithMapping(rows, detected)
+          if (items.length > 0) {
+            perSheet[s] = items
+            selections[s] = true
+            totalItems += items.length
+          }
+        } else {
+          // Deteksi apakah file ini berisi kolom data karyawan
+          const lowerCols = cols.map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, ''))
+          const hasEmployeeKeyword = lowerCols.some((c) => ['namakaryawan', 'namamekanik', 'employee', 'karyawan', 'mekanik', 'bagian', 'jabatan'].some((k) => c.includes(k)))
+          const hasSerialKeyword = lowerCols.some((c) => ['serial', 'sn', 'equipment', 'chassis'].some((k) => c.includes(k)))
+          if (hasEmployeeKeyword && !hasSerialKeyword) {
+            setDetectedSpecialType('employee')
+          }
+        }
+      }
 
             // Jika ada sheet relevan → tampilkan multi-sheet
             if (Object.keys(perSheet).length > 0) {
@@ -1029,9 +1159,6 @@ export function UploadDataView() {
             <span>📤</span>
             <span>Import &amp; Sinkronisasi Data Plan Service</span>
           </div>
-          <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
-            Sistem otomatis mengenali dan memetakan nama kolom data Anda (meskipun urutan atau nama kolom berbeda). Anda dapat meninjau preview dan menyesuaikan pemetaan sebelum disimpan.
-          </div>
         </div>
 
         {/* Toggle Mode File / Text */}
@@ -1116,37 +1243,6 @@ export function UploadDataView() {
         </div>
       )}
 
-      {/* Multi-Branch Workspace Banner */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          background: 'rgba(59, 130, 246, 0.08)',
-          border: '1px solid rgba(59, 130, 246, 0.25)',
-          padding: '12px 18px',
-          borderRadius: 'var(--radius, 12px)',
-          marginBottom: 16,
-          gap: 12,
-        }}
-      >
-        <div>
-          <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🏢 Ruang Kerja Cabang:</span>
-            <span style={{ color: 'var(--accent, #3b82f6)' }}>{branchName} ({currentBranch})</span>
-            {isSuperAdmin && (
-              <span style={{ fontSize: 11, background: '#8b5cf6', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>
-                Super Admin
-              </span>
-            )}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
-            {isSuperAdmin
-              ? 'Mode Kantor Pusat (Super Admin): Seluruh data unit dari semua cabang akan diproses.'
-              : `Sistem otomatis menyaring file Excel hanya untuk Plant: ${currentBranch}. Data cabang lain aman dan tidak tertimpa.`}
-          </div>
-        </div>
-      </div>
 
       {/* Upload Box / Input Area */}
             {!importResult && rawRows.length === 0 && !sapItems && (
@@ -1165,36 +1261,44 @@ export function UploadDataView() {
                   processFile(e.dataTransfer.files[0])
                 }
               }}
-              style={{
-                border: isDragging ? '2px dashed var(--accent)' : '2px dashed var(--border-strong)',
-                background: isDragging ? 'var(--accent-soft)' : 'var(--panel)',
-                borderRadius: 'var(--radius-lg, 16px)',
-                padding: '40px 20px',
-                textAlign: 'center',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-              onClick={() => document.getElementById('file-upload-input')?.click()}
+              style={{ display: 'block' }}
             >
               <input
                 id="file-upload-input"
                 type="file"
-                accept=".xlsx,.xls,.csv,.tsv,.txt"
                 style={{ display: 'none' }}
+                onClick={(e) => {
+                  (e.target as HTMLInputElement).value = ''
+                }}
                 onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    processFile(e.target.files[0])
+                  const file = e.target.files?.[0]
+                  if (file) {
+                    setTimeout(() => processFile(file), 50)
                   }
                 }}
               />
-              <div style={{ fontSize: 40, marginBottom: 8 }}>📁</div>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>
-                {fileName ? `File Terpilih: ${fileName}` : 'Klik untuk memilih file atau seret file ke area ini'}
-              </div>
-              <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
-                Mendukung file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>), CSV, atau TXT dengan susunan kolom bebas.
-              </div>
-              {isParsing && <div style={{ marginTop: 12, fontWeight: 600, color: 'var(--accent)' }}>Sedang membaca file...</div>}
+              <label
+                htmlFor="file-upload-input"
+                style={{
+                  display: 'block',
+                  border: isDragging ? '2px dashed var(--accent)' : '2px dashed var(--border-strong)',
+                  background: isDragging ? 'var(--accent-soft)' : 'var(--panel)',
+                  borderRadius: 'var(--radius-lg, 16px)',
+                  padding: '40px 20px',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                }}
+              >
+                <div style={{ fontSize: 40, marginBottom: 8 }}>📁</div>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>
+                  {fileName ? `File Terpilih: ${fileName}` : 'Klik untuk memilih file atau seret file ke area ini'}
+                </div>
+                <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
+                  Mendukung file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>), CSV, atau TXT dengan susunan kolom bebas.
+                </div>
+                {isParsing && <div style={{ marginTop: 12, fontWeight: 600, color: 'var(--accent)' }}>Sedang membaca file...</div>}
+              </label>
             </div>
           ) : (
             <div style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius, 12px)', padding: 18 }}>
@@ -1445,6 +1549,41 @@ export function UploadDataView() {
       {/* Main Review & Preview Area */}
       {(rawRows.length > 0 || (sapItems && sapItems.length > 0)) && !importResult && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {detectedSpecialType === 'employee' && (
+            <div
+              style={{
+                background: 'var(--accent-soft, #eff6ff)',
+                border: '1px solid var(--accent, #3b82f6)',
+                borderRadius: 12,
+                padding: '14px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 750, color: 'var(--accent)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>💡</span> File ini Terdeteksi Sebagai Data Karyawan / Mekanik
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 2 }}>
+                  File ini berisi profil karyawan (Nama, Bagian, No HP), bukan data jadwal servis SAP. Anda dapat langsung mengimpornya ke Master Data Karyawan.
+                </div>
+              </div>
+              {onSwitchTab && (
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={() => onSwitchTab('mechanics')}
+                  style={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                >
+                  👉 Buka Tab Data Karyawan
+                </button>
+              )}
+            </div>
+          )}
+
           {/* File & Sheet Toolbar */}
           <div
             style={{

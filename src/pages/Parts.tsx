@@ -1088,7 +1088,7 @@ export default function Parts() {
   // PAGINATION & VIEWPORT OPTIMIZATION
   // -------------------------------------------------------------
   const [page, setPage] = useState<number>(1)
-  const [pageSize, setPageSize] = useState<number | 'all'>(15)
+  const [pageSize, setPageSize] = useState<number | 'all'>(25)
 
   // Reset pagination ke halaman 1 saat filter atau sort berubah
   useEffect(() => {
@@ -2401,7 +2401,7 @@ export default function Parts() {
               totalCount={activeTotalCount}
               itemLabel={activeItemLabel}
               subLabel={activeSubLabel}
-              pageSizeOptions={[10, 15, 25, 50, 100, 'all']}
+              pageSizeOptions={[25, 50, 100, 'all']}
               onPageChange={(p) => {
                 setPage(p)
                 window.scrollTo({ top: 0, behavior: 'smooth' })

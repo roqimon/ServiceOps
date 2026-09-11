@@ -1264,13 +1264,15 @@ export function normalizeBranchCode(val?: string): string | undefined {
   if (v.includes('FREEPORT') || v.includes('TIMIKA')) return 'FRP'
   if (v.includes('SURABAYA')) return 'SBY'
   if (v.includes('SEMARANG')) return 'SMG'
-  if (v.includes('JAKARTA') || v.includes('PUSAT') || v.includes('HEAD OFFICE')) return 'HO'
+  if (v.includes('ADARO') || v === 'ADR') return 'BJM'
+  if (v.includes('JAKARTA') || v.includes('JKT')) return 'JKT'
+  if (v.includes('HEAD OFFICE') || v.includes('KANTOR PUSAT') || v.includes('SUPER ADMIN')) return 'HO'
   if (v.includes('PALEMBANG')) return 'PLB'
   return undefined
 }
 
 /**
- * Dapatkan kode cabang (PLB, BLP, BJM, SDP, dll) dari sebuah customer
+ * Dapatkan kode cabang (PLB, BLP, BJM, SMD, SDP, SPT, TBT, PKB, FRP, SBY, JKT, SMG, dll) dari sebuah customer
  * berdasarkan properti branch, unit yang dimiliki, atau lokasi geografisnya.
  */
 export function getCustomerBranch(customer: Partial<Customer> | { name?: string; location?: string; areaZone?: string; branch?: string }, customerUnits?: Unit[]): string {
@@ -1289,7 +1291,14 @@ export function getCustomerBranch(customer: Partial<Customer> | { name?: string;
     }
   }
 
+  const nameUpper = (customer.name || '').toUpperCase()
   const loc = `${customer.location || ''} ${customer.areaZone || ''}`.toUpperCase()
+
+  // New Britain Palm Oil Limited (Solomon Islands / Honiara) -> JKT
+  if (nameUpper.includes('NEW BRITAIN') || loc.includes('HONIARA') || loc.includes('SOLOMON')) {
+    return 'JKT'
+  }
+
   if (
     loc.includes('BALIKPAPAN') ||
     loc.includes('BULUNGAN') ||
@@ -1302,15 +1311,24 @@ export function getCustomerBranch(customer: Partial<Customer> | { name?: string;
     loc.includes('SANGATTA') ||
     loc.includes('BONTANG') ||
     loc.includes('PENAJAM')
-  ) return 'BLP'
+  ) {
+    if (loc.includes('SAMARINDA') || loc.includes('KUTAI') || loc.includes('SANGATTA') || loc.includes('BONTANG')) return 'SMD'
+    return 'BLP'
+  }
   if (loc.includes('BANJARMASIN') || loc.includes('BANJARBARU') || loc.includes('TABALONG') || loc.includes('ADARO')) return 'BJM'
-  if (loc.includes('SIDRAP') || loc.includes('LUWU') || loc.includes('WAJO') || loc.includes('SINJAI') || loc.includes('MAKASSAR')) return 'SDP'
-  if (loc.includes('TEBING') || loc.includes('MEDAN') || loc.includes('LABURA') || loc.includes('LABUHAN') || loc.includes('ACEH')) return 'TBT'
-  if (loc.includes('PEKANBARU') || loc.includes('DUMAI') || loc.includes('RIAU')) return 'PKB'
+  if (loc.includes('SIDRAP') || loc.includes('LUWU') || loc.includes('WAJO') || loc.includes('SINJAI') || loc.includes('MAKASSAR') || loc.includes('SULAWESI')) return 'SDP'
+  if (loc.includes('TEBING') || loc.includes('MEDAN') || loc.includes('LABURA') || loc.includes('LABUHAN') || loc.includes('ACEH') || loc.includes('DELI SERDANG') || loc.includes('SUMATERA UTARA')) return 'TBT'
+  if (loc.includes('PEKANBARU') || loc.includes('DUMAI') || loc.includes('RIAU') || loc.includes('PADANG')) return 'PKB'
   if (loc.includes('TIMIKA') || loc.includes('MERAUKE') || loc.includes('FREEPORT') || loc.includes('PAPUA')) return 'FRP'
   if (loc.includes('SAMPIT')) return 'SPT'
-  if (loc.includes('SURABAYA') || loc.includes('GRESIK') || loc.includes('JEMBER') || loc.includes('CILACAP')) return 'SBY'
-  if (loc.includes('JAKARTA') || loc.includes('TANGERANG')) return 'JKT'
+  if (loc.includes('SURABAYA') || loc.includes('GRESIK') || loc.includes('JEMBER') || loc.includes('CILACAP') || loc.includes('JAWA TIMUR')) return 'SBY'
+  if (loc.includes('SEMARANG') || loc.includes('DEMAK') || loc.includes('KUDUS') || loc.includes('SOLO') || loc.includes('JAWA TENGAH')) return 'SMG'
+  if (
+    loc.includes('JAKARTA') || loc.includes('TANGERANG') || loc.includes('BANTEN') ||
+    loc.includes('BEKASI') || loc.includes('BOGOR') || loc.includes('DEPOK') ||
+    loc.includes('KARAWANG') || loc.includes('PURWAKARTA') || loc.includes('SUBANG') ||
+    loc.includes('CIREBON') || loc.includes('BANDUNG') || loc.includes('JAWA BARAT')
+  ) return 'JKT'
 
   return 'PLB'
 }

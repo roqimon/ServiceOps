@@ -4,9 +4,9 @@ import { useAuth } from '../auth'
 import { upsert, remove, getExecutionForPlan } from '../db'
 import type { ServicePlan, PlanBasis, PartStatus, PlanStatus, Mechanic, DB, Unit } from '../types'
 import { fmt, todayISO, diffDays, startOfWeek, addDays, addMonths, MONTHS } from '../dates'
-import { customerName, mechanicNames, getPlanMechanicIds, resolvePlanUnit, resolvePlanCustomer, normalizeCustomerName, findCustomer } from '../selectors'
+import { customerName, mechanicNames, getPlanMechanicIds, resolvePlanUnit, resolvePlanCustomer, normalizeCustomerName, findCustomer, isMechanic } from '../selectors'
 import { Badge, type Tone } from '../ui/Badge'
-import { IconCalPlus } from '../ui/Icons'
+import { IconCalPlus, IconCopy, IconCheckCircle } from '../ui/Icons'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { Modal } from '../ui/Modal'
@@ -26,6 +26,7 @@ import {
 import { getCustomerAliases, getCustomerCode, getCustomerTheme } from '../customerColors'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import CalendarView from '../ui/CalendarView'
+import { PaginationBar } from '../ui/PaginationBar'
 
 /* Filter buckets — bayangan dari codex (weekBucket) diperluas dengan status selesai 'done'. */
 type Bucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w2' | 'w3' | 'w4' | 'nextmonth' | 'done'
@@ -296,173 +297,6 @@ function MechanicMultiSelectDropdown({
   )
 }
 
-function generatePageNumbers(current: number, total: number): (number | '...')[] {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1)
-  }
-  const pages: (number | '...')[] = [1]
-  if (current > 3) {
-    pages.push('...')
-  }
-  const start = Math.max(2, current - 1)
-  const end = Math.min(total - 1, current + 1)
-  for (let i = start; i <= end; i++) {
-    pages.push(i)
-  }
-  if (current < total - 2) {
-    pages.push('...')
-  }
-  pages.push(total)
-  return pages
-}
-
-function PaginationBar({
-  page,
-  pageSize,
-  totalCount,
-  onPageChange,
-  onPageSizeChange,
-}: {
-  page: number
-  pageSize: number | 'all'
-  totalCount: number
-  onPageChange: (p: number) => void
-  onPageSizeChange: (s: number | 'all') => void
-}) {
-  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(totalCount / pageSize))
-  const validPage = Math.min(page, totalPages)
-  const startIdx = totalCount === 0 ? 0 : pageSize === 'all' ? 1 : (validPage - 1) * pageSize + 1
-  const endIdx = pageSize === 'all' ? totalCount : Math.min(validPage * (pageSize as number), totalCount)
-
-  if (totalCount <= 25 && pageSize === 50) return null
-
-  return (
-    <div
-      className="table-pagination-bar"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '8px',
-        padding: '10px 14px',
-        background: 'var(--panel)',
-        borderTop: '1px solid var(--border)',
-        fontSize: '12px',
-        marginTop: '8px',
-        borderRadius: '6px',
-      }}
-    >
-      <div style={{ color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <span>
-          Menampilkan{' '}
-          <strong style={{ color: 'var(--text)' }}>{startIdx}</strong>–
-          <strong style={{ color: 'var(--text)' }}>{endIdx}</strong> dari{' '}
-          <strong style={{ color: 'var(--accent)' }}>{totalCount}</strong> plan
-        </span>
-      </div>
-
-      {pageSize !== 'all' && totalPages > 1 && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => onPageChange(1)}
-            disabled={validPage <= 1}
-            style={{ padding: '2px 6px', fontSize: '11px' }}
-            title="Halaman Pertama"
-          >
-            «
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => onPageChange(Math.max(1, validPage - 1))}
-            disabled={validPage <= 1}
-            style={{ padding: '2px 6px', fontSize: '11px' }}
-            title="Halaman Sebelumnya"
-          >
-            ‹
-          </button>
-
-          {generatePageNumbers(validPage, totalPages).map((pNum, idx) => {
-            if (pNum === '...') {
-              return (
-                <span key={`dots-${idx}`} style={{ padding: '0 4px', color: 'var(--muted)' }}>
-                  …
-                </span>
-              )
-            }
-            const isCurrent = pNum === validPage
-            return (
-              <button
-                key={pNum}
-                type="button"
-                className={isCurrent ? 'btn small primary' : 'btn small ghost'}
-                onClick={() => onPageChange(Number(pNum))}
-                style={{
-                  minWidth: '26px',
-                  height: '26px',
-                  padding: '0 4px',
-                  fontSize: '11.5px',
-                  fontWeight: isCurrent ? 700 : 500,
-                }}
-              >
-                {pNum}
-              </button>
-            )
-          })}
-
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => onPageChange(Math.min(totalPages, validPage + 1))}
-            disabled={validPage >= totalPages}
-            style={{ padding: '2px 6px', fontSize: '11px' }}
-            title="Halaman Berikutnya"
-          >
-            ›
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => onPageChange(totalPages)}
-            disabled={validPage >= totalPages}
-            style={{ padding: '2px 6px', fontSize: '11px' }}
-            title="Halaman Terakhir"
-          >
-            »
-          </button>
-        </div>
-      )}
-
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-        <span style={{ color: 'var(--muted)', fontSize: '11px' }}>Baris per halaman:</span>
-        <select
-          value={pageSize}
-          onChange={(e) => {
-            const val = e.target.value === 'all' ? 'all' : Number(e.target.value)
-            onPageSizeChange(val)
-          }}
-          style={{
-            padding: '2px 6px',
-            fontSize: '11.5px',
-            borderRadius: '4px',
-            border: '1px solid var(--border)',
-            background: 'var(--panel)',
-            color: 'var(--text)',
-            cursor: 'pointer',
-          }}
-        >
-          <option value={25}>25</option>
-          <option value={50}>50</option>
-          <option value={100}>100</option>
-          <option value="all">Semua ({totalCount})</option>
-        </select>
-      </div>
-    </div>
-  )
-}
 
 export default function Plans() {
   const { db } = useApp()
@@ -481,7 +315,9 @@ export default function Plans() {
 
   // Pagination states
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number | 'all'>(50)
+  const [pageSize, setPageSize] = useState<number | 'all'>(25)
+  const [isCopied, setIsCopied] = useState(false)
+  const [expandedCustPlanIds, setExpandedCustPlanIds] = useState<Record<string, boolean>>({})
   const [periodFilter, setPeriodFilter] = useState<string[]>([])
   const [customerFilter, setCustomerFilter] = useState<string[]>([])
   const [unitFilter, setUnitFilter] = useState<string[]>([])
@@ -953,6 +789,8 @@ export default function Plans() {
   // Toggle individual mechanic assignment for a single plan
   const handleTogglePlanMechanic = (plan: ServicePlan, mechanicId: string) => {
     if (!canEdit) return
+    const targetM = db.mechanics.find((m) => m.id === mechanicId)
+    if (targetM && !isMechanic(targetM)) return // Syarat mutlak: hanya bagian Mekanik yang boleh ditugaskan
     const current = getPlanMechanicIds(plan)
     const next = current.includes(mechanicId)
       ? current.filter((id) => id !== mechanicId)
@@ -969,6 +807,8 @@ export default function Plans() {
   // Toggle mechanic for ALL units of a customer
   const handleBatchCustomerMechanic = (customerPlans: ServicePlan[], mechanicId: string) => {
     if (!canEdit) return
+    const targetM = db.mechanics.find((m) => m.id === mechanicId)
+    if (targetM && !isMechanic(targetM)) return // Syarat mutlak: hanya bagian Mekanik yang boleh ditugaskan
     const anyHave = customerPlans.some((p) => getPlanMechanicIds(p).includes(mechanicId))
     for (const p of customerPlans) {
       const current = getPlanMechanicIds(p)
@@ -985,6 +825,8 @@ export default function Plans() {
   // Toggle mechanic for ALL units of a zone
   const handleBatchZoneMechanic = (zonePlans: ServicePlan[], mechanicId: string) => {
     if (!canEdit) return
+    const targetM = db.mechanics.find((m) => m.id === mechanicId)
+    if (targetM && !isMechanic(targetM)) return // Syarat mutlak: hanya bagian Mekanik yang boleh ditugaskan
     const anyHave = zonePlans.some((p) => getPlanMechanicIds(p).includes(mechanicId))
     for (const p of zonePlans) {
       const current = getPlanMechanicIds(p)
@@ -1067,23 +909,28 @@ export default function Plans() {
   function applyBatchMechanics() {
     if (!canEdit) return
     const count = selectedPlanIds.length
+    const validBatchMechIds = batchMechanicIds.filter((id) => {
+      const m = db.mechanics.find((x) => x.id === id)
+      return m && isMechanic(m)
+    })
     for (const pid of selectedPlanIds) {
       const plan = db.servicePlans.find((p) => p.id === pid)
       if (plan) {
         upsert('servicePlans', {
           ...plan,
-          mechanicIds: batchMechanicIds.length ? batchMechanicIds : undefined,
+          mechanicIds: validBatchMechIds.length ? validBatchMechIds : undefined,
+          mechanicId: validBatchMechIds[0] || undefined,
           updatedAt: new Date().toISOString(),
         })
       }
     }
-    const mechNames = batchMechanicIds
+    const mechNames = validBatchMechIds
       .map((id) => db.mechanics.find((m) => m.id === id)?.name)
       .filter(Boolean)
       .join(', ')
     notify(
-      batchMechanicIds.length > 0
-        ? `Berhasil menugaskan ${batchMechanicIds.length} mekanik (${mechNames}) ke ${count} plan`
+      validBatchMechIds.length > 0
+        ? `Berhasil menugaskan ${validBatchMechIds.length} mekanik (${mechNames}) ke ${count} plan`
         : `Berhasil mengosongkan penugasan mekanik untuk ${count} plan`
     )
     setBatchModal(null)
@@ -1526,12 +1373,16 @@ export default function Plans() {
   }, [plans, db.serviceExecutions])
 
   const batchAssignMechanicToArea = (zoneName: string, mechanicIds: string[]) => {
+    const validMechIds = mechanicIds.filter((id) => {
+      const m = db.mechanics.find((x) => x.id === id)
+      return m && isMechanic(m)
+    })
     const zonePlans = plansByArea.get(zoneName) || []
     for (const p of zonePlans) {
       upsert<ServicePlan>('servicePlans', {
         ...p,
-        mechanicIds,
-        mechanicId: mechanicIds[0],
+        mechanicIds: validMechIds,
+        mechanicId: validMechIds[0],
         updatedAt: new Date().toISOString(),
       })
     }
@@ -1539,7 +1390,7 @@ export default function Plans() {
 
   const allActiveMechs = useMemo(() => {
     return db.mechanics.filter(
-      (m) => m.active && (m.role?.trim().toUpperCase() === 'MEKANIK' || m.specialty?.trim().toUpperCase() === 'MEKANIK')
+      (m) => m.active && isMechanic(m)
     )
   }, [db.mechanics])
 
@@ -1632,28 +1483,62 @@ export default function Plans() {
             </button>
           </div>
         </div>
-        <div className="flex desktop-only" style={{ gap: 8 }}>
+        <div className="flex desktop-only" style={{ gap: 8, alignItems: 'center' }}>
           <button
-            className="btn ghost"
-            onClick={exportPlanSummary}
-            title="Copy ringkasan plan yang tampil"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            <span className="cs-icon">⧉</span> Copy
-          </button>
-          <button
+            type="button"
             className="btn ghost"
             onClick={() => {
-              setDraftRefSettings(refSettings)
-              setRefModalOpen(true)
+              exportPlanSummary()
+              setIsCopied(true)
+              setTimeout(() => setIsCopied(false), 2000)
             }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            title="Referensi Perhitungan Waktu Service (Waktu / HM)"
+            title="Salin ringkasan data plan yang tampil ke clipboard"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              fontWeight: 600,
+              fontSize: '12.5px',
+              padding: '6px 13px',
+              borderRadius: '8px',
+              border: isCopied
+                ? '1px solid var(--good, #10b981)'
+                : '1px solid var(--border)',
+              background: isCopied
+                ? 'color-mix(in srgb, var(--good, #10b981) 12%, var(--panel, #ffffff))'
+                : 'var(--panel)',
+              color: isCopied ? 'var(--good, #10b981)' : 'var(--text)',
+              boxShadow: 'var(--shadow-xs, 0 1px 2px rgba(0,0,0,0.04))',
+              transition: 'all 0.18s ease',
+              cursor: 'pointer',
+            }}
           >
-            <span>🔄</span> Referensi {refSettings.basis === 'hm' ? `(HM ${refSettings.hoursPerDay}j/${refSettings.daysPerWeek}h)` : refSettings.basis === 'manual' ? '(Kesepakatan)' : '(Waktu)'}
+            {isCopied ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--good, #10b981)' }}>
+                <IconCheckCircle size={15} />
+              </span>
+            ) : (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 22,
+                  height: 22,
+                  borderRadius: 6,
+                  background: 'color-mix(in srgb, var(--accent, #2563eb) 12%, transparent)',
+                  color: 'var(--accent, #2563eb)',
+                }}
+              >
+                <IconCopy size={13} />
+              </span>
+            )}
+            <span>{isCopied ? 'Tersalin!' : 'Copy'}</span>
           </button>
           {canEdit && (
-            <button className="btn primary" onClick={() => setModal('new')}><IconCalPlus /> Buat Plan</button>
+            <button className="btn primary" onClick={() => setModal('new')}>
+              <IconCalPlus /> Buat Plan
+            </button>
           )}
         </div>
       </header>
@@ -2083,7 +1968,11 @@ export default function Plans() {
                                     </tr>
                                   </thead>
                                   <tbody>
-                                    {cg.plans.map((p) => {
+                                    {(() => {
+                                      const custKey = cg.customerId || cg.customerName
+                                      const isCustPlansExpanded = !!expandedCustPlanIds[custKey]
+                                      const displayPlans = (cg.plans.length > 25 && !isCustPlansExpanded) ? cg.plans.slice(0, 25) : cg.plans
+                                      return displayPlans.map((p) => {
                                       const u = resolvePlanUnit(db, p)
                                       const rp = partBadge(p)
                                       const rs = richStatus(p, today, db)
@@ -2242,12 +2131,43 @@ export default function Plans() {
                                                </button>
                                              </div>
                                            </td>
-                                         </tr>
-                                       )
-                                     })}
-                                    </tbody>
-                                  </table>
-                                </div>
+                                          </tr>
+                                        )
+                                      })
+                                    })()}
+                                  </tbody>
+                                </table>
+                                {cg.plans.length > 25 && (
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '6px 14px',
+                                      background: 'var(--panel-2)',
+                                      borderTop: '1px solid var(--border)',
+                                      fontSize: '11.5px',
+                                    }}
+                                  >
+                                    <span style={{ color: 'var(--muted)' }}>
+                                      {expandedCustPlanIds[cg.customerId || cg.customerName]
+                                        ? `Menampilkan seluruh ${cg.plans.length} plan untuk customer ini`
+                                        : `Menampilkan 25 dari ${cg.plans.length} plan`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="btn small ghost"
+                                      onClick={() => {
+                                        const k = cg.customerId || cg.customerName
+                                        setExpandedCustPlanIds((prev) => ({ ...prev, [k]: !prev[k] }))
+                                      }}
+                                      style={{ fontSize: '11px', padding: '2px 8px' }}
+                                    >
+                                      {expandedCustPlanIds[cg.customerId || cg.customerName] ? '▲ Batasi 25 plan' : `▼ Tampilkan semua (${cg.plans.length}) plan`}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                               )}
                             </div>
                           )
@@ -2477,6 +2397,8 @@ export default function Plans() {
                   page={page}
                   pageSize={pageSize}
                   totalCount={plans.length}
+                  itemLabel="plan"
+                  pageSizeOptions={[25, 50, 100, 'all']}
                   onPageChange={setPage}
                   onPageSizeChange={(s) => {
                     setPageSize(s)
@@ -2493,9 +2415,24 @@ export default function Plans() {
                 <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)' }}>
                   📋 {plans.length} Plan Servis
                 </span>
-                <span style={{ fontSize: '11px', color: 'var(--accent)', fontWeight: 600 }}>
-                  Ketuk kartu untuk detail
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Limit:</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => {
+                      const val = e.target.value === 'all' ? 'all' : Number(e.target.value)
+                      setPageSize(val)
+                      setPage(1)
+                    }}
+                    className="select small"
+                    style={{ fontSize: '11px', padding: '1px 6px', height: '24px' }}
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value="all">Semua</option>
+                  </select>
+                </div>
               </div>
 
               {plans.length === 0 ? (
@@ -2601,6 +2538,8 @@ export default function Plans() {
                 page={page}
                 pageSize={pageSize}
                 totalCount={plans.length}
+                itemLabel="plan"
+                pageSizeOptions={[25, 50, 100, 'all']}
                 onPageChange={setPage}
                 onPageSizeChange={(s) => {
                   setPageSize(s)

@@ -1,0 +1,1036 @@
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
+import { useApp } from '../useApp'
+import { useAuth } from '../auth'
+import {
+  WA_TOKENS,
+  WATokenDefinition,
+  WATemplatesStore,
+  DEFAULT_WA_TEMPLATES,
+  loadWATemplates,
+  saveWATemplates,
+  resetWATemplates,
+  applyWATokens,
+  WATokenData,
+} from '../waTemplates'
+import { notify, copyText } from '../export'
+import { fmt, todayISO } from '../dates'
+import { cleanModel, cleanZoneName } from '../rules'
+import { isMechanic } from '../selectors'
+
+type TemplateKey = keyof WATemplatesStore
+
+interface TemplateMeta {
+  key: TemplateKey
+  alertNumber: number | string
+  label: string
+  shortLabel: string
+  badgeLabel: string
+  icon: string
+  color: string
+  bgColor: string
+  borderColor: string
+  desc: string
+  targetRecipient: string
+  triggerCondition: string
+}
+
+const TEMPLATE_METAS: TemplateMeta[] = [
+  {
+    key: 'serviceOverdue',
+    alertNumber: 1,
+    label: '1. Servis Overdue (Terlambat)',
+    shortLabel: 'Service Overdue',
+    badgeLabel: '🚨 Overdue',
+    icon: '🚨',
+    color: '#ef4444',
+    bgColor: 'rgba(239, 68, 68, 0.12)',
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    desc: 'Dikirim ke kontak PIC Customer saat unit telah melewati batas jadwal servis berkala.',
+    targetRecipient: 'PIC Customer',
+    triggerCondition: 'Rencana servis melewati batas jatuh tempo (Overdue)',
+  },
+  {
+    key: 'serviceUpcoming',
+    alertNumber: 2,
+    label: '2. Servis H-7 (Mendekati Servis)',
+    shortLabel: 'Service H-7',
+    badgeLabel: '⏰ H-7 s/d Hari H',
+    icon: '⏰',
+    color: '#f59e0b',
+    bgColor: 'rgba(245, 158, 11, 0.12)',
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    desc: 'Pengingat H-7 s/d Hari H ke Customer untuk koordinasi kesiapan waktu dan standby unit.',
+    targetRecipient: 'PIC Customer',
+    triggerCondition: '7 hari sebelum s/d hari H jadwal servis',
+  },
+  {
+    key: 'serviceUpcoming30d',
+    alertNumber: 3,
+    label: '3. Servis -30 (Bulan Depan & Oli)',
+    shortLabel: 'Service -30',
+    badgeLabel: '📅 H-30 Bulan Depan',
+    icon: '📅',
+    color: '#06b6d4',
+    bgColor: 'rgba(6, 182, 212, 0.12)',
+    borderColor: 'rgba(6, 182, 212, 0.35)',
+    desc: 'Konfirmasi awal kebutuhan spare part & penawaran paket oli resmi 30 hari sebelum servis.',
+    targetRecipient: 'PIC Customer',
+    triggerCondition: '30 hari sebelum jadwal servis berkala (H-30)',
+  },
+  {
+    key: 'warrantyReminder',
+    alertNumber: 4,
+    label: '4. End Warranty H-30 (Garansi)',
+    shortLabel: 'End Warranty',
+    badgeLabel: '🛡️ Garansi H-30',
+    icon: '🛡️',
+    color: '#ea580c',
+    bgColor: 'rgba(234, 88, 12, 0.12)',
+    borderColor: 'rgba(234, 88, 12, 0.35)',
+    desc: 'Pemberitahuan kepada customer bahwa masa garansi resmi unit akan berakhir dalam 30 hari.',
+    targetRecipient: 'PIC Customer',
+    triggerCondition: '30 hari sebelum tanggal expired garansi unit resmi',
+  },
+  {
+    key: 'momFollowup',
+    alertNumber: 5,
+    label: '5. Follow up MOM (Action Item)',
+    shortLabel: 'Follow up MOM',
+    badgeLabel: '📋 Task MOM',
+    icon: '📋',
+    color: '#8b5cf6',
+    bgColor: 'rgba(139, 92, 246, 0.12)',
+    borderColor: 'rgba(139, 92, 246, 0.35)',
+    desc: 'Follow up komitmen tindakan & progress action item dari notulen rapat operasional (MOM).',
+    targetRecipient: 'PIC Karyawan / Customer',
+    triggerCondition: 'MOM action item berstatus open mendekati/lewat target due date',
+  },
+  {
+    key: 'mechanicDispatch',
+    alertNumber: 'Extra',
+    label: '6. Penugasan Teknisi (Dispatch)',
+    shortLabel: 'Penugasan Teknisi',
+    badgeLabel: '🔧 Briefing Teknisi',
+    icon: '🔧',
+    color: '#10b981',
+    bgColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    desc: 'Briefing instruksi pengerjaan servis, unit, lokasi site, dan spare part kepada mekanik.',
+    targetRecipient: 'Teknisi / Mekanik Lapangan',
+    triggerCondition: 'Planner menugaskan teknisi untuk pekerjaan servis',
+  },
+]
+
+export function WhatsAppTemplateView() {
+  const { db } = useApp()
+  const { canEdit, currentBranch } = useAuth()
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const [templates, setTemplates] = useState<WATemplatesStore>(() => loadWATemplates())
+  const [activeKey, setActiveKey] = useState<TemplateKey>('serviceOverdue')
+  const [selectedTokenCategory, setSelectedTokenCategory] = useState<string>('all')
+  const [showCheatSheet, setShowCheatSheet] = useState(false)
+  const [cheatSearch, setCheatSearch] = useState('')
+  const [isSaved, setIsSaved] = useState(true)
+  const [copiedPreview, setCopiedPreview] = useState(false)
+
+  // Sample data selector
+  const [sampleIndex, setSampleIndex] = useState(0)
+
+  // Sample dataset derived from database or clean fallbacks
+  const sampleDataList = useMemo<WATokenData[]>(() => {
+    const today = todayISO()
+    const branchText = currentBranch && currentBranch !== 'HO' ? `Cabang ${currentBranch}` : 'Cabang Palembang'
+    // SYARAT MUTLAK: Hanya personil dengan bagian/role MEKANIK yang dijadikan contoh penugasan teknisi.
+    // Pejabat struktural seperti ARIS BUDIANTO (BOH / Kepala Cabang) TIDAK BOLEH dijadikan contoh teknisi lapangan.
+    const activeMechsOnly = db.mechanics.filter((m) => m.active && isMechanic(m))
+
+    if (db.customers.length > 0) {
+      return db.customers.slice(0, 8).map((c, i) => {
+        const unit = db.units.find((u) => u.customerId === c.id) || db.units[i % Math.max(1, db.units.length)]
+        const mech = activeMechsOnly.length > 0 ? activeMechsOnly[i % activeMechsOnly.length] : undefined
+        const model = cleanModel(unit?.model) || (i % 2 === 0 ? 'M8540' : 'L4018')
+        const sn = unit?.serial || (i === 0 ? '52410' : '10243')
+        const rawContact = c.contact?.trim()
+        const pic = rawContact
+          ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Bpk') ? rawContact : `Bpk. ${rawContact}`)
+          : (i % 2 === 0 ? 'Bpk. Hendra' : 'Ibu Maya')
+        const loc = c.location?.trim() || cleanZoneName(c.areaZone) || 'Site Tambang Lahat'
+
+        return {
+          salam: 'Selamat pagi',
+          pic,
+          customer: c.name,
+          model,
+          sn,
+          job: i % 3 === 0 ? 'PS1' : i % 3 === 1 ? 'PS2' : 'PS3',
+          tanggal: fmt(today),
+          sisaHari: i === 0 ? 'Lewat 3 hari' : i === 1 ? 'H-3 hari lagi' : 'Bulan depan (H-28)',
+          lokasi: loc,
+          hm: '250 HM',
+          teknisi: mech?.name || (i % 3 === 0 ? 'Rohim' : i % 3 === 1 ? 'Wira Admajaya' : 'Reza'),
+          part: 'Filter Oli (1x), Filter Solar (1x), Engine Oil (20L)',
+          cabang: branchText,
+          garansi: '20/12/2026',
+          tugas: 'Follow up penawaran oli 200L dan filter kit PS2',
+          catatan: 'Customer meminta diskon 5%, menunggu konfirmasi BM',
+          rapat: 'Weekly Coordination Meeting',
+        }
+      })
+    }
+
+    return [
+      {
+        salam: 'Selamat pagi',
+        pic: 'Bpk. Hendra',
+        customer: 'PT Bukit Asam Tbk',
+        model: 'M8540',
+        sn: '52410',
+        job: 'PS1',
+        tanggal: fmt(today),
+        sisaHari: 'Lewat 3 hari',
+        lokasi: 'Site Tanjung Enim',
+        hm: '250 HM',
+        teknisi: 'Rohim',
+        part: 'Filter Oli (1x), Filter Solar (1x), Oli Engine 20L',
+        cabang: branchText,
+        garansi: '18/11/2026',
+        tugas: 'Kirim penawaran filter kit dan schedule inspeksi lapangan',
+        catatan: 'Customer bersedia servis tanggal 18 September',
+        rapat: 'Rapat Koordinasi Servis',
+      },
+      {
+        salam: 'Selamat siang',
+        pic: 'Ibu Maya',
+        customer: 'PT Steelindo Wahana Perkasa',
+        model: 'L4018',
+        sn: '31822',
+        job: 'PS2',
+        tanggal: fmt(today),
+        sisaHari: 'H-4 hari lagi',
+        lokasi: 'Belitung Estate',
+        hm: '500 HM',
+        teknisi: 'Wira Admajaya',
+        part: 'Filter Oli, Filter Solar, Hydraulic Oil 40L',
+        cabang: branchText,
+        garansi: '30/10/2026',
+        tugas: 'Koordinasi standby unit di kebun Blok 4',
+        catatan: 'Operator konfirmasi unit siap hari Kamis',
+        rapat: 'Weekly Operation Review',
+      },
+      {
+        salam: 'Selamat sore',
+        pic: 'Bpk. Budi Santoso',
+        customer: 'PT Musi Hutan Persada',
+        model: 'U50',
+        sn: '81904',
+        job: 'PS3',
+        tanggal: fmt(today),
+        sisaHari: 'Bulan depan (H-25)',
+        lokasi: 'Site Subanjeriji',
+        hm: '1000 HM',
+        teknisi: 'Reza',
+        part: 'Filter Kit Komplit 1000 HM, Gear Oil 18L',
+        cabang: branchText,
+        garansi: '15/12/2026',
+        tugas: 'Pengecekan part availability di Gudang Pusat',
+        catatan: 'Part sudah diorder via SAP',
+        rapat: 'Review Kesiapan Suku Cadang',
+      },
+    ]
+  }, [db.customers, db.units, db.mechanics, currentBranch])
+
+  const currentSample = sampleDataList[sampleIndex] || sampleDataList[0]
+  const currentText = templates[activeKey] || ''
+
+  // Save handler with debounce / hotkey
+  const handleSave = useCallback(() => {
+    saveWATemplates(templates)
+    setIsSaved(true)
+    notify('✅ Seluruh template WhatsApp berhasil disimpan! Format baru langsung aktif pada pusat alert.')
+  }, [templates])
+
+  // Keyboard shortcut Ctrl+S / Cmd+S
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault()
+        handleSave()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [handleSave])
+
+  // Handle template text editing
+  const handleTextChange = (val: string) => {
+    setTemplates((prev) => ({ ...prev, [activeKey]: val }))
+    setIsSaved(false)
+  }
+
+  // Insert token code at cursor position in textarea
+  const handleInsertToken = (tokenCode: string) => {
+    const el = textareaRef.current
+    if (!el) {
+      handleTextChange(currentText + ' ' + tokenCode)
+      return
+    }
+
+    const start = el.selectionStart || 0
+    const end = el.selectionEnd || 0
+    const before = currentText.substring(0, start)
+    const after = currentText.substring(end)
+
+    const needsSpaceBefore = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n') && !before.endsWith('(') && !before.endsWith('[')
+    const needsSpaceAfter = after.length > 0 && !after.startsWith(' ') && !after.startsWith('\n') && !after.startsWith(')') && !after.startsWith(']')
+    const spaceBefore = needsSpaceBefore ? ' ' : ''
+    const spaceAfter = needsSpaceAfter ? ' ' : ''
+
+    const newText = before + spaceBefore + tokenCode + spaceAfter + after
+    handleTextChange(newText)
+
+    setTimeout(() => {
+      el.focus()
+      const newPos = start + spaceBefore.length + tokenCode.length + spaceAfter.length
+      el.setSelectionRange(newPos, newPos)
+    }, 10)
+  }
+
+  // Reset active template to factory default
+  const handleResetActive = () => {
+    const meta = TEMPLATE_METAS.find((m) => m.key === activeKey)
+    if (confirm(`Kembalikan template "${meta?.label}" ke format default sistem?`)) {
+      const updated = {
+        ...templates,
+        [activeKey]: DEFAULT_WA_TEMPLATES[activeKey],
+      }
+      setTemplates(updated)
+      saveWATemplates(updated)
+      setIsSaved(true)
+      notify(`🔄 Template "${meta?.shortLabel}" berhasil dikembalikan ke standar awal!`)
+    }
+  }
+
+  // Reset all templates to default
+  const handleResetAll = () => {
+    if (confirm('Apakah Anda yakin ingin mereset SELURUH 5 template alert + penugasan WhatsApp ke pengaturan awal pabrik?')) {
+      const def = resetWATemplates()
+      setTemplates(def)
+      setIsSaved(true)
+      notify('🔄 Seluruh 5 template alert WhatsApp telah direset ke format standar bawaan!')
+    }
+  }
+
+  // Live preview text with tokens substituted
+  const livePreview = useMemo(() => {
+    return applyWATokens(currentText, currentSample)
+  }, [currentText, currentSample])
+
+  // Copy live preview text
+  const handleCopyPreview = () => {
+    copyText(livePreview, 'Pesan uji coba WhatsApp berhasil disalin ke clipboard!')
+    setCopiedPreview(true)
+    setTimeout(() => setCopiedPreview(false), 2000)
+  }
+
+  // Filtered tokens for quick toolbar
+  const visibleTokens = useMemo(() => {
+    if (selectedTokenCategory === 'all') return WA_TOKENS
+    return WA_TOKENS.filter((t) => t.category === selectedTokenCategory)
+  }, [selectedTokenCategory])
+
+  // Filtered tokens for cheat sheet
+  const cheatFilteredTokens = useMemo(() => {
+    if (!cheatSearch.trim()) return WA_TOKENS
+    const q = cheatSearch.toLowerCase()
+    return WA_TOKENS.filter(
+      (t) =>
+        t.code.toLowerCase().includes(q) ||
+        t.label.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.example.toLowerCase().includes(q)
+    )
+  }, [cheatSearch])
+
+  const activeMeta = TEMPLATE_METAS.find((m) => m.key === activeKey) || TEMPLATE_METAS[0]
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 1400, margin: '0 auto', width: '100%' }}>
+      {/* 1. TOP HEADER & GLOBAL CONTROLS */}
+      <div
+        style={{
+          background: 'var(--panel)',
+          border: '1px solid var(--border)',
+          borderRadius: 12,
+          padding: '16px 20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+          boxShadow: 'var(--shadow-sm)',
+        }}
+      >
+        <div style={{ maxWidth: 740 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <span style={{ fontSize: 22 }}>💬</span>
+            <h2 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
+              Pusat Kustomisasi Template WhatsApp
+            </h2>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 750,
+                padding: '2px 8px',
+                borderRadius: 99,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                border: '1px solid var(--accent-border)',
+              }}
+            >
+              5 Alert & Penugasan
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            Kustomisasi tata bahasa pesan WhatsApp yang dikirim dari <strong>Pusat Alert & Pengingat Due Date</strong>. Gunakan token placeholder (seperti <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#PIC</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Customer</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Model</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Job</code>) agar data unit dan pelanggan terisi otomatis secara akurat.
+          </p>
+        </div>
+
+        {/* Global Action Buttons */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={handleResetAll}
+            title="Kembalikan semua template ke default awal pabrik"
+            style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <span>🔄</span>
+            <span>Reset Semua Standar</span>
+          </button>
+
+          {canEdit && (
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={handleSave}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontWeight: 800,
+                fontSize: 12.5,
+                padding: '7px 18px',
+                boxShadow: isSaved ? 'none' : '0 2px 10px var(--accent-glow, rgba(37, 99, 235, 0.35))',
+              }}
+            >
+              <span>{isSaved ? '✓' : '💾'}</span>
+              <span>{isSaved ? 'Template Tersimpan' : 'Simpan Template (Ctrl+S)'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 2. MODERN SEGMENTED TABS: 5 ALERT TEMPLATES + PENUGASAN */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gap: 8,
+        }}
+      >
+        {TEMPLATE_METAS.map((m) => {
+          const isActive = activeKey === m.key
+          return (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setActiveKey(m.key)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 9,
+                padding: '10px 14px',
+                borderRadius: 10,
+                border: isActive ? `2px solid ${m.color}` : '1px solid var(--border)',
+                background: isActive ? 'var(--panel)' : 'var(--panel-2)',
+                color: isActive ? 'var(--text)' : 'var(--muted)',
+                cursor: 'pointer',
+                textAlign: 'left',
+                boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
+                transition: 'all 0.15s ease',
+                position: 'relative',
+              }}
+            >
+              {/* Category Icon Badge */}
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  background: m.bgColor,
+                  color: m.color,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 16,
+                  flexShrink: 0,
+                }}
+              >
+                {m.icon}
+              </div>
+
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: isActive ? 'var(--text)' : 'var(--muted)' }}>
+                  {m.shortLabel}
+                </div>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 650,
+                    color: m.color,
+                    marginTop: 2,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {m.badgeLabel}
+                </div>
+              </div>
+
+              {isActive && (
+                <div
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: m.color,
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                  }}
+                />
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 3. ACTIVE TEMPLATE CONTEXT & TRIGGER INFO BANNER */}
+      <div
+        style={{
+          background: 'var(--panel)',
+          border: `1px solid ${activeMeta.borderColor}`,
+          borderLeft: `4px solid ${activeMeta.color}`,
+          borderRadius: 10,
+          padding: '12px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 10,
+          fontSize: 12.5,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 16 }}>{activeMeta.icon}</span>
+            <strong style={{ color: 'var(--text)', fontSize: 13 }}>{activeMeta.label}</strong>
+          </div>
+          <span className="badge slate" style={{ fontSize: 11, fontWeight: 700 }}>
+            👤 Penerima: {activeMeta.targetRecipient}
+          </span>
+          <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+            ⚡ <strong>Kondisi Pemicu:</strong> {activeMeta.triggerCondition}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={handleResetActive}
+            title="Kembalikan template ini ke susunan kalimat standar"
+            style={{ fontSize: 11.5, padding: '3px 10px' }}
+          >
+            Kembalikan ke Standar
+          </button>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => setShowCheatSheet(!showCheatSheet)}
+            style={{ fontSize: 11.5, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          >
+            <span>📖</span>
+            <span>{showCheatSheet ? 'Tutup Kamus Token' : 'Lihat Kamus Token'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4. EXPANDABLE TOKEN CHEAT SHEET (CLEAN DRAWER) */}
+      {showCheatSheet && (
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '16px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 16 }}>📖</span>
+              <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>
+                Kamus & Referensi Lengkap Token Placeholder
+              </strong>
+              <span style={{ fontSize: 11, color: 'var(--muted)' }}>({cheatFilteredTokens.length} token tersedia)</span>
+            </div>
+
+            <div className="search" style={{ maxWidth: 300, width: '100%' }}>
+              <span className="mag">🔍</span>
+              <input
+                className="input small"
+                value={cheatSearch}
+                onChange={(e) => setCheatSearch(e.target.value)}
+                placeholder="Cari token (mis. #PIC, #Job, #HM)..."
+                style={{ fontSize: 12 }}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+              gap: 8,
+              maxHeight: 280,
+              overflowY: 'auto',
+              paddingRight: 4,
+            }}
+          >
+            {cheatFilteredTokens.map((t) => (
+              <div
+                key={t.code}
+                style={{
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <code
+                    style={{
+                      fontFamily: 'var(--mono, monospace)',
+                      fontWeight: 800,
+                      color: 'var(--accent)',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {t.code}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => handleInsertToken(t.code)}
+                    style={{ fontSize: 10.5, padding: '2px 7px', height: 22 }}
+                    title={`Sisipkan ${t.code} ke teks`}
+                  >
+                    ＋ Sisipkan
+                  </button>
+                </div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)' }}>{t.label}</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.4 }}>{t.description}</div>
+                <div style={{ fontSize: 10.5, color: 'var(--faint)', fontStyle: 'italic', marginTop: 2 }}>
+                  Contoh: &quot;{t.example}&quot;
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 5. DUAL-PANE STUDIO: EDITOR (KIRI) & WHATSAPP MOCKUP (KANAN) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))',
+          gap: 16,
+          alignItems: 'stretch',
+        }}
+      >
+        {/* PANE 1: MODERN TEMPLATE EDITOR */}
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: '16px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          {/* Header Editor */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <span style={{ fontSize: 14 }}>✏️</span>
+              <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--text)' }}>
+                Editor Template Teks
+              </span>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+              {currentText.length} karakter • {currentText.split('\n').length} baris
+            </div>
+          </div>
+
+          {/* Quick-Insert Token Toolbar */}
+          <div
+            style={{
+              background: 'var(--panel-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 8,
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            {/* Filter Category Chips */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 750, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                ⚡ Klik Token Untuk Menyisipkan:
+              </span>
+              <div style={{ display: 'flex', gap: 3 }}>
+                {[
+                  { id: 'all', label: 'Semua' },
+                  { id: 'kontak', label: 'Kontak' },
+                  { id: 'unit', label: 'Unit' },
+                  { id: 'jadwal', label: 'Jadwal' },
+                  { id: 'teknis', label: 'Teknis' },
+                  { id: 'mom', label: 'MOM' },
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedTokenCategory(c.id)}
+                    style={{
+                      fontSize: 10.5,
+                      padding: '2px 7px',
+                      borderRadius: 4,
+                      border: 'none',
+                      background: selectedTokenCategory === c.id ? 'var(--accent)' : 'transparent',
+                      color: selectedTokenCategory === c.id ? '#ffffff' : 'var(--muted)',
+                      fontWeight: selectedTokenCategory === c.id ? 750 : 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Click-to-Insert Pills */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {visibleTokens.map((t) => (
+                <button
+                  key={t.code}
+                  type="button"
+                  onClick={() => handleInsertToken(t.code)}
+                  title={`${t.label} (Contoh: ${t.example})\nKlik untuk menyisipkan ke kursor`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '3px 8px',
+                    borderRadius: 6,
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    fontSize: 11,
+                    cursor: 'pointer',
+                    transition: 'all 0.12s ease',
+                  }}
+                  className="hover-card"
+                >
+                  <code style={{ fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--mono, monospace)' }}>
+                    {t.code}
+                  </code>
+                  <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{t.label.split(' ')[0]}</span>
+                  <span style={{ fontSize: 9, opacity: 0.6 }}>＋</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Monospace Textarea Editor */}
+          <textarea
+            ref={textareaRef}
+            className="input"
+            value={currentText}
+            onChange={(e) => handleTextChange(e.target.value)}
+            rows={15}
+            style={{
+              width: '100%',
+              fontFamily: 'var(--mono, monospace)',
+              fontSize: 12.5,
+              lineHeight: 1.6,
+              resize: 'vertical',
+              minHeight: 310,
+              padding: 12,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'var(--panel)',
+              color: 'var(--text)',
+            }}
+            placeholder="Tuliskan format pesan WhatsApp di sini..."
+          />
+
+          {/* Footer Status & Actions */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              {isSaved ? (
+                <span style={{ color: 'var(--good, #10b981)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>✓</span> Tersimpan di browser
+                </span>
+              ) : (
+                <span style={{ color: 'var(--amber, #f59e0b)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ animation: 'pulse 1.5s infinite' }}>●</span> Ada perubahan belum disimpan
+                </span>
+              )}
+            </div>
+
+            {canEdit && (
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={handleSave}
+                style={{ fontWeight: 800, padding: '6px 16px' }}
+              >
+                💾 Simpan Template
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* PANE 2: AUTHENTIC WHATSAPP LIVE SIMULATOR */}
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: '16px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          {/* Header Preview & Sample Switcher */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <span style={{ fontSize: 15 }}>📱</span>
+              <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--text)' }}>
+                Simulasi Chat WhatsApp (Live)
+              </span>
+            </div>
+
+            {/* Test Sample Selector */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <span style={{ color: 'var(--muted)' }}>Uji Data:</span>
+              <select
+                className="select small"
+                style={{ fontSize: 11.5, padding: '3px 8px', maxWidth: 220 }}
+                value={sampleIndex}
+                onChange={(e) => setSampleIndex(Number(e.target.value))}
+              >
+                {sampleDataList.map((s, idx) => (
+                  <option key={idx} value={idx}>
+                    {s.customer} ({s.pic})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* WhatsApp Phone Mockup Container */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 360,
+              background: '#0b141a',
+              borderRadius: 10,
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: 'inset 0 2px 8px rgba(0, 0, 0, 0.4)',
+            }}
+          >
+            {/* Top Bar of WhatsApp Chat */}
+            <div
+              style={{
+                background: '#202c33',
+                padding: '9px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: '50%',
+                  background: '#25d366',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 14,
+                  fontWeight: 800,
+                  flexShrink: 0,
+                }}
+              >
+                BP
+              </div>
+
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ color: '#e9edef', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {activeKey === 'mechanicDispatch' ? `Mas ${currentSample.teknisi}` : currentSample.pic}
+                </div>
+                <div style={{ color: '#8696a0', fontSize: 10.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {activeKey === 'mechanicDispatch' ? 'Teknisi Servis Lapangan • Online' : `${currentSample.customer} • Online`}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={handleCopyPreview}
+                style={{
+                  padding: '3px 10px',
+                  fontSize: 11,
+                  color: copiedPreview ? '#25d366' : '#8696a0',
+                  borderColor: copiedPreview ? '#25d366' : 'rgba(255, 255, 255, 0.18)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: copiedPreview ? 'rgba(37, 211, 102, 0.12)' : 'transparent',
+                }}
+                title="Salin hasil teks ini ke clipboard"
+              >
+                <span>{copiedPreview ? '✓' : '📋'}</span>
+                <span>{copiedPreview ? 'Tersalin!' : 'Salin Pesan'}</span>
+              </button>
+            </div>
+
+            {/* Chat Messages Body */}
+            <div
+              style={{
+                flex: 1,
+                padding: '16px 14px',
+                background: 'linear-gradient(180deg, #0b141a 0%, #080f14 100%)',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'flex-start',
+                gap: 8,
+              }}
+            >
+              {/* Date Marker */}
+              <div style={{ textAlign: 'center', margin: '4px 0 8px 0' }}>
+                <span
+                  style={{
+                    background: '#182229',
+                    color: '#8696a0',
+                    fontSize: 10.5,
+                    padding: '3px 10px',
+                    borderRadius: 6,
+                    fontWeight: 600,
+                  }}
+                >
+                  HARI INI
+                </span>
+              </div>
+
+              {/* WhatsApp Message Bubble */}
+              <div
+                style={{
+                  background: '#005c4b',
+                  color: '#e9edef',
+                  padding: '10px 14px',
+                  borderRadius: '10px 10px 2px 10px',
+                  maxWidth: '92%',
+                  alignSelf: 'flex-end',
+                  fontSize: 12.5,
+                  lineHeight: 1.55,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+                  position: 'relative',
+                }}
+              >
+                {livePreview}
+
+                {/* Bubble Meta: Time & Read Receipt */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 3,
+                    marginTop: 6,
+                    fontSize: 10,
+                    color: '#8696a0',
+                  }}
+                >
+                  <span>10:35</span>
+                  <span style={{ color: '#53bdeb', fontWeight: 800 }}>✓✓</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Simulated Chat Input Footer */}
+            <div
+              style={{
+                background: '#202c33',
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              <span style={{ fontSize: 16, opacity: 0.6 }}>😊</span>
+              <div
+                style={{
+                  flex: 1,
+                  background: '#2a3942',
+                  color: '#8696a0',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+              >
+                Ketik pesan...
+              </div>
+              <span style={{ fontSize: 15, opacity: 0.6 }}>📎</span>
+              <span style={{ fontSize: 15, opacity: 0.6 }}>🎤</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -18,6 +18,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(0)
   const branchInputRef = useRef<HTMLInputElement>(null)
+  const passwordInputRef = useRef<HTMLInputElement>(null)
 
   const branchSuggestions = useMemo(() => {
     const query = username.trim().toLowerCase()
@@ -35,7 +36,13 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   // Keyboard navigation for autocomplete
   const handleBranchKeyDown = (e: React.KeyboardEvent) => {
     if (!showSuggestions || branchSuggestions.length === 0) {
-      if (e.key === 'ArrowDown') { setShowSuggestions(true); e.preventDefault() }
+      if (e.key === 'ArrowDown') {
+        setShowSuggestions(true)
+        e.preventDefault()
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        passwordInputRef.current?.focus()
+      }
       return
     }
     if (e.key === 'ArrowDown') {
@@ -46,8 +53,15 @@ export function BranchSwitchModal({ open, onClose }: Props) {
       e.preventDefault()
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       const selected = branchSuggestions[activeSuggestion]
-      if (selected) { setUsername(selected.code); setShowSuggestions(false); setError('') }
-      if (e.key === 'Enter') e.preventDefault()
+      if (selected) {
+        setUsername(selected.code)
+        setShowSuggestions(false)
+        setError('')
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        passwordInputRef.current?.focus()
+      }
     } else if (e.key === 'Escape') {
       setShowSuggestions(false)
       e.preventDefault()
@@ -59,6 +73,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     setShowSuggestions(false)
     setActiveSuggestion(0)
     setError('')
+    setTimeout(() => passwordInputRef.current?.focus(), 50)
   }
 
   if (!open) return null
@@ -91,8 +106,8 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   }
 
   // Mode 2: Masuk sebagai Editor dengan password cabang
-  const handleSwitchEditor = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSwitchEditor = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
     setError('')
 
     const u = (username.trim() || currentBranch).toUpperCase()
@@ -187,7 +202,10 @@ export function BranchSwitchModal({ open, onClose }: Props) {
         </div>
 
         {/* Branch + Password in one card */}
-        <section style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '16px', background: 'var(--panel-2, rgba(0,0,0,0.02))' }}>
+        <form
+          onSubmit={handleSwitchEditor}
+          style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '16px', background: 'var(--panel-2, rgba(0,0,0,0.02))' }}
+        >
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
             <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(16, 185, 129, 0.12)', fontSize: 15 }}>🔒</span>
             <div>
@@ -216,7 +234,12 @@ export function BranchSwitchModal({ open, onClose }: Props) {
                 {branchSuggestions.map((b, idx) => {
                   const isSelected = targetCode === b.code
                   return (
-                    <button key={b.code} type="button" onMouseDown={() => { setUsername(b.code); setShowSuggestions(false); setActiveSuggestion(0); setError('') }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'rgba(147, 197, 253, 0.35)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}>
+                    <button
+                      key={b.code}
+                      type="button"
+                      onMouseDown={() => selectBranch(b.code)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'rgba(147, 197, 253, 0.35)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}
+                    >
                       <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
                       <span style={{ flex: 1 }}>{b.name}</span>
                       <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>
@@ -231,17 +254,38 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           <div>
             <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 5, color: 'var(--muted)' }}>Password</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input type={showPassword ? 'text' : 'password'} className="input" placeholder={`Password cabang ${targetCode}...`} value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} style={{ width: '100%', padding: '9px 42px 9px 12px', borderRadius: 8, fontSize: 13 }} />
+              <input
+                ref={passwordInputRef}
+                type={showPassword ? 'text' : 'password'}
+                className="input"
+                placeholder={`Password cabang ${targetCode}...`}
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setError('') }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    if (!loading) {
+                      void handleSwitchEditor()
+                    }
+                  }
+                }}
+                style={{ width: '100%', padding: '9px 42px 9px 12px', borderRadius: 8, fontSize: 13 }}
+              />
               <button type="button" onClick={() => setShowPassword((v) => !v)} style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }} title={showPassword ? 'Sembunyikan' : 'Lihat'}>
                 {showPassword ? '🙈' : '👁️'}
               </button>
             </div>
           </div>
 
-          <button type="button" className="btn" disabled={loading || !password.trim()} onClick={() => void handleSwitchEditor({ preventDefault() {} } as React.FormEvent)} style={{ width: '100%', marginTop: 14, padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: 'var(--accent, #3b82f6)', color: '#fff', border: 'none', cursor: loading || !password.trim() ? 'not-allowed' : 'pointer', opacity: loading || !password.trim() ? 0.6 : 1 }}>
+          <button
+            type="submit"
+            className="btn"
+            disabled={loading || !password.trim()}
+            style={{ width: '100%', marginTop: 14, padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: 'var(--accent, #3b82f6)', color: '#fff', border: 'none', cursor: loading || !password.trim() ? 'not-allowed' : 'pointer', opacity: loading || !password.trim() ? 0.6 : 1 }}
+          >
             {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
           </button>
-        </section>
+        </form>
 
         {/* Mode Peninjauan — full-width card, no password needed */}
         <section style={{ border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: 12, padding: '16px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))' }}>

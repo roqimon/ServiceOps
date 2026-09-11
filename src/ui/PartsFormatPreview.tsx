@@ -918,7 +918,7 @@ export function PartsFormatPreview({
             totalCount={sortedPlans.length}
             itemLabel="Unit Terencana"
             subLabel={`(${totalCustomerRows.toLocaleString()} baris kebutuhan part, ${totalCustomerQty.toLocaleString()} pcs)`}
-            pageSizeOptions={[15, 25, 50, 100, 'all']}
+            pageSizeOptions={[25, 50, 100, 'all']}
             onPageChange={(p) => setCustPage(p)}
             onPageSizeChange={(s) => {
               setCustPageSize(s)

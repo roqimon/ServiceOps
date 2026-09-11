@@ -21,7 +21,7 @@ import { Modal } from '../ui/Modal'
 import { Badge } from '../ui/Badge'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, getNearbyPlans, cleanModel } from '../rules'
-import { customerName, mechanicNames } from '../selectors'
+import { customerName, mechanicNames, isMechanic } from '../selectors'
 import { todayISO, fmt } from '../dates'
 import { notify } from '../export'
 
@@ -593,9 +593,13 @@ _Sistem Monitoring Rute & Servis Mandor_`
                 type="button"
                 className="btn primary small"
                 onClick={() => {
-                  const firstMec = db.mechanics.find((m) => m.active && (m.role?.trim().toUpperCase() === 'MEKANIK' || m.specialty?.trim().toUpperCase() === 'MEKANIK'))?.id || db.mechanics[0]?.id
-                  const mecs = plan.mechanicIds && plan.mechanicIds.length > 0 ? plan.mechanicIds : [firstMec]
-                  if (mecs[0]) {
+                  const firstMec = db.mechanics.find((m) => m.active && isMechanic(m))?.id
+                  const rawMecs = plan.mechanicIds && plan.mechanicIds.length > 0 ? plan.mechanicIds : (firstMec ? [firstMec] : [])
+                  const mecs = rawMecs.filter((id) => {
+                    const m = db.mechanics.find((x) => x.id === id)
+                    return m && isMechanic(m)
+                  })
+                  if (mecs.length > 0) {
                     batchAssignMechanicToArea(planZone, mecs, plan.plannedDate)
                   }
                 }}
@@ -655,8 +659,12 @@ _Sistem Monitoring Rute & Servis Mandor_`
                         type="button"
                         className="btn small ghost"
                         onClick={() => {
-                          if (plan.mechanicIds && plan.mechanicIds.length > 0) {
-                            batchAssignMechanicToArea(planZone, plan.mechanicIds, np.plannedDate)
+                          const validMecs = (plan.mechanicIds || []).filter((id) => {
+                            const m = db.mechanics.find((x) => x.id === id)
+                            return m && isMechanic(m)
+                          })
+                          if (validMecs.length > 0) {
+                            batchAssignMechanicToArea(planZone, validMecs, np.plannedDate)
                           }
                         }}
                       >

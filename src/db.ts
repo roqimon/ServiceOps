@@ -1,5 +1,5 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer } from './types'
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
@@ -7,7 +7,7 @@ import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName,
 import { notify } from './export'
 import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
-import { findCustomer } from './selectors'
+import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd } from './warrantyData'
 import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase } from './supabase'
 import { useEffect } from 'react'
@@ -105,6 +105,10 @@ export type Table = (typeof TABLES)[number]
 // ---------------------------------------------------------------- store
 
 let db: DB = load()
+if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
+  db.serviceMatrix = seedFresh().serviceMatrix
+  persist()
+}
 
 /** Upgrade idempotent: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit.
  *  Jika sebuah unit punya plan PS2, otomatis buat PS3 (dan seterusnya) yang belum ada.
@@ -261,6 +265,21 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         if (['61528', '61543', '61520', '61069', '362756', '72551', '16469', '16472', '15710', '16486', '16480', '16475'].includes(u.serial)) return false
       }
 
+      // Khusus Cabang JKT (DKI Jakarta, Banten, Jawa Barat, dan Ekspor Honiara):
+      // Tolak unit-unit yang site fisiknya berada di cabang daerah lain
+      if (code === 'JKT') {
+        const loc = (u.location || '').toUpperCase()
+        const area = (u.areaZone || '').toUpperCase()
+        const isExport = cName.includes('NEW BRITAIN') || loc.includes('HONIARA') || loc.includes('SOLOMON')
+        const isJabar = loc.includes('SUMEDANG') || loc.includes('KARAWANG') || loc.includes('PURWAKARTA') || loc.includes('SUBANG') || loc.includes('CIREBON') || loc.includes('BOGOR') || loc.includes('DEPOK') || loc.includes('BEKASI') || loc.includes('BANDUNG') || loc.includes('SUKABUMI') || loc.includes('CIANJUR')
+        if (!isExport && !isJabar) {
+          const NON_JKT_REGEX = /(^|[^A-Z0-9])(BANJARMASIN|BANJARBARU|TABALONG|SAMARINDA|KUTAI|SANGATTA|BERAU|BALIKPAPAN|PASIR|PENAJAM|MEDAN|DELI\s+SERDANG|TEBING\s+TINGGI|LABURA|PALEMBANG|MUARA\s+ENIM|LAHAT|BANYUASIN|LAMPUNG|PEKANBARU|DUMAI|RIAU|SIDRAP|MAKASSAR|LUWU|WAJO|SURABAYA|GRESIK|JEMBER|CILACAP|SEMARANG|DEMAK|KUDUS|SOLO|BANYUMAS|KARANGANYAR|PURWOKERTO)([^A-Z0-9]|$)/
+          if (NON_JKT_REGEX.test(loc) || NON_JKT_REGEX.test(area)) {
+            return false
+          }
+        }
+      }
+
       // Jika unit tidak memiliki cabang (misal seed data Palembang u1 s/d u204):
       // Jika kita berada di cabang selain PLB, jangan izinkan unit seed Palembang masuk!
       if (!ub && code !== 'PLB') {
@@ -308,6 +327,15 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
           u.areaZone = detected.zone
           changed = true
         }
+      } else if (code === 'JKT') {
+        const isExport = cName.includes('NEW BRITAIN') || (u.location || '').toUpperCase().includes('HONIARA') || (u.location || '').toUpperCase().includes('SOLOMON')
+        if (isExport) {
+          if (u.location !== 'Honiara, Solomon Islands') {
+            u.location = 'Honiara, Solomon Islands'
+            u.areaZone = 'Zona Luar Negeri (Ekspor)'
+            changed = true
+          }
+        }
       } else if (code !== 'PLB') {
         const hub = BRANCH_HUB_MAP[code]
         if (hub) {
@@ -340,6 +368,9 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
       const cName = (c.name || '').toUpperCase()
       if (code === 'SDP') {
         if (NON_SDP_FOREIGN_CUST_KEYWORDS.some((k) => cName.includes(k))) return false
+        if (!activeCustIds.has(c.id)) return false
+      }
+      if (code === 'JKT') {
         if (!activeCustIds.has(c.id)) return false
       }
       return true
@@ -793,6 +824,9 @@ function load(): DB {
 
     if (!loadedDb.serviceExecutions) loadedDb.serviceExecutions = []
     if (!loadedDb.pendingParts) loadedDb.pendingParts = []
+    if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
+      loadedDb.serviceMatrix = seedFresh().serviceMatrix
+    }
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
     const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
@@ -939,6 +973,36 @@ function load(): DB {
           localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
+    }
+
+    // Migrasi: Sanitasi penugasan teknisi/mekanik — hanya bagian Mekanik yang boleh ditugaskan di Service Plan
+    let plansCleaned = false
+    if (loadedDb.servicePlans && loadedDb.mechanics) {
+      const mechById = new Map(loadedDb.mechanics.map((m) => [m.id, m]))
+      for (const p of loadedDb.servicePlans) {
+        if (p.mechanicIds && p.mechanicIds.length > 0) {
+          const validIds = p.mechanicIds.filter((id) => {
+            const m = mechById.get(id)
+            return m && isMechanic(m)
+          })
+          if (validIds.length !== p.mechanicIds.length) {
+            p.mechanicIds = validIds.length > 0 ? validIds : undefined
+            p.mechanicId = validIds[0] || undefined
+            plansCleaned = true
+          }
+        } else if (p.mechanicId) {
+          const m = mechById.get(p.mechanicId)
+          if (m && !isMechanic(m)) {
+            p.mechanicId = undefined
+            plansCleaned = true
+          }
+        }
+      }
+    }
+    if (plansCleaned) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
     }
 
     // Migrasi: Arahkan PIC seluruh MOM Action Items (open) ke Rohim dan pasang default alert hari kerja berikutnya jam 08:00
@@ -1419,7 +1483,7 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
       servicePlans: [],
       mechanics: [],
       partRequirements: [],
-      serviceMatrix: [],
+      serviceMatrix: seedFresh().serviceMatrix,
       serviceExecutions: [],
       pendingParts: [],
       moms: [],
@@ -1433,6 +1497,9 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
 
   // 6. Terapkan database cabang ke memori aktif dan cache lokal dengan isolasi cabang
   db = loadedBranchDb
+  if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
+    db.serviceMatrix = seedFresh().serviceMatrix
+  }
   if (code !== 'HO') {
     sanitizeBranchDatabase(db, code)
   }
@@ -1583,6 +1650,178 @@ export function remove(table: Table, id: ID): void {
   persist()
 }
 
+/** Hapus banyak data sekaligus (bulk delete) dengan satu kali persist */
+export function removeMany(table: Table, ids: ID[]): number {
+  if (!ids || ids.length === 0) return 0
+  const idSet = new Set(ids)
+  const prevLen = (db[table] as unknown as { id: ID }[]).length
+  const arr = (db[table] as unknown as { id: ID }[]).filter((x) => !idSet.has(x.id))
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+  return prevLen - arr.length
+}
+
+/** Bersihkan dan normalkan format nomor telepon ke standar lokal (awalan 08...) */
+export function normalizePhoneNumber(phone?: string): string {
+  if (!phone) return ''
+  let cleaned = String(phone).replace(/\D/g, '')
+  if (!cleaned) return ''
+  if (cleaned.startsWith('00')) cleaned = cleaned.slice(2)
+  if (cleaned.startsWith('620')) cleaned = '0' + cleaned.slice(3)
+  else if (cleaned.startsWith('62')) cleaned = '0' + cleaned.slice(2)
+  else if (cleaned.startsWith('8')) cleaned = '0' + cleaned
+  return cleaned
+}
+
+export interface CustomerImportRow {
+  name: string
+  contact?: string
+  phone?: string
+  location?: string
+  areaZone?: string
+  branch?: string
+}
+
+/** Import massal data Customer dari Excel secara fleksibel */
+export function bulkImportCustomers(
+  items: CustomerImportRow[],
+  targetBranch?: string,
+): { added: number; updated: number } {
+  let added = 0
+  let updated = 0
+  const branch = targetBranch ? normalizeBranchCode(targetBranch) || targetBranch : undefined
+  const custMap = new Map(db.customers.map((c) => [c.name.trim().toLowerCase(), c]))
+
+  for (const it of items) {
+    const name = (it.name || '').trim()
+    if (!name) continue
+    const key = name.toLowerCase()
+    const existing = custMap.get(key)
+    const cleanPhone = normalizePhoneNumber(it.phone)
+
+    if (existing) {
+      let modified = false
+      if (it.contact && it.contact.trim() && !existing.contact) {
+        existing.contact = it.contact.trim()
+        modified = true
+      } else if (it.contact && it.contact.trim() && it.contact.trim() !== existing.contact) {
+        existing.contact = it.contact.trim()
+        modified = true
+      }
+      if (cleanPhone && cleanPhone !== existing.phone) {
+        existing.phone = cleanPhone
+        modified = true
+      }
+      if (it.location && it.location.trim() && it.location.trim() !== existing.location) {
+        existing.location = it.location.trim()
+        modified = true
+      }
+      if (it.areaZone && it.areaZone.trim() && it.areaZone.trim() !== existing.areaZone) {
+        existing.areaZone = it.areaZone.trim()
+        modified = true
+      }
+      if (branch && (!existing.branch || existing.branch === 'PLB')) {
+        existing.branch = branch
+        modified = true
+      }
+      if (modified) updated++
+    } else {
+      const isPlb = (branch === 'PLB' || !branch)
+      const newCust: Customer = {
+        id: newId(),
+        name,
+        code: getCustomerCode(name),
+        contact: it.contact?.trim() || (isPlb ? 'Andre Batubara' : ''),
+        phone: cleanPhone || (isPlb ? '0821-4315-9596' : ''),
+        location: it.location?.trim() || '',
+        areaZone: it.areaZone?.trim() || '',
+        branch: branch || 'PLB',
+      }
+      db.customers.push(newCust)
+      custMap.set(key, newCust)
+      added++
+    }
+  }
+
+  persist()
+  notify(`Import Customer selesai: ${added} customer baru, ${updated} diperbarui.`)
+  return { added, updated }
+}
+
+export interface EmployeeImportRow {
+  name: string
+  role?: string
+  phone?: string
+  location?: string
+  areaZone?: string
+  branch?: string
+}
+
+/** Import massal data Karyawan / Mekanik dari Excel secara fleksibel */
+export function bulkImportEmployees(
+  items: EmployeeImportRow[],
+  targetBranch?: string,
+): { added: number; updated: number } {
+  let added = 0
+  let updated = 0
+  const branch = targetBranch ? normalizeBranchCode(targetBranch) || targetBranch : undefined
+  const mechMap = new Map(db.mechanics.map((m) => [m.name.trim().toLowerCase(), m]))
+
+  for (const it of items) {
+    const name = (it.name || '').trim().toUpperCase()
+    if (!name) continue
+    const key = name.toLowerCase()
+    const existing = mechMap.get(key)
+    const cleanPhone = normalizePhoneNumber(it.phone)
+
+    if (existing) {
+      let modified = false
+      if (it.role && it.role.trim() && it.role.trim().toUpperCase() !== (existing.role || '').toUpperCase()) {
+        existing.role = it.role.trim().toUpperCase()
+        existing.specialty = existing.role
+        modified = true
+      }
+      if (cleanPhone && cleanPhone !== existing.phone) {
+        existing.phone = cleanPhone
+        modified = true
+      }
+      if (it.location && it.location.trim() && it.location.trim() !== existing.location) {
+        existing.location = it.location.trim()
+        modified = true
+      }
+      if (it.areaZone && it.areaZone.trim() && it.areaZone.trim() !== existing.areaZone) {
+        existing.areaZone = it.areaZone.trim()
+        modified = true
+      }
+      if (branch && !existing.branch) {
+        existing.branch = branch
+        modified = true
+      }
+      if (modified) updated++
+    } else {
+      const role = (it.role?.trim() || 'MEKANIK').toUpperCase()
+      const newMech: Mechanic = {
+        id: newId(),
+        name,
+        role,
+        specialty: role,
+        phone: cleanPhone || '',
+        location: it.location?.trim() || (branch === 'PLB' ? 'Palembang' : branch || ''),
+        areaZone: it.areaZone?.trim() || (branch === 'PLB' ? 'Palembang' : branch || ''),
+        branch: branch || 'PLB',
+        active: true,
+      }
+      db.mechanics.push(newMech)
+      mechMap.set(key, newMech)
+      added++
+    }
+  }
+
+  persist()
+  notify(`Import Karyawan selesai: ${added} karyawan baru, ${updated} diperbarui.`)
+  return { added, updated }
+}
+
 /** Touch updatedAt on operational records. */
 export function touch(id: ID, table: 'servicePlans'): void {
   const arr = (db[table] as unknown as Array<{ id: ID; updatedAt: string }>).map((r) =>
@@ -1636,6 +1875,8 @@ export interface BulkImportItem {
   serial: string
   model: string
   customerName: string
+  customerContact?: string
+  customerPhone?: string
   job?: string
   deliveryDate?: string
   warrantyEndDate?: string
@@ -1750,11 +1991,11 @@ export function importBulkData(
     let customer = custMap.get(custKey)
 
     // 1. Customer — Master data di http://localhost:5174/master adalah Single Source of Truth
-    // JIKA CUSTOMER SUDAH ADA: DILARANG KERAS menimpa/mengganti nama, PIC, nomor HP, lokasi, maupun zona!
-    // File upload biasanya membawa alamat kantor HO Jakarta dan PIC kantor HO, bukan lokasi aktual unit di lapangan.
     if (!customer) {
       // Prioritaskan deteksi lokasi site aktual untuk seluruh cabang se-Indonesia (menolak alamat HO Jakarta)
       const detectedSite = detectActualSiteLocation(custName, item.branch || normCurBranch, item.location)
+      const custBranch = item.branch || normCurBranch || getCustomerBranch({ name: custName, location: detectedSite.loc, areaZone: detectedSite.zone }) || 'PLB'
+      const isPlb = custBranch === 'PLB'
 
       customer = {
         id: newId(),
@@ -1762,24 +2003,16 @@ export function importBulkData(
         code: getCustomerCode(custName),
         areaZone: detectedSite.zone,
         location: detectedSite.loc,
-        branch: item.branch || normCurBranch || getCustomerBranch({ name: custName, location: detectedSite.loc, areaZone: detectedSite.zone }) || 'PLB',
-        contact: 'Andre Batubara',
-        phone: '0821-4315-9596',
+        branch: custBranch,
+        contact: isPlb ? 'Andre Batubara' : (item.customerContact?.trim() || ''),
+        phone: isPlb ? '0821-4315-9596' : (item.customerPhone?.trim() || ''),
       }
       db.customers.push(customer)
       custMap.set(custKey, customer)
       customersCreated++
     } else {
-      const uBranch = item.branch || normCurBranch || customer.branch
-      if (uBranch && uBranch !== 'PLB') {
-        const isMismatched = SOUTH_SUMATRA_LOCATIONS.has(customer.location) || (customer.location || '').toUpperCase().includes('PALEMBANG') || (customer.areaZone && customer.areaZone.includes('Palembang'))
-        if (isMismatched) {
-          const detectedSite = detectActualSiteLocation(custName, uBranch, item.location)
-          customer.location = detectedSite.loc
-          customer.areaZone = detectedSite.zone
-          customer.branch = uBranch
-        }
-      }
+      // PROTEKSI KETAT: Jika customer sudah ada, DILARANG MENIMPA saat upload file baru!
+      // Kontak PIC, Nomor HP, Lokasi, dan Zona yang sudah diatur tetap utuh.
       if (!customer.branch) {
         customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
       }
@@ -2056,12 +2289,10 @@ export function resetDB(): void {
   notify('Data di-reset ke seed awal')
 }
 
-/** Hapus data hasil import file (plan/unit dengan importedFrom='import').
- *  Master data (Customer, Mekanik/Karyawan, Service Matrix) 100% TERLINDUNGI dan TIDAK AKAN PERNAH DIHAPUS.
- *  Master data hanya bisa diedit atau dihapus secara manual oleh user di menu Master Data (/master). */
+/** Hapus data hasil import file (plan & unit hasil import).
+ *  Master data Customer, Karyawan/Mekanik, dan Service Matrix 100% TERLINDUNGI. */
 export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { plansRemoved: number; unitsRemoved: number } {
   const importedPlans = db.servicePlans.filter((p) => p.importedFrom === 'import')
-  // mode 'done-only': hanya plan yang sudah selesai service (status 'done')
   const plansToRemove = mode === 'all' ? importedPlans : importedPlans.filter((p) => p.status === 'done')
   const importedPlanIds = new Set(plansToRemove.map((p) => p.id))
   const importedUnitIds = new Set(
@@ -2072,37 +2303,85 @@ export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { pl
   db.partRequirements = db.partRequirements.filter((pr) => !importedPlanIds.has(pr.servicePlanId))
   // Hapus plan yang dipilih
   db.servicePlans = db.servicePlans.filter((p) => !importedPlanIds.has(p.id))
-  // Hapus unit import (yang tidak punya plan tersisa — manual atau import yang belum dihapus)
-  const remainingPlanUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
-  const unitsToRemove = db.units.filter(
-    (u) => importedUnitIds.has(u.id) && !remainingPlanUnitIds.has(u.id),
-  )
-  const removedUnitIds = new Set(unitsToRemove.map((u) => u.id))
+
+  // Jika mode 'all', hapus semua unit import; jika 'done-only', hapus unit yang sudah tidak punya plan tersisa
+  let removedUnitIds: Set<string>
+  if (mode === 'all') {
+    removedUnitIds = importedUnitIds
+  } else {
+    const remainingPlanUnitIds = new Set(db.servicePlans.map((p) => p.unitId).filter(Boolean))
+    const unitsToRemove = db.units.filter(
+      (u) => importedUnitIds.has(u.id) && !remainingPlanUnitIds.has(u.id),
+    )
+    removedUnitIds = new Set(unitsToRemove.map((u) => u.id))
+  }
   db.units = db.units.filter((u) => !removedUnitIds.has(u.id))
 
-  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
+  if (db.serviceExecutions) {
+    db.serviceExecutions = db.serviceExecutions.filter((ex) => !importedPlanIds.has(ex.servicePlanId))
+  }
 
+  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
   persist()
-  notify(`Data import dibersihkan: ${importedPlanIds.size} plan, ${removedUnitIds.size} unit. (Master Data Customer, Mekanik & Matrix aman)`)
+  notify(`Data import dibersihkan: ${importedPlanIds.size} plan, ${removedUnitIds.size} unit. (Master Customer, Karyawan & Matrix aman)`)
   return { plansRemoved: importedPlanIds.size, unitsRemoved: removedUnitIds.size }
 }
 
-/** Hapus SELURUH Plan Service + Part Requirement terkait.
- *  Master data (Customer, Karyawan/Mekanik, Unit, Service Matrix) 100% TERLINDUNGI dan TIDAK DIHAPUS.
- *  Part Requirement otomatis terisi ulang saat plan dibuat/diimport (auto-link dari Service Matrix). */
-export function clearAllPlans(): { plansRemoved: number; partsRemoved: number } {
-  const planIds = new Set(db.servicePlans.map((p) => p.id))
-  const partsRemoved = db.partRequirements.filter((pr) => planIds.has(pr.servicePlanId)).length
-  // Hapus part requirement milik plan yang dihapus
-  db.partRequirements = db.partRequirements.filter((pr) => !planIds.has(pr.servicePlanId))
-  // Hapus seluruh plan service
-  db.servicePlans = []
-  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.units, db.serviceMatrix tetap utuh 100%
+/** Hapus SELURUH Plan Service, Kebutuhan Part, dan Data Unit cabang aktif.
+ *  Master data Customer, Karyawan/Mekanik, dan Service Matrix 100% TERLINDUNGI dan TIDAK AKAN DIHAPUS. */
+export function clearAllPlans(branchCode?: string): { plansRemoved: number; unitsRemoved: number; partsRemoved: number } {
+  const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
+  const isBranchSpecific = normBranch && normBranch !== 'HO'
 
+  let planIds: Set<string>
+  let removedUnitsCount = 0
+
+  if (isBranchSpecific) {
+    // Hapus plan cabang aktif
+    const branchPlans = db.servicePlans.filter((p) => {
+      const b = p.branch ? normalizeBranchCode(p.branch) : undefined
+      return !b || b === normBranch
+    })
+    planIds = new Set(branchPlans.map((p) => p.id))
+    db.servicePlans = db.servicePlans.filter((p) => !planIds.has(p.id))
+
+    // Hapus unit cabang aktif
+    const prevUnits = db.units.length
+    db.units = db.units.filter((u) => {
+      const b = u.branch ? normalizeBranchCode(u.branch) : undefined
+      return b && b !== normBranch
+    })
+    removedUnitsCount = prevUnits - db.units.length
+  } else {
+    // Bersihkan seluruh plan & unit di database aktif
+    planIds = new Set(db.servicePlans.map((p) => p.id))
+    removedUnitsCount = db.units.length
+    db.servicePlans = []
+    db.units = []
+  }
+
+  // Hapus part requirement milik plan yang dihapus
+  const partsRemoved = db.partRequirements.filter((pr) => planIds.has(pr.servicePlanId)).length
+  db.partRequirements = db.partRequirements.filter((pr) => !planIds.has(pr.servicePlanId))
+
+  if (db.serviceExecutions) {
+    db.serviceExecutions = db.serviceExecutions.filter((ex) => !planIds.has(ex.servicePlanId))
+  }
+
+  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
   persist()
-  notify(`Semua Plan Service dibersihkan: ${planIds.size} plan, ${partsRemoved} kebutuhan part. (Master Data Customer, Karyawan, Unit & Matrix aman)`)
-  return { plansRemoved: planIds.size, partsRemoved }
+  notify(`Data operasional dibersihkan: ${planIds.size} plan, ${removedUnitsCount} unit, ${partsRemoved} kebutuhan part. (Master Customer, Karyawan & Matrix aman)`)
+  return { plansRemoved: planIds.size, unitsRemoved: removedUnitsCount, partsRemoved }
 }
+
+/** Pulihkan data Service Matrix ke standar bawaan pabrik (Komatsu, Kubota, Bomag, dll) */
+export function restoreDefaultServiceMatrix(): void {
+  const fresh = seedFresh()
+  db.serviceMatrix = fresh.serviceMatrix
+  persist()
+  notify(`Data Service Matrix berhasil dipulihkan (${db.serviceMatrix.length} Family Part, ${db.serviceMatrix.reduce((n, m) => n + (m.rows?.length ?? 0), 0)} baris item).`)
+}
+
 export function nowISO(): string {
   return new Date().toISOString()
 }
@@ -2278,6 +2557,12 @@ export function calculateExecutionCosts(exec?: ServiceExecution): {
 /** Assign 1 atau lebih mekanik sekaligus ke seluruh plan di area/zona yang sama */
 export function batchAssignMechanicToArea(areaZone: string, mechanicIds: ID[], targetDate?: string): number {
   if (!areaZone || mechanicIds.length === 0) return 0
+  // Proteksi: Teknisi harus mekanik (hanya karyawan dengan role Mekanik yang boleh ditugaskan)
+  const validMechanicIds = mechanicIds.filter((id) => {
+    const m = db.mechanics.find((x) => x.id === id)
+    return m && isMechanic(m)
+  })
+  if (validMechanicIds.length === 0) return 0
   let count = 0
   const cleanZone = areaZone.trim().toLowerCase()
 
@@ -2289,7 +2574,8 @@ export function batchAssignMechanicToArea(areaZone: string, mechanicIds: ID[], t
       count++
       return {
         ...plan,
-        mechanicIds,
+        mechanicIds: validMechanicIds,
+        mechanicId: validMechanicIds[0],
         ...(targetDate ? { plannedDate: targetDate } : {}),
         updatedAt: nowISO(),
       }

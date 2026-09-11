@@ -247,6 +247,17 @@ export function getPlanMechanicIds(p?: { mechanicIds?: string[]; mechanicId?: st
   return []
 }
 
+/**
+ * Cek apakah karyawan adalah personil Mekanik.
+ * Syarat mutlak: Hanya bagian Mekanik yang bisa melakukan service/pekerjaan/penugasan (Teknisi harus mekanik).
+ */
+export function isMechanic(m?: { role?: string; specialty?: string } | null): boolean {
+  if (!m) return false
+  const role = (m.role || '').trim().toUpperCase()
+  const spec = (m.specialty || '').trim().toUpperCase()
+  return role === 'MEKANIK' || role.includes('MEKANIK') || spec === 'MEKANIK' || spec.includes('MEKANIK')
+}
+
 export function mechanicName(db: DB, id?: string): string {
   if (!id) return '—'
   const cache = getFastLookupCache(db)

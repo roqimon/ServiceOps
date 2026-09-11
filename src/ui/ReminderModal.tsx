@@ -15,7 +15,7 @@ import {
   type MOMReminderItem,
   type WarrantyReminderItem,
 } from '../reminders'
-import { fmt, todayISO, addDays } from '../dates'
+import { fmt, todayISO, addDays, diffDays } from '../dates'
 import { newId, upsert } from '../db'
 import { notify } from '../export'
 import { Modal } from './Modal'
@@ -680,6 +680,8 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                         : 'var(--accent-soft, rgba(37, 99, 235, 0.12))'
 
                   const hasOpenPlans = item.openPlans && item.openPlans.length > 0
+                  const isExceeded = Boolean(item.isExceededWarrantyWindow)
+                  const isExpired = item.diffDays < 0
 
                   return (
                     <div
@@ -713,11 +715,18 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                               gap: 4,
                             }}
                           >
-                            <span>🛡️</span>
+                            <span>{isExceeded ? '⚠️' : isExpired ? '🚨' : '🛡️'}</span>
                             <span>{item.urgencyLabel}</span>
                           </span>
-                          <span className="badge amber" style={{ fontWeight: 700, fontSize: 11 }}>
-                            🛡️ End Warranty H-30
+                          <span
+                            className={`badge ${isExceeded || isExpired ? 'red' : 'amber'}`}
+                            style={{ fontWeight: 700, fontSize: 11 }}
+                          >
+                            {isExceeded
+                              ? '⚠️ Plan > End Warranty'
+                              : isExpired
+                                ? '🚨 Garansi Kadaluarsa'
+                                : '🛡️ End Warranty H-30'}
                           </span>
                         </div>
 
@@ -796,7 +805,58 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
 
                         <div style={{ gridColumn: '1 / -1' }}>
                           <span className="muted">Status Servis: </span>
-                          {hasOpenPlans ? (
+                          {isExceeded && item.exceededPlans && item.exceededPlans.length > 0 ? (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                padding: '8px 12px',
+                                borderRadius: 8,
+                                background: 'rgba(239, 68, 68, 0.08)',
+                                border: '1px solid rgba(239, 68, 68, 0.25)',
+                                color: '#b91c1c',
+                                fontSize: 12,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 750 }}>
+                                <span>⚠️</span>
+                                <span>PERINGATAN KRITIS: Jadwal Servis Melampaui Batas Garansi Prinsipal ({fmt(item.warrantyEndDate)})</span>
+                              </div>
+                              <div style={{ color: 'var(--text)', fontSize: 11.5, lineHeight: 1.4 }}>
+                                Rencana servis berikut berisiko ditolak klaim gratisnya jika tidak segera dimajukan sebelum tanggal akhir garansi:
+                              </div>
+                              <ul style={{ margin: '3px 0 0 16px', padding: 0, fontSize: 11.5 }}>
+                                {item.exceededPlans.map((p) => {
+                                  const overDays = p.plannedDate ? diffDays(item.warrantyEndDate, p.plannedDate) : 0
+                                  return (
+                                    <li key={p.id} style={{ marginBottom: 2 }}>
+                                      <b>{p.job}</b>: Rencana <b>{fmt(p.plannedDate)}</b>{' '}
+                                      <span style={{ color: '#ef4444', fontWeight: 700 }}>
+                                        ({overDays > 0 ? `Lewat ${overDays} hari dari batas garansi` : 'Melebihi batas garansi'})
+                                      </span>
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                            </div>
+                          ) : isExpired ? (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                background: 'rgba(239, 68, 68, 0.08)',
+                                border: '1px solid rgba(239, 68, 68, 0.25)',
+                                color: '#b91c1c',
+                                fontSize: 12,
+                                fontWeight: 650,
+                              }}
+                            >
+                              🚨 Masa garansi unit telah berakhir pada <b>{fmt(item.warrantyEndDate)}</b>, namun masih terdapat {item.openPlans.length} pekerjaan belum selesai ({item.openPlans.map((p) => `${p.job} - ${fmt(p.plannedDate)}`).join(', ')}).
+                            </div>
+                          ) : hasOpenPlans ? (
                             <span style={{ color: 'var(--warn)', fontWeight: 650, fontSize: 12 }}>
                               ⚠️ Terdapat {item.openPlans.length} plan servis berjalan ({item.openPlans.map((p) => `${p.job} - ${fmt(p.plannedDate)}`).join(', ')})
                             </span>

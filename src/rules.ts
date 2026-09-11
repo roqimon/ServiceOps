@@ -1,5 +1,5 @@
 // Business rules per PRD: FGC/PS scheduling, horizon buckets, readiness, aggregation.
-import type { DB, PartRequirement, ServiceMatrixEntry, ServicePlan, Unit } from './types'
+import type { DB, PartRequirement, ServiceMatrixEntry, ServicePlan, Unit, Customer } from './types'
 import { addDays, addMonths, diffDays, startOfWeek, todayISO } from './dates'
 import { getRefSettings } from './refSettings'
 import { getFastLookupCache } from './selectors'
@@ -732,6 +732,202 @@ export function getCustomerSiteGeo(customerName?: string | null): { loc: string;
   if (!customerName) return undefined
   const upper = customerName.trim().toUpperCase()
   return CUSTOMER_SITE_GEO_MAP[upper]
+}
+
+export const HO_JAKARTA_REGEX =
+  /(GEDUNG|OFFICE|SUDIRMAN|KAV|JAKARTA|BEKASI|SENAYAN|DKI|KEMAYORAN|TANAH\s+ABANG|KARET\s+TENGSIN|MELAWAI|KEBAYORAN|MATRAMAN|UTAN\s+KAYU|CITRA\s+TOWER|WISMA\s+46|KOTA\s+BNI|JL\.\s+RAYA|JL\s+SUNAN|JL\s+UTAN|SCBD|PULOGADUNG|SLIPI|BINTARO|BSD|TB\s+SIMATUPANG|KUNINGAN|RASUNA\s+SAID)/i
+
+export const BRANCH_HUB_MAP: Record<string, { city: string; zone: string; province: string }> = {
+  PLB: { city: 'Palembang', zone: 'Zona Palembang', province: 'Sumatera Selatan' },
+  SDP: { city: 'Sidrap', zone: 'Zona Sidrap', province: 'Sulawesi Selatan' },
+  BJM: { city: 'Banjarmasin', zone: 'Zona Banjarmasin', province: 'Kalimantan Selatan' },
+  TBT: { city: 'Tebing Tinggi', zone: 'Zona Tebing Tinggi', province: 'Sumatera Utara' },
+  BLP: { city: 'Balikpapan', zone: 'Zona Balikpapan', province: 'Kalimantan Timur' },
+  SMD: { city: 'Samarinda', zone: 'Zona Samarinda', province: 'Kalimantan Timur' },
+  PKB: { city: 'Pekanbaru', zone: 'Zona Pekanbaru', province: 'Riau' },
+  SBY: { city: 'Surabaya', zone: 'Zona Surabaya', province: 'Jawa Timur' },
+  JKT: { city: 'Jakarta', zone: 'Zona Jakarta', province: 'DKI Jakarta' },
+  FRP: { city: 'Timika', zone: 'Zona Timika', province: 'Papua' },
+  ADR: { city: 'Tabalong', zone: 'Zona Tabalong', province: 'Kalimantan Selatan' },
+  SPT: { city: 'Sampit', zone: 'Zona Sampit', province: 'Kalimantan Tengah' },
+  MDN: { city: 'Medan', zone: 'Zona Medan', province: 'Sumatera Utara' },
+  PDG: { city: 'Padang', zone: 'Zona Padang', province: 'Sumatera Barat' },
+  LMK: { city: 'Lampung', zone: 'Zona Lampung', province: 'Lampung' },
+  JMB: { city: 'Jambi', zone: 'Zona Jambi', province: 'Jambi' },
+  BKL: { city: 'Bengkulu', zone: 'Zona Bengkulu', province: 'Bengkulu' },
+  PGP: { city: 'Pangkalpinang', zone: 'Zona Bangka', province: 'Bangka Belitung' },
+  TJP: { city: 'Tanjung Pandan', zone: 'Zona Belitung', province: 'Bangka Belitung' },
+  PTK: { city: 'Pontianak', zone: 'Zona Pontianak', province: 'Kalimantan Barat' },
+  PKY: { city: 'Palangkaraya', zone: 'Zona Palangkaraya', province: 'Kalimantan Tengah' },
+  MKS: { city: 'Makassar', zone: 'Zona Makassar', province: 'Sulawesi Selatan' },
+  MND: { city: 'Manado', zone: 'Zona Manado', province: 'Sulawesi Utara' },
+  KDI: { city: 'Kendari', zone: 'Zona Kendari', province: 'Sulawesi Tenggara' },
+  PAL: { city: 'Palu', zone: 'Zona Palu', province: 'Sulawesi Tengah' },
+  SOQ: { city: 'Sorong', zone: 'Zona Sorong', province: 'Papua Barat' },
+  JYP: { city: 'Jayapura', zone: 'Zona Jayapura', province: 'Papua' },
+}
+
+function cleanLocationTitleCase(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  return parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')
+}
+
+/**
+ * Deteksi Lokasi Site & Zona Aktual Unit/Customer untuk seluruh Cabang se-Indonesia.
+ * Mengabaikan alamat kantor Head Office (HO) Jakarta dan memetakan lokasi operasional lapangan sesungguhnya.
+ */
+export function detectActualSiteLocation(
+  customerName?: string | null,
+  branchOrPlant?: string | null,
+  rawAddress?: string | null
+): { loc: string; zone: string } {
+  const custUpper = (customerName || '').trim().toUpperCase()
+  const branchUpper = (branchOrPlant || '').trim().toUpperCase()
+  const addr = (rawAddress || '').trim()
+
+  // 1. Cek Matriks Korporasi Nasional (Perusahaan Tambang/Perkebunan besar yang alamatnya selalu HO Jakarta)
+  if (custUpper.includes('PAMA PERSADA')) {
+    if (['PLB', 'TBT'].includes(branchUpper)) return { loc: 'Tanjung Enim', zone: 'Zona Muara Enim' }
+    if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Tabalong', zone: 'Zona Tabalong' }
+    if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Sangatta', zone: 'Zona Kutai Timur' }
+    return { loc: 'Tanjung Enim', zone: 'Zona Muara Enim' }
+  }
+
+  if (custUpper.includes('PETROSEA')) {
+    if (branchUpper === 'ADR') return { loc: 'Tabalong', zone: 'Zona Tabalong' }
+    if (branchUpper === 'PLB') return { loc: 'Muara Enim', zone: 'Zona Muara Enim' }
+    if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Balikpapan', zone: 'Zona Balikpapan' }
+    return { loc: 'Muara Enim', zone: 'Zona Muara Enim' }
+  }
+
+  if (custUpper.includes('KALIMANTAN PRIMA') || custUpper.includes(' KPP')) {
+    if (['BJM', 'ADR'].includes(branchUpper)) return { loc: 'Banjarbaru', zone: 'Zona Banjarbaru' }
+    if (['SMD', 'BLP'].includes(branchUpper)) return { loc: 'Kutai Kartanegara', zone: 'Zona Kutai' }
+  }
+
+  if (custUpper.includes('HINDOLI')) {
+    return { loc: 'Sungai Lilin', zone: 'Zona Sungai Lilin' }
+  }
+
+  if (custUpper.includes('BIO INTI AGRINDO') || custUpper.includes('RIMBUN SAWIT')) {
+    return { loc: 'Merauke', zone: 'Zona Merauke' }
+  }
+
+  if (custUpper.includes('PACIFIC INDOPALM')) {
+    return { loc: 'Dumai', zone: 'Zona Dumai' }
+  }
+
+  if (custUpper.includes('AMANAH JAYA NUSANTARA')) {
+    return { loc: 'Tabalong', zone: 'Zona Tabalong' }
+  }
+
+  if (custUpper.includes('PESONA KHATULISTIWA NUSANTARA')) {
+    return { loc: 'Bulungan', zone: 'Zona Bulungan' }
+  }
+
+  if (custUpper.includes('KARYA BHUMI LESTARI')) {
+    return { loc: 'Samarinda', zone: 'Zona Samarinda' }
+  }
+
+  if (custUpper.includes('GUNAJAYA KARYA GEMILANG')) {
+    return { loc: 'Sampit', zone: 'Zona Sampit' }
+  }
+
+  if (custUpper.includes('PINANG WITMAS')) {
+    return { loc: 'Bayung Lencir', zone: 'Zona Bayung Lencir' }
+  }
+
+  if (custUpper.includes('STEELINDO') || custUpper.includes('AGRO MAKMUR') || custUpper.includes('ALAM KARYA SEJAHTERA')) {
+    return { loc: 'Belitung', zone: 'Zona Belitung' }
+  }
+
+  if (custUpper.includes('KIRANA MUSI')) {
+    return { loc: 'Sekayu', zone: 'Zona Sekayu' }
+  }
+
+  // 2. Cek Master CUSTOMER_SITE_GEO_MAP untuk mapping spesifik yang sudah ada
+  const knownGeo = CUSTOMER_SITE_GEO_MAP[custUpper]
+  if (knownGeo && (!branchUpper || branchUpper === 'PLB' || knownGeo.loc !== 'Palembang')) {
+    return knownGeo
+  }
+
+  // 3. Ekstraksi Geografis Cerdas dari Alamat (Jika alamat BUKAN kantor HO Jakarta)
+  if (addr && !HO_JAKARTA_REGEX.test(addr)) {
+    // A. Cari pola "KAB. [NAMA KABUPATEN]" atau "KABUPATEN [NAMA KABUPATEN]" (mendukung tanpa spasi spt KAB.CILACAP)
+    const kabMatch = addr.match(/KAB(?:UPATEN|\.)?\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)/i)
+    if (kabMatch) {
+      const name = kabMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
+      if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
+        const clean = cleanLocationTitleCase(name)
+        return { loc: clean, zone: `Zona ${clean}` }
+      }
+    }
+
+    // B. Cari pola "KOTA [NAMA KOTA]"
+    const kotaMatch = addr.match(/KOTA(?:\s+ADM\.)?\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)/i)
+    if (kotaMatch) {
+      const name = kotaMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
+      if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
+        const clean = cleanLocationTitleCase(name)
+        return { loc: clean, zone: `Zona ${clean}` }
+      }
+    }
+
+    // C. Cari pola "KEC. [NAMA KECAMATAN]"
+    const kecMatch = addr.match(/KEC(?:AMATAN|\.)?\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)/i)
+    if (kecMatch) {
+      const name = kecMatch[1].trim().replace(/\s+(KALIMANTAN|SULAWESI|SUMATERA|JAWA|PAPUA|BARAT|TIMUR|SELATAN|TENGAH|UTARA|KAB|KOTA|RT|RW|KEL|DESA).*$/i, '')
+      if (name.length >= 3 && !HO_JAKARTA_REGEX.test(name)) {
+        const clean = cleanLocationTitleCase(name)
+        return { loc: clean, zone: `Zona ${clean}` }
+      }
+    }
+
+    // D. Deteksi kata kunci zona lokal yang dikenal (normalizeAreaZone)
+    const detectedZone = normalizeAreaZone(addr)
+    if (detectedZone && detectedZone !== 'Zona Palembang') {
+      const clean = cleanZoneName(detectedZone)
+      if (clean && !HO_JAKARTA_REGEX.test(clean)) {
+        return { loc: clean, zone: detectedZone }
+      }
+    }
+  }
+
+  // 4. Fallback ke Cabang/Plant Hub (Sesuai Ibukota/Hub Cabang Masing-Masing se-Indonesia)
+  if (branchUpper && BRANCH_HUB_MAP[branchUpper]) {
+    const hub = BRANCH_HUB_MAP[branchUpper]
+    return { loc: hub.city, zone: hub.zone }
+  }
+
+  // 5. Default jika tanpa informasi cabang
+  return { loc: 'Palembang', zone: 'Zona Palembang' }
+}
+
+/**
+ * Dapatkan kode cabang (PLB, BLP, BJM, SDP, dll) dari sebuah customer
+ * berdasarkan properti branch, unit yang dimiliki, atau lokasi geografisnya.
+ */
+export function getCustomerBranch(customer: Customer, customerUnits?: Unit[]): string {
+  if (customer.branch && customer.branch.trim()) return customer.branch.toUpperCase()
+
+  if (customerUnits && customerUnits.length > 0) {
+    const uBranch = customerUnits.find((u) => u.branch)?.branch
+    if (uBranch) return uBranch.toUpperCase()
+  }
+
+  const loc = `${customer.location || ''} ${customer.areaZone || ''}`.toUpperCase()
+  if (loc.includes('BALIKPAPAN') || loc.includes('BULUNGAN') || loc.includes('BERAU') || loc.includes('PASIR') || loc.includes('TARAKAN') || loc.includes('NUNUKAN')) return 'BLP'
+  if (loc.includes('SAMARINDA') || loc.includes('KUTAI') || loc.includes('SANGATTA') || loc.includes('BONTANG')) return 'SMD'
+  if (loc.includes('BANJARMASIN') || loc.includes('BANJARBARU') || loc.includes('TABALONG') || loc.includes('ADARO')) return 'BJM'
+  if (loc.includes('SIDRAP') || loc.includes('LUWU') || loc.includes('WAJO') || loc.includes('SINJAI') || loc.includes('MAKASSAR')) return 'SDP'
+  if (loc.includes('TEBING') || loc.includes('MEDAN') || loc.includes('LABURA') || loc.includes('LABUHAN') || loc.includes('ACEH')) return 'TBT'
+  if (loc.includes('PEKANBARU') || loc.includes('DUMAI') || loc.includes('RIAU')) return 'PKB'
+  if (loc.includes('TIMIKA') || loc.includes('MERAUKE') || loc.includes('FREEPORT') || loc.includes('PAPUA')) return 'FRP'
+  if (loc.includes('SAMPIT')) return 'SPT'
+  if (loc.includes('SURABAYA') || loc.includes('GRESIK') || loc.includes('JEMBER') || loc.includes('CILACAP')) return 'SBY'
+  if (loc.includes('JAKARTA') || loc.includes('TANGERANG')) return 'JKT'
+
+  return 'PLB'
 }
 
 /** Ambil zona/area dari sebuah plan (mewarisi dari unit atau customer jika tidak dispesifikasikan di plan) */

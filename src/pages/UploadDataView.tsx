@@ -8,8 +8,9 @@ import { Modal } from '../ui'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
-import { cleanModel, cleanZoneName } from '../rules'
+import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX } from '../rules'
 import { getEquipmentWarrantyEnd } from '../warrantyData'
+import { useAuth } from '../auth'
 
 interface ColumnMapping {
   serial: string
@@ -22,12 +23,15 @@ interface ColumnMapping {
   woStatus: string
   hm: string
   mechanic: string
+  branch: string
+  address: string
 }
 
 const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; required?: boolean }> = {
   serial: { label: 'Serial Number (SN)', icon: '🔢', required: true },
   model: { label: 'Model / Tipe Unit', icon: '🚜', required: true },
   customer: { label: 'Nama Customer', icon: '🏢', required: true },
+  branch: { label: 'Cabang / Plant', icon: '🏢' },
   job: { label: 'Jenis Servis / Job', icon: '🔧' },
   planDate: { label: 'Tanggal Plan Servis', icon: '📅' },
   completionDate: { label: 'Tanggal Selesai / Aktual', icon: '✅' },
@@ -35,12 +39,15 @@ const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; r
   woStatus: { label: 'Status WO / No WO', icon: '📋' },
   hm: { label: 'Hour Meter (HM)', icon: '⏱️' },
   mechanic: { label: 'PIC Mekanik', icon: '👨‍🔧' },
+  address: { label: 'Alamat / Lokasi Site', icon: '📍' },
 }
 
 const ALIASES: Record<keyof ColumnMapping, string[]> = {
   serial: ['serial number', 'serial', 'sn', 's/n', 'no seri', 'nomor seri', 'equipment', 'equip', 'no unit', 'asset', 'serial no', 'equipment number'],
   model: ['material', 'material description', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'deskripsi unit', 'product', 'item', 'unit'],
   customer: ['customer name', 'customer', 'pelanggan', 'nama cust', 'nama customer', 'nama pelanggan', 'sold-to party', 'sold to', 'client', 'perusahaan', 'name 1'],
+  branch: ['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang', 'depo', 'site', 'lokasi plant'],
+  address: ['address', 'alamat', 'street', 'street 2', 'street 3', 'lokasi', 'site', 'lokasi unit', 'site project', 'kota', 'kabupaten'],
   job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
   planDate: ['plan ps', 'plan date', 'tanggal plan', 'tgl plan', 'planned date', 'tanggal servis', 'jadwal', 'plan', 'target date', 'tgl servis', 'schedule date'],
   completionDate: ['completion date', 'actual date', 'tanggal aktual', 'tgl aktual', 'tanggal selesai', 'tgl selesai', 'completion', 'act date', 'actual completion', 'closed date'],
@@ -52,6 +59,7 @@ const ALIASES: Record<keyof ColumnMapping, string[]> = {
 
 export function UploadDataView() {
   const { db } = useApp()
+  const { currentBranch, branchName, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
 
   const [inputMode, setInputMode] = useState<'file' | 'text'>('file')
@@ -79,11 +87,13 @@ export function UploadDataView() {
     woStatus: '',
     hm: '',
     mechanic: '',
+    branch: '',
+    address: '',
   })
   const [showMappingPanel, setShowMappingPanel] = useState<boolean>(false)
 
   const [previewSearch, setPreviewSearch] = useState<string>('')
-    // Filter per kolom (multi-choice): pilih nilai mana yang di-input/di-hapus (job, model, customer, status)
+    // Filter per kolom (multi-choice): pilih nilai mana yang di-input/di-hapus (branch, job, model, customer, status)
     const [colFilters, setColFilters] = useState<Record<string, string[]>>({})
   const [isParsing, setIsParsing] = useState<boolean>(false)
   const [isDragging, setIsDragging] = useState<boolean>(false)
@@ -137,6 +147,8 @@ export function UploadDataView() {
       serial: '',
       model: '',
       customer: '',
+      branch: '',
+      address: '',
       job: '',
       planDate: '',
       completionDate: '',
@@ -257,10 +269,26 @@ export function UploadDataView() {
       // Saat status done dan tanggal aktual completion tersedia, pakai tanggal aktual pengerjaan
       const planDate = (isDone && parsedComp) ? parsedComp : (parsedPlan || parsedDel || today)
 
-      // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+      const branchCol = columnMapping.branch
+      const branch = branchCol ? String(r[branchCol] ?? '').trim() : ''
+
+      const addrCol = columnMapping.address
+      const rawAddr = addrCol ? String(r[addrCol] ?? '').trim() : ''
+
+      // Prioritas Lokasi Aktual:
+      // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
+      // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
+      // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === (customerName || '').trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || ''
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+        location = rawUnit.location
+      }
+      if (!location) {
+        const detected = detectActualSiteLocation(customerName, branch, rawAddr)
+        location = detected.loc
+      }
 
       const hmCol = columnMapping.hm
       const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
@@ -272,6 +300,7 @@ export function UploadDataView() {
         serial,
         model: model || 'Unit',
         customerName: customerName || 'Customer Umum',
+        branch: branch || undefined,
         job: job || 'FGC',
         deliveryDate,
         planDate,
@@ -336,10 +365,36 @@ export function UploadDataView() {
         const deliveryDate = parsedDel || parsedPlan || today
         const woCol = mapping.woStatus
         const woStatus = woCol ? String(r[woCol] ?? '').trim() : ''
-        // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+        const branchCol = mapping.branch
+        const branch = branchCol ? String(r[branchCol] ?? '').trim() : ''
+
+        // Multi-Cabang: jika bukan Super Admin (JKT), lewati data milik cabang lain
+        if (!isSuperAdmin && branch) {
+          const bUpper = branch.toUpperCase()
+          const curUpper = currentBranch.toUpperCase()
+          if (bUpper !== curUpper && !bUpper.includes(curUpper)) {
+            continue
+          }
+        }
+
+        const addrCol = mapping.address
+        const rawAddr = addrCol ? String(r[addrCol] ?? '').trim() : ''
+
+        // Prioritas Lokasi Aktual:
+        // 1. Dari Master Customer yang tersimpan (asalkan bukan HO Jakarta)
+        // 2. Dari Master Unit yang tersimpan (asalkan bukan HO Jakarta)
+        // 3. Deteksi otomatis lokasi site aktual se-Indonesia (menolak alamat HO Jakarta)
         const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
         const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-        const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || ''
+        let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+        if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+          location = rawUnit.location
+        }
+        if (!location) {
+          const detected = detectActualSiteLocation(customerName, branch, rawAddr)
+          location = detected.loc
+        }
+
         const hmCol = mapping.hm
         const hmVal = hmCol ? Number(r[hmCol]) || 0 : 0
         const mecCol = mapping.mechanic
@@ -358,6 +413,7 @@ export function UploadDataView() {
           serial,
           model: model || 'Unit',
           customerName: customerName || 'Customer Umum',
+          branch: branch || undefined,
           job: job || 'FGC',
           deliveryDate,
           planDate,
@@ -428,6 +484,7 @@ export function UploadDataView() {
     let matIdx = 19
     let mDescIdx = 17
     let weIdx = 23
+    let plantIdx = 15
 
     let psConfigs = [
       { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
@@ -450,6 +507,8 @@ export function UploadDataView() {
         if (dIdx >= 0) delivIdx = dIdx
         const cIdx = findCol(['customer name', 'customer', 'pelanggan'])
         if (cIdx >= 0) custIdx = cIdx
+        const pIdx = findCol(['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang'])
+        if (pIdx >= 0) plantIdx = pIdx
         const exactMat = findExactCol(['material', 'kode material'])
         if (exactMat >= 0) matIdx = exactMat
         const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
@@ -496,13 +555,34 @@ export function UploadDataView() {
       }
 
       const customerName = cell(row, custIdx) || 'Customer Umum'
+      const branch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim()
+
+      // Multi-Cabang Isolation: jika bukan Super Admin (JKT), saring hanya unit untuk cabang aktif
+      if (!isSuperAdmin && branch) {
+        const bUpper = branch.toUpperCase()
+        const curUpper = currentBranch.toUpperCase()
+        if (bUpper !== curUpper && !bUpper.includes(curUpper)) {
+          continue
+        }
+      }
       const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
       const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
       const model = cleanModel(rawMat) || cleanModel(rawDesc) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || 'Unit'
-      // Lokasi HANYA dari Raw Data (db.customers / db.units), TIDAK BISA diambil dari Excel
+      // Ekstraksi alamat dari baris SAP (kolom 10, 11, 12: Address, Street 2, Street 3)
+      const rawAddr = [cell(row, 10), cell(row, 11), cell(row, 12)].filter(Boolean).join(' ')
+
+      // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta), gunakan.
+      // Jika belum ada atau masih kosong / alamat HO, gunakan deteksi otomatis lokasi aktual se-Indonesia.
       const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
       const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
-      const location = rawCust?.location || cleanZoneName(rawCust?.areaZone) || rawUnit?.location || undefined
+      let location = rawCust?.location && !HO_JAKARTA_REGEX.test(rawCust.location) ? rawCust.location : undefined
+      if (!location && rawUnit?.location && !HO_JAKARTA_REGEX.test(rawUnit.location)) {
+        location = rawUnit.location
+      }
+      if (!location) {
+        const detected = detectActualSiteLocation(customerName, branch, rawAddr)
+        location = detected.loc
+      }
       const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
 
       let ps1Item: BulkImportItem | undefined
@@ -531,6 +611,7 @@ export function UploadDataView() {
           serial,
           model,
           customerName,
+          branch: branch || undefined,
           job: `PS${psNum}`,
           deliveryDate: delivery || undefined,
           warrantyEndDate: warrantyEndDate || undefined,
@@ -548,34 +629,42 @@ export function UploadDataView() {
       // Aturan: Jika PS1 done, dan belum ada plan PS2 dan PS3, maka otomatis dibuatkan plan sesuai bulan interval:
       // - PS2: 3 bulan setelah PS1 (status: 'planned')
       // - PS3: 6 bulan setelah PS2 (status: 'planned')
+      // Proteksi: Hanya buat plan jika tanggal jatuh tempo masih relevan (>= 6 bulan lalu)
+      const sixMonthsAgo = addMonths(today, -6)
       if (ps1Item && ps1Item.status === 'done') {
         if (!ps2Item) {
           const ps2Date = addMonths(ps1Item.planDate, 3)
-          ps2Item = {
-            serial,
-            model,
-            customerName,
-            job: 'PS2',
-            deliveryDate: delivery || undefined,
-            planDate: ps2Date,
-            status: 'planned',
-            location,
+          if (ps2Date >= sixMonthsAgo) {
+            ps2Item = {
+              serial,
+              model,
+              customerName,
+              branch: branch || undefined,
+              job: 'PS2',
+              deliveryDate: delivery || undefined,
+              planDate: ps2Date,
+              status: 'planned',
+              location,
+            }
+            items.push(ps2Item)
           }
-          items.push(ps2Item)
         }
         if (!ps3Item && ps2Item) {
           const ps3Date = addMonths(ps2Item.planDate, 6)
-          ps3Item = {
-            serial,
-            model,
-            customerName,
-            job: 'PS3',
-            deliveryDate: delivery || undefined,
-            planDate: ps3Date,
-            status: 'planned',
-            location,
+          if (ps3Date >= sixMonthsAgo) {
+            ps3Item = {
+              serial,
+              model,
+              customerName,
+              branch: branch || undefined,
+              job: 'PS3',
+              deliveryDate: delivery || undefined,
+              planDate: ps3Date,
+              status: 'planned',
+              location,
+            }
+            items.push(ps3Item)
           }
-          items.push(ps3Item)
         }
       }
     }
@@ -703,7 +792,16 @@ export function UploadDataView() {
         for (const [field, vals] of Object.entries(colFilters)) {
                   if (!vals || vals.length === 0) continue
                   items = items.filter((it) => {
-                    const v = field === 'job' ? it.job : field === 'model' ? it.model : field === 'customer' ? it.customerName : statusLabel(it.status)
+                    const v =
+                      field === 'branch'
+                        ? (it.branch || '(Tanpa Cabang)')
+                        : field === 'job'
+                        ? it.job
+                        : field === 'model'
+                        ? it.model
+                        : field === 'customer'
+                        ? it.customerName
+                        : statusLabel(it.status)
                     return vals.some((val) => String(v ?? '').toLowerCase() === val.toLowerCase())
                   })
                 }
@@ -712,6 +810,7 @@ export function UploadDataView() {
         return items.filter(
           (it) =>
             it.serial.toLowerCase().includes(q) ||
+            (it.branch?.toLowerCase().includes(q) ?? false) ||
             it.model.toLowerCase().includes(q) ||
             it.customerName.toLowerCase().includes(q) ||
             (it.job?.toLowerCase().includes(q) ?? false) ||
@@ -869,6 +968,38 @@ export function UploadDataView() {
         </div>
       )}
 
+      {/* Multi-Branch Workspace Banner */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          background: 'rgba(59, 130, 246, 0.08)',
+          border: '1px solid rgba(59, 130, 246, 0.25)',
+          padding: '12px 18px',
+          borderRadius: 'var(--radius, 12px)',
+          marginBottom: 16,
+          gap: 12,
+        }}
+      >
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>🏢 Ruang Kerja Cabang:</span>
+            <span style={{ color: 'var(--accent, #3b82f6)' }}>{branchName} ({currentBranch})</span>
+            {isSuperAdmin && (
+              <span style={{ fontSize: 11, background: '#8b5cf6', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>
+                Super Admin
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+            {isSuperAdmin
+              ? 'Mode Head Office (Super Admin): Seluruh data unit dari semua cabang akan diproses.'
+              : `Sistem otomatis menyaring file Excel hanya untuk Plant: ${currentBranch}. Data cabang lain aman dan tidak tertimpa.`}
+          </div>
+        </div>
+      </div>
+
       {/* Upload Box / Input Area */}
             {!importResult && rawRows.length === 0 && !sapItems && (
         <div>
@@ -971,13 +1102,72 @@ export function UploadDataView() {
               }}
             >
               {/* Filter per kolom (multi-choice + autocomplete): pilih nilai mana yang di-input/di-hapus */}
-              {(['customer', 'model', 'job', 'status'] as const).map((f) => {
-                const opts: Option[] = Array.from(new Set(parsedItems.map((it) => String(f === 'job' ? it.job : f === 'model' ? it.model : f === 'customer' ? it.customerName : statusLabel(it.status)).trim()).filter(Boolean))).sort().map((o) => ({ value: o, label: o }))
+              {(['branch', 'customer', 'model', 'job', 'status'] as const).map((f) => {
+                // Hitung opsi secara cascading berdasarkan filter kolom aktif lainnya (misal pilih Cabang BLP -> Customer hanya yang ada di BLP)
+                let contextualItems = parsedItems
+                for (const [field, vals] of Object.entries(colFilters)) {
+                  if (field === f || !vals || vals.length === 0) continue
+                  contextualItems = contextualItems.filter((it) => {
+                    const v =
+                      field === 'branch'
+                        ? (it.branch || '(Tanpa Cabang)')
+                        : field === 'job'
+                        ? it.job
+                        : field === 'model'
+                        ? it.model
+                        : field === 'customer'
+                        ? it.customerName
+                        : statusLabel(it.status)
+                    return vals.some((val) => String(v ?? '').toLowerCase() === val.toLowerCase())
+                  })
+                }
+
+                const opts: Option[] = Array.from(
+                  new Set(
+                    contextualItems
+                      .map((it) =>
+                        String(
+                          f === 'branch'
+                            ? (it.branch || '(Tanpa Cabang)')
+                            : f === 'job'
+                            ? it.job
+                            : f === 'model'
+                            ? it.model
+                            : f === 'customer'
+                            ? it.customerName
+                            : statusLabel(it.status)
+                        ).trim()
+                      )
+                      .filter(Boolean)
+                  )
+                )
+                  .sort()
+                  .map((o) => ({ value: o, label: o }))
                 return (
-                  <div key={f} style={{ flex: '1 1 130px', minWidth: 110, maxWidth: 160 }}>
+                  <div key={f} style={{ flex: '1 1 125px', minWidth: 110, maxWidth: 160 }}>
                     <SearchableSelect
-                      label={f === 'job' ? 'Job' : f === 'model' ? 'Model' : f === 'customer' ? 'Customer' : 'Status'}
-                      placeholder={f === 'job' ? 'Semua Job' : f === 'model' ? 'Semua Model' : f === 'customer' ? 'Semua Customer' : 'Semua Status'}
+                      label={
+                        f === 'branch'
+                          ? 'Cabang'
+                          : f === 'job'
+                          ? 'Job'
+                          : f === 'model'
+                          ? 'Model'
+                          : f === 'customer'
+                          ? 'Customer'
+                          : 'Status'
+                      }
+                      placeholder={
+                        f === 'branch'
+                          ? 'Semua Cabang'
+                          : f === 'job'
+                          ? 'Semua Job'
+                          : f === 'model'
+                          ? 'Semua Model'
+                          : f === 'customer'
+                          ? 'Semua Customer'
+                          : 'Semua Status'
+                      }
                       value={colFilters[f] ?? []}
                       onChange={(vals) => setColFilters((prev) => ({ ...prev, [f]: vals }))}
                       options={opts}
@@ -1019,6 +1209,7 @@ export function UploadDataView() {
                 <thead>
                   <tr>
                     <th>Serial</th>
+                    <th>Cabang</th>
                     <th>Model</th>
                     <th>Customer</th>
                     <th>Job</th>
@@ -1030,10 +1221,30 @@ export function UploadDataView() {
                   {filteredPreview.slice(0, 200).map((it, i) => (
                     <tr key={i}>
                       <td>{it.serial}</td>
+                      <td>
+                        {it.branch ? (
+                          <span
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: 6,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              background: 'var(--panel-2, #f1f5f9)',
+                              color: 'var(--accent, #2563eb)',
+                              border: '1px solid var(--border)',
+                              display: 'inline-block',
+                            }}
+                          >
+                            {it.branch}
+                          </span>
+                        ) : (
+                          <span className="faint" style={{ fontSize: 11 }}>-</span>
+                        )}
+                      </td>
                       <td>{it.model}</td>
                       <td>{it.customerName}</td>
                       <td>{it.job}</td>
-                                            <td>{fmtDMY(it.planDate)}</td>
+                      <td>{fmtDMY(it.planDate)}</td>
                       <td>
                         <span
                           style={{
@@ -1084,7 +1295,7 @@ export function UploadDataView() {
                     )}
 
       {/* Main Review & Preview Area */}
-      {rawRows.length > 0 && !importResult && (
+      {(rawRows.length > 0 || (sapItems && sapItems.length > 0)) && !importResult && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* File & Sheet Toolbar */}
           <div
@@ -1154,19 +1365,34 @@ export function UploadDataView() {
                             )}
                           </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                className="btn small ghost"
-                onClick={() => setShowMappingPanel((prev) => !prev)}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <span>⚙️</span>
-                <span>{showMappingPanel ? 'Sembunyikan Pemetaan Kolom' : 'Sesuaikan Pemetaan Kolom'}</span>
-              </button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              {sapItems && sapItems.length > 0 && (
+                <button
+                  className="btn small primary"
+                  onClick={() => setShowFilterModal(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                >
+                  <span>👁️</span>
+                  <span>Buka Modal Filter ({filteredPreview.length} Data)</span>
+                </button>
+              )}
+              {rawRows.length > 0 && (
+                <button
+                  className="btn small ghost"
+                  onClick={() => setShowMappingPanel((prev) => !prev)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <span>⚙️</span>
+                  <span>{showMappingPanel ? 'Sembunyikan Pemetaan Kolom' : 'Sesuaikan Pemetaan Kolom'}</span>
+                </button>
+              )}
               <button
                 className="btn small ghost danger"
                 onClick={() => {
                   setRawRows([])
+                  setSapItems(null)
+                  setSheetItems({})
+                  setSheetSelections({})
                   setWorkbook(null)
                   setFileName('')
                   setPastedText('')
@@ -1177,7 +1403,8 @@ export function UploadDataView() {
             </div>
           </div>
 
-          {/* Auto Column Mapping Status Bar */}
+          {/* Auto Column Mapping Status Bar (hanya untuk file tabular bebas) */}
+          {rawRows.length > 0 && (
           <div
             style={{
               background: 'var(--panel-2, var(--bg-soft))',
@@ -1270,6 +1497,7 @@ export function UploadDataView() {
               </div>
             )}
           </div>
+          )}
 
           {/* Summary KPI Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
@@ -1350,10 +1578,10 @@ export function UploadDataView() {
               <button
                 className="btn primary"
                 onClick={() => setShowConfirmModal(true)}
-                disabled={parsedItems.length === 0}
+                disabled={filteredPreview.length === 0}
                 style={{ fontWeight: 700, padding: '9px 24px', fontSize: 14 }}
               >
-                🚀 Simpan &amp; Perbarui Plan Service ({parsedItems.length} Data)
+                🚀 Simpan &amp; Perbarui Plan Service ({filteredPreview.length} Data)
               </button>
             </div>
           </div>
@@ -1380,9 +1608,105 @@ export function UploadDataView() {
                   className="input small"
                   value={previewSearch}
                   onChange={(e) => setPreviewSearch(e.target.value)}
-                  placeholder="Cari serial, model, customer..."
+                  placeholder="Cari serial, model, customer, cabang..."
                 />
               </div>
+            </div>
+
+            {/* Filter toolbar multi-choice per cabang, customer, model, job, status */}
+            <div
+              style={{
+                padding: '10px 16px',
+                borderBottom: '1px solid var(--border)',
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                background: 'var(--panel-2, var(--bg-soft))',
+              }}
+            >
+              {(['branch', 'customer', 'model', 'job', 'status'] as const).map((f) => {
+                // Hitung opsi secara cascading berdasarkan filter kolom aktif lainnya (misal pilih Cabang BLP -> Customer hanya yang ada di BLP)
+                let contextualItems = parsedItems
+                for (const [field, vals] of Object.entries(colFilters)) {
+                  if (field === f || !vals || vals.length === 0) continue
+                  contextualItems = contextualItems.filter((it) => {
+                    const v =
+                      field === 'branch'
+                        ? (it.branch || '(Tanpa Cabang)')
+                        : field === 'job'
+                        ? it.job
+                        : field === 'model'
+                        ? it.model
+                        : field === 'customer'
+                        ? it.customerName
+                        : statusLabel(it.status)
+                    return vals.some((val) => String(v ?? '').toLowerCase() === val.toLowerCase())
+                  })
+                }
+
+                const opts: Option[] = Array.from(
+                  new Set(
+                    contextualItems
+                      .map((it) =>
+                        String(
+                          f === 'branch'
+                            ? (it.branch || '(Tanpa Cabang)')
+                            : f === 'job'
+                            ? it.job
+                            : f === 'model'
+                            ? it.model
+                            : f === 'customer'
+                            ? it.customerName
+                            : statusLabel(it.status)
+                        ).trim()
+                      )
+                      .filter(Boolean)
+                  )
+                )
+                  .sort()
+                  .map((o) => ({ value: o, label: o }))
+                return (
+                  <div key={f} style={{ flex: '1 1 125px', minWidth: 110, maxWidth: 160 }}>
+                    <SearchableSelect
+                      label={
+                        f === 'branch'
+                          ? 'Cabang'
+                          : f === 'job'
+                          ? 'Job'
+                          : f === 'model'
+                          ? 'Model'
+                          : f === 'customer'
+                          ? 'Customer'
+                          : 'Status'
+                      }
+                      placeholder={
+                        f === 'branch'
+                          ? 'Semua Cabang'
+                          : f === 'job'
+                          ? 'Semua Job'
+                          : f === 'model'
+                          ? 'Semua Model'
+                          : f === 'customer'
+                          ? 'Semua Customer'
+                          : 'Semua Status'
+                      }
+                      value={colFilters[f] ?? []}
+                      onChange={(vals) => setColFilters((prev) => ({ ...prev, [f]: vals }))}
+                      options={opts}
+                    />
+                  </div>
+                )
+              })}
+              {(Object.keys(colFilters).some((k) => (colFilters[k] ?? []).length > 0) || previewSearch) && (
+                <button
+                  className="btn ghost small"
+                  style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                  onClick={() => { setColFilters({}); setPreviewSearch('') }}
+                >
+                  ✕ Reset
+                </button>
+              )}
             </div>
 
             <div className="table-wrap" style={{ maxHeight: 440 }}>
@@ -1391,6 +1715,7 @@ export function UploadDataView() {
                   <tr>
                     <th style={{ width: 40 }}>No</th>
                     <th>Serial Number</th>
+                    <th>Cabang</th>
                     <th>Model Unit</th>
                     <th>Customer</th>
                     <th>Jenis Servis (Job)</th>
@@ -1403,7 +1728,7 @@ export function UploadDataView() {
                 <tbody>
                   {filteredPreview.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="empty">
+                      <td colSpan={10} className="empty">
                         Tidak ada data yang cocok dengan pencarian atau pemetaan kolom belum valid.
                       </td>
                     </tr>
@@ -1426,6 +1751,26 @@ export function UploadDataView() {
                               <span style={{ marginLeft: 6 }}>
                                 <Badge tone="green">Unit Baru</Badge>
                               </span>
+                            )}
+                          </td>
+                          <td>
+                            {it.branch ? (
+                              <span
+                                style={{
+                                  padding: '2px 7px',
+                                  borderRadius: 6,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  background: 'var(--panel-2, #f1f5f9)',
+                                  color: 'var(--accent, #2563eb)',
+                                  border: '1px solid var(--border)',
+                                  display: 'inline-block',
+                                }}
+                              >
+                                {it.branch}
+                              </span>
+                            ) : (
+                              <span className="faint" style={{ fontSize: 11 }}>-</span>
                             )}
                           </td>
                           <td>{it.model}</td>

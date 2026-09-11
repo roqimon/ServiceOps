@@ -1,9 +1,10 @@
-// Reminder Engine: -7 Hari Sebelum Servis, Pekerjaan Hari Ini, Pekerjaan Overdue, dan MOM Action Items Alert
+// Reminder Engine: -7 Hari Sebelum Servis, Pekerjaan Hari Ini, Pekerjaan Overdue, MOM Action Items Alert, dan End Warranty H-30
 import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement, MOMAction, MOMRecord } from './types'
-import { todayISO, addDays, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
+import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
 import { cleanModel, cleanZoneName } from './rules'
+import { getEquipmentWarrantyEnd } from './warrantyData'
 
-export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom'
+export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
 
 export interface ReminderItem {
   id: string
@@ -38,6 +39,20 @@ export interface MOMReminderItem {
   urgencyTone: 'red' | 'amber' | 'blue' | 'green'
 }
 
+export interface WarrantyReminderItem {
+  id: string
+  type: 'warranty'
+  unit: Unit
+  customer?: Customer
+  warrantyEndDate: string
+  diffDays: number // diffDays from today to warrantyEndDate (0 s/d 30)
+  isExpired: boolean
+  category: 'end_warranty'
+  urgencyLabel: string
+  urgencyTone: 'red' | 'amber' | 'blue' | 'green'
+  openPlans: ServicePlan[]
+}
+
 export interface ReminderSummary {
   overdue: ReminderItem[]
   today: ReminderItem[]
@@ -45,10 +60,12 @@ export interface ReminderSummary {
   upcoming30d: ReminderItem[]
   allPlans: ReminderItem[]
   momAlerts: MOMReminderItem[]
-  all: (ReminderItem | MOMReminderItem)[]
+  endWarrantyAlerts: WarrantyReminderItem[]
+  all: (ReminderItem | MOMReminderItem | WarrantyReminderItem)[]
   totalCount: number
   planCount: number
   momCount: number
+  endWarrantyCount: number
 }
 
 /** Hitung seluruh reminder aktif (Plan Service + MOM Action Items) berdasarkan tanggal acuan (today). */
@@ -230,7 +247,70 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     return da.localeCompare(dbVal)
   })
 
-  const all = [...allPlans, ...momAlerts]
+  // 3. END WARRANTY ALERTS (H-30 Masa Garansi Habis)
+  const endWarrantyAlerts: WarrantyReminderItem[] = []
+  const plansByUnitId = new Map<string, ServicePlan[]>()
+  for (const p of db.servicePlans) {
+    if (p.status !== 'done' && p.unitId) {
+      const arr = plansByUnitId.get(p.unitId)
+      if (arr) arr.push(p)
+      else plansByUnitId.set(p.unitId, [p])
+    }
+  }
+
+  for (const unit of db.units) {
+    if (unit.status === 'inactive') continue
+    const wEnd =
+      unit.warrantyEndDate ||
+      getEquipmentWarrantyEnd(unit.serial) ||
+      (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : undefined)
+
+    if (!wEnd) continue
+
+    const diff = diffDays(today, wEnd)
+    // Notif jika unit -30 H, sebelum masa garansi habis (diff >= 0 && diff <= 30)
+    if (diff >= 0 && diff <= 30) {
+      const cust = unit.customerId ? custsById.get(unit.customerId) : undefined
+      const openPlans = plansByUnitId.get(unit.id) ?? []
+
+      let urgencyLabel = ''
+      let urgencyTone: 'red' | 'amber' | 'blue' | 'green' = 'blue'
+
+      if (diff === 0) {
+        urgencyLabel = `Hari Ini Berakhir! (${fmt(wEnd)})`
+        urgencyTone = 'red'
+      } else if (diff <= 7) {
+        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyTone = 'red'
+      } else if (diff <= 14) {
+        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyTone = 'amber'
+      } else {
+        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyTone = 'blue'
+      }
+
+      endWarrantyAlerts.push({
+        id: `w_${unit.id}`,
+        type: 'warranty',
+        unit,
+        customer: cust,
+        warrantyEndDate: wEnd,
+        diffDays: diff,
+        isExpired: diff === 0,
+        category: 'end_warranty',
+        urgencyLabel,
+        urgencyTone,
+        openPlans,
+      })
+    }
+  }
+
+  endWarrantyAlerts.sort(
+    (a, b) => a.diffDays - b.diffDays || (a.customer?.name ?? '').localeCompare(b.customer?.name ?? '')
+  )
+
+  const all = [...allPlans, ...momAlerts, ...endWarrantyAlerts]
 
   return {
     overdue,
@@ -239,10 +319,12 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     upcoming30d,
     allPlans,
     momAlerts,
+    endWarrantyAlerts,
     all,
     totalCount: all.length,
     planCount: allPlans.length,
     momCount: momAlerts.length,
+    endWarrantyCount: endWarrantyAlerts.length,
   }
 }
 
@@ -562,3 +644,36 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     `\n\nMohon dipersiapkan tools dan koordinasi dengan customer ya Mas. Semangat dan safety first!`
   )
 }
+
+/** Generate format teks pesan WhatsApp siap kirim untuk notifikasi H-30 masa garansi berakhir */
+export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today: string = todayISO()): string {
+  const greeting = getTimeGreeting()
+  const recipient = formatCustomerSalutation(item.customer?.contact, item.customer?.name)
+  const model = cleanModel(item.unit.model) || 'Unit'
+  const serial = item.unit.serial || ''
+  const unitLabel = serial ? `${model} (SN: ${serial})` : model
+  const wEnd = fmt(item.warrantyEndDate)
+  const daysLeft = item.diffDays
+
+  let daysInfo = ''
+  if (daysLeft === 0) {
+    daysInfo = `Hari ini adalah hari terakhir masa garansi (${wEnd})`
+  } else if (daysLeft === 1) {
+    daysInfo = `Masa garansi akan berakhir BESOK (${wEnd})`
+  } else {
+    daysInfo = `Masa garansi akan berakhir ${daysLeft} hari lagi (${wEnd})`
+  }
+
+  return (
+    `${greeting} ${recipient}\n\n` +
+    `Saya Planner dari PT Bina Pertiwi.\n` +
+    `Izin menginformasikan terkait masa garansi unit Anda:\n\n` +
+    `Unit: ${unitLabel}\n` +
+    `Batas Garansi: ${wEnd}\n` +
+    `Status: ${daysInfo}\n\n` +
+    `Mengingat masa garansi unit sudah mendekati batas akhir (-30 Hari), kami menyarankan agar pekerjaan servis berkala / free service garansi segera dijadwalkan dan diselesaikan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\n` +
+    `Kira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\n` +
+    `Terima kasih banyak atas perhatian dan kerja samanya.`
+  )
+}
+

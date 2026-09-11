@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useRef } from 'react'
 import { useApp } from '../useApp'
 import {
   getReminders,
   formatWhatsAppMessage,
   formatMOMWhatsAppMessage,
   formatMechanicDispatchWhatsAppMessage,
+  formatWarrantyWhatsAppMessage,
   findEmployeeByPicName,
   cleanWhatsAppNumber,
   getEmployeeShortName,
@@ -12,6 +13,7 @@ import {
   type ReminderCategory,
   type ReminderItem,
   type MOMReminderItem,
+  type WarrantyReminderItem,
 } from '../reminders'
 import { fmt, todayISO, addDays } from '../dates'
 import { newId, upsert } from '../db'
@@ -19,14 +21,17 @@ import { notify } from '../export'
 import { Modal } from './Modal'
 import { Badge } from './Badge'
 import { IconSend, IconCheckCircle, IconWrench } from './Icons'
+import { PaginationBar } from './PaginationBar'
 import { PlanServiceModal } from '../pages/PlansModal'
 import { MOMFollowUpModal } from './MOMFollowUpModal'
 import type { ServicePlan, MOMAction, Mechanic } from '../types'
 import { cleanZoneName } from '../rules'
 
+export type ReminderTab = 'mom' | 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty'
+
 interface Props {
   onClose: () => void
-  initialCategory?: ReminderCategory | 'all'
+  initialCategory?: ReminderTab | ReminderCategory | 'all'
   onOpenWaBot?: () => void
 }
 
@@ -35,28 +40,40 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   const today = todayISO()
   const reminders = useMemo(() => getReminders(db, today), [db, today])
 
-  const [activeTab, setActiveTab] = useState<ReminderCategory | 'all'>(initialCategory)
+  const [activeTab, setActiveTab] = useState<ReminderTab>(() => {
+    if (initialCategory && initialCategory !== 'all' && (initialCategory as string) !== 'today') {
+      return initialCategory as ReminderTab
+    }
+    if (reminders.overdue.length > 0) return 'overdue'
+    if (reminders.momCount > 0) return 'mom'
+    if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
+    if (reminders.upcoming30d.length > 0) return 'upcoming_30d'
+    if (reminders.endWarrantyCount > 0) return 'end_warranty'
+    return 'mom'
+  })
+
   const [search, setSearch] = useState('')
   const [editPlan, setEditPlan] = useState<ServicePlan | null>(null)
+  const [newPlanUnitId, setNewPlanUnitId] = useState<string | null>(null)
   const [followUpAction, setFollowUpAction] = useState<MOMAction | null>(null)
 
-  // Filtered list (Plan Service + MOM Action Items)
+  // Filtered list (Plan Service + MOM Action Items + End Warranty)
   const q = search.trim().toLowerCase()
   const list = useMemo(() => {
-    let base: (ReminderItem | MOMReminderItem)[] = []
+    let base: (ReminderItem | MOMReminderItem | WarrantyReminderItem)[] = []
 
     if (activeTab === 'mom') {
       base = reminders.momAlerts
     } else if (activeTab === 'overdue') {
       base = reminders.overdue
-    } else if (activeTab === 'today') {
-      base = reminders.today
     } else if (activeTab === 'upcoming_7d') {
       base = reminders.upcoming7d
     } else if (activeTab === 'upcoming_30d') {
       base = reminders.upcoming30d
+    } else if (activeTab === 'end_warranty') {
+      base = reminders.endWarrantyAlerts
     } else {
-      base = reminders.all
+      base = reminders.momAlerts
     }
 
     if (!q) return base
@@ -68,6 +85,12 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         const pics = (item.action.pic ?? []).join(' ').toLowerCase()
         const note = item.alertNote?.toLowerCase() ?? ''
         return desc.includes(q) || momTitle.includes(q) || pics.includes(q) || note.includes(q)
+      } else if (item.type === 'warranty') {
+        const cust = item.customer?.name.toLowerCase() ?? ''
+        const model = item.unit.model.toLowerCase()
+        const serial = item.unit.serial.toLowerCase()
+        const loc = (item.unit.location ?? '').toLowerCase()
+        return cust.includes(q) || model.includes(q) || serial.includes(q) || loc.includes(q)
       } else {
         const cust = item.customer?.name.toLowerCase() ?? ''
         const model = item.unit?.model.toLowerCase() ?? ''
@@ -86,6 +109,74 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       }
     })
   }, [reminders, activeTab, q])
+
+  // Pagination & Display limit to prevent UI hanging when there are many alerts
+  const [page, setPage] = useState<number>(1)
+  const [pageSize, setPageSize] = useState<number | 'all'>(15)
+  const listContainerRef = useRef<HTMLDivElement>(null)
+
+  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(list.length / pageSize))
+  const validPage = Math.min(page, totalPages)
+
+  const displayedList = useMemo(() => {
+    if (pageSize === 'all') return list
+    const start = (validPage - 1) * pageSize
+    return list.slice(start, start + pageSize)
+  }, [list, validPage, pageSize])
+
+  const handleTabChange = (tab: ReminderTab) => {
+    setActiveTab(tab)
+    setPage(1)
+    listContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSearchChange = (val: string) => {
+    setSearch(val)
+    setPage(1)
+    listContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handlePageChange = (newPage: number) => {
+    setPage(newPage)
+    listContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handlePageSizeChange = (newSize: number | 'all') => {
+    setPageSize(newSize)
+    setPage(1)
+    listContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // Kirim WhatsApp pengingat End Warranty H-30 ke Customer
+  const handleSendWarrantyWhatsApp = (item: WarrantyReminderItem) => {
+    const text = formatWarrantyWhatsAppMessage(item, today)
+    navigator.clipboard?.writeText(text).catch(() => {})
+
+    const phone = item.customer?.phone
+    const cleanPhone = cleanWhatsAppNumber(phone)
+
+    if (cleanPhone) {
+      const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
+      window.open(waUrl, '_blank')
+      notify(`Membuka WhatsApp reminder End Warranty ke ${item.customer?.name ?? 'Customer'} (${phone}). Pesan juga disalin!`)
+    } else {
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`
+      window.open(waUrl, '_blank')
+      notify(
+        `No HP ${item.customer?.name ?? 'Customer'} belum ada di Master Customer. Membuka WhatsApp (pilih kontak) & teks disalin!`
+      )
+    }
+  }
+
+  // Salin pesan WhatsApp End Warranty
+  const handleCopyWarrantyWhatsApp = (item: WarrantyReminderItem) => {
+    const text = formatWarrantyWhatsAppMessage(item, today)
+    navigator.clipboard?.writeText(text).then(() => {
+      notify(`Pesan reminder End Warranty untuk ${item.unit.model} (SN: ${item.unit.serial}) berhasil disalin!`)
+    }).catch(() => {
+      notify('Gagal menyalin pesan WhatsApp', 'err')
+    })
+  }
 
   // Kirim WhatsApp langsung ke nomor Customer dari Master Data
   const handleSendWhatsApp = (item: ReminderItem) => {
@@ -229,9 +320,13 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         height="min(880px, calc(100vh - 40px))"
         footer={
           <>
-            <button className="btn small ghost" onClick={handleBroadcastAll} title="Salin seluruh reminder servis ke WhatsApp broadcast">
+            <button
+              className="btn small ghost"
+              onClick={handleBroadcastAll}
+              title={activeTab === 'end_warranty' ? 'Salin seluruh reminder masa garansi ke WhatsApp broadcast' : 'Salin seluruh reminder servis ke WhatsApp broadcast'}
+            >
               <IconSend size={15} />
-              <span>Salin Reminder Servis WA</span>
+              <span>{activeTab === 'end_warranty' ? 'Salin Reminder Garansi WA' : 'Salin Reminder Servis WA'}</span>
             </button>
             <span className="grow" />
             <button className="btn primary" onClick={onClose}>Tutup</button>
@@ -243,17 +338,8 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
           {/* Categorized Tabs */}
           <div className="seg" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flexShrink: 0 }}>
             <button
-              className={activeTab === 'all' ? 'on' : ''}
-              onClick={() => setActiveTab('all')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <span>🔔 Semua</span>
-              <span className="count-pill">{reminders.totalCount}</span>
-            </button>
-
-            <button
               className={activeTab === 'mom' ? 'on' : ''}
-              onClick={() => setActiveTab('mom')}
+              onClick={() => handleTabChange('mom')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <span>📋 Follow up MOM</span>
@@ -264,10 +350,10 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
 
             <button
               className={activeTab === 'overdue' ? 'on' : ''}
-              onClick={() => setActiveTab('overdue')}
+              onClick={() => handleTabChange('overdue')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              <span>🚨 Server Overdue</span>
+              <span>🚨 Service Overdue</span>
               <span className="count-pill" style={{ background: activeTab === 'overdue' ? 'rgba(255,255,255,0.3)' : 'var(--danger-soft)', color: activeTab === 'overdue' ? '#fff' : 'var(--danger)' }}>
                 {reminders.overdue.length}
               </span>
@@ -275,7 +361,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
 
             <button
               className={activeTab === 'upcoming_7d' ? 'on' : ''}
-              onClick={() => setActiveTab('upcoming_7d')}
+              onClick={() => handleTabChange('upcoming_7d')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <span>⏰ Service H-7</span>
@@ -286,12 +372,29 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
 
             <button
               className={activeTab === 'upcoming_30d' ? 'on' : ''}
-              onClick={() => setActiveTab('upcoming_30d')}
+              onClick={() => handleTabChange('upcoming_30d')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <span>📅 Service -30</span>
               <span className="count-pill" style={{ background: activeTab === 'upcoming_30d' ? 'rgba(255,255,255,0.3)' : 'var(--info-soft, rgba(6, 182, 212, 0.15))', color: activeTab === 'upcoming_30d' ? '#fff' : 'var(--info, #0891b2)' }}>
                 {reminders.upcoming30d.length}
+              </span>
+            </button>
+
+            <button
+              className={activeTab === 'end_warranty' ? 'on' : ''}
+              onClick={() => handleTabChange('end_warranty')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <span>🛡️ End Warranty</span>
+              <span
+                className="count-pill"
+                style={{
+                  background: activeTab === 'end_warranty' ? 'rgba(255,255,255,0.3)' : 'rgba(234, 88, 12, 0.15)',
+                  color: activeTab === 'end_warranty' ? '#fff' : '#ea580c',
+                }}
+              >
+                {reminders.endWarrantyCount}
               </span>
             </button>
           </div>
@@ -555,6 +658,207 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                         >
                           <IconCheckCircle size={13} />
                           <span>✓ Centang Selesai</span>
+                        </button>
+                      </div>
+                    </div>
+                  )
+                }
+
+                // TAMPILAN 3: END WARRANTY (H-30 Sebelum Masa Garansi Habis)
+                if (item.type === 'warranty') {
+                  const toneColor =
+                    item.urgencyTone === 'red'
+                      ? 'var(--danger, #ef4444)'
+                      : item.urgencyTone === 'amber'
+                        ? 'var(--amber, #f59e0b)'
+                        : 'var(--accent, #2563eb)'
+                  const bgTone =
+                    item.urgencyTone === 'red'
+                      ? 'var(--danger-soft, rgba(239, 68, 68, 0.12))'
+                      : item.urgencyTone === 'amber'
+                        ? 'var(--amber-soft, rgba(245, 158, 11, 0.12))'
+                        : 'var(--accent-soft, rgba(37, 99, 235, 0.12))'
+
+                  const hasOpenPlans = item.openPlans && item.openPlans.length > 0
+
+                  return (
+                    <div
+                      key={`warranty_${item.id}`}
+                      className="reminder-card"
+                      style={{
+                        background: 'var(--panel)',
+                        border: '1px solid var(--border)',
+                        borderLeft: `4px solid ${toneColor}`,
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        boxShadow: 'var(--shadow)',
+                      }}
+                    >
+                      {/* Header bar */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: 6,
+                              background: bgTone,
+                              color: toneColor,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <span>🛡️</span>
+                            <span>{item.urgencyLabel}</span>
+                          </span>
+                          <span className="badge amber" style={{ fontWeight: 700, fontSize: 11 }}>
+                            🛡️ End Warranty H-30
+                          </span>
+                        </div>
+
+                        <span className="small faint" style={{ fontWeight: 600 }}>
+                          Batas Akhir Garansi: <b style={{ color: toneColor }}>{fmt(item.warrantyEndDate)}</b>
+                        </span>
+                      </div>
+
+                      {/* Content & Unit / Customer details */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '4px 12px', fontSize: 12.5 }}>
+                        <div>
+                          <span className="muted">Customer: </span>
+                          <b style={{ color: 'var(--text)' }}>{item.customer?.name ?? '—'}</b>
+                          {item.customer?.contact && (
+                            <span style={{ marginLeft: 6, color: 'var(--muted)', fontSize: 11.5 }}>
+                              (PIC: <strong style={{ color: 'var(--text)' }}>{item.customer.contact}</strong>)
+                            </span>
+                          )}
+                          {item.customer?.phone ? (
+                            <a
+                              href={`https://wa.me/${cleanWhatsAppNumber(item.customer.phone)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                marginLeft: 6,
+                                fontSize: 11.5,
+                                color: '#16a34a',
+                                fontWeight: 700,
+                                textDecoration: 'none',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 2,
+                              }}
+                              title={`Chat WhatsApp Customer: ${item.customer.phone}`}
+                            >
+                              <span>📱</span>
+                              <span>{item.customer.phone}</span>
+                            </a>
+                          ) : (
+                            <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--faint)' }}>(No HP: —)</span>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className="muted">Unit: </span>
+                          <b style={{ color: 'var(--text)' }}>{item.unit.model}</b>
+                          <span className="faint" style={{ fontFamily: 'var(--mono, monospace)', marginLeft: 6 }}>
+                            (SN: {item.unit.serial})
+                          </span>
+                        </div>
+
+                        {item.unit.deliveryDate && (
+                          <div>
+                            <span className="muted">Delivery Unit: </span>
+                            <b style={{ color: 'var(--text)' }}>{fmt(item.unit.deliveryDate)}</b>
+                          </div>
+                        )}
+
+                        {(() => {
+                          const displayLoc = item.customer?.location || cleanZoneName(item.customer?.areaZone || item.unit.areaZone)
+                          if (!displayLoc) return null
+                          return (
+                            <div>
+                              <span className="muted">Lokasi: </span>
+                              <span className="faint">{displayLoc}</span>
+                            </div>
+                          )
+                        })()}
+
+                        {item.unit.hm != null && (
+                          <div>
+                            <span className="muted">Hour Meter (HM): </span>
+                            <b style={{ color: 'var(--text)' }}>{item.unit.hm.toLocaleString()} hrs</b>
+                          </div>
+                        )}
+
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <span className="muted">Status Servis: </span>
+                          {hasOpenPlans ? (
+                            <span style={{ color: 'var(--warn)', fontWeight: 650, fontSize: 12 }}>
+                              ⚠️ Terdapat {item.openPlans.length} plan servis berjalan ({item.openPlans.map((p) => `${p.job} - ${fmt(p.plannedDate)}`).join(', ')})
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--accent)', fontWeight: 650, fontSize: 12 }}>
+                              💡 Belum ada jadwal servis terdaftar. Disarankan jadwalkan servis free/garansi sebelum masa garansi habis!
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Action buttons */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, paddingTop: 6, borderTop: '1px dashed var(--border)', marginTop: 2, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn small"
+                          onClick={() => handleSendWarrantyWhatsApp(item)}
+                          title={`Kirim notifikasi pengingat garansi ke Customer: ${item.customer?.name ?? 'Customer'}`}
+                          style={{
+                            fontSize: 11.5,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '3px 9px',
+                            background: 'rgba(37, 211, 102, 0.14)',
+                            color: '#16a34a',
+                            border: '1px solid rgba(22, 163, 74, 0.35)',
+                            fontWeight: 750,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <IconSend size={13} />
+                          <span>WA Customer</span>
+                        </button>
+
+                        <button
+                          className="btn small ghost"
+                          onClick={() => handleCopyWarrantyWhatsApp(item)}
+                          title="Salin pesan pengingat garansi ke clipboard"
+                          style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 7px' }}
+                        >
+                          <span>📋 Salin</span>
+                        </button>
+
+                        <button
+                          className="btn small"
+                          onClick={() => setNewPlanUnitId(item.unit.id)}
+                          title="Jadwalkan servis baru untuk unit ini sebelum masa garansi habis"
+                          style={{
+                            fontSize: 11.5,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '3px 9px',
+                            background: 'rgba(59, 130, 246, 0.12)',
+                            color: 'var(--brand)',
+                            border: '1px solid rgba(59, 130, 246, 0.35)',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <IconWrench size={13} />
+                          <span>+ Buat Plan Servis</span>
                         </button>
                       </div>
                     </div>
@@ -843,12 +1147,33 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               })
             )}
           </div>
+
+          {/* Pagination bar to limit display and prevent UI freeze */}
+          {list.length > 0 && (
+            <div style={{ flexShrink: 0 }}>
+              <PaginationBar
+                page={validPage}
+                pageSize={pageSize}
+                totalCount={list.length}
+                itemLabel="pendingan"
+                subLabel={q ? `(filter: "${search.trim()}")` : ''}
+                pageSizeOptions={[10, 15, 25, 50, 'all']}
+                onPageChange={handlePageChange}
+                onPageSizeChange={handlePageSizeChange}
+              />
+            </div>
+          )}
         </div>
       </Modal>
 
       {/* Plan Edit Modal */}
       {editPlan && (
         <PlanServiceModal plan={editPlan} onClose={() => setEditPlan(null)} />
+      )}
+
+      {/* Create New Plan for Unit Modal (dari End Warranty) */}
+      {newPlanUnitId && (
+        <PlanServiceModal initialUnitId={newPlanUnitId} onClose={() => setNewPlanUnitId(null)} />
       )}
 
       {/* MOM Progress & Follow-up Update Modal */}

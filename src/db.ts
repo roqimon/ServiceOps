@@ -3,12 +3,13 @@ import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, Pen
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX } from './rules'
 import { notify } from './export'
 import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer } from './selectors'
 import { getEquipmentWarrantyEnd } from './warrantyData'
+import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase } from './supabase'
 import { useEffect } from 'react'
 
 /** Hook: reseed otomatis ketika demo date bergeser (sidebar). */
@@ -63,6 +64,7 @@ let db: DB = load()
  *  Aman dipanggil berulang — guard `jobs.has` mencegah duplikat. */
 function ensureFullChain(d: DB): boolean {
   const today = demoToday()
+  const cutoff = addMonths(today, -6)
   let changed = false
   // Map plan per unit agar tidak .filter() seluruh plan untuk setiap unit
   const plansByUnit = new Map<string, ServicePlan[]>()
@@ -73,6 +75,9 @@ function ensureFullChain(d: DB): boolean {
     else plansByUnit.set(p.unitId, [p])
   }
   for (const unit of d.units) {
+    // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
+    if (unit.warrantyEndDate && unit.warrantyEndDate < cutoff) continue
+
     const unitPlans = plansByUnit.get(unit.id) || []
     const jobs = new Set(unitPlans.map((p) => (p.job || '').trim().toUpperCase()))
     // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
@@ -84,6 +89,11 @@ function ensureFullChain(d: DB): boolean {
       // baseDate: dari plan terakhir yang ada (atau deliveryDate)
       const lastPlan = unitPlans[unitPlans.length - 1]
       const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today
+      const plannedDate = addMonths(baseDate, months)
+
+      // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu)
+      if (plannedDate < cutoff) continue
+
       d.servicePlans.push({
         id: newId(),
         unitId: unit.id,
@@ -91,9 +101,10 @@ function ensureFullChain(d: DB): boolean {
         basis: 'time',
         basisLabel: `${nextJob} Plan`,
         baseDate,
-        plannedDate: addMonths(baseDate, months),
+        plannedDate,
         areaZone: unit.areaZone,
         location: unit.location,
+        branch: unit.branch,
         partStatus: 'not-ready',
         status: 'planned',
         importedFrom: 'import',
@@ -107,6 +118,20 @@ function ensureFullChain(d: DB): boolean {
     }
   }
   return changed
+}
+
+/** Bersihkan plan auto-filled lama (> 6 bulan lalu) yang masih planned agar tidak membebani daftar Overdue */
+function cleanObsoleteAutoFilledPlans(d: DB): boolean {
+  const today = demoToday()
+  const cutoff = addMonths(today, -6)
+  const initialCount = d.servicePlans.length
+  d.servicePlans = d.servicePlans.filter((p) => {
+    if (!p.autoFilled) return true
+    if (p.status === 'done') return true
+    if (p.plannedDate && p.plannedDate < cutoff) return false
+    return true
+  })
+  return d.servicePlans.length !== initialCount
 }
 
   /** Migrasi: tandai plan yang diisi otomatis oleh ensureFullChain (autoFilled=true).
@@ -212,6 +237,28 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
       u.hm = Number(p.currentHm)
       u.hmUpdatedAt = today
       changed = true
+    }
+  }
+
+  // Bersihkan lokasi unit & plan yang masih tertulis alamat kantor HO Jakarta
+  for (const u of d.units) {
+    if (u.location && HO_JAKARTA_REGEX.test(u.location)) {
+      const c = customerById.get(u.customerId)
+      if (c && c.location && !HO_JAKARTA_REGEX.test(c.location)) {
+        u.location = c.location
+        u.areaZone = c.areaZone
+        changed = true
+      }
+    }
+  }
+  for (const p of d.servicePlans) {
+    if (p.location && HO_JAKARTA_REGEX.test(p.location)) {
+      const u = p.unitId ? unitById.get(p.unitId) : undefined
+      if (u && u.location && !HO_JAKARTA_REGEX.test(u.location)) {
+        p.location = u.location
+        p.areaZone = u.areaZone
+        changed = true
+      }
     }
   }
 
@@ -401,6 +448,12 @@ function load(): DB {
     }
     // Migrasi: tandai plan auto-filled (data lama tanpa penanda)
     if (markAutoFilled(loadedDb)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
+    // Migrasi: bersihkan plan auto-filled usang (> 6 bulan lalu) yang menyebabkan penumpukan overdue palsu
+    if (cleanObsoleteAutoFilledPlans(loadedDb)) {
       try {
         localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
@@ -764,6 +817,16 @@ export function scheduleDiskSync(currentDb: DB): void {
     } catch {
       // non-fatal
     }
+
+    // Sinkronisasi otomatis ke cloud database Supabase per cabang
+    if (isSupabaseConfigured) {
+      try {
+        const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+        saveBranchDbToSupabase(currentBranch, currentDb)
+      } catch (err) {
+        console.warn('[Supabase Sync Error]', err)
+      }
+    }
   }, 1200)
 }
 
@@ -790,6 +853,7 @@ export function startNetworkSync(): () => void {
                 serviceExecutions: diskData.serviceExecutions || [],
                 pendingParts: diskData.pendingParts || [],
               }
+              cleanObsoleteAutoFilledPlans(db)
               try {
                 const serialized = JSON.stringify(db)
                 localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -835,6 +899,7 @@ export async function initDiskSync(): Promise<void> {
             serviceExecutions: diskData.serviceExecutions || [],
             pendingParts: diskData.pendingParts || [],
           }
+          cleanObsoleteAutoFilledPlans(db)
           syncPlansWithUnitsAndCustomers(db)
           try {
             const serialized = JSON.stringify(db)
@@ -859,6 +924,31 @@ export async function initDiskSync(): Promise<void> {
     console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
   }
 
+  // Sinkronisasi awal dengan Supabase untuk cabang aktif
+  if (isSupabaseConfigured) {
+    try {
+      const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+      const remoteData = await loadBranchDbFromSupabase(currentBranch)
+      if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && remoteData.units.length > 0) {
+        db = {
+          ...remoteData,
+          serviceExecutions: remoteData.serviceExecutions || [],
+          pendingParts: remoteData.pendingParts || [],
+        }
+        syncPlansWithUnitsAndCustomers(db)
+        try {
+          const serialized = JSON.stringify(db)
+          localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+        } catch { /* non-fatal */ }
+        listeners.forEach((l) => {
+          try { l() } catch { /* ignore */ }
+        })
+      }
+    } catch (err) {
+      console.warn('[Supabase Sync Startup]', err)
+    }
+  }
+
   // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini
   if (syncPlansWithUnitsAndCustomers(db)) {
     try {
@@ -867,6 +957,77 @@ export async function initDiskSync(): Promise<void> {
     } catch { /* non-fatal */ }
   }
   scheduleDiskSync(db)
+}
+
+/** Beralih ruang kerja cabang dan memuat database khusus cabang tersebut dari Supabase */
+export async function switchBranchDatabase(branchCode: string): Promise<boolean> {
+  const code = branchCode.trim().toUpperCase()
+  const prevBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+
+  // 1. Simpan kondisi DB cabang sebelumnya ke Supabase
+  if (isSupabaseConfigured) {
+    await saveBranchDbToSupabase(prevBranch, db)
+  }
+
+  // 2. Muat data cabang tujuan dari Supabase
+  let loadedBranchDb: DB | null = null
+  if (isSupabaseConfigured) {
+    const remoteData = await loadBranchDbFromSupabase(code)
+    if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
+      loadedBranchDb = remoteData as DB
+    }
+  }
+
+  // 3. Fallback: Cek apakah ada di cache localStorage cabang tersebut
+  if (!loadedBranchDb && typeof localStorage !== 'undefined') {
+    const localRaw = localStorage.getItem(`serviceops:db:${code}`)
+    if (localRaw) {
+      try {
+        loadedBranchDb = JSON.parse(localRaw)?.db
+      } catch { /* ignore */ }
+    }
+  }
+
+  // 4. Jika cabang baru belum memiliki data di cloud, inisialisasi ruang kerja bersih
+  if (!loadedBranchDb) {
+    loadedBranchDb = {
+      version: 1,
+      seededAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      editorPin: '1993',
+      customers: [],
+      units: [],
+      servicePlans: [],
+      mechanics: [],
+      partRequirements: [],
+      serviceMatrix: [],
+      serviceExecutions: [],
+      pendingParts: [],
+      moms: [],
+      momActions: [],
+      materials: [],
+    }
+    if (isSupabaseConfigured) {
+      await saveBranchDbToSupabase(code, loadedBranchDb)
+    }
+  }
+
+  // 5. Terapkan database cabang ke memori aktif dan cache lokal
+  db = loadedBranchDb
+  syncPlansWithUnitsAndCustomers(db)
+
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('serviceops:current_branch', code)
+    localStorage.setItem(`serviceops:db:${code}`, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
+    localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
+  }
+
+  // 6. Notifikasi semua komponen UI agar langsung me-render data cabang baru
+  listeners.forEach((l) => {
+    try { l() } catch { /* ignore */ }
+  })
+
+  return true
 }
 
 const listeners = new Set<() => void>()
@@ -1051,6 +1212,7 @@ export interface BulkImportItem {
   mechanicName?: string
   status?: PlanStatus
   partStatus?: PartStatus
+  branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
 }
 
 export function importBulkData(
@@ -1133,36 +1295,24 @@ export function importBulkData(
     // JIKA CUSTOMER SUDAH ADA: DILARANG KERAS menimpa/mengganti nama, PIC, nomor HP, lokasi, maupun zona!
     // File upload biasanya membawa alamat kantor HO Jakarta dan PIC kantor HO, bukan lokasi aktual unit di lapangan.
     if (!customer) {
-      // Prioritaskan lokasi site aktual dari Master Site Geo Map atau parsing cerdas alamat
-      const siteGeo = getCustomerSiteGeo(custName)
-      let defaultZone = siteGeo?.zone
-      let locFromZone = siteGeo?.loc
-
-      if (!defaultZone && item.location) {
-        const detected = normalizeAreaZone(item.location)
-        if (detected) {
-          defaultZone = detected
-          locFromZone = cleanZoneName(detected)
-        }
-      }
-
-      if (!defaultZone) {
-        defaultZone = 'Zona Palembang'
-        locFromZone = 'Palembang'
-      }
+      // Prioritaskan deteksi lokasi site aktual untuk seluruh cabang se-Indonesia (menolak alamat HO Jakarta)
+      const detectedSite = detectActualSiteLocation(custName, item.branch, item.location)
 
       customer = {
         id: newId(),
         name: custName,
         code: getCustomerCode(custName),
-        areaZone: defaultZone,
-        location: locFromZone,
+        areaZone: detectedSite.zone,
+        location: detectedSite.loc,
+        branch: item.branch || undefined,
         contact: 'Andre Batubara',
         phone: '0821-4315-9596',
       }
       db.customers.push(customer)
       custMap.set(custKey, customer)
       customersCreated++
+    } else if (item.branch && !customer.branch) {
+      customer.branch = item.branch
     }
 
     // 2. Unit
@@ -1186,13 +1336,22 @@ export function importBulkData(
         hmUpdatedAt: today,
         location: unitLoc,
         areaZone: customer.areaZone || 'Zona Palembang',
+        branch: item.branch || undefined,
         importedFrom: 'import',
       }
       db.units.push(unit)
       unitMap.set(sn, unit)
       unitsCreated++
     } else {
-      // Unit sudah ada — pertahankan zona/lokasi Master Data, hanya update HM & delivery jika ada
+      // Unit sudah ada — jika lokasi unit saat ini masih alamat HO Jakarta, perbarui ke lokasi site customer
+      if (unit.location && HO_JAKARTA_REGEX.test(unit.location) && customer.location && !HO_JAKARTA_REGEX.test(customer.location)) {
+        unit.location = customer.location
+        unit.areaZone = customer.areaZone
+      }
+      if (item.branch && !unit.branch) {
+        unit.branch = item.branch
+      }
+      // Pertahankan zona/lokasi Master Data, hanya update HM & delivery jika ada
       if (item.hm) {
         unit.hm = Number(item.hm)
         unit.hmUpdatedAt = today
@@ -1233,6 +1392,7 @@ export function importBulkData(
       // Pastikan lokasi mengacu ke lokasi Master Customer aktual (jangan ditimpa alamat HO Jakarta)
       existingPlan.location = actualSiteLocation
       existingPlan.areaZone = customer.areaZone || unit.areaZone || existingPlan.areaZone
+      if (item.branch && !existingPlan.branch) existingPlan.branch = item.branch
       // PENTING: Jika status adalah 'done', selalu perbarui tanggal ke tanggal selesai aktual (item.planDate)!
       if (finalStatus === 'done') {
         if (item.planDate) existingPlan.plannedDate = item.planDate
@@ -1296,6 +1456,7 @@ export function importBulkData(
       mechanicIds: mecIds.length ? mecIds : undefined,
       areaZone: customer.areaZone || unit.areaZone || 'Zona Palembang',
       location: actualSiteLocation,
+      branch: item.branch || unit.branch || undefined,
       partStatus: item.partStatus || 'not-ready',
       status: item.status || 'planned',
       importedFrom: 'import',
@@ -1324,39 +1485,50 @@ export function importBulkData(
   }
 
     // 5. AUTO-GENERATE plan berikutnya — lengkapi rantai FGC → PS1 → PS2 → PS3 untuk setiap unit
-      //    (SN 12345 punya PS2 → otomatis buat PS3, dst) sehingga setiap SN punya rantai lengkap.
-      const today2 = demoToday()
-      for (const unit of db.units) {
-        const unitPlans = db.servicePlans.filter((p) => p.unitId === unit.id)
-        const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
-        // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
-        for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
-          const nextJob = JOB_SEQUENCE[idx]
-          if (jobs.has(nextJob)) continue
-          if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
-          const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
-          const lastPlan = unitPlans[unitPlans.length - 1]
-          const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today2
-          const plan: ServicePlan = {
-            id: newId(),
-            unitId: unit.id,
-            job: nextJob,
-            basis: 'time',
-            basisLabel: `${nextJob} Plan`,
-            baseDate,
-            plannedDate: addMonths(baseDate, months),
-            areaZone: unit.areaZone,
-            location: unit.location,
-            partStatus: 'not-ready',
-            status: 'planned',
-            importedFrom: 'import',
-            createdAt: nowISO(),
-            updatedAt: nowISO(),
-          }
-          db.servicePlans.push(plan)
-          plansCreated++
-          unitPlans.push(plan)
-          jobs.add(nextJob)
+    //    (SN 12345 punya PS2 → otomatis buat PS3, dst) sehingga setiap SN punya rantai lengkap.
+    const today2 = demoToday()
+    const cutoff2 = addMonths(today2, -6)
+    for (const unit of db.units) {
+      // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
+      if (unit.warrantyEndDate && unit.warrantyEndDate < cutoff2) continue
+
+      const unitPlans = db.servicePlans.filter((p) => p.unitId === unit.id)
+      const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
+      // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
+      for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
+        const nextJob = JOB_SEQUENCE[idx]
+        if (jobs.has(nextJob)) continue
+        if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+        const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+        const lastPlan = unitPlans[unitPlans.length - 1]
+        const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today2
+        const plannedDate = addMonths(baseDate, months)
+
+        // PROTEKSI: Jangan generate jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu)
+        if (plannedDate < cutoff2) continue
+
+        const plan: ServicePlan = {
+          id: newId(),
+          unitId: unit.id,
+          job: nextJob,
+          basis: 'time',
+          basisLabel: `${nextJob} Plan`,
+          baseDate,
+          plannedDate,
+          areaZone: unit.areaZone,
+          location: unit.location,
+          branch: unit.branch,
+          partStatus: 'not-ready',
+          status: 'planned',
+          importedFrom: 'import',
+          autoFilled: true,
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        }
+        db.servicePlans.push(plan)
+        plansCreated++
+        unitPlans.push(plan)
+        jobs.add(nextJob)
           // Auto-link parts dari matrix
           if (autoLinkParts) {
             const matrixParts = getMatrixPartsForPlan(db, plan, unit)
@@ -1747,4 +1919,99 @@ export async function restoreFromServerBackup(
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
   return { ok: false, error: 'Respons tidak valid dari server' }
+}
+
+/**
+ * Pindai dan deteksi otomatis lokasi site & zona operasional aktual untuk seluruh customer
+ * serta sinkronkan ke unit-unit terkait di seluruh Indonesia (menghilangkan alamat HO Jakarta).
+ */
+export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: number; updatedUnits: number } {
+  const d = targetDb || db
+  let updatedCustomers = 0
+  let updatedUnits = 0
+
+  // 1. Petakan cabang unit/plan ke customer ID
+  const custBranchMap = new Map<string, string>()
+  for (const u of d.units) {
+    if (u.customerId && u.branch && !custBranchMap.has(u.customerId)) {
+      custBranchMap.set(u.customerId, u.branch)
+    }
+  }
+  for (const p of d.servicePlans) {
+    if (p.unitId && p.branch) {
+      const u = d.units.find((unit) => unit.id === p.unitId)
+      if (u?.customerId && !custBranchMap.has(u.customerId)) {
+        custBranchMap.set(u.customerId, p.branch)
+      }
+    }
+  }
+
+  // 2. Perbarui lokasi customer
+  d.customers = d.customers.map((c) => {
+    const branch = custBranchMap.get(c.id) || ''
+    const isHo = HO_JAKARTA_REGEX.test(c.location || '')
+    const isDefaultPlb = !c.location || c.location.trim().toLowerCase() === 'palembang'
+    const knownGeo = getCustomerSiteGeo(c.name)
+
+    // Deteksi jika HO Jakarta, default Palembang pada cabang non-PLB, kosong, atau ada site map khusus
+    const shouldDetect = isHo || (isDefaultPlb && branch && branch.toUpperCase() !== 'PLB') || !c.location || !!knownGeo
+    if (shouldDetect) {
+      const detected = detectActualSiteLocation(c.name, branch, c.location)
+      if (detected.loc !== c.location || detected.zone !== c.areaZone) {
+        updatedCustomers++
+        return {
+          ...c,
+          location: detected.loc,
+          areaZone: detected.zone,
+        }
+      }
+    }
+    return c
+  })
+
+  // 3. Sinkronkan ke semua unit: bersihkan alamat HO Jakarta pada unit dan ikuti master customer
+  d.units = d.units.map((u) => {
+    const cust = d.customers.find((c) => c.id === u.customerId)
+    if (!cust) return u
+    const unitHasHo = HO_JAKARTA_REGEX.test(u.location || '')
+    const custValidLoc = cust.location && !HO_JAKARTA_REGEX.test(cust.location)
+
+    if (unitHasHo && custValidLoc) {
+      updatedUnits++
+      return {
+        ...u,
+        location: cust.location,
+        areaZone: cust.areaZone,
+      }
+    } else if (!u.location && custValidLoc) {
+      updatedUnits++
+      return {
+        ...u,
+        location: cust.location,
+        areaZone: cust.areaZone,
+      }
+    }
+    return u
+  })
+
+  // 4. Sinkronkan ke servicePlans yang lokasinya HO Jakarta
+  d.servicePlans = d.servicePlans.map((p) => {
+    if (p.location && HO_JAKARTA_REGEX.test(p.location)) {
+      const u = d.units.find((unit) => unit.id === p.unitId)
+      if (u && u.location && !HO_JAKARTA_REGEX.test(u.location)) {
+        return {
+          ...p,
+          location: u.location,
+          areaZone: u.areaZone,
+        }
+      }
+    }
+    return p
+  })
+
+  if (updatedCustomers > 0 || updatedUnits > 0) {
+    persist()
+  }
+
+  return { updatedCustomers, updatedUnits }
 }

@@ -8,6 +8,7 @@ import { FeedbackModal } from './ui/FeedbackModal'
 import { WifiAccessModal } from './ui/WifiAccessModal'
 import { LoginModal } from './ui/LoginModal'
 import { SettingsModal } from './ui/SettingsModal'
+import { BranchSwitchModal } from './ui/BranchSwitchModal'
 import { useAuth } from './auth'
 import { IconGrid, IconWrench, IconBox, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck } from './ui/Icons'
 
@@ -33,7 +34,7 @@ function Logo() {
 export function Layout() {
   const navigate = useNavigate()
   const { db } = useApp()
-  const { canEdit } = useAuth()
+  const { canEdit, currentBranch, branchName } = useAuth()
   const sysToday = sysTodayISO()
 
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('serviceops:sidebar') === '1')
@@ -42,6 +43,7 @@ export function Layout() {
   const [showWifiModal, setShowWifiModal] = useState(false)
   const [showLoginModal, setShowLoginModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
+  const [showBranchModal, setShowBranchModal] = useState(false)
 
   const reminders = useMemo(() => getReminders(db, sysToday), [db, sysToday])
   const openPlansCount = useMemo(() => db.servicePlans.filter((p) => p.status !== 'done').length, [db.servicePlans])
@@ -56,15 +58,24 @@ export function Layout() {
     <div className="app">
       {/* MOBILE TOP HEADER (< 768px) */}
       <header className="mobile-header">
-        <div className="mobile-header-brand">
+        <div className="mobile-header-brand" onClick={() => setShowBranchModal(true)} style={{ cursor: 'pointer' }}>
           <Logo />
           <div>
             <div className="mobile-header-title">Plan Service</div>
-            <div className="mobile-header-subtitle">BP Palembang</div>
+            <div className="mobile-header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {branchName} ▾
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="mobile-mode-chip">📱 Monitoring</span>
+          <button
+            type="button"
+            className="mobile-mode-chip"
+            onClick={() => setShowBranchModal(true)}
+            style={{ border: 'none', cursor: 'pointer' }}
+          >
+            🏢 {currentBranch} ▾
+          </button>
           <button
             type="button"
             className="mobile-bell-btn"
@@ -81,11 +92,18 @@ export function Layout() {
 
       <aside className={`sidebar${collapsed ? ' collapsed' : ''}`}>
         <div className="brand">
-          <div className="brand-main">
+          <div
+            className="brand-main"
+            onClick={() => setShowBranchModal(true)}
+            style={{ cursor: 'pointer' }}
+            title="Klik untuk beralih cabang (Multi-Branch)"
+          >
             <Logo />
-            <div className="brand-info" title="Plan Service — BP_Palembang">
+            <div className="brand-info">
               <span className="brand-title">Plan Service</span>
-              <span className="brand-subtitle">BP_Palembang</span>
+              <span className="brand-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {branchName} ▾
+              </span>
             </div>
           </div>
           <button
@@ -126,7 +144,7 @@ export function Layout() {
           {/* Reminder Bell Navigation Item */}
           <button
             className={`reminder-nav-btn has-tip ${reminders.overdue.length || reminders.momCount ? 'has-overdue' : ''}`}
-            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.momCount} Follow up MOM, ${reminders.overdue.length} Server Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30)`}
+            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.momCount} Follow up MOM, ${reminders.overdue.length} Service Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
             onClick={() => setShowReminders(true)}
             style={{ marginTop: 6 }}
           >
@@ -258,6 +276,12 @@ export function Layout() {
       {showLoginModal && (
         <LoginModal onClose={() => setShowLoginModal(false)} />
       )}
+
+      {/* Multi-Branch Switcher Modal */}
+      <BranchSwitchModal
+        open={showBranchModal}
+        onClose={() => setShowBranchModal(false)}
+      />
     </div>
   )
 }

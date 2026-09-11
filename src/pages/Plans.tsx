@@ -489,6 +489,7 @@ export default function Plans() {
   const [jobFilter, setJobFilter] = useState<string[]>([])
   const [areaFilter, setAreaFilter] = useState<string[]>([])
   const [readinessFilter, setReadinessFilter] = useState<string[]>([])
+  const [branchFilter, setBranchFilter] = useState<string[]>([])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const handleHeaderSort = (col: 'date' | 'customer' | 'job' | 'model' | 'location' | 'mechanic' | 'status' | 'partready') => {
@@ -705,6 +706,12 @@ export default function Plans() {
           return periodFilter.includes(b) || (b === 'thisWeek' && periodFilter.includes('beli')) || (b === 'beli' && periodFilter.includes('thisWeek'))
         })
       .filter((p) => {
+        if (branchFilter.length === 0 || branchFilter.includes('all')) return true
+        const u = resolvePlanUnit(db, p)
+        const b = (p.branch || u?.branch || '').trim().toUpperCase()
+        return branchFilter.some((bf) => bf.toUpperCase() === b || (!b && bf === '(Tanpa Cabang)'))
+      })
+      .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
         const k = p.job.trim().toUpperCase()
         return jobFilter.some((jf) => k === jf.toUpperCase())
@@ -817,12 +824,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir, refSettings])
+  }, [db.servicePlans, db.units, db.customers, today, periodFilter, branchFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir, refSettings])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
     setPage(1)
-  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir])
+  }, [periodFilter, branchFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -839,11 +846,11 @@ export default function Plans() {
 
     for (const p of plans) {
       const u = resolvePlanUnit(db, p)
-      const c = resolvePlanCustomer(db, p)
-      const z = c?.areaZone || getAreaZoneOfPlan(db, p)
+      const c = u ? db.customers.find((cust) => cust.id === u.customerId) : undefined
+      const z = p.areaZone || u?.areaZone || c?.areaZone || getAreaZoneOfPlan(db, p)
       const cId = c?.id || u?.customerId
       const cName = (c?.name || (u ? customerName(db, u.customerId) : (p.customerName || 'CUSTOMER LAINNYA'))).toUpperCase()
-      const loc = c?.location || u?.location || p.location || '—'
+      const loc = p.location || u?.location || c?.location || '—'
 
       if (!zoneMap.has(z)) {
         zoneMap.set(z, new Map())
@@ -956,8 +963,13 @@ export default function Plans() {
 
   // --- FILTER SALING TERINTEGRASI (cascading) ---
   // --- FILTER SALING TERINTEGRASI (cascading) ---
-  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area'): ServicePlan[] {
+  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area' | 'branch'): ServicePlan[] {
       return db.servicePlans.filter((p) => {
+        if (exclude !== 'branch' && branchFilter.length > 0 && !branchFilter.includes('all')) {
+          const u = resolvePlanUnit(db, p)
+          const b = (p.branch || u?.branch || '').trim().toUpperCase()
+          if (!branchFilter.some((bf) => bf.toUpperCase() === b || (!b && bf === '(Tanpa Cabang)'))) return false
+        }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
           const b = bucketOf(p, today, db)
           if (!periodFilter.includes(b) && !(b === 'thisWeek' && periodFilter.includes('beli')) && !(b === 'beli' && periodFilter.includes('thisWeek'))) return false
@@ -1273,12 +1285,13 @@ export default function Plans() {
         label: `${b.label} (${counts.get(b.key) ?? 0} Plan)`,
       })),
     ]
-  }, [db.servicePlans, db.units, db.customers, today, refSettings, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter])
+  }, [db.servicePlans, db.units, db.customers, today, refSettings, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
 
-  // Opsi Customer — dibatasi filter periode/job/unit/sn/readiness/area (mendukung pencarian alias SWP, AKS, AMM, UTT, dll)
+  // Opsi Customer — dibatasi filter periode/job/unit/sn/readiness/area/cabang (mendukung pencarian alias SWP, AKS, AMM, UTT, dll)
   const customerOptions: Option[] = useMemo(() => {
     const base = plansExcluding('customer')
     const counts = new Map<string, { label: string; count: number }>()
+    const codeMap = new Map<string, string>()
     for (const p of base) {
       const u = resolvePlanUnit(db, p)
       const c = resolvePlanCustomer(db, p)
@@ -1287,6 +1300,7 @@ export default function Plans() {
         const label = (c?.name || customerName(db, id)).toUpperCase()
         const cur = counts.get(id) ?? { label, count: 0 }
         counts.set(id, { label, count: cur.count + 1 })
+        if (c?.code && !codeMap.has(id)) codeMap.set(id, c.code)
       } else if (p.customerName) {
         const norm = normalizeCustomerName(p.customerName)
         const name = p.customerName.toUpperCase()
@@ -1299,7 +1313,7 @@ export default function Plans() {
       { value: 'all', label: 'Semua customer', sublabel: `${counts.size} customer`, keywords: 'all semua' },
       ...[...counts.entries()].sort((a, b) => b[1].count - a[1].count).map(([key, item]) => {
         const aliases = getCustomerAliases(item.label)
-        const code = getCustomerCode(item.label)
+        const code = codeMap.get(key) || getCustomerCode(item.label)
         return {
           value: key,
           label: item.label.toUpperCase(),
@@ -1308,9 +1322,9 @@ export default function Plans() {
         }
       }),
     ]
-  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter])
+  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter, branchFilter])
 
-  // Opsi Model Unit — dibatasi filter periode/job/customer/sn/readiness/area
+  // Opsi Model Unit — dibatasi filter periode/job/customer/sn/readiness/area/cabang
   const unitOptions: Option[] = useMemo(() => {
     const base = plansExcluding('unit')
     const counts = new Map<string, number>()
@@ -1327,9 +1341,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter, branchFilter])
 
-  // Opsi Serial Number (SN) — dibatasi filter periode/job/customer/unit/readiness/area
+  // Opsi Serial Number (SN) — dibatasi filter periode/job/customer/unit/readiness/area/cabang
   const snOptions: Option[] = useMemo(() => {
     const base = plansExcluding('sn')
     const counts = new Map<string, number>()
@@ -1346,9 +1360,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
 
-  // Opsi Pekerjaan — dibatasi filter periode/unit/sn/customer/readiness/area
+  // Opsi Pekerjaan — dibatasi filter periode/unit/sn/customer/readiness/area/cabang
   const jobOptions: Option[] = useMemo(() => {
     const base = plansExcluding('job')
     const counts = new Map<string, number>()
@@ -1364,9 +1378,9 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter])
+  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, branchFilter])
 
-  // Opsi Lokasi — dibatasi filter periode/job/unit/sn/customer/readiness
+  // Opsi Lokasi — dibatasi filter periode/job/unit/sn/customer/readiness/cabang
   const areaOptions: Option[] = useMemo(() => {
     const base = plansExcluding('area')
     const counts = new Map<string, number>()
@@ -1382,7 +1396,7 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, branchFilter])
 
   // Opsi Readiness — dibatasi filter periode/job/unit/sn/customer/area
   const readinessOptions: Option[] = useMemo(() => {
@@ -1408,10 +1422,32 @@ export default function Plans() {
           sublabel: `${counts.get(s.v) ?? 0} plan`,
         })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, branchFilter])
+
+  // Opsi Cabang - dinamis mengikuti data plan & unit
+  const branchOptions: Option[] = useMemo(() => {
+    const base = plansExcluding('branch')
+    const counts = new Map<string, number>()
+    for (const p of base) {
+      const u = resolvePlanUnit(db, p)
+      const b = (p.branch || u?.branch || '').trim()
+      const key = b || '(Tanpa Cabang)'
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    if (counts.size === 0) return []
+    return [
+      { value: 'all', label: 'Semua Cabang', sublabel: `${base.length} plan` },
+      ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({
+        value: k,
+        label: k,
+        sublabel: `${n} plan`,
+      })),
+    ]
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, readinessFilter])
 
   const hasActiveFilters =
     periodFilter.length > 0 ||
+    branchFilter.length > 0 ||
     customerFilter.length > 0 ||
     unitFilter.length > 0 ||
     snFilter.length > 0 ||
@@ -1421,6 +1457,7 @@ export default function Plans() {
 
   const resetFilters = () => {
     setPeriodFilter([])
+    setBranchFilter([])
     setCustomerFilter([])
     setUnitFilter([])
     setSnFilter([])
@@ -1613,6 +1650,15 @@ export default function Plans() {
                 onChange={setPeriodFilter}
                 options={periodOptions}
               />
+              {branchOptions.length > 0 && (
+                <SearchableSelect
+                  label="🏢 Cabang"
+                  placeholder="🏢 Cabang"
+                  value={branchFilter}
+                  onChange={setBranchFilter}
+                  options={branchOptions}
+                />
+              )}
               <SearchableSelect
                 label="🏢 Customer"
                 placeholder="🏢 Customer"

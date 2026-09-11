@@ -8,6 +8,7 @@ export interface Customer {
   phone?: string
   location?: string // Lokasi spesifik / alamat site operasional
   areaZone?: string // Zona wilayah / rute operasi
+  branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT, BLP)
 }
 
 export type UnitStatus = 'active' | 'breakdown' | 'standby' | 'maintenance'
@@ -27,6 +28,7 @@ export interface Unit {
   status?: UnitStatus | string // Status unit operasional: active, breakdown, standby, maintenance
   notes?: string // Catatan tambahan unit
   importedFrom?: string // 'sap' bila unit dibuat dari import file SAP
+  branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
 }
 
 export type PlanBasis = 'time' | 'hm' | 'manual'
@@ -66,6 +68,7 @@ export interface ServicePlan {
     updatedAt: string
     importedFrom?: string // 'sap' bila plan dibuat dari import file SAP
     autoFilled?: boolean // true bila plan diisi otomatis oleh ensureFullChain (bukan dari data asli)
+    branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
   }
 
 export interface PartRequirement {

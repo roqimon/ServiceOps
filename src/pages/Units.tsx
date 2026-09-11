@@ -295,8 +295,12 @@ export default function Units() {
       }
     })
 
-    // Status Filter
-    if (statusFilter !== 'all') {
+    // Status Filter (mendukung filter status garansi & status operasional)
+    if (statusFilter === 'warranty') {
+      list = list.filter((item) => Boolean(item.endWarranty && item.endWarranty >= today))
+    } else if (statusFilter === 'no-warranty') {
+      list = list.filter((item) => !item.endWarranty || item.endWarranty < today)
+    } else if (statusFilter !== 'all') {
       list = list.filter((item) => (item.unit.status || 'active') === statusFilter)
     }
 
@@ -306,6 +310,8 @@ export default function Units() {
       list = list.filter((item) => {
         const st = (item.unit.status || 'active').toLowerCase()
         const stLabel = (UNIT_STATUS_MAP[st]?.label || '').toLowerCase()
+        const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
+        const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'tidak warranty non-warranty habis'
         return (
           item.custName.toLowerCase().includes(q) ||
           item.custCode.toLowerCase().includes(q) ||
@@ -315,6 +321,7 @@ export default function Units() {
           (item.unit.deliveryDate || '').toLowerCase().includes(q) ||
           (item.startWarranty || '').toLowerCase().includes(q) ||
           (item.endWarranty || '').toLowerCase().includes(q) ||
+          warrantyKeyword.includes(q) ||
           st.includes(q) ||
           stLabel.includes(q)
         )
@@ -338,9 +345,13 @@ export default function Units() {
           cmp = (a.unit.serial || '').localeCompare(b.unit.serial || '')
           break
         case 'status': {
-          const stA = a.unit.status || 'active'
-          const stB = b.unit.status || 'active'
-          cmp = stA.localeCompare(stB)
+          const isA = Boolean(a.endWarranty && a.endWarranty >= today) ? 1 : 0
+          const isB = Boolean(b.endWarranty && b.endWarranty >= today) ? 1 : 0
+          if (isA !== isB) {
+            cmp = isB - isA // Unit dengan status Warranty didahulukan
+          } else {
+            cmp = (a.endWarranty || '').localeCompare(b.endWarranty || '')
+          }
           break
         }
         case 'deliveryDate':
@@ -662,6 +673,7 @@ export default function Units() {
       'Tanggal Delivery',
       'Start Warranty',
       'End Warranty',
+      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
@@ -676,20 +688,24 @@ export default function Units() {
       return `${fmt(p.plannedDate)} (Planned)`
     }
 
-    const rows = processedUnits.map((item, idx) => [
-      String(idx + 1),
-      item.custName,
-      item.unit.model || '',
-      item.unit.serial || '',
-      item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
-      item.startWarranty ? fmt(item.startWarranty) : '-',
-      item.endWarranty ? fmt(item.endWarranty) : '-',
-      getPlanStatusText(item.fgcPlan),
-      getPlanStatusText(item.ps1Plan),
-      getPlanStatusText(item.ps2Plan),
-      getPlanStatusText(item.ps3Plan),
-      item.location || '-',
-    ])
+    const rows = processedUnits.map((item, idx) => {
+      const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
+      return [
+        String(idx + 1),
+        item.custName,
+        item.unit.model || '',
+        item.unit.serial || '',
+        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
+        item.startWarranty ? fmt(item.startWarranty) : '-',
+        item.endWarranty ? fmt(item.endWarranty) : '-',
+        isUnderWarranty ? 'Warranty' : 'Tidak Warranty',
+        getPlanStatusText(item.fgcPlan),
+        getPlanStatusText(item.ps1Plan),
+        getPlanStatusText(item.ps2Plan),
+        getPlanStatusText(item.ps3Plan),
+        item.location || '-',
+      ]
+    })
 
     copyTsv(headers, rows, `📋 Data ${rows.length} unit berhasil disalin ke clipboard!`)
   }
@@ -709,6 +725,7 @@ export default function Units() {
       'Tanggal Delivery',
       'Start Warranty',
       'End Warranty',
+      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
@@ -723,20 +740,24 @@ export default function Units() {
       return `${fmt(p.plannedDate)} [PLANNED]`
     }
 
-    const dataRows = processedUnits.map((item, idx) => [
-      idx + 1,
-      item.custName,
-      item.unit.model || '',
-      item.unit.serial || '',
-      item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
-      item.startWarranty ? fmt(item.startWarranty) : '-',
-      item.endWarranty ? fmt(item.endWarranty) : '-',
-      getPlanStatusText(item.fgcPlan),
-      getPlanStatusText(item.ps1Plan),
-      getPlanStatusText(item.ps2Plan),
-      getPlanStatusText(item.ps3Plan),
-      item.location || '-',
-    ])
+    const dataRows = processedUnits.map((item, idx) => {
+      const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
+      return [
+        idx + 1,
+        item.custName,
+        item.unit.model || '',
+        item.unit.serial || '',
+        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
+        item.startWarranty ? fmt(item.startWarranty) : '-',
+        item.endWarranty ? fmt(item.endWarranty) : '-',
+        isUnderWarranty ? 'Warranty' : 'Tidak Warranty',
+        getPlanStatusText(item.fgcPlan),
+        getPlanStatusText(item.ps1Plan),
+        getPlanStatusText(item.ps2Plan),
+        getPlanStatusText(item.ps3Plan),
+        item.location || '-',
+      ]
+    })
 
     const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows])
 
@@ -745,7 +766,7 @@ export default function Units() {
       fill: { fgColor: { rgb: '1E3A8A' } },
       alignment: { horizontal: 'center', vertical: 'center' },
     }
-    const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:L1')
+    const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:M1')
     for (let col = range.s.c; col <= range.e.c; col++) {
       const cellAddress = XLSX.utils.encode_cell({ r: 0, c: col })
       if (ws[cellAddress]) ws[cellAddress].s = headerStyle
@@ -759,6 +780,7 @@ export default function Units() {
       { wch: 15 }, // Delivery
       { wch: 15 }, // Start Warranty
       { wch: 15 }, // End Warranty
+      { wch: 16 }, // Status Garansi
       { wch: 18 }, // FGC
       { wch: 18 }, // PS1
       { wch: 18 }, // PS2
@@ -1186,10 +1208,10 @@ export default function Units() {
 
         {/* Status Filter Selector */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-          <span style={{ color: 'var(--muted)' }}>Status Unit:</span>
+          <span style={{ color: 'var(--muted)' }}>Status:</span>
           <select
             className="select small"
-            style={{ fontWeight: 500, minWidth: 140 }}
+            style={{ fontWeight: 500, minWidth: 155 }}
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value)
@@ -1197,10 +1219,16 @@ export default function Units() {
             }}
           >
             <option value="all">Semua Status ({db.units.length})</option>
-            <option value="active">🟢 Beroperasi (Active)</option>
-            <option value="standby">🟡 Standby</option>
-            <option value="breakdown">🔴 Breakdown (Rusak)</option>
-            <option value="maintenance">🔧 Maintenance</option>
+            <optgroup label="Status Garansi">
+              <option value="warranty">🛡️ Warranty</option>
+              <option value="no-warranty">⚪ Tidak Warranty</option>
+            </optgroup>
+            <optgroup label="Status Operasional">
+              <option value="active">🟢 Beroperasi (Active)</option>
+              <option value="standby">🟡 Standby</option>
+              <option value="breakdown">🔴 Breakdown (Rusak)</option>
+              <option value="maintenance">🔧 Maintenance</option>
+            </optgroup>
           </select>
         </div>
 
@@ -1255,10 +1283,10 @@ export default function Units() {
               {renderSortTh('customer', 'Customer')}
               {renderSortTh('model', 'Model')}
               {renderSortTh('serial', 'SN')}
-              {renderSortTh('status', 'Status', 'center')}
               {renderSortTh('deliveryDate', 'Tanggal Delivery', 'center')}
               {renderSortTh('startWarranty', 'Start Warranty', 'center')}
               {renderSortTh('endWarranty', 'End Warranty', 'center')}
+              {renderSortTh('status', 'Status', 'center')}
               {renderSortTh('fgc', 'FGC', 'center')}
               {renderSortTh('ps1', 'PS1', 'center')}
               {renderSortTh('ps2', 'PS2', 'center')}
@@ -1356,34 +1384,6 @@ export default function Units() {
                       {u.serial || '-'}
                     </td>
 
-                    {/* Status Unit */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {(() => {
-                        const st = getUnitStatusInfo(u.status)
-                        return (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              fontSize: 11,
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: 12,
-                              background: st.bg,
-                              color: st.color,
-                              border: `1px solid ${st.border}`,
-                              lineHeight: 1.2,
-                            }}
-                            title={`Status Operasional: ${st.label}`}
-                          >
-                            <span>{st.icon}</span>
-                            <span>{st.label.split(' ')[0]}</span>
-                          </span>
-                        )
-                      })()}
-                    </td>
-
                     {/* Tanggal Delivery */}
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
                       {u.deliveryDate ? fmt(u.deliveryDate) : '-'}
@@ -1433,6 +1433,58 @@ export default function Units() {
                       })() : (
                         '-'
                       )}
+                    </td>
+
+                    {/* Status Garansi (Warranty / Tidak Warranty) */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {(() => {
+                        const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
+                        return isUnderWarranty ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: '2px 8px',
+                              borderRadius: 12,
+                              background: 'color-mix(in srgb, var(--good, #10b981) 14%, var(--panel, #ffffff))',
+                              color: 'var(--good, #10b981)',
+                              border: '1px solid color-mix(in srgb, var(--good, #10b981) 32%, transparent)',
+                              lineHeight: 1.2,
+                            }}
+                            title={item.endWarranty ? `Masa garansi aktif sampai ${fmt(item.endWarranty)}` : 'Garansi Aktif'}
+                          >
+                            <span>🛡️</span>
+                            <span>Warranty</span>
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 500,
+                              padding: '2px 8px',
+                              borderRadius: 12,
+                              background: 'color-mix(in srgb, var(--muted, #64748b) 12%, var(--panel, #ffffff))',
+                              color: 'var(--muted, #64748b)',
+                              border: '1px solid color-mix(in srgb, var(--muted, #64748b) 25%, transparent)',
+                              lineHeight: 1.2,
+                            }}
+                            title={
+                              item.endWarranty
+                                ? `Garansi telah berakhir pada ${fmt(item.endWarranty)} (Tidak Warranty)`
+                                : 'Tidak ada data garansi'
+                            }
+                          >
+                            <span>⚪</span>
+                            <span>Tidak Warranty</span>
+                          </span>
+                        )
+                      })()}
                     </td>
 
                     {/* FGC */}
@@ -1732,7 +1784,8 @@ export default function Units() {
                       className="btn ghost small"
                       onClick={() => {
                         const stInfo = getUnitStatusInfo(selectedUnit.status)
-                        const info = `*DATA DETAIL UNIT - SERVICE OPS BP PALEMBANG*\nModel: ${selectedUnit.model}\nSerial Number: ${selectedUnit.serial}\nStatus: ${stInfo.label}\nCustomer: ${selectedUnitDetails.cust?.name || '-'}\nDelivery Date: ${selectedUnit.deliveryDate ? fmt(selectedUnit.deliveryDate) : '-'}\nStart Warranty: ${selectedUnitDetails.startWarranty ? fmt(selectedUnitDetails.startWarranty) : '-'}\nEnd Warranty: ${selectedUnitDetails.endWarranty ? fmt(selectedUnitDetails.endWarranty) : '-'}\nCurrent HM: ${selectedUnit.hm || 0} HM\nLokasi Site: ${selectedUnitDetails.siteLocation}\nTotal Service Plan: ${selectedUnitDetails.plans.length} plan`
+                        const isUnderWarranty = Boolean(selectedUnitDetails.endWarranty && selectedUnitDetails.endWarranty >= today)
+                        const info = `*DATA DETAIL UNIT - SERVICE OPS BP PALEMBANG*\nModel: ${selectedUnit.model}\nSerial Number: ${selectedUnit.serial}\nStatus Operasional: ${stInfo.label}\nStatus Garansi: ${isUnderWarranty ? 'Warranty' : 'Tidak Warranty'}\nCustomer: ${selectedUnitDetails.cust?.name || '-'}\nDelivery Date: ${selectedUnit.deliveryDate ? fmt(selectedUnit.deliveryDate) : '-'}\nStart Warranty: ${selectedUnitDetails.startWarranty ? fmt(selectedUnitDetails.startWarranty) : '-'}\nEnd Warranty: ${selectedUnitDetails.endWarranty ? fmt(selectedUnitDetails.endWarranty) : '-'}\nCurrent HM: ${selectedUnit.hm || 0} HM\nLokasi Site: ${selectedUnitDetails.siteLocation}\nTotal Service Plan: ${selectedUnitDetails.plans.length} plan`
                         copyText(info, 'Ringkasan info unit disalin ke clipboard')
                       }}
                     >
@@ -2164,6 +2217,44 @@ export default function Units() {
                         )
                       })() : (
                         <span>-</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: 'var(--muted)' }}>Status Garansi:</span>
+                      {Boolean(selectedUnitDetails.endWarranty && selectedUnitDetails.endWarranty >= today) ? (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: '1px 8px',
+                            borderRadius: 12,
+                            background: 'color-mix(in srgb, var(--good, #10b981) 14%, var(--panel, #ffffff))',
+                            color: 'var(--good, #10b981)',
+                            border: '1px solid color-mix(in srgb, var(--good, #10b981) 32%, transparent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          🛡️ Warranty
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 500,
+                            padding: '1px 8px',
+                            borderRadius: 12,
+                            background: 'color-mix(in srgb, var(--muted, #64748b) 12%, var(--panel, #ffffff))',
+                            color: 'var(--muted, #64748b)',
+                            border: '1px solid color-mix(in srgb, var(--muted, #64748b) 25%, transparent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          ⚪ Tidak Warranty
+                        </span>
                       )}
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>

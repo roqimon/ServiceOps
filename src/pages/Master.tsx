@@ -13,9 +13,10 @@ import {
   parseBackupFile,
   getEmergencySnapshot,
   rollbackEmergencySnapshot,
+  autoDetectAllCustomerSites,
   type BackupPreviewSummary,
 } from '../db'
-import { normalizeAreaZone, cleanModel, cleanZoneName } from '../rules'
+import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX } from '../rules'
 import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import { UploadDataView } from './UploadDataView'
@@ -42,6 +43,7 @@ export default function Master() {
   const [tab, setTab] = useState<Tab>('import')
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
+  const [selectedCustBranchFilter, setSelectedCustBranchFilter] = useState<string>('ALL')
 
 
 
@@ -312,12 +314,28 @@ export default function Master() {
     return filteredMatrixGroups.reduce((acc, g) => acc + g.items.length, 0)
   }, [filteredMatrixGroups])
 
+  // Cabang unik customer dengan jumlahnya
+  const uniqueCustBranches = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const c of db.customers) {
+      const b = getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))
+      counts.set(b, (counts.get(b) || 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([code, count]) => ({ code, count }))
+  }, [db.customers, db.units])
+
   const filteredCustomers = useMemo(() => {
     const qDigits = q.replace(/\D/g, '')
     const cleanQ = cleanWhatsAppNumber(q)
 
-    // 1. Filter by search query
+    // 1. Filter by search query & branch
     const filtered = db.customers.filter((c) => {
+      if (selectedCustBranchFilter !== 'ALL') {
+        const b = getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))
+        if (b !== selectedCustBranchFilter) return false
+      }
       if (!q) return true
       const normZone = normalizeAreaZone(c.areaZone).toLowerCase()
       const rawPhone = c.phone || ''
@@ -376,7 +394,7 @@ export default function Master() {
     }
 
     return filtered
-  }, [db.customers, q, custSortField, custSortDir, newlyAddedCustId])
+  }, [db.customers, db.units, q, selectedCustBranchFilter, custSortField, custSortDir, newlyAddedCustId])
 
   // Employee Sorting State (Default: Name A-Z)
   // Employee Sorting State (Default: original Excel order, click header to sort)
@@ -452,6 +470,16 @@ export default function Master() {
       return getCustomerCode(name)
     }
     return 'CUS'
+  }
+
+  // Deteksi otomatis lokasi site & zona operasional aktual untuk seluruh cabang se-Indonesia
+  const handleAutoDetectCustomerSites = () => {
+    const res = autoDetectAllCustomerSites()
+    if (res.updatedCustomers > 0 || res.updatedUnits > 0) {
+      notify(`⚡ Berhasil mendeteksi lokasi aktual: ${res.updatedCustomers} customer & ${res.updatedUnits} unit diperbarui!`)
+    } else {
+      notify('ℹ️ Semua data customer & unit sudah memiliki lokasi site yang sesuai.')
+    }
   }
 
   // Add New Customer with Auto-Generated Code (Direct Inline Editable, No Popup)
@@ -716,7 +744,17 @@ export default function Master() {
                   ))}
                   <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                     {canEdit && tab === 'customers' && (
-                      <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah Customer</button>
+                      <>
+                        <button
+                          className="btn small"
+                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          onClick={handleAutoDetectCustomerSites}
+                          title="Deteksi otomatis lokasi site & zona operasional aktual untuk seluruh cabang se-Indonesia (menghilangkan alamat HO Jakarta)"
+                        >
+                          <span>⚡</span> Deteksi Lokasi Site
+                        </button>
+                        <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah Customer</button>
+                      </>
                     )}
                     {canEdit && tab === 'mechanics' && (
                       <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
@@ -740,6 +778,25 @@ export default function Master() {
               />
             </div>
 
+            {tab === 'customers' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className="small muted" style={{ fontWeight: 700 }}>Filter Cabang:</span>
+                <select
+                  className="select small"
+                  style={{ minWidth: 170, fontWeight: 650 }}
+                  value={selectedCustBranchFilter}
+                  onChange={(e) => setSelectedCustBranchFilter(e.target.value)}
+                >
+                  <option value="ALL">Semua Cabang ({db.customers.length} Customer)</option>
+                  {uniqueCustBranches.map((b) => (
+                    <option key={b.code} value={b.code}>
+                      Cabang {b.code} ({b.count} Customer)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {tab === 'matrix' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="small muted" style={{ fontWeight: 700 }}>Filter Model:</span>
@@ -757,12 +814,13 @@ export default function Master() {
               </div>
             )}
 
-            {(search || (tab === 'matrix' && selectedModelFilter !== 'ALL')) && (
+            {(search || (tab === 'matrix' && selectedModelFilter !== 'ALL') || (tab === 'customers' && selectedCustBranchFilter !== 'ALL')) && (
               <button
                 className="btn small ghost"
                 onClick={() => {
                   setSearch('')
                   setSelectedModelFilter('ALL')
+                  setSelectedCustBranchFilter('ALL')
                 }}
               >
                 Reset filter
@@ -937,6 +995,7 @@ export default function Master() {
                         </span>
                       </div>
                     </th>
+                    <th style={{ width: 100, textAlign: 'center' }}>Cabang</th>
                     <th
                       style={{ minWidth: 170, cursor: 'pointer', userSelect: 'none' }}
                       onClick={() => handleSortCustomer('location')}
@@ -1003,7 +1062,7 @@ export default function Master() {
                 <tbody>
                   {filteredCustomers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="empty">Tidak ada customer sesuai pencarian. Klik <b>＋ Tambah Customer</b> untuk menambah baru.</td>
+                      <td colSpan={7} className="empty">Tidak ada customer sesuai pencarian. Klik <b>＋ Tambah Customer</b> untuk menambah baru.</td>
                     </tr>
                   ) : (
                     filteredCustomers.map((c) => {
@@ -1043,10 +1102,24 @@ export default function Master() {
                                   const val = e.target.value
                                   const auto = getCustomerCode(val)
                                   const shouldSync = !draftCust.code || /^CUST-\d+$/i.test(draftCust.code) || draftCust.code === getCustomerCode(draftCust.name) || draftCust.code === 'CUS'
+                                  
+                                  // Deteksi lokasi jika lokasi saat ini masih kosong atau default Palembang atau HO Jakarta
+                                  let newLoc = draftCust.location
+                                  let newZone = draftCust.areaZone
+                                  if (!newLoc || newLoc.toLowerCase() === 'palembang' || HO_JAKARTA_REGEX.test(newLoc)) {
+                                    const detected = detectActualSiteLocation(val)
+                                    if (detected.loc !== 'Palembang' || !newLoc) {
+                                      newLoc = detected.loc
+                                      newZone = detected.zone
+                                    }
+                                  }
+
                                   setDraftCust({
                                     ...draftCust,
                                     name: val,
                                     code: shouldSync ? auto : draftCust.code,
+                                    location: newLoc,
+                                    areaZone: newZone,
                                   })
                                 }}
                                 placeholder="Nama Customer / PT..."
@@ -1055,6 +1128,23 @@ export default function Master() {
                                   if (e.key === 'Escape') handleCancelInlineCustomer()
                                 }}
                               />
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  padding: '2px 7px',
+                                  borderRadius: 4,
+                                  fontSize: 11,
+                                  fontWeight: 750,
+                                  background: 'var(--panel-2)',
+                                  border: '1px solid var(--border)',
+                                }}
+                              >
+                                {getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))}
+                              </span>
                             </td>
                             <td>
                               <input
@@ -1173,6 +1263,29 @@ export default function Master() {
                             title={canEdit ? 'Klik untuk langsung edit Nama Customer' : undefined}
                           >
                             {c.name || <span className="faint">(Belum ada nama)</span>}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            {(() => {
+                              const branch = getCustomerBranch(c, db.units.filter((u) => u.customerId === c.id))
+                              return (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    padding: '2px 8px',
+                                    borderRadius: 4,
+                                    fontSize: 11,
+                                    fontWeight: 750,
+                                    background: branch === 'PLB' ? 'rgba(59, 130, 246, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                                    color: branch === 'PLB' ? '#2563eb' : '#059669',
+                                    border: `1px solid ${branch === 'PLB' ? 'rgba(59, 130, 246, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
+                                  }}
+                                >
+                                  {branch}
+                                </span>
+                              )
+                            })()}
                           </td>
                           <td
                             onClick={canEdit ? (e) => { e.stopPropagation(); handleStartEditCustomer(c, 'location') } : undefined}

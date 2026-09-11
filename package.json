@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.116.0",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "jszip": "^3.10.1",
     "pino": "^10.3.1",

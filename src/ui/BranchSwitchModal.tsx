@@ -89,42 +89,88 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const targetInfo = getBranchByCode(targetCode)
 
   return (
-    <Modal onClose={onClose} title="Beralih Cabang & Hak Akses" width={500}>
-      <form onSubmit={handleSwitchEditor} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <Modal
+      onClose={onClose}
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              display: 'grid',
+              placeItems: 'center',
+              borderRadius: 10,
+              background: 'linear-gradient(135deg, var(--accent), #7c3aed)',
+              color: '#fff',
+              fontSize: 17,
+              boxShadow: '0 6px 16px rgba(59, 130, 246, .2)',
+            }}
+          >
+            ⇄
+          </span>
+          <span>
+            <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Cabang</span>
+            <span style={{ display: 'block', marginTop: 3, fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>Pilih lokasi dan hak akses Anda</span>
+          </span>
+        </div>
+      }
+      width={540}
+      style={{ borderRadius: 18, overflow: 'hidden', boxShadow: '0 24px 70px rgba(15, 23, 42, .22)' }}
+    >
+      <form onSubmit={handleSwitchEditor} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* Current Active Branch Card */}
         <div
           style={{
-            background: 'var(--panel-2, rgba(0,0,0,0.04))',
-            padding: '12px 14px',
-            borderRadius: 8,
+            background: 'linear-gradient(135deg, var(--panel-2, rgba(0,0,0,0.04)), rgba(0,0,0,0.02))',
+            padding: '14px 16px',
+            borderRadius: 12,
             border: '1px solid var(--border)',
             fontSize: 13,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
-            gap: 8,
+            gap: 10,
           }}
         >
-          <div>
-            <div style={{ color: 'var(--muted)', fontSize: 11.5 }}>Sesi Aktif Saat Ini:</div>
-            <div style={{ fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
-              🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : `${branchName} (${currentBranch})`}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span
+              style={{
+                width: 40,
+                height: 40,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: 11,
+                background: 'var(--accent)',
+                color: '#fff',
+                fontSize: 18,
+                flexShrink: 0,
+              }}
+            >
+              🏢
+            </span>
+            <div>
+              <div style={{ color: 'var(--muted)', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                Sesi Aktif
+              </div>
+              <div style={{ fontWeight: 700, color: 'var(--text)', marginTop: 2, fontSize: 14 }}>
+                {currentBranch === 'HO' ? 'Kantor Pusat' : `${branchName} (${currentBranch})`}
+              </div>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span
               style={{
                 fontSize: 11,
                 fontWeight: 700,
-                padding: '3px 8px',
-                borderRadius: 6,
-                background: currentBranch === 'HO' ? 'rgba(59, 130, 246, 0.15)' : canEdit ? 'rgba(16, 185, 129, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                padding: '4px 10px',
+                borderRadius: 999,
+                background: currentBranch === 'HO' ? 'rgba(59, 130, 246, 0.12)' : canEdit ? 'rgba(16, 185, 129, 0.12)' : 'rgba(234, 179, 8, 0.12)',
                 color: currentBranch === 'HO' ? 'var(--accent, #3b82f6)' : canEdit ? 'var(--good, #10b981)' : 'var(--warn, #eab308)',
-                border: `1px solid ${currentBranch === 'HO' ? 'rgba(59, 130, 246, 0.3)' : canEdit ? 'rgba(16, 185, 129, 0.3)' : 'rgba(234, 179, 8, 0.3)'}`,
+                border: `1px solid ${currentBranch === 'HO' ? 'rgba(59, 130, 246, 0.25)' : canEdit ? 'rgba(16, 185, 129, 0.25)' : 'rgba(234, 179, 8, 0.25)'}`,
               }}
             >
-              {currentBranch === 'HO' ? 'Super Admin' : canEdit ? 'Editor (Bisa Ubah Data)' : 'Peninjau (Hanya Lihat)'}
+              {currentBranch === 'HO' ? 'Super Admin' : canEdit ? 'Editor' : 'Peninjau'}
             </span>
             {canEdit && (
               <button
@@ -134,7 +180,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
                   logout()
                   setError('')
                 }}
-                style={{ fontSize: 10, padding: '2px 6px' }}
+                style={{ fontSize: 10.5, padding: '4px 8px', borderRadius: 8 }}
                 title="Keluar dari mode Editor dan beralih ke mode Peninjau (Read-Only)"
               >
                 Logout Editor
@@ -204,23 +250,40 @@ export function BranchSwitchModal({ open, onClose }: Props) {
         {/* AKSI 1: KHUSUS DIVISI LAIN (READ-ONLY / PENINJAU TANPA PASSWORD) */}
         <div
           style={{
-            background: 'rgba(59, 130, 246, 0.06)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            borderRadius: 8,
-            padding: '12px 14px',
+            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))',
+            border: '1px solid rgba(59, 130, 246, 0.2)',
+            borderRadius: 12,
+            padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 14,
             flexWrap: 'wrap',
           }}
         >
-          <div style={{ flex: 1, minWidth: 200 }}>
-            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>👁️ Khusus Divisi Lain / Peninjau</span>
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2, lineHeight: 1.4 }}>
-              Lihat jadwal servis, unit, & part cabang <strong>{targetInfo?.name || targetCode}</strong> tanpa password (Akses Read-Only).
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 200 }}>
+            <span
+              style={{
+                width: 38,
+                height: 38,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: 10,
+                background: 'rgba(59, 130, 246, 0.12)',
+                color: 'var(--accent)',
+                fontSize: 18,
+                flexShrink: 0,
+              }}
+            >
+              👁️
+            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
+                Khusus Divisi Lain / Peninjau
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2, lineHeight: 1.4 }}>
+                Lihat jadwal servis, unit, & part cabang <strong>{targetInfo?.name || targetCode}</strong> tanpa password
+              </div>
             </div>
           </div>
           <button
@@ -232,27 +295,49 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               whiteSpace: 'nowrap',
               fontSize: 12,
               fontWeight: 700,
-              padding: '8px 14px',
+              padding: '9px 16px',
+              borderRadius: 10,
               background: 'var(--accent)',
               color: '#fff',
+              border: 'none',
+              cursor: 'pointer',
+              transition: 'all .15s',
             }}
           >
-            👁️ Buka Mode Peninjau
+            Buka Mode Peninjau
           </button>
         </div>
 
         {/* AKSI 2: MASUK SEBAGAI EDITOR (PERLU PASSWORD) */}
         <div
           style={{
-            borderTop: '1px dashed var(--border)',
-            paddingTop: 12,
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: '14px 16px',
+            background: 'var(--panel-2, rgba(0,0,0,0.02))',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <label style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>
-              🔒 Masuk sebagai Editor (Admin / Mekanik):
-            </label>
-            <span style={{ fontSize: 11, color: 'var(--muted)' }}>Perlu Password</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <span
+              style={{
+                width: 32,
+                height: 32,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: 9,
+                background: 'rgba(16, 185, 129, 0.12)',
+                fontSize: 15,
+              }}
+            >
+              🔒
+            </span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>Masuk sebagai Editor</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>Admin / Mekanik · perlu password cabang</div>
+            </div>
+            <span style={{ fontSize: 10.5, color: 'var(--muted)', padding: '4px 8px', borderRadius: 999, border: '1px solid var(--border)' }}>
+              Hak Edit
+            </span>
           </div>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <input
@@ -297,30 +382,34 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           <div
             style={{
               color: 'var(--danger, #ef4444)',
-              fontSize: 13,
-              background: 'rgba(239, 68, 68, 0.1)',
-              border: '1px solid rgba(239, 68, 68, 0.25)',
+              fontSize: 12.5,
+              background: 'rgba(239, 68, 68, 0.08)',
+              border: '1px solid rgba(239, 68, 68, 0.2)',
               padding: '10px 14px',
-              borderRadius: 8,
+              borderRadius: 10,
               fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
             }}
           >
-            ⚠️ {error}
+            <span style={{ fontSize: 15 }}>⚠️</span>
+            <span>{error}</span>
           </div>
         )}
 
         {/* Modal Buttons */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
-          <button type="button" className="btn ghost" onClick={onClose} disabled={loading}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 2 }}>
+          <button type="button" className="btn ghost" onClick={onClose} disabled={loading} style={{ borderRadius: 10, padding: '9px 16px' }}>
             Tutup
           </button>
           <button
             type="submit"
             className="btn small"
             disabled={loading || !password.trim()}
-            style={{ fontWeight: 700, minWidth: 150 }}
+            style={{ fontWeight: 700, minWidth: 170, borderRadius: 10, padding: '9px 16px' }}
           >
-            {loading ? 'Memverifikasi...' : '✏️ Masuk sebagai Editor'}
+            {loading ? 'Memverifikasi...' : 'Masuk sebagai Editor'}
           </button>
         </div>
       </form>

@@ -32,7 +32,13 @@ export const supabaseAnonKey = (typeof import.meta !== 'undefined' && import.met
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
 export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey)
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    })
   : null
 
 export function getBranchByCode(code: string | null | undefined): BranchInfo | undefined {
@@ -239,4 +245,161 @@ export async function verifyBranchCredentials(
   }
 
   return { ok: true, branchCode: targetCode }
+}
+
+export interface BranchRecord {
+  code: string
+  name: string
+  region: string
+  pin: string
+  created_at?: string
+}
+
+/**
+ * Fetch all branch records from Supabase `branches` table
+ */
+export async function fetchBranchRecords(): Promise<BranchRecord[]> {
+  if (!supabase) {
+    return KNOWN_BRANCHES.map((b) => ({
+      code: b.code,
+      name: b.name,
+      region: b.region,
+      pin: b.defaultPin || '1993',
+    }))
+  }
+  try {
+    const { data, error } = await supabase
+      .from('branches')
+      .select('code, name, region, pin, created_at')
+      .order('code', { ascending: true })
+
+    if (error || !data || data.length === 0) {
+      console.warn('[Supabase] Using default branches fallback:', error?.message)
+      return KNOWN_BRANCHES.map((b) => ({
+        code: b.code,
+        name: b.name,
+        region: b.region,
+        pin: b.defaultPin || '1993',
+      }))
+    }
+    return data as BranchRecord[]
+  } catch (err) {
+    console.error('[Supabase] Failed to fetch branches:', err)
+    return KNOWN_BRANCHES.map((b) => ({
+      code: b.code,
+      name: b.name,
+      region: b.region,
+      pin: b.defaultPin || '1993',
+    }))
+  }
+}
+
+/**
+ * Update branch PIN in Supabase `branches` table
+ */
+export async function updateBranchPin(branchCode: string, newPin: string): Promise<{ ok: boolean; error?: string }> {
+  const code = branchCode.trim().toUpperCase()
+  const pin = newPin.trim()
+  if (!code || !pin) {
+    return { ok: false, error: 'Kode cabang dan PIN tidak boleh kosong.' }
+  }
+  if (!supabase) {
+    return { ok: false, error: 'Koneksi database cloud tidak tersedia.' }
+  }
+  try {
+    const { error } = await supabase
+      .from('branches')
+      .update({ pin })
+      .eq('code', code)
+
+    if (error) {
+      return { ok: false, error: error.message }
+    }
+    return { ok: true }
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+}
+
+/**
+ * Add / Create new branch in Supabase `branches` table
+ */
+export async function createBranch(
+  code: string,
+  name: string,
+  region: string,
+  pin: string = '1993'
+): Promise<{ ok: boolean; error?: string }> {
+  const c = code.trim().toUpperCase()
+  const n = name.trim()
+  const r = region.trim()
+  const p = pin.trim() || '1993'
+
+  if (!c || !n) {
+    return { ok: false, error: 'Kode dan Nama Cabang wajib diisi.' }
+  }
+  if (!supabase) {
+    return { ok: false, error: 'Koneksi database cloud tidak tersedia.' }
+  }
+
+  try {
+    const { error } = await supabase
+      .from('branches')
+      .upsert({ code: c, name: n, region: r || `Wilayah ${n}`, pin: p }, { onConflict: 'code' })
+
+    if (error) {
+      return { ok: false, error: error.message }
+    }
+    return { ok: true }
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+}
+
+/**
+ * Delete branch in Supabase `branches` table
+ */
+export async function deleteBranch(code: string): Promise<{ ok: boolean; error?: string }> {
+  const c = code.trim().toUpperCase()
+  if (c === 'HO') {
+    return { ok: false, error: 'Cabang Kantor Pusat (Super User) tidak dapat dihapus.' }
+  }
+  if (!supabase) {
+    return { ok: false, error: 'Koneksi database cloud tidak tersedia.' }
+  }
+
+  try {
+    const { error } = await supabase
+      .from('branches')
+      .delete()
+      .eq('code', c)
+
+    if (error) {
+      return { ok: false, error: error.message }
+    }
+    return { ok: true }
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+}
+
+/**
+ * Fetch all branch databases from Supabase for SU
+ */
+export async function loadAllBranchDatabasesFromSupabase(): Promise<any[]> {
+  if (!supabase) return []
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('branch_code, data, total_units, total_plans, last_sync, updated_at')
+
+    if (error || !data) {
+      console.warn('[Supabase] Error loading all branch databases:', error?.message)
+      return []
+    }
+    return data
+  } catch (err) {
+    console.error('[Supabase] Network error loading all branch databases:', err)
+    return []
+  }
 }

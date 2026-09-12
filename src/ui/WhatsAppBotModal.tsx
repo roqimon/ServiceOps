@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useAuth } from '../auth'
 import { Modal } from './Modal'
 
 export interface WaBotStatusResponse {
@@ -24,6 +25,7 @@ interface WhatsAppBotModalProps {
 }
 
 export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
+  const { currentBranch } = useAuth()
   const [statusData, setStatusData] = useState<WaBotStatusResponse>({
     status: 'disconnected',
     qrDataUrl: null,
@@ -42,7 +44,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch('/api/wa/status')
+      const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data: WaBotStatusResponse = await res.json()
         setStatusData(data)
@@ -54,7 +56,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
   const fetchHistory = async () => {
     try {
-      const res = await fetch('/api/wa/history')
+      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data = await res.json()
         if (data.ok && Array.isArray(data.history)) {
@@ -80,7 +82,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch('/api/wa/connect', { method: 'POST' })
+      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
       const data = await res.json()
       if (data.ok) {
         setFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Mohon tunggu QR Code muncul.' })
@@ -100,7 +102,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch('/api/wa/disconnect', { method: 'POST' })
+      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
       const data = await res.json()
       if (data.ok) {
         setFeedback({ type: 'ok', message: 'Sesi WhatsApp berhasil diputuskan.' })
@@ -125,7 +127,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
       const res = await fetch('/api/wa/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: testPhone, text: testText, taskTitle: 'Pesan Uji Coba' }),
+        body: JSON.stringify({ phone: testPhone, text: testText, taskTitle: 'Pesan Uji Coba', branch: currentBranch }),
       })
       const data = await res.json()
       if (data.ok) {
@@ -147,7 +149,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
   return (
     <Modal
-      title="🤖 Bot WhatsApp Lokal (Otomatis & Gratis)"
+      title={`🤖 Bot WhatsApp — Cabang ${currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}`}
       onClose={onClose}
       footer={
         <>

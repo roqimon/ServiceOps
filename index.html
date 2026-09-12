@@ -10,7 +10,41 @@
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="app-splash" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b0f19; color: #f8fafc; padding: 24px; box-sizing: border-box; text-align: center;">
+        <div style="width: 48px; height: 48px; border-radius: 12px; background: #2563eb; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; color: #fff; margin-bottom: 16px; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);">
+          S
+        </div>
+        <div style="font-size: 17px; font-weight: 700; margin-bottom: 6px;">ServiceOps</div>
+        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 24px;">Memuat aplikasi &amp; database…</div>
+        <div style="width: 32px; height: 32px; border: 3px solid rgba(255, 255, 255, 0.1); border-top-color: #2563eb; border-radius: 50%; animation: spinSplash 0.9s linear infinite;"></div>
+        
+        <div id="splash-timeout" style="display: none; margin-top: 28px; max-width: 380px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px; padding: 16px 20px;">
+          <div style="font-size: 13px; color: #fca5a5; margin-bottom: 12px; line-height: 1.5;">
+            Pemuatan memakan waktu lebih lama dari biasanya (bisa disebabkan oleh cache usang atau koneksi).
+          </div>
+          <button onclick="window.location.reload(true)" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
+            🔄 Muat Ulang Halaman
+          </button>
+          <div style="font-size: 11px; color: #64748b;">
+            Tip: Jika menggunakan Brave Shields, pastikan Shields mengizinkan skrip situs ini.
+          </div>
+        </div>
+      </div>
+    </div>
+    <style>
+      @keyframes spinSplash {
+        to { transform: rotate(360deg); }
+      }
+    </style>
+    <script>
+      setTimeout(function() {
+        var timeoutEl = document.getElementById('splash-timeout');
+        if (timeoutEl && document.getElementById('app-splash')) {
+          timeoutEl.style.display = 'block';
+        }
+      }, 4500);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

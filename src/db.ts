@@ -9,7 +9,8 @@ import { addMonths, getNextWorkingDay } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd } from './warrantyData'
-import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase } from './supabase'
+import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase } from './supabase'
+import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { useEffect } from 'react'
 
 /** Hook: reseed otomatis ketika demo date bergeser (sidebar). */
@@ -22,9 +23,8 @@ const ANCHOR_KEY = `serviceops:seedAnchor:v${DB_VERSION}`
 export const EMERGENCY_SNAPSHOT_KEY = 'serviceops:emergency_snapshot'
 
 export function getEmergencySnapshot(): { timestamp: string; db: DB } | null {
-  if (typeof localStorage === 'undefined') return null
   try {
-    const raw = localStorage.getItem(EMERGENCY_SNAPSHOT_KEY)
+    const raw = safeStorage.getItem(EMERGENCY_SNAPSHOT_KEY)
     if (!raw) return null
     return JSON.parse(raw)
   } catch {
@@ -48,48 +48,13 @@ function fnv1a(s: string): string {
 }
 
 /**
- * Safe wrapper for localStorage.setItem that catches QuotaExceededError,
+ * Safe wrapper for safeStorage.setItem that catches QuotaExceededError,
  * cleans up obsolete / duplicate cache keys, and retries gracefully without crashing.
  */
 export function safeLocalStorageSet(key: string, value: string): boolean {
-  if (typeof localStorage === 'undefined') return false
   try {
-    localStorage.setItem(key, value)
-    return true
-  } catch (e: any) {
-    const isQuotaExceeded =
-      e instanceof DOMException &&
-      (e.code === 22 ||
-        e.code === 1014 ||
-        e.name === 'QuotaExceededError' ||
-        e.name === 'NS_ERROR_DOM_QUOTA_REACHED')
-
-    if (isQuotaExceeded) {
-      console.warn(`[Storage Quota] Storage penuh saat menyimpan '${key}'. Membersihkan cache usang...`)
-      try {
-        // Hapus cache ganda cabang (serviceops:db:*) dan emergency snapshot lama
-        const toRemove: string[] = []
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i)
-          if (k && (k.startsWith('serviceops:db:') || k === 'serviceops:emergency_snapshot' || k.startsWith('serviceops:migrated_') || k.startsWith('serviceops:backup_'))) {
-            if (k !== key) {
-              toRemove.push(k)
-            }
-          }
-        }
-        toRemove.forEach((k) => {
-          try { localStorage.removeItem(k) } catch { /* ignore */ }
-        })
-
-        // Coba simpan kembali setelah pembersihan
-        localStorage.setItem(key, value)
-        return true
-      } catch (retryErr) {
-        console.warn(`[Storage Quota] Tidak dapat menyimpan '${key}' ke localStorage setelah pembersihan (data tetap aman di memori dan Supabase).`, retryErr)
-        return false
-      }
-    }
-    console.warn(`[Storage] Gagal menyimpan '${key}':`, e)
+    return safeStorage.setItem(key, value)
+  } catch {
     return false
   }
 }
@@ -885,7 +850,7 @@ function seedFresh(): DB {
   const fresh = seedDB()
   ensureFullChain(fresh)
   try {
-    localStorage.setItem(ANCHOR_KEY, demoToday())
+    safeStorage.setItem(ANCHOR_KEY, demoToday())
   } catch { /* non-fatal */ }
   return fresh
 }
@@ -896,19 +861,19 @@ export function reseedOnDemoChange(): () => void {
 }
 
 function load(): DB {
-  if (typeof localStorage !== 'undefined') {
+  if (true) {
     try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i)
+      for (let i = safeStorage.length - 1; i >= 0; i--) {
+        const k = safeStorage.key(i)
         if (k && k.startsWith('serviceops:db:')) {
-          localStorage.removeItem(k)
+          safeStorage.removeItem(k)
         }
       }
     } catch { /* ignore */ }
   }
 
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null
+    const raw = safeStorage.getItem(KEY)
     if (!raw || raw === 'undefined' || raw === 'null') {
       const snap = getEmergencySnapshot()
       if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
@@ -941,32 +906,32 @@ function load(): DB {
     }
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
-    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     if (currentBranch && currentBranch !== 'HO') {
       sanitizeBranchDatabase(loadedDb, currentBranch)
     }
     // Upgrade: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit (idempotent)
     if (ensureFullChain(loadedDb)) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Migrasi: tandai plan auto-filled (data lama tanpa penanda)
     if (markAutoFilled(loadedDb)) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Migrasi: bersihkan plan auto-filled usang (> 6 bulan lalu) yang menyebabkan penumpukan overdue palsu
     if (cleanObsoleteAutoFilledPlans(loadedDb)) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Sinkronisasi otomatis: pastikan setiap plan manual terhubung ke unit & customer
     if (syncPlansWithUnitsAndCustomers(loadedDb)) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Migrasi: upgrade kode customer legacy (CUST-01 dll) ke singkatan 3 digit otomatis & pastikan nama uppercase
@@ -993,7 +958,7 @@ function load(): DB {
     }
     if (custCodesUpdated) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Migrasi: enrich data unit dengan Equipment Warranty End dari SAP PLB Performance Monitoring
@@ -1011,14 +976,14 @@ function load(): DB {
     }
     if (unitsWarrantyUpdated) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Migrasi: pastikan PIN editor default adalah 1993
     if (!loadedDb.editorPin || loadedDb.editorPin === '1234') {
       loadedDb.editorPin = '1993'
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
     // Pastikan struktur atribut dasar data mekanik yang ada tetap lengkap tanpa menimpa data yang telah diubah/dihapus pengguna
@@ -1036,7 +1001,7 @@ function load(): DB {
       }
       if (mechUpdated) {
         try {
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1067,7 +1032,7 @@ function load(): DB {
     }
     if (plansCleaned) {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
 
@@ -1075,7 +1040,7 @@ function load(): DB {
     if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
       let momUpdated = false
       const MIGRATION_MOM_ROHIM_KEY = 'serviceops:migrated_mom_rohim_v1'
-      const alreadyMigrated = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_MOM_ROHIM_KEY)
+      const alreadyMigrated = safeStorage.getItem(MIGRATION_MOM_ROHIM_KEY)
       if (!alreadyMigrated) {
         const nextWorkday = getNextWorkingDay()
         for (const act of loadedDb.momActions) {
@@ -1088,15 +1053,15 @@ function load(): DB {
             momUpdated = true
           }
         }
-        if (typeof localStorage !== 'undefined') {
+        if (true) {
           try {
-            localStorage.setItem(MIGRATION_MOM_ROHIM_KEY, 'true')
+            safeStorage.setItem(MIGRATION_MOM_ROHIM_KEY, 'true')
           } catch { /* non-fatal */ }
         }
       }
       if (momUpdated) {
         try {
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1109,7 +1074,7 @@ function load(): DB {
         ma3.alertTime = '11:00'
         ma3.pic = ['Rohim']
         try {
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1139,7 +1104,7 @@ function load(): DB {
       }
       if (custUpdated) {
         try {
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1148,21 +1113,21 @@ function load(): DB {
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
       let custLocUpdated = false
       const MIGRATION_CUST_LOC_KEY = 'serviceops:migrated_cust_loc_from_zone_v1'
-      const alreadyMigratedLoc = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_LOC_KEY)
+      const alreadyMigratedLoc = safeStorage.getItem(MIGRATION_CUST_LOC_KEY)
       if (!alreadyMigratedLoc) {
         for (const c of loadedDb.customers) {
           c.location = cleanZoneName(c.areaZone) || 'Palembang'
           custLocUpdated = true
         }
-        if (typeof localStorage !== 'undefined') {
+        if (true) {
           try {
-            localStorage.setItem(MIGRATION_CUST_LOC_KEY, 'true')
+            safeStorage.setItem(MIGRATION_CUST_LOC_KEY, 'true')
           } catch { /* non-fatal */ }
         }
       }
       if (custLocUpdated) {
         try {
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1204,7 +1169,7 @@ function load(): DB {
     if (hoCleaned) {
       try {
         const serialized = JSON.stringify(loadedDb)
-        localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
       } catch { /* non-fatal */ }
     }
 
@@ -1212,7 +1177,7 @@ function load(): DB {
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
       let siteMigrated = false
       const MIGRATION_CUST_SITE_KEY = 'serviceops:migrated_customer_site_locations_v4'
-      const alreadyMigratedSite = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CUST_SITE_KEY)
+      const alreadyMigratedSite = safeStorage.getItem(MIGRATION_CUST_SITE_KEY)
       if (!alreadyMigratedSite) {
         // Bersihkan customer dummy jika ada (misal baris kosong tanpa nama)
         loadedDb.customers = loadedDb.customers.filter((c) => c.name && c.name.trim())
@@ -1260,9 +1225,9 @@ function load(): DB {
           }
         }
 
-        if (typeof localStorage !== 'undefined') {
+        if (true) {
           try {
-            localStorage.setItem(MIGRATION_CUST_SITE_KEY, 'true')
+            safeStorage.setItem(MIGRATION_CUST_SITE_KEY, 'true')
           } catch { /* non-fatal */ }
         }
       }
@@ -1270,21 +1235,21 @@ function load(): DB {
       if (siteMigrated) {
         try {
           const serialized = JSON.stringify(loadedDb)
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
       }
     }
 
     // Migrasi otomatis: Bersihkan alamat jalanan panjang di Customer, Unit, dan Service Plan menjadi nama kota/site bersih
     const MIGRATION_CLEAN_LONG_KEY = 'serviceops:migrated_clean_long_addresses_v2'
-    const alreadyMigratedLong = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_CLEAN_LONG_KEY)
+    const alreadyMigratedLong = safeStorage.getItem(MIGRATION_CLEAN_LONG_KEY)
     if (!alreadyMigratedLong) {
       autoDetectAllCustomerSites(loadedDb)
-      if (typeof localStorage !== 'undefined') {
+      if (true) {
         try {
-          localStorage.setItem(MIGRATION_CLEAN_LONG_KEY, 'true')
+          safeStorage.setItem(MIGRATION_CLEAN_LONG_KEY, 'true')
           const serialized = JSON.stringify(loadedDb)
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1293,14 +1258,14 @@ function load(): DB {
     // Memastikan unit & customer di cabang Balikpapan (BLP) tidak bocor ke lokasi Sumatera Bagian Selatan (Sungai Lilin, Palembang, dsb.)
     // serta memastikan semua unit dan plan memiliki cabang yang valid (tidak ada Tanpa Cabang)
     const MIGRATION_BRANCH_TERRITORY_KEY = 'serviceops:branch_territory_sync_v4'
-    const alreadyBranchTerritorySync = typeof localStorage !== 'undefined' && localStorage.getItem(MIGRATION_BRANCH_TERRITORY_KEY)
+    const alreadyBranchTerritorySync = safeStorage.getItem(MIGRATION_BRANCH_TERRITORY_KEY)
     if (!alreadyBranchTerritorySync) {
       autoDetectAllCustomerSites(loadedDb)
-      if (typeof localStorage !== 'undefined') {
+      if (true) {
         try {
-          localStorage.setItem(MIGRATION_BRANCH_TERRITORY_KEY, 'true')
+          safeStorage.setItem(MIGRATION_BRANCH_TERRITORY_KEY, 'true')
           const serialized = JSON.stringify(loadedDb)
-          localStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
       }
     }
@@ -1325,7 +1290,7 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
   }
 
   const syncFn = async () => {
-    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     try {
       const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
@@ -1374,7 +1339,7 @@ if (typeof window !== 'undefined') {
     if (diskSyncTimer) {
       clearTimeout(diskSyncTimer)
       diskSyncTimer = null
-      const currentBranch = localStorage.getItem('serviceops:current_branch') || 'PLB'
+      const currentBranch = safeStorage.getItem('serviceops:current_branch') || 'PLB'
       try {
         const payload = JSON.stringify(db)
         if (navigator.sendBeacon) {
@@ -1405,7 +1370,7 @@ export function startNetworkSync(): () => void {
   const interval = setInterval(async () => {
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
     try {
-      const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
       const res = await fetch('/api/db-meta')
       if (res.ok) {
         const meta = await res.json()
@@ -1427,7 +1392,7 @@ export function startNetworkSync(): () => void {
               syncPlansWithUnitsAndCustomers(db)
               try {
                 const serialized = JSON.stringify(db)
-                localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
               } catch { /* non-fatal */ }
 
               listeners.forEach((l) => {
@@ -1451,14 +1416,14 @@ export async function initDiskSync(): Promise<void> {
   if (typeof window === 'undefined' || isInitializedFromDisk) return
   isInitializedFromDisk = true
 
-  const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
   try {
     const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
     if (res.ok) {
       const diskData = await res.json()
       if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
-        const localRaw = localStorage.getItem(KEY)
+        const localRaw = safeStorage.getItem(KEY)
         const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
 
         const diskTime = diskData.updatedAt || diskData.exportedAt || diskData.seededAt || ''
@@ -1534,16 +1499,173 @@ export async function initDiskSync(): Promise<void> {
   if (syncPlansWithUnitsAndCustomers(db)) {
     try {
       const serialized = JSON.stringify(db)
-      localStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+      safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
     } catch { /* non-fatal */ }
   }
   scheduleDiskSync(db)
 }
 
+
+export let suBranchSummaries: any[] = []
+
+export function getSUBranchSummaries(): any[] {
+  return suBranchSummaries
+}
+
+/**
+ * Super User (roqimon/HO) Multi-Branch Auto-Aggregator
+ * Otomatis memuat dan menggabungkan seluruh database cabang tanpa perlu upload file manual
+ */
+export async function loadAggregatedBranchesForSU(): Promise<boolean> {
+  try {
+    // 1. Coba lewat API backend /api/su/aggregate-all-branches (sumber disk server lokal)
+    if (typeof window !== 'undefined') {
+      try {
+        const res = await fetch('/api/su/aggregate-all-branches')
+        if (res.ok) {
+          const json = await res.json()
+          if (json.ok && json.aggregatedDb && Array.isArray(json.aggregatedDb.units)) {
+            const currentMatrix = (db && Array.isArray(db.serviceMatrix) && db.serviceMatrix.length > 0)
+              ? db.serviceMatrix
+              : seedFresh().serviceMatrix
+
+            db = {
+              ...json.aggregatedDb,
+              serviceMatrix: currentMatrix,
+            }
+            suBranchSummaries = json.branchSummaries || []
+            syncPlansWithUnitsAndCustomers(db)
+
+            if (true) {
+              try {
+                safeStorage.setItem('serviceops:current_branch', 'HO')
+                const serialized = JSON.stringify(db)
+                safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+              } catch { /* ignore */ }
+            }
+            listeners.forEach((l) => {
+              try { l() } catch { /* ignore */ }
+            })
+            console.info(`[SU Monitoring] Berhasil mengagregasi ${suBranchSummaries.length} cabang (${db.units.length} unit, ${db.servicePlans.length} plan) dari disk.`)
+            return true
+          }
+        }
+      } catch (e) {
+        console.warn('[SU Monitoring] Gagal memuat dari disk server, mencoba fallback cloud...', e)
+      }
+    }
+
+    // 2. Fallback cloud: Ambil seluruh cabang dari Supabase branch_databases
+    if (isSupabaseConfigured) {
+      const allRows = await loadAllBranchDatabasesFromSupabase()
+      if (allRows && allRows.length > 0) {
+        const combinedUnits: any[] = []
+        const combinedPlans: any[] = []
+        const combinedCustomers: any[] = []
+        const combinedMechanics: any[] = []
+        const summaries: any[] = []
+
+        const seenCust = new Set<string>()
+        const seenUnit = new Set<string>()
+        const seenPlan = new Set<string>()
+
+        for (const row of allRows) {
+          const bCode = row.branch_code
+          const bData = row.data
+          if (!bData || bCode === 'HO') continue
+
+          const units = Array.isArray(bData.units) ? bData.units : []
+          const plans = Array.isArray(bData.servicePlans) ? bData.servicePlans : []
+          const customers = Array.isArray(bData.customers) ? bData.customers : []
+          const mechanics = Array.isArray(bData.mechanics) ? bData.mechanics : []
+
+          summaries.push({
+            branchCode: bCode,
+            totalUnits: units.length,
+            totalPlans: plans.length,
+            plansDone: plans.filter((p: any) => p.status === 'done').length,
+            plansOverdue: plans.filter((p: any) => p.status !== 'done' && p.plannedDate && p.plannedDate < nowISO().slice(0, 10)).length,
+            totalCustomers: customers.length,
+            lastModified: row.last_sync || row.updated_at,
+          })
+
+          units.forEach((u: any) => {
+            const uid = u.id || `${bCode}_${u.serial}`
+            if (!seenUnit.has(uid)) {
+              seenUnit.add(uid)
+              combinedUnits.push({ ...u, id: uid, branch: bCode })
+            }
+          })
+          plans.forEach((p: any) => {
+            const pid = p.id || `${bCode}_p_${Math.random()}`
+            if (!seenPlan.has(pid)) {
+              seenPlan.add(pid)
+              combinedPlans.push({ ...p, id: pid, branch: bCode })
+            }
+          })
+          customers.forEach((c: any) => {
+            const cid = c.id || `${bCode}_c_${c.name}`
+            if (!seenCust.has(cid)) {
+              seenCust.add(cid)
+              combinedCustomers.push({ ...c, id: cid, branch: bCode })
+            }
+          })
+          mechanics.forEach((m: any) => {
+            combinedMechanics.push({ ...m, branch: bCode })
+          })
+        }
+
+        db = {
+          version: 1,
+          seededAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          editorPin: '@123#.com',
+          customers: combinedCustomers,
+          units: combinedUnits,
+          servicePlans: combinedPlans,
+          mechanics: combinedMechanics,
+          partRequirements: [],
+          serviceMatrix: seedFresh().serviceMatrix,
+          serviceExecutions: [],
+          pendingParts: [],
+          moms: [],
+          momActions: [],
+          materials: [],
+        }
+        suBranchSummaries = summaries
+        syncPlansWithUnitsAndCustomers(db)
+        if (true) {
+          try {
+            safeStorage.setItem('serviceops:current_branch', 'HO')
+            const serialized = JSON.stringify(db)
+            safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+          } catch { /* ignore */ }
+        }
+        listeners.forEach((l) => {
+          try { l() } catch { /* ignore */ }
+        })
+        console.info(`[SU Monitoring] Berhasil mengagregasi ${suBranchSummaries.length} cabang dari cloud Supabase.`)
+        return true
+      }
+    }
+  } catch (err) {
+    console.error('[SU Aggregation] Failed:', err)
+  }
+  return false
+}
+
+export async function refreshSUAggregatedData(): Promise<boolean> {
+  const ok = await loadAggregatedBranchesForSU()
+  if (ok) {
+    notify(`✓ Data ${suBranchSummaries.length} cabang berhasil disinkronkan ke akun Super User!`)
+  }
+  return ok
+}
+
 /** Beralih ruang kerja cabang dan memuat database khusus cabang tersebut dari Supabase */
 export async function switchBranchDatabase(branchCode: string): Promise<boolean> {
   const code = branchCode.trim().toUpperCase()
-  const prevBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+  const prevBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
   // 1. Simpan kondisi DB cabang sebelumnya ke Supabase
   if (isSupabaseConfigured) {
@@ -1573,8 +1695,8 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   }
 
   // 4. Fallback B: Cek apakah ada di cache localStorage cabang tersebut
-  if (!loadedBranchDb && typeof localStorage !== 'undefined') {
-    const localRaw = localStorage.getItem(`serviceops:db:${code}`)
+  if (!loadedBranchDb && true) {
+    const localRaw = safeStorage.getItem(`serviceops:db:${code}`)
     if (localRaw) {
       try {
         loadedBranchDb = JSON.parse(localRaw)?.db
@@ -1616,17 +1738,17 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   }
   syncPlansWithUnitsAndCustomers(db)
 
-  if (typeof localStorage !== 'undefined') {
+  if (true) {
     try {
-      localStorage.setItem('serviceops:current_branch', code)
+      safeStorage.setItem('serviceops:current_branch', code)
     } catch { /* ignore */ }
 
     // Bersihkan cache usang serviceops:db:* agar tidak memakan kuota 5MB browser
     try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i)
+      for (let i = safeStorage.length - 1; i >= 0; i--) {
+        const k = safeStorage.key(i)
         if (k && k.startsWith('serviceops:db:')) {
-          localStorage.removeItem(k)
+          safeStorage.removeItem(k)
         }
       }
     } catch { /* ignore */ }
@@ -1694,7 +1816,7 @@ function persist(immediate = false) {
     serviceExecutions: [...(db.serviceExecutions || [])],
   }
 
-  if (typeof localStorage !== 'undefined') {
+  if (true) {
     try {
       const serialized = JSON.stringify(db)
       safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2542,7 +2664,7 @@ export function restoreDefaultServiceMatrix(): void {
 export function restoreDefaultEmployees(): number {
   const fresh = seedDB()
   db.mechanics = fresh.mechanics.map((m) => ({ ...m }))
-  const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
   if (currentBranch !== 'HO') {
     sanitizeBranchDatabase(db, currentBranch)
   }
@@ -2600,7 +2722,7 @@ export function rollbackEmergencySnapshot(): { ok: boolean; error?: string } {
   db = snap.db
   persist()
   try {
-    localStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+    safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
   } catch { /* ignore */ }
   notify('Database berhasil dikembalikan ke kondisi sebelum restore terakhir')
   return { ok: true }
@@ -2625,8 +2747,8 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
 
     // Buat emergency snapshot dari DB saat ini sebelum ditimpa
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      if (true) {
+        safeStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
           timestamp: new Date().toISOString(),
           db,
         }))
@@ -2799,7 +2921,7 @@ export async function fetchBackupList(): Promise<BackupListResponse> {
 
 export async function createManualCheckpoint(): Promise<{ ok: boolean; message?: string }> {
   try {
-    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST' })
     if (res.ok) {
       const data = await res.json()
@@ -2818,11 +2940,11 @@ export async function restoreFromServerBackup(
   filename: string,
 ): Promise<{ ok: boolean; error?: string; data?: DB }> {
   try {
-    const currentBranch = typeof localStorage !== 'undefined' ? localStorage.getItem('serviceops:current_branch') || 'PLB' : 'PLB'
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     // 1. Simpan emergency snapshot lokal sebelum restore
-    if (typeof localStorage !== 'undefined') {
+    if (true) {
       try {
-        localStorage.setItem(
+        safeStorage.setItem(
           EMERGENCY_SNAPSHOT_KEY,
           JSON.stringify({
             timestamp: new Date().toISOString(),

@@ -9,7 +9,7 @@ interface Props {
 }
 
 export function BranchSwitchModal({ open, onClose }: Props) {
-  const { currentBranch, branchName, switchBranchWithCredentials, switchBranchAsViewer, canEdit, logout } = useAuth()
+  const { currentBranch, switchBranchWithCredentials, switchBranchAsViewer } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -140,11 +140,6 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     }
   }
 
-  const handleSelectQuickBranch = (code: string) => {
-    setUsername(code)
-    setError('')
-  }
-
   return (
     <Modal
       onClose={onClose}
@@ -167,67 +162,38 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           </span>
           <span>
             <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Cabang</span>
-            <span style={{ display: 'block', marginTop: 3, fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>Pilih lokasi dan hak akses Anda</span>
+            <span style={{ display: 'block', marginTop: 3, fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>
+              Pilih lokasi dan hak akses Anda
+            </span>
           </span>
         </div>
       }
-      width={540}
+      width={480}
       style={{ borderRadius: 18, overflow: 'hidden', boxShadow: '0 24px 70px rgba(15, 23, 42, .22)' }}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Current Active Branch */}
-        <div
-          style={{
-            background: 'linear-gradient(135deg, var(--panel-2, rgba(0,0,0,0.04)), rgba(0,0,0,0.02))',
-            padding: '12px 14px',
-            borderRadius: 12,
-            border: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', borderRadius: 10, background: 'var(--accent)', color: '#fff' }}>🏢</span>
-            <div>
-              <div style={{ color: 'var(--muted)', fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}>Sesi aktif</div>
-              <div style={{ fontWeight: 700, color: 'var(--text)', marginTop: 2, fontSize: 13 }}>{currentBranch === 'HO' ? 'Kantor Pusat' : `${branchName} (${currentBranch})`}</div>
-            </div>
-          </div>
-          <span style={{ fontSize: 10.5, fontWeight: 700, padding: '4px 9px', borderRadius: 999, background: currentBranch === 'HO' ? 'rgba(59, 130, 246, 0.12)' : canEdit ? 'rgba(16, 185, 129, 0.12)' : 'rgba(234, 179, 8, 0.12)', color: currentBranch === 'HO' ? 'var(--accent, #3b82f6)' : canEdit ? 'var(--good, #10b981)' : 'var(--warn, #eab308)' }}>
-            {currentBranch === 'HO' ? 'Super Admin' : canEdit ? 'Editor' : 'Peninjau'}
-          </span>
-        </div>
-
-        {/* Branch + Password in one card */}
+        {/* Form: 1. Pilih Cabang & 2. Password */}
         <form
           onSubmit={handleSwitchEditor}
-          style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '16px', background: 'var(--panel-2, rgba(0,0,0,0.02))' }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
         >
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
-            <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(16, 185, 129, 0.12)', fontSize: 15 }}>🔒</span>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 750, color: 'var(--text)' }}>Login User & Password</div>
-            </div>
-          </div>
-
-          {/* Branch selector */}
-          <div style={{ position: 'relative', marginBottom: 12 }}>
-            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 5, color: 'var(--muted)' }}>Cabang</label>
+          {/* 1. Pilih Cabang */}
+          <div style={{ position: 'relative' }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
+              Pilih Cabang
+            </label>
             <input
               ref={branchInputRef}
               type="text"
               className="input"
-              placeholder="Cari nama atau kode cabang (Sidrap/SDP, Palembang/PLB...)"
+              placeholder="Cari nama atau kode cabang (Palembang/PLB, Balikpapan/BLP...)"
               value={username}
               onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setActiveSuggestion(0); setError('') }}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
               onKeyDown={handleBranchKeyDown}
               autoFocus
-              style={{ width: '100%', padding: '9px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
+              style={{ width: '100%', padding: '10px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
             />
             {showSuggestions && branchSuggestions.length > 0 && (
               <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--surface, #ffffff)', border: '1px solid var(--border, #d1d5db)', borderRadius: 10, boxShadow: '0 12px 28px rgba(15, 23, 42, .18)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
@@ -250,9 +216,11 @@ export function BranchSwitchModal({ open, onClose }: Props) {
             )}
           </div>
 
-          {/* Password */}
+          {/* 2. Password */}
           <div>
-            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 5, color: 'var(--muted)' }}>Password</label>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
+              Password
+            </label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 ref={passwordInputRef}
@@ -269,35 +237,73 @@ export function BranchSwitchModal({ open, onClose }: Props) {
                     }
                   }
                 }}
-                style={{ width: '100%', padding: '9px 42px 9px 12px', borderRadius: 8, fontSize: 13 }}
+                style={{ width: '100%', padding: '10px 42px 10px 12px', borderRadius: 8, fontSize: 13 }}
               />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }} title={showPassword ? 'Sembunyikan' : 'Lihat'}>
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }}
+                title={showPassword ? 'Sembunyikan' : 'Lihat'}
+              >
                 {showPassword ? '🙈' : '👁️'}
               </button>
             </div>
+            <button
+              type="submit"
+              className="btn"
+              disabled={loading || !password.trim()}
+              style={{
+                width: '100%',
+                marginTop: 10,
+                padding: '9px 14px',
+                borderRadius: 9,
+                fontWeight: 700,
+                background: 'var(--accent, #3b82f6)',
+                color: '#fff',
+                border: 'none',
+                cursor: loading || !password.trim() ? 'not-allowed' : 'pointer',
+                opacity: loading || !password.trim() ? 0.6 : 1,
+              }}
+            >
+              {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
+            </button>
           </div>
-
-          <button
-            type="submit"
-            className="btn"
-            disabled={loading || !password.trim()}
-            style={{ width: '100%', marginTop: 14, padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: 'var(--accent, #3b82f6)', color: '#fff', border: 'none', cursor: loading || !password.trim() ? 'not-allowed' : 'pointer', opacity: loading || !password.trim() ? 0.6 : 1 }}
-          >
-            {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
-          </button>
         </form>
 
-        {/* Mode Peninjauan — full-width card, no password needed */}
-        <section style={{ border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: 12, padding: '16px', background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.07), rgba(59, 130, 246, 0.02))' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
-            <span style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', borderRadius: 9, background: 'rgba(59, 130, 246, 0.12)', fontSize: 16 }}>👁️</span>
-            <div>
-              <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Read Only</div>
-              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>Akses baca saja — lihat jadwal, unit, dan part cabang. Tidak perlu password.</div>
-            </div>
+        {/* 3. Read Only */}
+        <section
+          style={{
+            border: '1px solid rgba(59, 130, 246, 0.25)',
+            borderRadius: 12,
+            padding: '14px 16px',
+            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(124, 58, 237, 0.04))',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Read Only</div>
+            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>Tanpa password</span>
           </div>
-          <button type="button" className="btn" disabled={loading} onClick={handleSwitchViewer} style={{ width: '100%', padding: '9px 14px', borderRadius: 9, fontWeight: 700, background: '#a78bfa', color: '#fff', border: 'none', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1 }}>
-            {loading ? 'Membuka...' : 'Buka sebagai Peninjau'}
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 10, lineHeight: 1.4 }}>
+            Akses baca saja — lihat jadwal servis, unit, dan kebutuhan part cabang {targetCode}.
+          </div>
+          <button
+            type="button"
+            className="btn"
+            disabled={loading}
+            onClick={handleSwitchViewer}
+            style={{
+              width: '100%',
+              padding: '9px 14px',
+              borderRadius: 9,
+              fontWeight: 700,
+              background: '#8b5cf6',
+              color: '#fff',
+              border: 'none',
+              cursor: loading ? 'not-allowed' : 'pointer',
+              opacity: loading ? 0.6 : 1,
+            }}
+          >
+            {loading ? 'Membuka...' : `Buka ${targetCode} sebagai Peninjau`}
           </button>
         </section>
 
@@ -309,7 +315,9 @@ export function BranchSwitchModal({ open, onClose }: Props) {
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 0 }}>
-          <button type="button" className="btn ghost" onClick={onClose} disabled={loading} style={{ borderRadius: 9, padding: '8px 16px' }}>Tutup</button>
+          <button type="button" className="btn ghost" onClick={onClose} disabled={loading} style={{ borderRadius: 9, padding: '7px 16px', fontSize: 12.5 }}>
+            Tutup
+          </button>
         </div>
       </div>
     </Modal>

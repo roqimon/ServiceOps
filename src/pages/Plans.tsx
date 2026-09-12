@@ -2397,6 +2397,24 @@ export default function Plans() {
                                     >
                                       {cName}
                                     </span>
+                                    {(p.branch || u?.branch) && (
+                                      <span
+                                        style={{
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          padding: '1px 5px',
+                                          borderRadius: '4px',
+                                          background: 'rgba(37, 99, 235, 0.12)',
+                                          color: 'var(--accent)',
+                                          fontFamily: 'var(--font-mono)',
+                                          marginLeft: '4px',
+                                          flexShrink: 0,
+                                        }}
+                                        title={`Cabang ${(p.branch || u?.branch)?.toUpperCase()}`}
+                                      >
+                                        {(p.branch || u?.branch)?.toUpperCase()}
+                                      </span>
+                                    )}
                                   </div>
                                 )
                               })()}

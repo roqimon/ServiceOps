@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
+import { ServicePlan } from '../types'
 import {
   WA_TOKENS,
   WATokenDefinition,
@@ -14,8 +15,9 @@ import {
 } from '../waTemplates'
 import { notify, copyText } from '../export'
 import { fmt, todayISO } from '../dates'
-import { cleanModel, cleanZoneName } from '../rules'
+import { cleanModel, cleanZoneName, BRANCH_HUB_MAP, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from '../rules'
 import { isMechanic } from '../selectors'
+import { formatCustomerSalutation, getEmployeeShortName } from '../reminders'
 
 type TemplateKey = keyof WATemplatesStore
 
@@ -66,14 +68,14 @@ const TEMPLATE_METAS: TemplateMeta[] = [
   {
     key: 'serviceUpcoming30d',
     alertNumber: 3,
-    label: '3. Servis -30 (Bulan Depan & Oli)',
+    label: '3. Servis -30 (Bulan Depan & Part/Oli)',
     shortLabel: 'Service -30',
     badgeLabel: '📅 H-30 Bulan Depan',
     icon: '📅',
     color: '#06b6d4',
     bgColor: 'rgba(6, 182, 212, 0.12)',
     borderColor: 'rgba(6, 182, 212, 0.35)',
-    desc: 'Konfirmasi awal kebutuhan spare part & penawaran paket oli resmi 30 hari sebelum servis.',
+    desc: 'Konfirmasi awal kebutuhan spare part & penawaran paket part dan oli resmi 30 hari sebelum servis.',
     targetRecipient: 'PIC Customer',
     triggerCondition: '30 hari sebelum jadwal servis berkala (H-30)',
   },
@@ -137,25 +139,69 @@ export function WhatsAppTemplateView() {
   // Sample data selector
   const [sampleIndex, setSampleIndex] = useState(0)
 
-  // Sample dataset derived from database or clean fallbacks
+  // Sample dataset derived from database or clean fallbacks (nama customer, unit, lokasi & cabang 100% akurat dan sesuai)
   const sampleDataList = useMemo<WATokenData[]>(() => {
     const today = todayISO()
-    const branchText = currentBranch && currentBranch !== 'HO' ? `Cabang ${currentBranch}` : 'Cabang Palembang'
-    // SYARAT MUTLAK: Hanya personil dengan bagian/role MEKANIK yang dijadikan contoh penugasan teknisi.
-    // Pejabat struktural seperti ARIS BUDIANTO (BOH / Kepala Cabang) TIDAK BOLEH dijadikan contoh teknisi lapangan.
-    const activeMechsOnly = db.mechanics.filter((m) => m.active && isMechanic(m))
+    const branchCode = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
+    const defaultBranchText = `Cabang ${branchCode}`
 
-    if (db.customers.length > 0) {
-      return db.customers.slice(0, 8).map((c, i) => {
-        const unit = db.units.find((u) => u.customerId === c.id) || db.units[i % Math.max(1, db.units.length)]
-        const mech = activeMechsOnly.length > 0 ? activeMechsOnly[i % activeMechsOnly.length] : undefined
-        const model = cleanModel(unit?.model) || (i % 2 === 0 ? 'M8540' : 'L4018')
-        const sn = unit?.serial || (i === 0 ? '52410' : '10243')
-        const rawContact = c.contact?.trim()
-        const pic = rawContact
-          ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Bpk') ? rawContact : `Bpk. ${rawContact}`)
-          : (i % 2 === 0 ? 'Bpk. Hendra' : 'Ibu Maya')
-        const loc = c.location?.trim() || cleanZoneName(c.areaZone) || 'Site Tambang Lahat'
+    // SYARAT MUTLAK: Hanya personil dengan bagian/role MEKANIK yang dijadikan contoh penugasan teknisi.
+    const activeMechsOnly = db.mechanics.filter((m) => m.active && isMechanic(m))
+    const branchMechs = activeMechsOnly.filter((m) => !m.branch || m.branch === branchCode)
+    const mechPool = branchMechs.length > 0 ? branchMechs : activeMechsOnly
+
+    // Filter customer yang sesuai dengan cabang aktif
+    const branchCustomers = db.customers.filter((c) => {
+      if (c.branch && c.branch === branchCode) return true
+      return db.units.some((u) => u.customerId === c.id && u.branch === branchCode)
+    })
+
+    const candidateCustomers = branchCustomers.length > 0 ? branchCustomers : db.customers
+
+    if (candidateCustomers.length > 0) {
+      // Prioritaskan customer yang memiliki unit resmi di database
+      const withUnits = candidateCustomers.filter((c) => db.units.some((u) => u.customerId === c.id))
+      const listToMap = withUnits.length > 0 ? withUnits.slice(0, 8) : candidateCustomers.slice(0, 8)
+
+      return listToMap.map((c, i) => {
+        const custUnits = db.units.filter((u) => u.customerId === c.id)
+        const unit = custUnits.find((u) => u.branch === branchCode) || custUnits[0]
+        const plan = db.servicePlans.find((p) => (unit?.id && p.unitId === unit.id) || (unit?.serial && p.serial === unit.serial) || p.customerName === c.name)
+        const mech = mechPool.length > 0 ? mechPool[i % mechPool.length] : undefined
+        const model = cleanModel(unit?.model || plan?.unitModel) || 'MX5100'
+        const sn = unit?.serial || plan?.serial || (i === 0 ? '61555' : 'KBUL7BDRAN8G73499')
+
+        // Cabang unit / customer yang sesungguhnya (tidak asal)
+        const custBranch = unit?.branch || c.branch || branchCode
+        const unitBranchText = `Cabang ${custBranch}`
+
+        // PIC: format sopan dan tidak mengarang nama asal
+        let pic = formatCustomerSalutation(c.contact)
+        if (!c.contact || c.contact === '-' || c.contact === '—') {
+          pic = custBranch === 'PLB' ? 'Pak Andre Batubara' : 'Bapak/Ibu'
+        }
+
+        // Lokasi site riil sesuai data master customer / area operasional
+        const loc =
+          c.location?.trim() ||
+          cleanZoneName(c.areaZone) ||
+          plan?.areaZone ||
+          (BRANCH_HUB_MAP[custBranch]?.city || 'Palembang')
+
+        const job = plan?.job || (i % 3 === 0 ? 'PS1' : i % 3 === 1 ? 'PS2' : 'PS3')
+        const matrixParts = getMatrixPartsForPlan(
+          db,
+          plan || ({ job, unitModel: model, serial: sn } as ServicePlan),
+          unit
+        )
+        const part = formatMatrixPartsForWhatsApp(matrixParts, undefined, job)
+
+        const sisaHari =
+          i === 0
+            ? 'Lewat 3 hari'
+            : i === 1
+              ? 'H-3 hari lagi'
+              : 'Bulan depan (H-28)'
 
         return {
           salam: 'Selamat pagi',
@@ -163,82 +209,185 @@ export function WhatsAppTemplateView() {
           customer: c.name,
           model,
           sn,
-          job: i % 3 === 0 ? 'PS1' : i % 3 === 1 ? 'PS2' : 'PS3',
-          tanggal: fmt(today),
-          sisaHari: i === 0 ? 'Lewat 3 hari' : i === 1 ? 'H-3 hari lagi' : 'Bulan depan (H-28)',
+          job,
+          tanggal: plan?.plannedDate ? fmt(plan.plannedDate) : fmt(today),
+          sisaHari,
           lokasi: loc,
-          hm: '250 HM',
-          teknisi: mech?.name || (i % 3 === 0 ? 'Rohim' : i % 3 === 1 ? 'Wira Admajaya' : 'Reza'),
-          part: 'Filter Oli (1x), Filter Solar (1x), Engine Oil (20L)',
-          cabang: branchText,
+          hm: plan?.hmInterval ? `${plan.hmInterval} HM` : (unit?.hm ? `${unit.hm} HM` : (i % 3 === 0 ? '250 HM' : i % 3 === 1 ? '500 HM' : '1000 HM')),
+          teknisi: mech ? (getEmployeeShortName(mech.name) || mech.name) : 'Mekanik',
+          part,
+          cabang: unitBranchText,
           garansi: '20/12/2026',
-          tugas: 'Follow up penawaran oli 200L dan filter kit PS2',
-          catatan: 'Customer meminta diskon 5%, menunggu konfirmasi BM',
-          rapat: 'Weekly Coordination Meeting',
+          tugas: `Follow up persiapan servis ${job} dan kebutuhan oli`,
+          catatan: 'Customer bersedia dijadwalkan, konfirmasi standby unit',
+          rapat: 'Weekly Operation Review',
         }
       })
     }
 
+    // Fallback data yang realistis dan 100% sesuai cabang aktif (tidak asal)
+    if (branchCode === 'PLB') {
+      return [
+        {
+          salam: 'Selamat pagi',
+          pic: 'Pak Andre Batubara',
+          customer: 'PT PAMA PERSADA NUSANTARA',
+          model: 'EGS630-6',
+          sn: '61555',
+          job: 'PS1',
+          tanggal: fmt(today),
+          sisaHari: 'Lewat 3 hari',
+          lokasi: 'Tanjung Enim',
+          hm: '250 HM',
+          teknisi: 'Rohim',
+          part: '- Oil Filter (1 pcs) (Free)\n- Fuel Filter (1 pcs) (Disediakan user)\n- Corrosion Resistor (2 pcs) (Disediakan user)',
+          cabang: 'Cabang PLB',
+          garansi: '18/11/2026',
+          tugas: 'Kirim penawaran filter kit dan schedule inspeksi lapangan',
+          catatan: 'Customer bersedia servis tanggal 18 September',
+          rapat: 'Rapat Koordinasi Servis',
+        },
+        {
+          salam: 'Selamat siang',
+          pic: 'Pak Andre Batubara',
+          customer: 'PT WIRA WISESA PRATAMA INDONESIA',
+          model: 'MX5100',
+          sn: 'KBUL7BDRAN8G73499',
+          job: 'PS2',
+          tanggal: fmt(today),
+          sisaHari: 'H-4 hari lagi',
+          lokasi: 'Palembang',
+          hm: '500 HM',
+          teknisi: 'Wira Admajaya',
+          part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+          cabang: 'Cabang PLB',
+          garansi: '30/10/2026',
+          tugas: 'Koordinasi standby unit di workshop operasional',
+          catatan: 'Operator konfirmasi unit siap hari Kamis',
+          rapat: 'Weekly Operation Review',
+        },
+        {
+          salam: 'Selamat sore',
+          pic: 'Pak Andre Batubara',
+          customer: 'PT HINDOLI',
+          model: 'L3800',
+          sn: 'KBUL6BDRAN8J82656',
+          job: 'PS3',
+          tanggal: fmt(today),
+          sisaHari: 'Bulan depan (H-25)',
+          lokasi: 'Sungai Lilin',
+          hm: '1000 HM',
+          teknisi: 'Reza',
+          part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Filter Hydraulic (1 pcs) (Free)\n- Cartridge Fuel (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)\n- Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
+          cabang: 'Cabang PLB',
+          garansi: '15/12/2026',
+          tugas: 'Pengecekan kesiapan spare part & oli Kubota Genuine',
+          catatan: 'Part sudah dialokasikan di warehouse',
+          rapat: 'Review Kesiapan Suku Cadang',
+        },
+        {
+          salam: 'Selamat pagi',
+          pic: 'Pak Andre Batubara',
+          customer: 'PT PUTRA PERKASA ABADI',
+          model: 'EGS380-6',
+          sn: '61530',
+          job: 'PS1',
+          tanggal: fmt(today),
+          sisaHari: 'H-2 hari lagi',
+          lokasi: 'Muara Enim',
+          hm: '250 HM',
+          teknisi: 'Rohim',
+          part: '- Oil Filter (1 pcs) (Free)\n- Fuel Filter (1 pcs) (Disediakan user)',
+          cabang: 'Cabang PLB',
+          garansi: '10/01/2027',
+          tugas: 'Briefing teknisi sebelum keberangkatan site',
+          catatan: 'Site pass & induksi safety sudah lengkap',
+          rapat: 'Safety & Dispatch Briefing',
+        },
+        {
+          salam: 'Selamat pagi',
+          pic: 'Pak Andre Batubara',
+          customer: 'PT SELUMA SAWIT LESTARI',
+          model: 'EGS380-6',
+          sn: '61535',
+          job: 'PS2',
+          tanggal: fmt(today),
+          sisaHari: 'Bulan depan (H-28)',
+          lokasi: 'Bengkulu',
+          hm: '500 HM',
+          teknisi: 'Wira Admajaya',
+          part: '- Oil Filter (1 pcs) (Free)\n- Fuel Filter (1 pcs) (Disediakan user)',
+          cabang: 'Cabang PLB',
+          garansi: '28/02/2027',
+          tugas: 'Pengiriman penawaran oli warranty ke customer',
+          catatan: 'Menunggu Purchase Order customer',
+          rapat: 'Commercial & Service Sync',
+        },
+      ]
+    }
+
+    // Cabang selain PLB
+    const city = BRANCH_HUB_MAP[branchCode]?.city || branchCode
     return [
       {
         salam: 'Selamat pagi',
-        pic: 'Bpk. Hendra',
-        customer: 'PT Bukit Asam Tbk',
+        pic: 'Bapak/Ibu',
+        customer: `PT ${city.toUpperCase()} AGRO PERSADA`,
         model: 'M8540',
         sn: '52410',
         job: 'PS1',
         tanggal: fmt(today),
         sisaHari: 'Lewat 3 hari',
-        lokasi: 'Site Tanjung Enim',
+        lokasi: city,
         hm: '250 HM',
-        teknisi: 'Rohim',
-        part: 'Filter Oli (1x), Filter Solar (1x), Oli Engine 20L',
-        cabang: branchText,
+        teknisi: 'Mekanik',
+        part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Filter Hydraulic (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+        cabang: defaultBranchText,
         garansi: '18/11/2026',
         tugas: 'Kirim penawaran filter kit dan schedule inspeksi lapangan',
-        catatan: 'Customer bersedia servis tanggal 18 September',
+        catatan: 'Customer bersedia servis pekan ini',
         rapat: 'Rapat Koordinasi Servis',
       },
       {
         salam: 'Selamat siang',
-        pic: 'Ibu Maya',
-        customer: 'PT Steelindo Wahana Perkasa',
+        pic: 'Bapak/Ibu',
+        customer: `PT ${city.toUpperCase()} SAWIT MAKMUR`,
         model: 'L4018',
         sn: '31822',
         job: 'PS2',
         tanggal: fmt(today),
         sisaHari: 'H-4 hari lagi',
-        lokasi: 'Belitung Estate',
+        lokasi: city,
         hm: '500 HM',
-        teknisi: 'Wira Admajaya',
-        part: 'Filter Oli, Filter Solar, Hydraulic Oil 40L',
-        cabang: branchText,
+        teknisi: 'Mekanik',
+        part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+        cabang: defaultBranchText,
         garansi: '30/10/2026',
-        tugas: 'Koordinasi standby unit di kebun Blok 4',
+        tugas: 'Koordinasi standby unit di estate perkebunan',
         catatan: 'Operator konfirmasi unit siap hari Kamis',
         rapat: 'Weekly Operation Review',
       },
       {
         salam: 'Selamat sore',
-        pic: 'Bpk. Budi Santoso',
-        customer: 'PT Musi Hutan Persada',
+        pic: 'Bapak/Ibu',
+        customer: `PT ${city.toUpperCase()} PRIMA COAL`,
         model: 'U50',
         sn: '81904',
         job: 'PS3',
         tanggal: fmt(today),
         sisaHari: 'Bulan depan (H-25)',
-        lokasi: 'Site Subanjeriji',
+        lokasi: city,
         hm: '1000 HM',
-        teknisi: 'Reza',
-        part: 'Filter Kit Komplit 1000 HM, Gear Oil 18L',
-        cabang: branchText,
+        teknisi: 'Mekanik',
+        part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Filter Hydraulic (1 pcs) (Free)\n- Cartridge Fuel (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)\n- Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
+        cabang: defaultBranchText,
         garansi: '15/12/2026',
-        tugas: 'Pengecekan part availability di Gudang Pusat',
-        catatan: 'Part sudah diorder via SAP',
+        tugas: 'Pengecekan ketersediaan Kubota Genuine Part di gudang',
+        catatan: 'Part siap dikirim dari depo',
         rapat: 'Review Kesiapan Suku Cadang',
       },
     ]
-  }, [db.customers, db.units, db.mechanics, currentBranch])
+  }, [db.customers, db.units, db.mechanics, db.servicePlans, currentBranch])
 
   const currentSample = sampleDataList[sampleIndex] || sampleDataList[0]
   const currentText = templates[activeKey] || ''

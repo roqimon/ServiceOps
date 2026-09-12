@@ -52,12 +52,11 @@ export function validateKeyFormat(key: string): boolean {
   return regex.test(key.trim())
 }
 
+import { safeStorage } from '../utils/storage'
+
 function loadStoredState(): LicenseState | null {
   try {
-    if (typeof localStorage === 'undefined') return null
-    const raw =
-      localStorage.getItem(STORAGE_KEY) ||
-      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(BACKUP_STORAGE_KEY) : null)
+    const raw = safeStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const jsonStr = atob(raw)
     const parsed = JSON.parse(jsonStr) as LicenseState
@@ -72,12 +71,8 @@ function loadStoredState(): LicenseState | null {
 
 function saveState(state: LicenseState): void {
   try {
-    if (typeof localStorage === 'undefined') return
     const raw = btoa(JSON.stringify(state))
-    localStorage.setItem(STORAGE_KEY, raw)
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(BACKUP_STORAGE_KEY, raw)
-    }
+    safeStorage.setItem(STORAGE_KEY, raw)
   } catch {
     /* non-fatal */
   }

@@ -20,10 +20,12 @@ import {
 import { Modal } from '../ui/Modal'
 import { PaginationBar } from '../ui/PaginationBar'
 import { notify, saveWorkbook } from '../export'
-import { IconSun, IconMoon, IconCopy, IconDownload } from '../ui/Icons'
+import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '../ui/Icons'
+import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
+import { fetchBranchRecords, updateBranchPin, createBranch, deleteBranch, type BranchRecord } from '../supabase'
 
-type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme'
+type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
 
 export interface WaBotStatusResponse {
   status: 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -191,19 +193,19 @@ function formatIntradayTime(name: string, mtime?: string): string {
 
 export default function Settings() {
   const { db } = useApp()
-  const { canEdit, isHost, login, logout } = useAuth()
+  const { canEdit, isHost, login, logout, isSuperAdmin, currentBranch } = useAuth()
   const { theme, setTheme } = useTheme()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab') as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    if (tabParam && ['backup', 'whatsapp', 'security', 'wifi', 'theme'].includes(tabParam)) {
+    if (tabParam && ['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
       return tabParam
     }
-    return 'backup'
+    return 'whatsapp'
   })
 
   useEffect(() => {
-    if (tabParam && ['backup', 'whatsapp', 'security', 'wifi', 'theme'].includes(tabParam)) {
+    if (tabParam && ['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
       setActiveTab(tabParam)
     }
   }, [tabParam])
@@ -283,7 +285,7 @@ export default function Settings() {
 
   const fetchWaStatus = async () => {
     try {
-      const res = await fetch('/api/wa/status')
+      const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data: WaBotStatusResponse = await res.json()
         setWaStatusData(data)
@@ -295,7 +297,7 @@ export default function Settings() {
 
   const fetchWaHistory = async () => {
     try {
-      const res = await fetch('/api/wa/history')
+      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data = await res.json()
         if (data.ok && Array.isArray(data.history)) {
@@ -320,7 +322,7 @@ export default function Settings() {
     setWaLoading(true)
     setWaFeedback(null)
     try {
-      const res = await fetch('/api/wa/connect', { method: 'POST' })
+      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
       const data = await res.json()
       if (data.ok) {
         setWaFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Silakan tunggu QR Code muncul.' })
@@ -340,7 +342,7 @@ export default function Settings() {
     setWaLoading(true)
     setWaFeedback(null)
     try {
-      const res = await fetch('/api/wa/disconnect', { method: 'POST' })
+      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
       const data = await res.json()
       if (data.ok) {
         setWaFeedback({ type: 'ok', message: 'Sesi WhatsApp berhasil diputuskan.' })
@@ -382,6 +384,7 @@ export default function Settings() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          branch: currentBranch,
           phone: targetPhone,
           text: waTestText,
           taskTitle: selectedEmpName ? `Pesan Uji Coba (${selectedEmpName})` : 'Pesan Uji Coba',
@@ -650,14 +653,129 @@ export default function Settings() {
     }
   }
 
-  // 5 Tab Navigasi Premium — Zero Layout Shift
-  const menuTabs: { id: SettingsTab; title: string; desc: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
-    { id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield },
-    { id: 'whatsapp', title: 'WhatsApps', desc: 'Auto-kirim & scan QR', icon: IconWhatsApp },
-    { id: 'security', title: 'Hak Akses & PIN', desc: 'Akses editor & sandi', icon: IconKey },
-    { id: 'wifi', title: 'Koneksi HP & WiFi', desc: 'QR barcode & akses LAN', icon: IconSmartphone },
-    { id: 'theme', title: 'Tema Tampilan', desc: 'Mode terang & gelap', icon: IconPalette },
-  ]
+  // Branch & Access Rights Management State (Khusus Super User roqimon/HO)
+  const [branchRecords, setBranchRecords] = useState<BranchRecord[]>([])
+  const [loadingBranches, setLoadingBranches] = useState(false)
+  const [branchSearch, setBranchSearch] = useState('')
+  const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({})
+  const [editPinModal, setEditPinModal] = useState<{ branch: BranchRecord; newPin: string } | null>(null)
+  const [createBranchModal, setCreateBranchModal] = useState<{ open: boolean; code: string; name: string; region: string; pin: string }>({
+    open: false,
+    code: '',
+    name: '',
+    region: '',
+    pin: '1993',
+  })
+
+  const loadBranches = async () => {
+    if (!isSuperAdmin) return
+    setLoadingBranches(true)
+    try {
+      const list = await fetchBranchRecords()
+      setBranchRecords(list)
+    } finally {
+      setLoadingBranches(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'security' && isSuperAdmin) {
+      loadBranches()
+    }
+  }, [activeTab, isSuperAdmin])
+
+  // Redirect non-SU jika membuka tab security
+  useEffect(() => {
+    if (!isSuperAdmin && activeTab === 'security') {
+      setActiveTab('backup')
+      setSearchParams({ tab: 'backup' })
+    }
+  }, [isSuperAdmin, activeTab, setSearchParams])
+
+  const handleUpdateBranchPin = async () => {
+    if (!editPinModal) return
+    const { branch, newPin } = editPinModal
+    if (!newPin.trim() || newPin.trim().length < 4) {
+      notify('PIN minimal harus 4 karakter', 'err')
+      return
+    }
+    const res = await updateBranchPin(branch.code, newPin.trim())
+    if (res.ok) {
+      notify(`✓ PIN Cabang ${branch.code} (${branch.name}) berhasil diperbarui!`)
+      setEditPinModal(null)
+      await loadBranches()
+    } else {
+      notify(res.error || 'Gagal mengubah PIN', 'err')
+    }
+  }
+
+  const handleResetBranchPin = async (b: BranchRecord) => {
+    if (!confirm(`Reset PIN untuk ${b.name} (${b.code}) kembali ke sandi standar '1993'?`)) return
+    const res = await updateBranchPin(b.code, '1993')
+    if (res.ok) {
+      notify(`✓ PIN Cabang ${b.code} berhasil di-reset ke 1993`)
+      await loadBranches()
+    } else {
+      notify(res.error || 'Gagal mereset PIN', 'err')
+    }
+  }
+
+  const handleCreateBranch = async () => {
+    const { code, name, region, pin } = createBranchModal
+    const c = code.trim().toUpperCase()
+    const n = name.trim()
+    if (!c || !n) {
+      notify('Kode Cabang dan Nama Cabang wajib diisi', 'err')
+      return
+    }
+    const res = await createBranch(c, n, region.trim(), pin.trim() || '1993')
+    if (res.ok) {
+      notify(`✓ Cabang ${c} (${n}) berhasil ditambahkan!`)
+      setCreateBranchModal({ open: false, code: '', name: '', region: '', pin: '1993' })
+      await loadBranches()
+    } else {
+      notify(res.error || 'Gagal menambah cabang', 'err')
+    }
+  }
+
+  const handleDeleteBranch = async (b: BranchRecord) => {
+    if (b.code === 'HO') {
+      notify('Cabang Kantor Pusat (HO) tidak boleh dihapus', 'err')
+      return
+    }
+    if (!confirm(`Hapus cabang ${b.name} (${b.code}) dari sistem? Hak akses cabang ini akan dicabut.`)) return
+    const res = await deleteBranch(b.code)
+    if (res.ok) {
+      notify(`✓ Cabang ${b.code} berhasil dihapus dari sistem`)
+      await loadBranches()
+    } else {
+      notify(res.error || 'Gagal menghapus cabang', 'err')
+    }
+  }
+
+  const filteredBranchRecords = useMemo(() => {
+    const q = branchSearch.trim().toLowerCase()
+    if (!q) return branchRecords
+    return branchRecords.filter(
+      (b) => b.code.toLowerCase().includes(q) || b.name.toLowerCase().includes(q) || b.region.toLowerCase().includes(q)
+    )
+  }, [branchRecords, branchSearch])
+
+  // Navigasi Tab: Urutan disesuaikan dengan frekuensi penggunaan (Backup di paling bawah)
+  const menuTabs = useMemo(() => {
+    const base: { id: SettingsTab; title: string; desc: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
+      { id: 'whatsapp', title: 'WhatsApps', desc: `Bot WA (${currentBranch})`, icon: IconWhatsApp },
+      { id: 'wifi', title: 'Koneksi HP & WiFi', desc: 'QR barcode & akses LAN', icon: IconSmartphone },
+      { id: 'theme', title: 'Tema Tampilan', desc: 'Mode terang & gelap', icon: IconPalette },
+      { id: 'feedback', title: 'Kotak Saran & Bug', desc: 'Ide saran & lapor kendala', icon: IconMessageSquare },
+    ]
+    if (isSuperAdmin) {
+      base.push({ id: 'security', title: 'Hak Akses & PIN', desc: 'Tracking PIN seluruh cabang', icon: IconKey })
+    }
+    // Backup & Database ditaruh paling bawah karena jarang digunakan
+    base.push({ id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield })
+    return base
+  }, [isSuperAdmin, currentBranch])
 
   const isPinFormValid = newPinInput.length >= 4 && newPinInput === confirmPinInput
 
@@ -1568,11 +1686,89 @@ export default function Settings() {
           )}
 
           {/* ========================================================================= */}
-          {/* TAB 2: HAK AKSES & PIN EDITOR (RAHASIA: 1993, TIDAK ADA BOCORAN) */}
+          {/* TAB 2: HAK AKSES & PIN CABANG (KHUSUS SUPER USER: roqimon) */}
           {/* ========================================================================= */}
-          {activeTab === 'security' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 680 }}>
-              {/* STATUS HAK AKSES */}
+          {activeTab === 'security' && isSuperAdmin && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 960 }}>
+              {/* HERO BANNER SUPER USER */}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.08) 0%, rgba(99, 102, 241, 0.05) 100%)',
+                  border: '1px solid rgba(37, 99, 235, 0.25)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '20px 24px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 16,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 12,
+                      display: 'grid',
+                      placeItems: 'center',
+                      background: 'rgba(37, 99, 235, 0.15)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--accent-border)',
+                      fontSize: 22,
+                    }}
+                  >
+                    👑
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: 'var(--text)' }}>
+                        Manajemen Hak Akses &amp; PIN Cabang
+                      </h2>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 750,
+                          padding: '2px 8px',
+                          borderRadius: 20,
+                          background: 'rgba(37, 99, 235, 0.15)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        Super User: roqimon
+                      </span>
+                    </div>
+                    <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+                      Lacak sandi akses, perbarui PIN, dan tambahkan cabang operasional baru. PIN cabang dirahasiakan dari publik dan hanya dikelola oleh Super User.
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={loadBranches}
+                    disabled={loadingBranches}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <IconRefresh size={14} />
+                    <span>{loadingBranches ? 'Memuat...' : 'Segarkan'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    onClick={() => setCreateBranchModal({ open: true, code: '', name: '', region: '', pin: '1993' })}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                  >
+                    <span>+ Tambah Cabang Baru</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* TABEL TRACKING HAK AKSES SELURUH CABANG */}
               <div
                 style={{
                   background: 'var(--panel)',
@@ -1585,210 +1781,314 @@ export default function Settings() {
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        display: 'grid',
-                        placeItems: 'center',
-                        background: canEdit ? 'var(--good-soft)' : 'var(--warn-soft)',
-                        color: canEdit ? 'var(--good)' : 'var(--warn)',
-                        border: canEdit ? '1px solid var(--good-border)' : '1px solid var(--warn-border)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {canEdit ? <IconCheck size={22} /> : <IconKey size={22} />}
-                    </div>
-                    <div>
-                      <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
-                        {canEdit ? 'Hak Akses: Mode Editor Aktif' : 'Hak Akses: Mode Lihat (Read-Only)'}
-                      </strong>
-                      <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
-                        {canEdit
-                          ? isHost
-                            ? 'Laptop Host Utama — Anda memiliki hak penuh untuk menambah, mengubah, dan menghapus data.'
-                            : 'Perangkat ini memiliki izin aktif untuk mengedit data.'
-                          : 'Perangkat ini berada dalam mode baca. Masukkan PIN untuk membuka izin edit.'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {canEdit && !isHost && (
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => {
-                        logout()
-                        notify('Berhasil keluar dari Mode Editor')
-                      }}
-                      style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
-                    >
-                      Keluar Editor
-                    </button>
-                  )}
-                </div>
-
-                {/* FORM BUKA IZIN LOGIN PIN (JIKA DALAM MODE LIHAT) */}
-                {!canEdit && (
-                  <div
-                    style={{
-                      background: 'var(--panel-2)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius)',
-                      padding: 16,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 12,
-                    }}
-                  >
-                    <div style={{ fontSize: 13, color: 'var(--text)', fontWeight: 700 }}>
-                      🔑 Masukkan PIN Editor untuk Membuka Izin Edit:
-                    </div>
-
-                    {pinError && (
-                      <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 650 }}>
-                        ⚠️ {pinError}
-                      </div>
-                    )}
-
-                    <form onSubmit={handlePinLogin} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <input
-                        type="password"
-                        className="input small"
-                        placeholder="PIN Editor"
-                        value={pinEntry}
-                        onChange={(e) => {
-                          setPinError('')
-                          setPinEntry(e.target.value)
-                        }}
-                        inputMode="numeric"
-                        style={{ width: 140, letterSpacing: 6, textAlign: 'center', fontWeight: 800, fontSize: 16 }}
-                      />
-                      <button type="submit" className="btn primary small" style={{ minWidth: 100 }}>
-                        Buka Izin
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={() => setShowNumpad((v) => !v)}
-                        style={{ minWidth: 90 }}
-                      >
-                        {showNumpad ? 'Tutup Pad' : '🔢 Keypad'}
-                      </button>
-                    </form>
-
-                    {showNumpad && (
-                      <div className="settings-pin-pad" style={{ marginTop: 6 }}>
-                        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'].map((k) => (
-                          <button
-                            key={k}
-                            type="button"
-                            className={`settings-pin-btn${k === 'CLEAR' ? ' action-danger' : ''}`}
-                            onClick={() => handleKeypadPress(k)}
-                          >
-                            {k === 'CLEAR' ? 'C' : k === 'BACK' ? '⌫' : k}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* UBAH PIN EDITOR (HANYA DITAMPILKAN DI MODE EDITOR, TANPA MEMBOCORKAN PIN LAMA) */}
-              {canEdit && (
-                <div
-                  style={{
-                    background: 'var(--panel)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-lg)',
-                    padding: '20px 22px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 16,
-                    boxShadow: 'var(--shadow-sm)',
-                  }}
-                >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <div>
                     <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
-                      🔐 Ubah PIN Editor
+                      📋 Daftar Tracking PIN Seluruh Cabang ({filteredBranchRecords.length})
                     </strong>
-                    <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
-                      Gunakan 4–8 digit angka. PIN ini dipakai untuk membuka akses edit dari laptop lain atau HP di jaringan kantor.
+                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                      Tersimpan secara aman di database cloud Supabase &amp; tersinkronisasi langsung saat login cabang.
                     </span>
                   </div>
 
-                  <form onSubmit={handleSavePin} style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 360 }}>
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>PIN Baru (4–8 digit):</label>
-                        <button
-                          type="button"
-                          onClick={() => setShowNewPin((v) => !v)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--muted)',
-                            fontSize: 11.5,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                        >
-                          {showNewPin ? <IconEyeOff size={13} /> : <IconEye size={13} />}
-                          <span>{showNewPin ? 'Sembunyikan' : 'Tampilkan'}</span>
-                        </button>
-                      </div>
-                      <input
-                        type={showNewPin ? 'text' : 'password'}
-                        className="input"
-                        placeholder="Contoh: 1993"
-                        value={newPinInput}
-                        onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                        inputMode="numeric"
-                        style={{ letterSpacing: 6, textAlign: 'center', fontSize: 16, fontWeight: 800 }}
-                      />
-                    </div>
+                  <div style={{ width: 260 }}>
+                    <input
+                      type="text"
+                      className="input small"
+                      placeholder="Cari kode atau nama cabang..."
+                      value={branchSearch}
+                      onChange={(e) => setBranchSearch(e.target.value)}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+                  <table className="table" style={{ fontSize: 12.5, width: '100%' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 45, textAlign: 'center' }}>No</th>
+                        <th style={{ width: 110 }}>Kode Cabang</th>
+                        <th>Nama Cabang &amp; Wilayah Operasional</th>
+                        <th style={{ width: 180 }}>PIN Akses Editor</th>
+                        <th style={{ width: 110 }}>Tipe Akun</th>
+                        <th style={{ width: 170, textAlign: 'right' }}>Aksi Kelola</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredBranchRecords.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
+                            {loadingBranches ? 'Sedang memuat data cabang dari cloud...' : 'Tidak ada data cabang yang cocok.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredBranchRecords.map((b, idx) => {
+                          const isHO = b.code === 'HO'
+                          const isRevealed = Boolean(revealedPins[b.code])
+                          return (
+                            <tr key={b.code} style={isHO ? { background: 'rgba(37, 99, 235, 0.04)' } : undefined}>
+                              <td style={{ textAlign: 'center', color: 'var(--muted)', fontWeight: 600 }}>{idx + 1}</td>
+                              <td>
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '3px 8px',
+                                    borderRadius: 6,
+                                    fontSize: 12,
+                                    fontWeight: 800,
+                                    fontFamily: 'var(--font-mono)',
+                                    background: isHO ? 'rgba(37, 99, 235, 0.15)' : 'var(--panel-2)',
+                                    color: isHO ? 'var(--accent)' : 'var(--text)',
+                                    border: isHO ? '1px solid var(--accent-border)' : '1px solid var(--border)',
+                                  }}
+                                >
+                                  {b.code}
+                                </span>
+                              </td>
+                              <td>
+                                <strong style={{ color: 'var(--text)', display: 'block' }}>{b.name}</strong>
+                                <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>{b.region}</span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span
+                                    style={{
+                                      fontFamily: 'var(--font-mono)',
+                                      fontWeight: 800,
+                                      fontSize: 13,
+                                      letterSpacing: isRevealed ? 1 : 2,
+                                      padding: '2px 8px',
+                                      borderRadius: 4,
+                                      background: 'var(--panel-2)',
+                                      border: '1px solid var(--border)',
+                                      minWidth: 70,
+                                      display: 'inline-block',
+                                      textAlign: 'center',
+                                      color: isHO ? 'var(--accent)' : 'var(--text)',
+                                    }}
+                                  >
+                                    {isRevealed ? b.pin : '••••••'}
+                                  </span>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setRevealedPins((prev) => ({ ...prev, [b.code]: !prev[b.code] }))}
+                                    title={isRevealed ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      color: 'var(--muted)',
+                                      padding: 4,
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                    }}
+                                  >
+                                    {isRevealed ? <IconEyeOff size={14} /> : <IconEye size={14} />}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(b.pin)
+                                      notify(`PIN ${b.code} berhasil disalin ke clipboard!`)
+                                    }}
+                                    title="Salin PIN"
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      color: 'var(--muted)',
+                                      padding: 4,
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                    }}
+                                  >
+                                    <IconCopy size={13} />
+                                  </button>
+                                </div>
+                              </td>
+                              <td>
+                                {isHO ? (
+                                  <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent)', background: 'rgba(37, 99, 235, 0.12)', padding: '2px 8px', borderRadius: 12 }}>
+                                    Super User
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', background: 'var(--panel-2)', padding: '2px 8px', borderRadius: 12 }}>
+                                    Cabang
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'right' }}>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  <button
+                                    type="button"
+                                    className="btn ghost small"
+                                    onClick={() => setEditPinModal({ branch: b, newPin: b.pin })}
+                                    style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                    title="Ubah PIN Sandi Cabang"
+                                  >
+                                    ✏️ Edit PIN
+                                  </button>
+
+                                  {!isHO && (
+                                    <button
+                                      type="button"
+                                      className="btn ghost small"
+                                      onClick={() => handleResetBranchPin(b)}
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                      title="Reset PIN ke standar 1993"
+                                    >
+                                      🔄 Reset
+                                    </button>
+                                  )}
+
+                                  {!isHO && (
+                                    <button
+                                      type="button"
+                                      className="btn ghost small danger"
+                                      onClick={() => handleDeleteBranch(b)}
+                                      style={{ fontSize: 11.5, padding: '3px 8px' }}
+                                      title="Hapus Cabang"
+                                    >
+                                      🗑️
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* MODAL EDIT PIN CABANG */}
+              {editPinModal && (
+                <Modal
+                  title={`🔐 Ubah PIN Cabang: ${editPinModal.branch.name} (${editPinModal.branch.code})`}
+                  onClose={() => setEditPinModal(null)}
+                  footer={
+                    <>
+                      <button type="button" className="btn ghost" onClick={() => setEditPinModal(null)}>
+                        Batal
+                      </button>
+                      <button type="button" className="btn primary" onClick={handleUpdateBranchPin}>
+                        Simpan PIN Baru
+                      </button>
+                    </>
+                  }
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>
+                      PIN ini akan langsung aktif untuk login editor di <strong>{editPinModal.branch.name} ({editPinModal.branch.code})</strong>.
+                    </p>
 
                     <div>
                       <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
-                        Konfirmasi PIN Baru:
+                        PIN Akses Baru:
                       </label>
                       <input
-                        type={showNewPin ? 'text' : 'password'}
+                        type="text"
                         className="input"
-                        placeholder="Ketik ulang PIN baru"
-                        value={confirmPinInput}
-                        onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                        inputMode="numeric"
-                        style={{ letterSpacing: 6, textAlign: 'center', fontSize: 16, fontWeight: 800 }}
+                        value={editPinModal.newPin}
+                        onChange={(e) => setEditPinModal({ ...editPinModal, newPin: e.target.value })}
+                        placeholder="Minimal 4 karakter"
+                        style={{ width: '100%', fontSize: 15, fontWeight: 800, letterSpacing: 2 }}
+                        autoFocus
                       />
-                      {newPinInput && confirmPinInput && (
-                        <div style={{ marginTop: 6, fontSize: 11.5, fontWeight: 650, color: isPinFormValid ? 'var(--good)' : 'var(--warn)' }}>
-                          {isPinFormValid ? '✓ PIN cocok dan siap disimpan' : '⚠️ Konfirmasi PIN belum cocok'}
-                        </div>
-                      )}
+                    </div>
+                  </div>
+                </Modal>
+              )}
+
+              {/* MODAL TAMBAH CABANG BARU */}
+              {createBranchModal.open && (
+                <Modal
+                  title="🏢 Tambah Cabang &amp; Hak Akses Baru"
+                  onClose={() => setCreateBranchModal({ ...createBranchModal, open: false })}
+                  footer={
+                    <>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => setCreateBranchModal({ ...createBranchModal, open: false })}
+                      >
+                        Batal
+                      </button>
+                      <button type="button" className="btn primary" onClick={handleCreateBranch}>
+                        Simpan Cabang Baru
+                      </button>
+                    </>
+                  }
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        Kode Cabang (3–4 Karakter Huruf Besar):
+                      </label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Contoh: BDG, MDN, KDI"
+                        value={createBranchModal.code}
+                        onChange={(e) => setCreateBranchModal({ ...createBranchModal, code: e.target.value.toUpperCase() })}
+                        maxLength={6}
+                        style={{ width: '100%', textTransform: 'uppercase', fontWeight: 800 }}
+                      />
                     </div>
 
-                    <button
-                      type="submit"
-                      className="btn primary small"
-                      disabled={!isPinFormValid}
-                      style={{ alignSelf: 'flex-start', minWidth: 140, marginTop: 4 }}
-                    >
-                      Simpan PIN Baru
-                    </button>
-                  </form>
-                </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        Nama Cabang:
+                      </label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Contoh: Cabang Bandung / Site Kendari"
+                        value={createBranchModal.name}
+                        onChange={(e) => setCreateBranchModal({ ...createBranchModal, name: e.target.value })}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        Wilayah Operasional:
+                      </label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Contoh: Jawa Barat / Sulawesi Tenggara"
+                        value={createBranchModal.region}
+                        onChange={(e) => setCreateBranchModal({ ...createBranchModal, region: e.target.value })}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        PIN Akses Editor Awal:
+                      </label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Default: 1993"
+                        value={createBranchModal.pin}
+                        onChange={(e) => setCreateBranchModal({ ...createBranchModal, pin: e.target.value })}
+                        style={{ width: '100%', fontWeight: 800, letterSpacing: 2 }}
+                      />
+                    </div>
+                  </div>
+                </Modal>
               )}
             </div>
           )}
 
-          {/* ========================================================================= */}
+                    {/* ========================================================================= */}
           {/* TAB 3: KONEKSI HP & BARCODE WIFI (PREMIUM QR CARD) */}
           {/* ========================================================================= */}
           {activeTab === 'wifi' && (
@@ -2046,6 +2346,64 @@ export default function Settings() {
                     </div>
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB 6: KOTAK SARAN, BUG & REQ FITUR */}
+          {/* ========================================================================= */}
+          {activeTab === 'feedback' && (
+            <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: 22 }}>💬</span>
+                    <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
+                      Kotak Saran, Temuan Bug &amp; Request Fitur
+                    </h2>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+                    Sampaikan saran perbaikan alur kerja, request fitur baru, atau laporkan temuan bug sistem langsung ke tim pengembang.
+                  </p>
+                </div>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 750,
+                    padding: '3px 9px',
+                    borderRadius: 99,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    border: '1px solid var(--accent-border)',
+                  }}
+                >
+                  Direct Feedback
+                </span>
+              </div>
+
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  padding: '20px',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <FeedbackViewContent />
               </div>
             </div>
           )}

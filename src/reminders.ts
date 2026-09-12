@@ -1,9 +1,19 @@
 // Reminder Engine: -7 Hari Sebelum Servis, Pekerjaan Hari Ini, Pekerjaan Overdue, MOM Action Items Alert, dan End Warranty H-30
 import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement, MOMAction, MOMRecord } from './types'
 import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
-import { cleanModel, cleanZoneName, checkWarrantyWindow } from './rules'
+import { cleanModel, cleanZoneName, checkWarrantyWindow, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './rules'
 import { getEquipmentWarrantyEnd } from './warrantyData'
-import { loadWATemplates, applyWATokens, formatSafeWhatsAppText } from './waTemplates'
+import {
+  loadWATemplates,
+  applyWATokens,
+  formatSafeWhatsAppText,
+  getSalutationTitleFromPic,
+  detectSalutationTitle,
+  FEMALE_NAMES,
+  MALE_NAMES,
+} from './waTemplates'
+
+export { detectSalutationTitle, getSalutationTitleFromPic, FEMALE_NAMES, MALE_NAMES }
 import { isMechanic } from './selectors'
 
 export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
@@ -16,6 +26,7 @@ export interface ReminderItem {
   customer?: Customer
   mechanics: Mechanic[]
   parts: PartRequirement[]
+  matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[]
   category: ReminderCategory
   diffDays: number // < 0 (overdue), === 0 (today), > 0 (upcoming in next 7 or 30 days)
   urgencyLabel: string
@@ -99,6 +110,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
       .map((id) => mechsById.get(id))
       .filter((m): m is Mechanic => !!m && isMechanic(m))
     const parts = db.partRequirements.filter((r) => r.servicePlanId === plan.id)
+    const matrixParts = getMatrixPartsForPlan(db, plan, unit)
 
     const d = plan.plannedDate
     const diff = diffDays(today, d)
@@ -114,6 +126,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         customer,
         mechanics,
         parts,
+        matrixParts,
         category: 'overdue',
         diffDays: diff,
         urgencyLabel: `Terlambat ${daysLate} hari (${fmt(d)})`,
@@ -130,6 +143,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         customer,
         mechanics,
         parts,
+        matrixParts,
         category: isHariIni ? 'today' : 'upcoming_7d',
         diffDays: diff,
         urgencyLabel: isHariIni ? `Hari Ini (${fmt(d)})` : `${diff} hari lagi (${fmt(d)})`,
@@ -149,6 +163,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         customer,
         mechanics,
         parts,
+        matrixParts,
         category: 'upcoming_30d',
         diffDays: diff,
         urgencyLabel: `${diff} hari lagi (${fmt(d)})`,
@@ -489,64 +504,6 @@ export function cleanWhatsAppNumber(phone?: string): string {
   return cleaned
 }
 
-// Daftar nama umum wanita Indonesia untuk auto-detect panggilan 'Ibu'
-const FEMALE_NAMES = new Set([
-  'maya', 'ratna', 'sari', 'dewi', 'putri', 'ayu', 'dian', 'siti', 'nur', 'rini', 'rina',
-  'wati', 'fitri', 'ani', 'indah', 'lestari', 'novi', 'novita', 'linda', 'mega', 'wulandari',
-  'rahayu', 'agustina', 'nurul', 'yuni', 'yunita', 'tia', 'lia', 'nia', 'widya', 'retno',
-  'astuti', 'rahma', 'susanti', 'dina', 'mutia', 'hana', 'clara', 'nadia', 'amalia',
-  'intan', 'desi', 'desy', 'shinta', 'sinta', 'nita', 'tika', 'vera', 'anggun', 'silvia',
-  'rachel', 'maria', 'anisa', 'annisa', 'safitri', 'nurhayati', 'kartika', 'utami',
-  'kusuma', 'fatimah', 'aisyah', 'zahrana', 'zahra', 'tiara', 'mira', 'nadira', 'marina',
-  'selvi', 'sheila', 'sherly', 'tari', 'cahya', 'yulia', 'yuliana', 'fani', 'fanny',
-  'marlina', 'triana', 'suci', 'dwi', 'pratiwi', 'anggraini', 'kusumawati', 'handayani'
-])
-
-// Daftar nama umum pria Indonesia untuk auto-detect panggilan 'Pak'
-const MALE_NAMES = new Set([
-  'hendra', 'dedi', 'andi', 'yanto', 'budi', 'agus', 'anton', 'joko', 'bambang', 'rohim',
-  'wira', 'dimas', 'ahmad', 'achmad', 'suratman', 'reza', 'richard', 'sugiono', 'wahidin',
-  'ari', 'aris', 'alam', 'andre', 'andri', 'anggi', 'ikhsan', 'malik', 'putra', 'doni',
-  'eko', 'fajar', 'gilang', 'hadi', 'indra', 'irwan', 'johan', 'kurniawan', 'lukman',
-  'mulyadi', 'nugroho', 'pratama', 'rizki', 'rizky', 'saputra', 'taufik', 'wahyu',
-  'yudi', 'zainal', 'adi', 'aditya', 'arif', 'arifin', 'bagus', 'bayu', 'dani',
-  'deni', 'deny', 'ferry', 'feri', 'firman', 'gunawan', 'hari', 'haryanto', 'hasan',
-  'herman', 'irfan', 'iwan', 'rudy', 'rudi', 'sigit', 'triyono', 'widodo', 'yoga',
-  'yusuf', 'zulkifli', 'fadli', 'ridwan', 'suhendra', 'supri', 'supriyadi', 'hidayat',
-  'muhammad', 'mohamad', 'muh', 'syamsul', 'umar', 'ali', 'chairul', 'faisal', 'heru'
-])
-
-/** Prediksi sapaan Pak / Ibu secara otomatis berdasarkan nama kontak */
-export function detectSalutationTitle(name: string): 'Pak' | 'Ibu' | 'Bapak/Ibu' {
-  const clean = name.trim().toLowerCase()
-  if (!clean) return 'Bapak/Ibu'
-
-  const words = clean.split(/[\s._-]+/).filter(Boolean)
-  const first = words[0] || ''
-
-  // 1. Cek suku kata pertama
-  if (FEMALE_NAMES.has(first)) return 'Ibu'
-  if (MALE_NAMES.has(first)) return 'Pak'
-
-  // 2. Cek seluruh kata dan akhiran umum wanita
-  for (const w of words) {
-    if (FEMALE_NAMES.has(w)) return 'Ibu'
-    if (w.endsWith('wati') || w.endsWith('nita') || w.endsWith('tuti') || w.endsWith('astuti') || w.endsWith('dini')) {
-      return 'Ibu'
-    }
-  }
-
-  // 3. Cek seluruh kata dan akhiran umum pria
-  for (const w of words) {
-    if (MALE_NAMES.has(w)) return 'Pak'
-    if (w.endsWith('yanto') || w.endsWith('yono') || w.endsWith('putro') || w.endsWith('saputra')) {
-      return 'Pak'
-    }
-  }
-
-  return 'Bapak/Ibu'
-}
-
 /** Rapikan sapaan customer/kontak dengan auto-detect Ibu/Pak agar natural dan tidak dobel seperti 'Pak/Bu Ibu Maya' */
 export function formatCustomerSalutation(contact?: string, customerName?: string): string {
   const cust = (customerName || '').trim()
@@ -616,9 +573,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   const hmTarget = item.plan.hmInterval ? `${item.plan.hmInterval} HM` : item.unit?.hm ? `${item.unit.hm} HM` : '250 HM'
   const validMechs = item.mechanics.filter(isMechanic)
   const mechs = validMechs.map((m) => m.name).join(', ') || 'Mekanik'
-  const partsSummary = item.parts.length > 0
-    ? item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ')
-    : 'Paket filter & oli standar'
+  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
   const branchName = item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   // 1. OVERDUE (Mengingatkan unit sudah melewati waktu servis)
@@ -685,10 +640,10 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
       `Izin mengingatkan, unit berikut sudah mendekati waktu servis berkala:\n\n` +
       `• Unit: ${unitLabel}\n` +
       `• Pekerjaan: Servis Berkala (${job})\n` +
-      `• Rencana: ${schedDate} (${sisaHariStr})\n` +
+      `• Rencana: ${schedDate}\n` +
       `• Lokasi Site: ${loc}\n\n` +
       `Kira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\n` +
-      `Mohon infonya ya, terima kasih banyak atas kerja samanya.`
+      `Mohon infonya ya ${getSalutationTitleFromPic(recipient)}, terima kasih banyak atas kerja samanya.`
     )
   }
 
@@ -720,10 +675,10 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
     `• Rencana: ${schedDate}\n` +
     `• Lokasi Site: ${loc}\n\n` +
     `• Kebutuhan Part:\n` +
-    `- Filter: Free / Disediakan\n` +
-    `- Oli: Penawaran Oli Resmi PT Bina Pertiwi\n\n` +
-    `Jika berkenan kami ajukan penawaran untuk olinya, sehingga kami bawakan saat tim teknisi meluncur agar operasional Bapak/Ibu lebih praktis.\n\n` +
-    `Mohon konfirmasinya ya, terima kasih banyak atas kerja samanya.`
+    `${partsSummary}\n\n` +
+    `Sebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\n` +
+    `Jika berkenan kami bisa mengajukan penawaran untuk kebutuhan part dan oli tersebut agar dapat langsung kami siapkan dan bawakan saat jadwal kunjungan teknisi.\n\n` +
+    `Mohon konfirmasinya ya ${getSalutationTitleFromPic(recipient)}, terima kasih banyak atas kerja samanya.`
   )
 }
 
@@ -787,9 +742,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     'Site'
   const job = item.plan.job || 'Servis Berkala'
   const dateStr = item.plan.plannedDate === today ? 'Hari Ini' : fmt(item.plan.plannedDate)
-  const partsSummary = item.parts.length > 0
-    ? `\n• Part (${item.parts.length} line): ` + item.parts.map((p) => `${p.description || p.material} (${p.qty}x)`).slice(0, 3).join(', ') + (item.parts.length > 3 ? '...' : '')
-    : ''
+  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
 
   if (customTemplates.mechanicDispatch) {
     return applyWATokens(customTemplates.mechanicDispatch, {
@@ -803,7 +756,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
       sisaHari: item.diffDays <= 0 ? 'Hari Ini' : `H-${item.diffDays} hari lagi`,
       lokasi: loc,
       teknisi: shortName,
-      part: partsSummary.trim() || 'Paket filter & oli standar',
+      part: partsSummary,
       cabang: item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
     })
   }
@@ -816,9 +769,10 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     `• Lokasi: ${loc}\n` +
     `• Jadwal: ${dateStr}\n` +
     `• Pekerjaan: ${job}\n` +
-    `• Status Part: ${item.plan.partStatus === 'ready' ? 'Siap / Ready' : 'Cek Kesiapan Part'}` +
-    partsSummary +
-    `\n\nMohon dipersiapkan tools dan koordinasi dengan customer ya Mas. Semangat dan safety first!`
+    `• Status Part: ${item.plan.partStatus === 'ready' ? 'Siap / Ready' : 'Cek Kesiapan Part'}\n\n` +
+    `• Kebutuhan Part:\n` +
+    `${partsSummary}\n\n` +
+    `Mohon dipersiapkan tools dan koordinasi dengan customer ya Mas. Semangat dan safety first!`
   )
 }
 
@@ -857,7 +811,7 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
       model,
       sn: serial,
       garansi: wEnd,
-      sisaHari: daysInfo,
+      sisaHari: daysLeft < 0 ? `Lewat ${Math.abs(daysLeft)} hari` : daysLeft === 0 ? 'Hari ini' : `${daysLeft} hari lagi`,
       lokasi: item.customer?.location || 'Site',
       cabang: item.unit.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
     })

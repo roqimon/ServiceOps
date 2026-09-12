@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { ThemeProvider } from './theme'
 import { AppProvider } from './useApp'
@@ -9,15 +9,16 @@ import { useDemoReseed, initDiskSync, startNetworkSync } from './db'
 import { FatalErrorLockScreen } from './security/FatalErrorLockScreen'
 import { setupKeyboardLockListener, testForceLock } from './security/licenseLock'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { lazyWithRetry } from './utils/lazyWithRetry'
 
-// Lazy-load setiap halaman → hanya di-download saat menu dibuka (code-splitting)
-const Dashboard = lazy(() => import('./pages/Dashboard'))
-const Plans = lazy(() => import('./pages/Plans'))
-const Units = lazy(() => import('./pages/Units'))
-const Parts = lazy(() => import('./pages/Parts'))
-const Mom = lazy(() => import('./pages/Mom'))
-const Master = lazy(() => import('./pages/Master'))
-const Settings = lazy(() => import('./pages/Settings'))
+// Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'), 'Dashboard')
+const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
+const Units = lazyWithRetry(() => import('./pages/Units'), 'Units')
+const Parts = lazyWithRetry(() => import('./pages/Parts'), 'Parts')
+const Mom = lazyWithRetry(() => import('./pages/Mom'), 'Mom')
+const Master = lazyWithRetry(() => import('./pages/Master'), 'Master')
+const Settings = lazyWithRetry(() => import('./pages/Settings'), 'Settings')
 
 function DemoReseed() {
   useDemoReseed()

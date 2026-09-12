@@ -28,6 +28,13 @@ export const WA_TOKENS: WATokenDefinition[] = [
     category: 'kontak',
   },
   {
+    code: '#Panggilan',
+    label: 'Panggilan Hormat (Bapak / Ibu)',
+    example: 'Bapak, Ibu, atau Bapak/Ibu',
+    description: 'Panggilan sopan yang otomatis disesuaikan (Bapak jika PIC pria, Ibu jika PIC wanita, atau Bapak/Ibu jika netral).',
+    category: 'kontak',
+  },
+  {
     code: '#Customer',
     label: 'Nama Perusahaan Customer',
     example: 'PT BUMA, PT SWP, PT AMM',
@@ -64,9 +71,9 @@ export const WA_TOKENS: WATokenDefinition[] = [
   },
   {
     code: '#SisaHari',
-    label: 'Status / Selisih Hari',
-    example: 'H-3 hari lagi, Hari ini, Lewat 5 hari',
-    description: 'Keterangan sisa hari menuju jatuh tempo atau jumlah hari terlambat.',
+    label: 'Status Keterlambatan Overdue',
+    example: 'Lewat 3 hari',
+    description: 'Keterangan selisih hari keterlambatan khusus untuk pesan servis yang terlambat / overdue.',
     category: 'jadwal',
   },
   {
@@ -93,7 +100,7 @@ export const WA_TOKENS: WATokenDefinition[] = [
   {
     code: '#Part',
     label: 'Daftar Kebutuhan Spare Part',
-    example: 'Engine Oil (20L), Filter Oli (1x)',
+    example: 'Filter Oli (1 pcs) (Free), Filter Solar (1 pcs) (Disediakan user)',
     description: 'Ringkasan kebutuhan suku cadang untuk paket servis.',
     category: 'teknis',
   },
@@ -168,7 +175,7 @@ Izin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:
 
 • Unit: #Model (SN: #SN)
 • Pekerjaan: Servis Berkala (#Job)
-• Rencana: #Tanggal (#SisaHari)
+• Rencana: #Tanggal
 • Lokasi Site: #Lokasi
 • Target HM: #HM
 
@@ -184,16 +191,17 @@ Izin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala
 
 • Unit: #Model (SN: #SN)
 • Pekerjaan: Servis Berkala (#Job)
-• Rencana: #Tanggal (#SisaHari)
+• Rencana: #Tanggal
 • Lokasi Site: #Lokasi
 
 • Kebutuhan Part:
-- Filter: Free / Disediakan
-- Oli: Penawaran Oli Resmi PT Bina Pertiwi
+#Part
 
-Jika berkenan kami ajukan penawaran untuk olinya, sehingga kami bawakan saat tim teknisi meluncur agar operasional Bapak/Ibu lebih praktis.
+Sebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.
 
-Mohon konfirmasinya ya Bapak/Ibu, terima kasih banyak.`,
+Jika berkenan kami bisa mengajukan penawaran untuk kebutuhan part dan oli tersebut agar dapat langsung kami siapkan dan bawakan saat jadwal kunjungan teknisi.
+
+Mohon konfirmasinya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`,
 
   warrantyReminder:
 `#Salam #PIC (#Customer)
@@ -203,7 +211,7 @@ Izin menginformasikan terkait masa garansi resmi unit Anda:
 
 • Unit: #Model (SN: #SN)
 • Lokasi Site: #Lokasi
-• Batas Akhir Garansi: #Garansi (#SisaHari)
+• Batas Akhir Garansi: #Garansi
 
 Mengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.
 
@@ -218,7 +226,7 @@ Izin follow-up action item rapat #Rapat:
 
 • Tugas: #Tugas
 • Customer: #Customer
-• Target Selesai: #Tanggal (#SisaHari)
+• Target Selesai: #Tanggal
 • Catatan: #Catatan
 
 Gimana progres pengerjaannya Mas, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!`,
@@ -230,9 +238,11 @@ Info Penugasan Servis Lapangan:
 • Unit: #Model (SN: #SN)
 • Customer: #Customer (PIC: #PIC)
 • Lokasi Site: #Lokasi
-• Jadwal Pengerjaan: #Tanggal (#SisaHari)
+• Jadwal Pengerjaan: #Tanggal
 • Paket Pekerjaan: #Job
-• Kebutuhan Part: #Part
+
+• Kebutuhan Part:
+#Part
 
 Mohon dipersiapkan tools, APD, dan koordinasi waktu kedatangan dengan customer ya Mas. Semangat & safety first!`,
 }
@@ -272,21 +282,39 @@ export function loadWATemplates(): WATemplatesStore {
     if (!raw) return { ...DEFAULT_WA_TEMPLATES }
     const parsed = JSON.parse(raw)
 
-    const sanitizeStored = (t?: string, fallback = ''): string => {
+    const sanitizeStored = (key: keyof WATemplatesStore, t?: string, fallback = ''): string => {
       if (!t) return fallback
-      if (/[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧\uFFFD]/u.test(t)) {
-        return formatSafeWhatsAppText(t)
+      let str = t
+      if (/[🚜📋📅📍⚠️⏱📦🛡📝🏢🔧\uFFFD]/u.test(str)) {
+        str = formatSafeWhatsAppText(str)
       }
-      return t
+      // Khusus template serviceUpcoming30d: migrasi otomatis jika belum memuat token #Part dinamis atau masih format lama
+      if (
+        key === 'serviceUpcoming30d' &&
+        (!str.includes('#Part') ||
+          str.includes('Penawaran Oli Resmi PT Bina Pertiwi') ||
+          str.includes('oli resmi (Kubota Genuine Oil)') ||
+          str.includes('penawaran untuk olinya') ||
+          str.includes('Kami siap mengajukan'))
+      ) {
+        str = DEFAULT_WA_TEMPLATES.serviceUpcoming30d
+      }
+      // Khusus template non-overdue: hapus token (#SisaHari) jika masih tersimpan dari versi sebelumnya
+      if (key !== 'serviceOverdue') {
+        str = str
+          .replace(/\s*\(#SisaHari\)/g, '')
+          .replace(/#Garansi\s*\(#SisaHari\)/g, '#Garansi')
+      }
+      return str
     }
 
     const loaded: WATemplatesStore = {
-      serviceOverdue: sanitizeStored(parsed.serviceOverdue, DEFAULT_WA_TEMPLATES.serviceOverdue),
-      serviceUpcoming: sanitizeStored(parsed.serviceUpcoming, DEFAULT_WA_TEMPLATES.serviceUpcoming),
-      serviceUpcoming30d: sanitizeStored(parsed.serviceUpcoming30d, DEFAULT_WA_TEMPLATES.serviceUpcoming30d),
-      warrantyReminder: sanitizeStored(parsed.warrantyReminder, DEFAULT_WA_TEMPLATES.warrantyReminder),
-      momFollowup: sanitizeStored(parsed.momFollowup, DEFAULT_WA_TEMPLATES.momFollowup),
-      mechanicDispatch: sanitizeStored(parsed.mechanicDispatch, DEFAULT_WA_TEMPLATES.mechanicDispatch),
+      serviceOverdue: sanitizeStored('serviceOverdue', parsed.serviceOverdue, DEFAULT_WA_TEMPLATES.serviceOverdue),
+      serviceUpcoming: sanitizeStored('serviceUpcoming', parsed.serviceUpcoming, DEFAULT_WA_TEMPLATES.serviceUpcoming),
+      serviceUpcoming30d: sanitizeStored('serviceUpcoming30d', parsed.serviceUpcoming30d, DEFAULT_WA_TEMPLATES.serviceUpcoming30d),
+      warrantyReminder: sanitizeStored('warrantyReminder', parsed.warrantyReminder, DEFAULT_WA_TEMPLATES.warrantyReminder),
+      momFollowup: sanitizeStored('momFollowup', parsed.momFollowup, DEFAULT_WA_TEMPLATES.momFollowup),
+      mechanicDispatch: sanitizeStored('mechanicDispatch', parsed.mechanicDispatch, DEFAULT_WA_TEMPLATES.mechanicDispatch),
     }
 
     // Perbarui penyimpanan lokal jika ada template lama yang termigrasi otomatis
@@ -338,6 +366,7 @@ export function resetWATemplates(): WATemplatesStore {
 export interface WATokenData {
   salam?: string
   pic?: string
+  panggilan?: string
   customer?: string
   model?: string
   sn?: string
@@ -355,13 +384,104 @@ export interface WATokenData {
   rapat?: string
 }
 
+// Daftar nama umum wanita Indonesia untuk auto-detect panggilan 'Ibu'
+export const FEMALE_NAMES = new Set([
+  'maya', 'ratna', 'sari', 'dewi', 'putri', 'ayu', 'dian', 'siti', 'nur', 'rini', 'rina',
+  'wati', 'fitri', 'ani', 'indah', 'lestari', 'novi', 'novita', 'linda', 'mega', 'wulandari',
+  'rahayu', 'agustina', 'nurul', 'yuni', 'yunita', 'tia', 'lia', 'nia', 'widya', 'retno',
+  'astuti', 'rahma', 'susanti', 'dina', 'mutia', 'hana', 'clara', 'nadia', 'amalia',
+  'intan', 'desi', 'desy', 'shinta', 'sinta', 'nita', 'tika', 'vera', 'anggun', 'silvia',
+  'rachel', 'maria', 'anisa', 'annisa', 'safitri', 'nurhayati', 'kartika', 'utami',
+  'kusuma', 'fatimah', 'aisyah', 'zahrana', 'zahra', 'tiara', 'mira', 'nadira', 'marina',
+  'selvi', 'sheila', 'sherly', 'tari', 'cahya', 'yulia', 'yuliana', 'fani', 'fanny',
+  'marlina', 'triana', 'suci', 'dwi', 'pratiwi', 'anggraini', 'kusumawati', 'handayani'
+])
+
+// Daftar nama umum pria Indonesia untuk auto-detect panggilan 'Pak'
+export const MALE_NAMES = new Set([
+  'hendra', 'dedi', 'andi', 'yanto', 'budi', 'agus', 'anton', 'joko', 'bambang', 'rohim',
+  'wira', 'dimas', 'ahmad', 'achmad', 'suratman', 'reza', 'richard', 'sugiono', 'wahidin',
+  'ari', 'aris', 'alam', 'andre', 'andri', 'anggi', 'ikhsan', 'malik', 'putra', 'doni',
+  'eko', 'fajar', 'gilang', 'hadi', 'indra', 'irwan', 'johan', 'kurniawan', 'lukman',
+  'mulyadi', 'nugroho', 'pratama', 'rizki', 'rizky', 'saputra', 'taufik', 'wahyu',
+  'yudi', 'zainal', 'adi', 'aditya', 'arif', 'arifin', 'bagus', 'bayu', 'dani',
+  'deni', 'deny', 'ferry', 'feri', 'firman', 'gunawan', 'hari', 'haryanto', 'hasan',
+  'herman', 'irfan', 'iwan', 'rudy', 'rudi', 'sigit', 'triyono', 'widodo', 'yoga',
+  'yusuf', 'zulkifli', 'fadli', 'ridwan', 'suhendra', 'supri', 'supriyadi', 'hidayat',
+  'muhammad', 'mohamad', 'muh', 'syamsul', 'umar', 'ali', 'chairul', 'faisal', 'heru'
+])
+
+/** Prediksi sapaan Pak / Ibu secara otomatis berdasarkan nama kontak */
+export function detectSalutationTitle(name: string): 'Pak' | 'Ibu' | 'Bapak/Ibu' {
+  const clean = name.trim().toLowerCase()
+  if (!clean) return 'Bapak/Ibu'
+
+  const words = clean.split(/[\s._-]+/).filter(Boolean)
+  const first = words[0] || ''
+
+  // 1. Cek suku kata pertama
+  if (FEMALE_NAMES.has(first)) return 'Ibu'
+  if (MALE_NAMES.has(first)) return 'Pak'
+
+  // 2. Cek seluruh kata dan akhiran umum wanita
+  for (const w of words) {
+    if (FEMALE_NAMES.has(w)) return 'Ibu'
+    if (w.endsWith('wati') || w.endsWith('nita') || w.endsWith('tuti') || w.endsWith('astuti') || w.endsWith('dini')) {
+      return 'Ibu'
+    }
+  }
+
+  // 3. Cek seluruh kata dan akhiran umum pria
+  for (const w of words) {
+    if (MALE_NAMES.has(w)) return 'Pak'
+    if (w.endsWith('yanto') || w.endsWith('yono') || w.endsWith('putro') || w.endsWith('saputra')) {
+      return 'Pak'
+    }
+  }
+
+  return 'Bapak/Ibu'
+}
+
+/**
+ * Menentukan sapaan formal ('Bapak', 'Ibu', atau 'Bapak/Ibu') dari string PIC / salam.
+ * Mengutamakan honorifik yang sudah tertera di PIC (Pak / Bpk / Mas / Ibu / Bu / Mbak),
+ * atau melakukan deteksi otomatis berdasarkan nama Indonesia.
+ */
+export function getSalutationTitleFromPic(pic?: string): 'Bapak' | 'Ibu' | 'Bapak/Ibu' {
+  if (!pic) return 'Bapak/Ibu'
+  const clean = pic.trim()
+  if (!clean || clean === '—' || clean === '-') return 'Bapak/Ibu'
+
+  // 1. Cek bila eksplisit Bapak/Ibu atau netral
+  if (/bapak\s*[\/\\]\s*ibu/i.test(clean) || /customer|pelanggan/i.test(clean)) {
+    return 'Bapak/Ibu'
+  }
+
+  // 2. Cek honorifik di awal atau kata
+  if (/\b(Pak|Bapak|Bpk\.?|Mas)\b/i.test(clean)) {
+    return 'Bapak'
+  }
+  if (/\b(Ibu|Bu\.?|Mbak)\b/i.test(clean)) {
+    return 'Ibu'
+  }
+
+  // 3. Gunakan pendeteksi nama
+  const detected = detectSalutationTitle(clean)
+  if (detected === 'Pak') return 'Bapak'
+  if (detected === 'Ibu') return 'Ibu'
+  return 'Bapak/Ibu'
+}
+
 /** Mengganti token #KODE (maupun {kode} / {{kode}}) pada template dengan data aktual */
 export function applyWATokens(template: string, data: WATokenData): string {
   if (!template) return ''
 
+  const honorific = data.panggilan || getSalutationTitleFromPic(data.pic)
+
   const replacers: [RegExp, string][] = [
     [/#Salam|\{salam\}|\{\{salam\}\}/gi, data.salam || 'Selamat siang'],
     [/#PIC|\{pic\}|\{\{pic\}\}/gi, data.pic || 'Bapak/Ibu'],
+    [/#Panggilan|\{panggilan\}|\{\{panggilan\}\}/gi, honorific],
     [/#Customer|\{customer\}|\{\{customer\}\}/gi, data.customer || 'Customer'],
     [/#Model|\{model\}|\{\{model\}\}/gi, data.model || 'Unit'],
     [/#SN|\{sn\}|\{\{sn\}\}/gi, data.sn || '-'],
@@ -387,6 +507,9 @@ export function applyWATokens(template: string, data: WATokenData): string {
   // Bersihkan baris kosong berlebih jika ada token opsional kosong
   result = result.replace(/\n{3,}/g, '\n\n').trim()
 
+  // Bersihkan tanda kurung kosong seperti () atau ( ) jika token di dalamnya kosong
+  result = result.replace(/\(\s*\)/g, '').replace(/[ \t]{2,}/g, ' ')
+
   // Safeguard: cegah duplikasi nama customer seperti (PT XYZ) (PT XYZ) atau (PT XYZ)(PT XYZ)
   if (data.customer) {
     const custClean = data.customer.trim()
@@ -394,6 +517,22 @@ export function applyWATokens(template: string, data: WATokenData): string {
       const esc = custClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       result = result.replace(new RegExp(`\\(${esc}\\)\\s*\\(${esc}\\)`, 'gi'), `(${custClean})`)
     }
+  }
+
+  // Sesuaikan otomatis sapaan penutup / kata Bapak/Ibu berdasarkan PIC di salam atas:
+  // Kalo di atas Bapak, di bawah cukup Bapak saja (hilangkan Ibu). Begitu juga sebaliknya.
+  if (honorific === 'Bapak') {
+    result = result
+      .replace(/\bBapak\/Ibu\b/g, 'Bapak')
+      .replace(/\bbapak\/ibu\b/g, 'bapak')
+      .replace(/\bBpk\/Ibu\b/g, 'Bapak')
+      .replace(/\bPak\/Bu\b/g, 'Pak')
+  } else if (honorific === 'Ibu') {
+    result = result
+      .replace(/\bBapak\/Ibu\b/g, 'Ibu')
+      .replace(/\bbapak\/ibu\b/g, 'ibu')
+      .replace(/\bBpk\/Ibu\b/g, 'Ibu')
+      .replace(/\bPak\/Bu\b/g, 'Bu')
   }
 
   // Pastikan teks pesan aman dari emoji rentan rusak () dan berformat bullet rapi

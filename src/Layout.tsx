@@ -12,7 +12,8 @@ import { BranchSwitchModal } from './ui/BranchSwitchModal'
 import { MaintenanceScreen } from './ui/MaintenanceScreen'
 import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
-import { IconGrid, IconWrench, IconBox, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck } from './ui/Icons'
+import { safeGetItem, safeSetItem } from './utils/storage'
+import { IconGrid, IconWrench, IconBox, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
 
 const NAV: { to: string; label: string; icon: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
@@ -39,7 +40,7 @@ export function Layout() {
   const { canEdit, currentBranch, branchName, isSuperAdmin, maintenanceMode } = useAuth()
   const sysToday = sysTodayISO()
 
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('serviceops:sidebar') === '1')
+  const [collapsed, setCollapsed] = useState(() => safeGetItem('serviceops:sidebar', '0') === '1')
   const [showReminders, setShowReminders] = useState(false)
   const [showFeedback, setShowFeedback] = useState(false)
   const [showWifiModal, setShowWifiModal] = useState(false)
@@ -54,7 +55,7 @@ export function Layout() {
   const pendingPartsCount = useMemo(() => db.pendingParts.filter((p) => p.status === 'pending').length, [db.pendingParts])
 
   useEffect(() => {
-    localStorage.setItem('serviceops:sidebar', collapsed ? '1' : '0')
+    safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
 
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
@@ -122,6 +123,15 @@ export function Layout() {
             {reminders.totalCount > 0 && (
               <span className="mobile-bell-badge">{reminders.totalCount}</span>
             )}
+          </button>
+          <button
+            type="button"
+            className="mobile-bell-btn"
+            onClick={() => setShowFeedback(true)}
+            aria-label="Kotak Saran & Bug"
+            title="Kotak Saran, Temuan Bug & Request Fitur"
+          >
+            <IconMessageSquare size={18} />
           </button>
         </div>
       </header>
@@ -221,7 +231,44 @@ export function Layout() {
           </button>
         </nav>
 
-        <div className="sidebar-footer">
+        <div className="sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <button
+            type="button"
+            className="btn ghost small has-tip sidebar-feedback-btn"
+            data-tip="Kotak Saran, Temuan Bug & Request Fitur"
+            onClick={() => setShowFeedback(true)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              justifyContent: 'flex-start',
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border)',
+              background: 'var(--panel-2)',
+              cursor: 'pointer',
+              color: 'var(--text)',
+            }}
+          >
+            <span className="ico" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <IconMessageSquare size={18} />
+            </span>
+            <span className="footer-txt" style={{ fontWeight: 650, fontSize: 13 }}>
+              Kotak Saran &amp; Bug
+            </span>
+            <span
+              className="feedback-pulse-dot"
+              style={{
+                marginLeft: 'auto',
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: 'var(--accent, #3b82f6)',
+              }}
+            />
+          </button>
+
           <NavLink
             to="/settings"
             className={({ isActive }) => `btn ghost small has-tip sidebar-settings-btn${isActive ? ' active' : ''}`}

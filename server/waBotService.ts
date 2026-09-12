@@ -14,9 +14,6 @@ import { Boom } from '@hapi/boom'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const dataDir = path.resolve(projectRoot, 'data')
-const sessionDir = path.resolve(dataDir, 'wa_session')
-const historyFile = path.resolve(dataDir, 'wa_history.json')
-const dbFile = path.resolve(dataDir, 'db.json')
 
 export interface WaHistoryItem {
   id: string
@@ -28,50 +25,101 @@ export interface WaHistoryItem {
   error?: string
   taskTitle?: string
   taskId?: string
+  branchCode?: string
 }
 
 export type WaStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
 
-let sock: WASocket | null = null
-let connectionStatus: WaStatus = 'disconnected'
-let currentQR: string | null = null
-let currentQRDataUrl: string | null = null
-let connectedPhone: string | null = null
-let history: WaHistoryItem[] = []
+export interface BranchSession {
+  branchCode: string
+  sessionDir: string
+  historyFile: string
+  dbFile: string
+  sock: WASocket | null
+  connectionStatus: WaStatus
+  currentQR: string | null
+  currentQRDataUrl: string | null
+  connectedPhone: string | null
+  history: WaHistoryItem[]
+  isConnecting: boolean
+  reconnectTimer: NodeJS.Timeout | null
+}
+
+const sessions = new Map<string, BranchSession>()
 let schedulerTimer: NodeJS.Timeout | null = null
-let isConnecting = false
 
-// Pastikan direktori data & folder sesi tersedia
-for (const dir of [dataDir, sessionDir]) {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
+// Pastikan direktori data utama tersedia
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true })
 }
 
-// Load riwayat pengiriman sebelumnya
-function loadHistory() {
-  try {
-    if (fs.existsSync(historyFile)) {
-      const content = fs.readFileSync(historyFile, 'utf8')
-      const parsed = JSON.parse(content)
-      if (Array.isArray(parsed)) {
-        history = parsed
-      }
+export function normalizeBranch(code?: string): string {
+  const c = (code || '').trim().toUpperCase()
+  return c || 'PLB'
+}
+
+function getBranchSession(branchCodeInput?: string): BranchSession {
+  const code = normalizeBranch(branchCodeInput)
+  let sess = sessions.get(code)
+  if (sess) return sess
+
+  const sessionDir = path.resolve(dataDir, `wa_session_${code}`)
+  const historyFile = path.resolve(dataDir, `wa_history_${code}.json`)
+  const dbFile = path.resolve(dataDir, code === 'HO' ? 'db.json' : `db_${code}.json`)
+
+  // Migrasi aman dari direktori lama (data/wa_session) khusus PLB jika ada
+  if (code === 'PLB' && !fs.existsSync(sessionDir)) {
+    const legacyDir = path.resolve(dataDir, 'wa_session')
+    if (fs.existsSync(legacyDir)) {
+      try {
+        fs.cpSync(legacyDir, sessionDir, { recursive: true })
+      } catch { /* ignore */ }
     }
-  } catch (err) {
-    console.error('[WA-BOT] Gagal membaca wa_history.json:', err)
   }
+
+  // Migrasi riwayat lama untuk PLB jika file per-cabang belum ada
+  let initialHistory: WaHistoryItem[] = []
+  if (!fs.existsSync(historyFile) && code === 'PLB') {
+    const legacyHistory = path.resolve(dataDir, 'wa_history.json')
+    if (fs.existsSync(legacyHistory)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(legacyHistory, 'utf8'))
+        if (Array.isArray(parsed)) initialHistory = parsed
+      } catch { /* ignore */ }
+    }
+  } else if (fs.existsSync(historyFile)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(historyFile, 'utf8'))
+      if (Array.isArray(parsed)) initialHistory = parsed
+    } catch { /* ignore */ }
+  }
+
+  sess = {
+    branchCode: code,
+    sessionDir,
+    historyFile,
+    dbFile,
+    sock: null,
+    connectionStatus: 'disconnected',
+    currentQR: null,
+    currentQRDataUrl: null,
+    connectedPhone: null,
+    history: initialHistory,
+    isConnecting: false,
+    reconnectTimer: null,
+  }
+
+  sessions.set(code, sess)
+  return sess
 }
 
-function saveHistory() {
+function saveBranchHistory(sess: BranchSession) {
   try {
-    fs.writeFileSync(historyFile, JSON.stringify(history.slice(0, 150), null, 2), 'utf8')
+    fs.writeFileSync(sess.historyFile, JSON.stringify(sess.history.slice(0, 150), null, 2), 'utf8')
   } catch (err) {
-    console.error('[WA-BOT] Gagal menyimpan wa_history.json:', err)
+    console.error(`[WA-BOT-${sess.branchCode}] Gagal menyimpan history:`, err)
   }
 }
-
-loadHistory()
 
 export function cleanPhone(phone: string): string {
   let clean = (phone || '').replace(/\D/g, '')
@@ -98,129 +146,151 @@ function fmtDMY(isoStr?: string): string {
   return isoStr
 }
 
-export function getWaBotStatus() {
+export function getWaBotStatus(branchCodeInput?: string) {
+  const sess = getBranchSession(branchCodeInput)
   return {
-    status: connectionStatus,
-    qrDataUrl: currentQRDataUrl,
-    connectedPhone,
-    historyCount: history.length,
-    lastActivity: history[0]?.timestamp || null,
+    branchCode: sess.branchCode,
+    status: sess.connectionStatus,
+    qrDataUrl: sess.currentQRDataUrl,
+    connectedPhone: sess.connectedPhone,
+    historyCount: sess.history.length,
+    lastActivity: sess.history[0]?.timestamp || null,
   }
 }
 
-export function getWaBotHistory() {
-  return history
+export function getWaBotHistory(branchCodeInput?: string) {
+  const sess = getBranchSession(branchCodeInput)
+  return sess.history
 }
 
-export async function initWaBot(force = false): Promise<{ ok: boolean; status: WaStatus; message?: string }> {
-  if (isConnecting && !force) {
-    return { ok: true, status: connectionStatus, message: 'Sedang menghubungkan...' }
+export async function initWaBot(
+  force = false,
+  branchCodeInput?: string,
+): Promise<{ ok: boolean; status: WaStatus; message?: string; branchCode?: string }> {
+  const sess = getBranchSession(branchCodeInput)
+  const code = sess.branchCode
+
+  if (sess.isConnecting && !force) {
+    return { ok: true, status: sess.connectionStatus, message: `Sedang menghubungkan bot WhatsApp ${code}...`, branchCode: code }
   }
-  if (connectionStatus === 'connected' && sock && !force) {
-    return { ok: true, status: connectionStatus, message: 'Sudah terhubung' }
+  if (sess.connectionStatus === 'connected' && sess.sock && !force) {
+    return { ok: true, status: sess.connectionStatus, message: `Bot WhatsApp ${code} sudah terhubung`, branchCode: code }
   }
 
-  isConnecting = true
-  connectionStatus = 'connecting'
+  sess.isConnecting = true
+  sess.connectionStatus = 'connecting'
+
+  if (!fs.existsSync(sess.sessionDir)) {
+    fs.mkdirSync(sess.sessionDir, { recursive: true })
+  }
 
   try {
-    const { state, saveCreds } = await baileysUseMultiFileAuthState(sessionDir)
+    const { state, saveCreds } = await baileysUseMultiFileAuthState(sess.sessionDir)
     const { version } = await fetchLatestBaileysVersion()
 
-    sock = makeWASocket({
+    sess.sock = makeWASocket({
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: ['ServiceOps', 'Desktop', '1.0.0'],
+      browser: ['ServiceOps', `Cabang-${code}`, '1.0.0'],
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
     })
 
-    sock.ev.on('creds.update', saveCreds)
+    sess.sock.ev.on('creds.update', saveCreds)
 
-    sock.ev.on('connection.update', async (update) => {
+    sess.sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
 
       if (qr) {
-        currentQR = qr
+        sess.currentQR = qr
         try {
-          currentQRDataUrl = await QRCode.toDataURL(qr, { margin: 2, scale: 6 })
+          sess.currentQRDataUrl = await QRCode.toDataURL(qr, { margin: 2, scale: 6 })
         } catch (err) {
-          console.error('[WA-BOT] Gagal menghasilkan data URL QR:', err)
+          console.error(`[WA-BOT-${code}] Gagal menghasilkan data URL QR:`, err)
         }
-        connectionStatus = 'qr'
+        sess.connectionStatus = 'qr'
       }
 
       if (connection === 'open') {
-        connectionStatus = 'connected'
-        isConnecting = false
-        currentQR = null
-        currentQRDataUrl = null
-        const userJid = sock?.user?.id || ''
+        sess.connectionStatus = 'connected'
+        sess.isConnecting = false
+        sess.currentQR = null
+        sess.currentQRDataUrl = null
+        const userJid = sess.sock?.user?.id || ''
         const num = userJid.split(':')[0] || userJid.split('@')[0]
-        connectedPhone = num ? (num.startsWith('+') ? num : '+' + num) : 'Connected'
-        console.log(`[WA-BOT] ✅ WhatsApp Terhubung! Nomor: ${connectedPhone}`)
+        sess.connectedPhone = num ? (num.startsWith('+') ? num : '+' + num) : 'Connected'
+        console.log(`[WA-BOT-${code}] ✅ WhatsApp Terhubung! Nomor: ${sess.connectedPhone}`)
       }
 
       if (connection === 'close') {
-        isConnecting = false
+        sess.isConnecting = false
         const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut
 
-        console.log(`[WA-BOT] Koneksi ditutup (code: ${statusCode}). Reconnect: ${shouldReconnect}`)
+        console.log(`[WA-BOT-${code}] Koneksi ditutup (code: ${statusCode}). Reconnect: ${shouldReconnect}`)
 
         if (!shouldReconnect) {
-          connectionStatus = 'disconnected'
-          connectedPhone = null
-          currentQR = null
-          currentQRDataUrl = null
+          sess.connectionStatus = 'disconnected'
+          sess.connectedPhone = null
+          sess.currentQR = null
+          sess.currentQRDataUrl = null
           try {
-            fs.rmSync(sessionDir, { recursive: true, force: true })
+            fs.rmSync(sess.sessionDir, { recursive: true, force: true })
           } catch {}
         } else {
-          connectionStatus = 'connecting'
-          setTimeout(() => {
-            initWaBot()
+          sess.connectionStatus = 'connecting'
+          if (sess.reconnectTimer) clearTimeout(sess.reconnectTimer)
+          sess.reconnectTimer = setTimeout(() => {
+            initWaBot(false, code).catch(() => {})
           }, 6000)
         }
       }
     })
 
     startAlertScheduler()
-    return { ok: true, status: connectionStatus }
+    return { ok: true, status: sess.connectionStatus, branchCode: code }
   } catch (err: any) {
-    isConnecting = false
-    connectionStatus = 'disconnected'
-    console.error('[WA-BOT] Gagal inisialisasi Baileys:', err)
-    return { ok: false, status: 'disconnected', message: String(err?.message || err) }
+    sess.isConnecting = false
+    sess.connectionStatus = 'disconnected'
+    console.error(`[WA-BOT-${code}] Gagal inisialisasi Baileys:`, err)
+    return { ok: false, status: 'disconnected', message: String(err?.message || err), branchCode: code }
   }
 }
 
-export async function disconnectWa(): Promise<{ ok: boolean }> {
+export async function disconnectWa(branchCodeInput?: string): Promise<{ ok: boolean; branchCode?: string }> {
+  const sess = getBranchSession(branchCodeInput)
+  const code = sess.branchCode
+
+  if (sess.reconnectTimer) {
+    clearTimeout(sess.reconnectTimer)
+    sess.reconnectTimer = null
+  }
+
   try {
-    if (sock) {
+    if (sess.sock) {
       try {
-        await sock.logout()
+        await sess.sock.logout()
       } catch {}
       try {
-        sock.end(undefined)
+        sess.sock.end(undefined)
       } catch {}
     }
   } catch {}
 
-  sock = null
-  connectionStatus = 'disconnected'
-  connectedPhone = null
-  currentQR = null
-  currentQRDataUrl = null
-  isConnecting = false
+  sess.sock = null
+  sess.connectionStatus = 'disconnected'
+  sess.connectedPhone = null
+  sess.currentQR = null
+  sess.currentQRDataUrl = null
+  sess.isConnecting = false
 
   try {
-    fs.rmSync(sessionDir, { recursive: true, force: true })
+    fs.rmSync(sess.sessionDir, { recursive: true, force: true })
   } catch {}
 
-  console.log('[WA-BOT] WhatsApp disconnected & session cleared.')
-  return { ok: true }
+  console.log(`[WA-BOT-${code}] WhatsApp disconnected & session directory cleared.`)
+  return { ok: true, branchCode: code }
 }
 
 export async function sendTextMessage(
@@ -228,20 +298,27 @@ export async function sendTextMessage(
   text: string,
   taskTitle?: string,
   taskId?: string,
-): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+  branchCodeInput?: string,
+): Promise<{ ok: boolean; messageId?: string; error?: string; branchCode?: string }> {
+  const sess = getBranchSession(branchCodeInput)
+  const code = sess.branchCode
   const cPhone = cleanPhone(phone)
   if (!cPhone) {
-    return { ok: false, error: 'Nomor telepon tujuan tidak valid' }
+    return { ok: false, error: 'Nomor telepon tujuan tidak valid', branchCode: code }
   }
 
-  if (connectionStatus !== 'connected' || !sock) {
-    return { ok: false, error: 'Bot WhatsApp belum terhubung. Silakan scan QR Code terlebih dahulu di menu WhatsApp Bot.' }
+  if (sess.connectionStatus !== 'connected' || !sess.sock) {
+    return {
+      ok: false,
+      error: `Bot WhatsApp Cabang ${code} belum terhubung. Silakan scan QR Code terlebih dahulu di menu WhatsApp Bot.`,
+      branchCode: code,
+    }
   }
 
   const jid = `${cPhone}@s.whatsapp.net`
 
   try {
-    const result = await sock.sendMessage(jid, { text })
+    const result = await sess.sock.sendMessage(jid, { text })
     const logEntry: WaHistoryItem = {
       id: result?.key?.id || `msg_${Date.now()}`,
       timestamp: new Date().toISOString(),
@@ -250,12 +327,13 @@ export async function sendTextMessage(
       status: 'sent',
       taskTitle,
       taskId,
+      branchCode: code,
     }
-    history.unshift(logEntry)
-    if (history.length > 150) history.pop()
-    saveHistory()
-    console.log(`[WA-BOT] 📨 Pesan berhasil terkirim ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
-    return { ok: true, messageId: result?.key?.id }
+    sess.history.unshift(logEntry)
+    if (sess.history.length > 150) sess.history.pop()
+    saveBranchHistory(sess)
+    console.log(`[WA-BOT-${code}] 📨 Pesan terkirim ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
+    return { ok: true, messageId: result?.key?.id, branchCode: code }
   } catch (err: any) {
     const logEntry: WaHistoryItem = {
       id: `err_${Date.now()}`,
@@ -266,24 +344,24 @@ export async function sendTextMessage(
       error: String(err?.message || err),
       taskTitle,
       taskId,
+      branchCode: code,
     }
-    history.unshift(logEntry)
-    saveHistory()
-    console.error(`[WA-BOT] ❌ Gagal mengirim pesan ke ${cPhone}:`, err)
-    return { ok: false, error: String(err?.message || err) }
+    sess.history.unshift(logEntry)
+    saveBranchHistory(sess)
+    console.error(`[WA-BOT-${code}] ❌ Gagal kirim pesan ke ${cPhone}:`, err)
+    return { ok: false, error: String(err?.message || err), branchCode: code }
   }
 }
 
-/** Evaluasi berkala untuk pengiriman alert MOM otomatis pada jam kerja (Senin-Jumat, 08:00-17:00) */
-export async function checkAndDispatchMomAlerts() {
-  if (connectionStatus !== 'connected' || !sock) return
+/** Evaluasi berkala untuk pengiriman alert MOM otomatis pada jam kerja (Senin-Jumat, 08:00-17:00) per cabang */
+export async function checkAndDispatchMomAlerts(branchCodeInput?: string) {
+  const sess = getBranchSession(branchCodeInput)
+  if (sess.connectionStatus !== 'connected' || !sess.sock) return
 
   const now = new Date()
   const day = now.getDay() // 0 = Minggu, 6 = Sabtu
-  // Syarat: hanya pada hari kerja Senin - Jumat
   if (day === 0 || day === 6) return
 
-  // Syarat: hanya pada jam kerja 08:00 - 17:00
   const hours = now.getHours()
   const mins = now.getMinutes()
   if (hours < 8 || hours >= 17) return
@@ -294,11 +372,16 @@ export async function checkAndDispatchMomAlerts() {
   const todayYMD = `${year}-${month}-${date}`
   const currentHM = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
 
-  if (!fs.existsSync(dbFile)) return
+  // Cek database cabang
+  const targetDbFile = fs.existsSync(sess.dbFile)
+    ? sess.dbFile
+    : path.resolve(dataDir, 'db.json')
+
+  if (!fs.existsSync(targetDbFile)) return
 
   let dbData: any = null
   try {
-    const raw = fs.readFileSync(dbFile, 'utf8')
+    const raw = fs.readFileSync(targetDbFile, 'utf8')
     dbData = JSON.parse(raw)
   } catch {
     return
@@ -313,17 +396,14 @@ export async function checkAndDispatchMomAlerts() {
     const alertDate = act.alertDate || todayYMD
     const alertTime = act.alertTime || '08:00'
 
-    // Periksa apakah jadwal alert sudah tiba/lewat
     if (alertDate <= todayYMD && currentHM >= alertTime) {
-      // Deduplikasi / Anti-Spam: Cek apakah task ini sudah berhasil dikirim hari ini
-      const alreadySentToday = history.some(
+      const alreadySentToday = sess.history.some(
         (h) => h.taskId === act.id && h.timestamp.startsWith(todayYMD) && h.status === 'sent',
       )
       if (alreadySentToday) continue
 
-      // Tentukan PIC penerima
-      let targetName = 'Rohim'
-      let targetPhone = '0821-8968-2825'
+      let targetName = 'PIC'
+      let targetPhone = ''
 
       if (Array.isArray(act.pic) && act.pic.length > 0) {
         const picName = act.pic[0]
@@ -340,27 +420,59 @@ export async function checkAndDispatchMomAlerts() {
         }
       }
 
+      if (!targetPhone) {
+        targetPhone = '0821-8968-2825'
+        targetName = 'Rohim'
+      }
+
       const taskDesc = act.description || 'Task Follow-up MOM'
       const targetDue = act.dueDate ? fmtDMY(act.dueDate) : '-'
 
       const messageText =
         `Halo Mas ${targetName}\n\n` +
-        `Mau follow up task:\n` +
+        `[Cabang ${sess.branchCode}] Mau follow up task:\n` +
         `${taskDesc}\n` +
         `Target: ${targetDue}\n\n` +
         `Gimana progresnya, aman? Info ya Mas, makasih!`
 
-      await sendTextMessage(targetPhone, messageText, taskDesc, act.id)
+      await sendTextMessage(targetPhone, messageText, taskDesc, act.id, sess.branchCode)
     }
   }
 }
 
 function startAlertScheduler() {
   if (schedulerTimer) return
-  // Jalankan pengecekan setiap 30 detik
   schedulerTimer = setInterval(() => {
-    checkAndDispatchMomAlerts().catch((err) => {
-      console.error('[WA-BOT] Error checking MOM alerts:', err)
-    })
+    for (const [code, sess] of sessions.entries()) {
+      if (sess.connectionStatus === 'connected' && sess.sock) {
+        checkAndDispatchMomAlerts(code).catch((err) => {
+          console.error(`[WA-BOT-${code}] Error checking MOM alerts:`, err)
+        })
+      }
+    }
   }, 30 * 1000)
+}
+
+/** Menemukan semua folder cabang yang memiliki file creds.json untuk auto-connect */
+export function getBranchesWithSavedSessions(): string[] {
+  const branches: string[] = []
+  try {
+    if (!fs.existsSync(dataDir)) return branches
+    const entries = fs.readdirSync(dataDir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const match = entry.name.match(/^wa_session(?:_([A-Z0-9]+))?$/i)
+        if (match) {
+          const creds = path.join(dataDir, entry.name, 'creds.json')
+          if (fs.existsSync(creds)) {
+            const b = match[1] ? match[1].toUpperCase() : 'PLB'
+            if (!branches.includes(b)) branches.push(b)
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[WA-BOT] Error scanning saved sessions:', err)
+  }
+  return branches
 }

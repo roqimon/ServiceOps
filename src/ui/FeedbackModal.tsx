@@ -94,7 +94,7 @@ const PLACEHOLDERS: Record<FeedbackCategory, { title: string; message: string }>
   },
 }
 
-export function FeedbackModal({ onClose }: { onClose: () => void }) {
+export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
   const [activeTab, setActiveTab] = useState<'form' | 'history'>('form')
   const [category, setCategory] = useState<FeedbackCategory>('suggestion')
   const [title, setTitle] = useState('')
@@ -201,6 +201,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
         saveHistory([newRecord, ...history])
         setIsSuccess(true)
         notify('Masukan berhasil dikirim langsung ke Tim Pengembang!')
+        if (onDone) setTimeout(onDone, 1200)
       } else {
         newRecord.status = 'saved_offline'
         saveHistory([newRecord, ...history])
@@ -227,24 +228,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const currentPlaceholder = PLACEHOLDERS[category]
 
   return (
-    <Modal
-      title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 20 }}>💬</span>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 750, color: 'var(--text)' }}>
-              Kotak Saran &amp; Laporan Kendala
-            </div>
-            <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--muted)', marginTop: 1 }}>
-              Saran Fitur · Ide Perbaikan · Temuan Bug
-            </div>
-          </div>
-        </div>
-      }
-      onClose={onClose}
-      width="min(560px, calc(100vw - 28px))"
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {/* Navigation Tab Header */}
         <div
           style={{
@@ -377,7 +361,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="btn primary small"
-                    onClick={onClose}
+                    onClick={onDone}
                     style={{ fontSize: 12.5 }}
                   >
                     Selesai &amp; Tutup
@@ -557,7 +541,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className="btn ghost"
-                    onClick={onClose}
+                    onClick={onDone}
                     disabled={isSubmitting}
                   >
                     Batal
@@ -765,6 +749,29 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
+  )
+}
+
+export function FeedbackModal({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 20 }}>💬</span>
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 750, color: 'var(--text)' }}>
+              Kotak Saran &amp; Laporan Kendala
+            </div>
+            <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--muted)', marginTop: 1 }}>
+              Saran Fitur · Ide Perbaikan · Temuan Bug
+            </div>
+          </div>
+        </div>
+      }
+      onClose={onClose}
+      width="min(560px, calc(100vw - 28px))"
+    >
+      <FeedbackViewContent onDone={onClose} />
     </Modal>
   )
 }

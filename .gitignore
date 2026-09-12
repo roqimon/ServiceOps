@@ -32,8 +32,8 @@ _tmp_*
 *.tmp
 
 # WhatsApp Bot Session & Auth Credentials (SENSITIF)
-data/wa_session/
-data/wa_history.json
+data/wa_session*/
+data/wa_history*.json
 
 # Local Runtime Database & Backups
 data/db.json

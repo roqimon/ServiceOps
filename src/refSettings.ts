@@ -2,6 +2,7 @@
 // Satu sumber kebenaran untuk semua output (Plan Service, Spare Part, Calendar, Dashboard, Reports).
 // Default: Waktu (pakai plannedDate). HM hanya jika diaktifkan user.
 import { useSyncExternalStore } from 'react'
+import { safeStorage } from './utils/storage'
 
 export interface RefSettings {
   basis: 'time' | 'hm' | 'manual'
@@ -16,7 +17,7 @@ let cached: RefSettings = load()
 
 function load(): RefSettings {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = safeStorage.getItem(KEY)
     if (!raw) return { ...DEFAULT }
     const parsed = JSON.parse(raw)
     return {
@@ -45,7 +46,7 @@ export function getRefSettings(): RefSettings {
 export function setRefSettings(patch: Partial<RefSettings>): void {
   cached = { ...cached, ...patch }
   try {
-    localStorage.setItem(KEY, JSON.stringify(cached))
+    safeStorage.setItem(KEY, JSON.stringify(cached))
   } catch { /* non-fatal */ }
   listeners.forEach((cb) => cb())
 }
@@ -53,7 +54,7 @@ export function setRefSettings(patch: Partial<RefSettings>): void {
 export function resetRefSettings(): void {
   cached = { ...DEFAULT }
   try {
-    localStorage.removeItem(KEY)
+    safeStorage.removeItem(KEY)
   } catch { /* non-fatal */ }
   listeners.forEach((cb) => cb())
 }

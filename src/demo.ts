@@ -2,13 +2,13 @@
 import { useSyncExternalStore } from 'react'
 import { toISO, todayISO as sysToday } from './dates'
 
+import { safeRemoveItem } from './utils/storage'
+
 const KEY = 'serviceops:demoDate'
 let cached: string | null = null
 
 // Bersihkan nilai demo date lama dari localStorage (fitur dihapus)
-try {
-  localStorage.removeItem(KEY)
-} catch { /* non-fatal */ }
+safeRemoveItem(KEY)
 
 const listeners = new Set<() => void>()
 

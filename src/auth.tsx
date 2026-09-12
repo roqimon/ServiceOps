@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useTransition, u
 import { useApp } from './useApp'
 import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus } from './supabase'
 import { switchBranchDatabase } from './db'
+import { safeGetItem, safeSetItem } from './utils/storage'
 
 interface AuthContextType {
   canEdit: boolean
@@ -46,13 +47,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [, startTransition] = useTransition()
 
   const [currentBranch, setCurrentBranch] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'PLB'
-    return localStorage.getItem(BRANCH_KEY) || 'PLB'
+    return safeGetItem(BRANCH_KEY, 'PLB')
   })
 
   const [canEdit, setCanEdit] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true
-    const token = localStorage.getItem(AUTH_KEY)
+    const token = safeGetItem(AUTH_KEY, '')
     if (token === 'viewer') return false
     if (token === 'editor') return true
     if (isHost) return true
@@ -87,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMaintenanceStatus])
 
   useEffect(() => {
-    const token = localStorage.getItem(AUTH_KEY)
+    const token = safeGetItem(AUTH_KEY, '')
     if (token === 'viewer') {
       setCanEdit(false)
       return
@@ -110,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const params = new URLSearchParams(window.location.search)
       const urlBranch = (params.get('cabang') || params.get('branch'))?.trim().toUpperCase()
       if (urlBranch && (getBranchByCode(urlBranch) || urlBranch === 'HO')) {
-        const cur = localStorage.getItem(BRANCH_KEY)
+        const cur = safeGetItem(BRANCH_KEY, 'PLB')
         if (cur !== urlBranch) {
           switchBranchAsViewer(urlBranch)
         }
@@ -135,9 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
     if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === '@123#.com')) {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(AUTH_KEY, 'editor')
-      }
+      safeSetItem(AUTH_KEY, 'editor')
       setCanEdit(true)
       return { ok: true }
     }
@@ -145,9 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = () => {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AUTH_KEY, 'viewer')
-    }
+    safeSetItem(AUTH_KEY, 'viewer')
     setCanEdit(false)
   }
 
@@ -168,10 +163,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: `Gagal memuat database cabang ${targetCode}.` }
     }
 
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BRANCH_KEY, targetCode)
-      localStorage.setItem(AUTH_KEY, 'editor')
-    }
+    safeSetItem(BRANCH_KEY, targetCode)
+    safeSetItem(AUTH_KEY, 'editor')
 
     startTransition(() => {
       setCurrentBranch(targetCode)
@@ -198,10 +191,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Set mode Peninjau (Read-Only)
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BRANCH_KEY, targetCode)
-      localStorage.setItem(AUTH_KEY, 'viewer')
-    }
+    safeSetItem(BRANCH_KEY, targetCode)
+    safeSetItem(AUTH_KEY, 'viewer')
 
     startTransition(() => {
       setCurrentBranch(targetCode)

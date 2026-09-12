@@ -10,6 +10,7 @@ import {
   initWaBot,
   disconnectWa,
   sendTextMessage,
+  getBranchesWithSavedSessions,
 } from './server/waBotService.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -186,11 +187,13 @@ function diskStoragePlugin() {
       } catch { /* non-fatal */ }
     }, 2 * 60 * 1000)
 
-    // Auto-connect WhatsApp bot jika sesi tersimpan dan server aktif
-    const credsFile = path.resolve(__dirname, 'data', 'wa_session', 'creds.json')
-    if (fs.existsSync(credsFile)) {
-      initWaBot(false).catch(() => {})
-    }
+    // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
+    try {
+      const savedBranches = getBranchesWithSavedSessions()
+      for (const b of savedBranches) {
+        initWaBot(false, b).catch(() => {})
+      }
+    } catch { /* non-fatal */ }
 
     server.middlewares.use('/api/save-db', (req: any, res: any, next: any) => {
       if (req.method === 'POST') {
@@ -432,12 +435,14 @@ function diskStoragePlugin() {
     })
 
     // -------------------------------------------------------------
-    // WHATSAPP BOT API ENDPOINTS
+    // WHATSAPP BOT API ENDPOINTS (PER-BRANCH ISOLATION)
     // -------------------------------------------------------------
-    server.middlewares.use('/api/wa/status', (_req: any, res: any, next: any) => {
-      if (_req.method === 'GET') {
+    server.middlewares.use('/api/wa/status', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        const url = new URL(req.url, 'http://localhost')
+        const branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify(getWaBotStatus()))
+        res.end(JSON.stringify(getWaBotStatus(branch)))
         return
       }
       next()
@@ -445,9 +450,24 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/wa/connect', async (req: any, res: any, next: any) => {
       if (req.method === 'POST') {
-        const result = await initWaBot(true)
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify(result))
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', async () => {
+          try {
+            const url = new URL(req.url, 'http://localhost')
+            let branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
+            try {
+              const parsed = JSON.parse(body || '{}')
+              if (parsed.branch) branch = parsed.branch
+            } catch {}
+            const result = await initWaBot(true, branch)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(result))
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          }
+        })
         return
       }
       next()
@@ -455,9 +475,24 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/wa/disconnect', async (req: any, res: any, next: any) => {
       if (req.method === 'POST') {
-        const result = await disconnectWa()
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify(result))
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', async () => {
+          try {
+            const url = new URL(req.url, 'http://localhost')
+            let branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
+            try {
+              const parsed = JSON.parse(body || '{}')
+              if (parsed.branch) branch = parsed.branch
+            } catch {}
+            const result = await disconnectWa(branch)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(result))
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          }
+        })
         return
       }
       next()
@@ -465,8 +500,10 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/wa/history', (req: any, res: any, next: any) => {
       if (req.method === 'GET') {
+        const url = new URL(req.url, 'http://localhost')
+        const branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, history: getWaBotHistory() }))
+        res.end(JSON.stringify({ ok: true, history: getWaBotHistory(branch), branch }))
         return
       }
       next()
@@ -478,10 +515,12 @@ function diskStoragePlugin() {
         req.on('data', (chunk: any) => { body += chunk })
         req.on('end', async () => {
           try {
-            const { phone, text, taskTitle } = JSON.parse(body || '{}')
+            const url = new URL(req.url, 'http://localhost')
+            const { phone, text, taskTitle, branch: bodyBranch } = JSON.parse(body || '{}')
+            const branch = bodyBranch || url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
             const targetPhone = phone || '0821-8968-2825'
             const msgText = text || 'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nSistem berjalan normal dan siap mengirimkan alert otomatis!'
-            const result = await sendTextMessage(targetPhone, msgText, taskTitle || 'Uji Coba Kirim WA')
+            const result = await sendTextMessage(targetPhone, msgText, taskTitle || 'Uji Coba Kirim WA', undefined, branch)
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify(result))
             return
@@ -492,6 +531,158 @@ function diskStoragePlugin() {
           }
         })
         return
+      }
+      next()
+    })
+
+    // -------------------------------------------------------------
+    // SUPER USER (roqimon/HO) MULTI-BRANCH AUTO-AGGREGATOR
+    // -------------------------------------------------------------
+    server.middlewares.use('/api/su/aggregate-all-branches', (_req: any, res: any, next: any) => {
+      if (_req.method === 'GET') {
+        try {
+          const files = fs.readdirSync(dataDir).filter((f: string) => f.startsWith('db_') && f.endsWith('.json'))
+          const branchSummaries: any[] = []
+          const combinedCustomers: any[] = []
+          const combinedUnits: any[] = []
+          const combinedPlans: any[] = []
+          const combinedMechanics: any[] = []
+          const combinedMoms: any[] = []
+          const combinedMomActions: any[] = []
+
+          const seenCustIds = new Set<string>()
+          const seenUnitIds = new Set<string>()
+          const seenPlanIds = new Set<string>()
+          const seenMechIds = new Set<string>()
+          const seenMomActionIds = new Set<string>()
+
+          for (const file of files) {
+            const match = file.match(/^db_([A-Z0-9]+)\.json$/i)
+            if (!match) continue
+            const branchCode = match[1].toUpperCase()
+            const fullPath = path.join(dataDir, file)
+            const stat = fs.statSync(fullPath)
+
+            try {
+              const fileRaw = fs.readFileSync(fullPath, 'utf8')
+              const parsed = JSON.parse(fileRaw)
+              if (!parsed || typeof parsed !== 'object') continue
+
+              const units = Array.isArray(parsed.units) ? parsed.units : []
+              const plans = Array.isArray(parsed.servicePlans) ? parsed.servicePlans : []
+              const customers = Array.isArray(parsed.customers) ? parsed.customers : []
+              const mechanics = Array.isArray(parsed.mechanics) ? parsed.mechanics : []
+              const moms = Array.isArray(parsed.moms) ? parsed.moms : []
+              const momActions = Array.isArray(parsed.momActions) ? parsed.momActions : []
+
+              let plansDone = 0
+              let plansOverdue = 0
+              const todayStr = new Date().toISOString().slice(0, 10)
+
+              plans.forEach((p: any) => {
+                if (p.status === 'done') plansDone++
+                else if (p.plannedDate && p.plannedDate < todayStr) plansOverdue++
+              })
+
+              branchSummaries.push({
+                branchCode,
+                totalUnits: units.length,
+                totalPlans: plans.length,
+                plansDone,
+                plansOverdue,
+                totalCustomers: customers.length,
+                lastModified: stat.mtime.toISOString(),
+                fileSize: stat.size,
+              })
+
+              // Tag and combine units
+              units.forEach((u: any) => {
+                const uid = u.id || `${branchCode}_${u.serial}`
+                if (!seenUnitIds.has(uid)) {
+                  seenUnitIds.add(uid)
+                  combinedUnits.push({ ...u, id: uid, branch: branchCode })
+                }
+              })
+
+              // Tag and combine plans
+              plans.forEach((p: any) => {
+                const pid = p.id || `${branchCode}_p_${Math.random()}`
+                if (!seenPlanIds.has(pid)) {
+                  seenPlanIds.add(pid)
+                  combinedPlans.push({ ...p, id: pid, branch: branchCode })
+                }
+              })
+
+              // Tag and combine customers
+              customers.forEach((c: any) => {
+                const cid = c.id || `${branchCode}_c_${c.name}`
+                if (!seenCustIds.has(cid)) {
+                  seenCustIds.add(cid)
+                  combinedCustomers.push({ ...c, id: cid, branch: branchCode })
+                }
+              })
+
+              // Mechanics
+              mechanics.forEach((m: any) => {
+                const mid = m.id || `${branchCode}_m_${m.name}`
+                if (!seenMechIds.has(mid)) {
+                  seenMechIds.add(mid)
+                  combinedMechanics.push({ ...m, id: mid, branch: branchCode })
+                }
+              })
+
+              // MOMs
+              moms.forEach((mom: any) => {
+                combinedMoms.push({ ...mom, branch: branchCode })
+              })
+
+              // Mom Actions
+              momActions.forEach((act: any) => {
+                const aid = act.id || `${branchCode}_act_${Math.random()}`
+                if (!seenMomActionIds.has(aid)) {
+                  seenMomActionIds.add(aid)
+                  combinedMomActions.push({ ...act, id: aid, branch: branchCode })
+                }
+              })
+            } catch (err) {
+              console.warn(`[aggregate-all-branches] Error parsing ${file}:`, err)
+            }
+          }
+
+          branchSummaries.sort((a: any, b: any) => a.branchCode.localeCompare(b.branchCode))
+
+          const aggregatedDb = {
+            version: 1,
+            seededAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            editorPin: '@123#.com',
+            customers: combinedCustomers,
+            units: combinedUnits,
+            servicePlans: combinedPlans,
+            mechanics: combinedMechanics,
+            partRequirements: [],
+            serviceMatrix: [],
+            serviceExecutions: [],
+            pendingParts: [],
+            moms: combinedMoms,
+            momActions: combinedMomActions,
+            materials: [],
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({
+            ok: true,
+            totalBranches: branchSummaries.length,
+            branchSummaries,
+            aggregatedDb,
+          }))
+          return
+        } catch (err: any) {
+          console.error('[aggregate-all-branches] Failed:', err)
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err) }))
+          return
+        }
       }
       next()
     })

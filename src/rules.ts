@@ -417,6 +417,141 @@ export function getMatrixPartsForPlan(
   }))
 }
 
+/**
+ * Menentukan status part: '(Free)' atau '(Disediakan user)' berdasarkan support matrix, jenis pekerjaan (job), dan deskripsi part.
+ */
+export function getPartSupportTag(support?: string, job?: string, description?: string): string {
+  const s = (support || '').toLowerCase()
+  const j = (job || '').toUpperCase()
+  const d = (description || '').toLowerCase()
+
+  // 1. Cek explicit support string dari Service Matrix
+  if (
+    s.includes('support by') ||
+    s.includes('free') ||
+    s.includes('bina pertiwi') ||
+    s.includes('principal') ||
+    s.includes('komatsu') ||
+    s.includes('kirloskar')
+  ) {
+    if (s.includes('ps1') && !s.includes('ps2') && !s.includes('ps3')) {
+      return j.includes('PS1') || j.includes('INITIAL') ? '(Free)' : '(Disediakan user)'
+    }
+    if (s.includes('ps1-ps3')) {
+      return j.includes('PS1') || j.includes('PS2') || j.includes('PS3') || j.includes('INITIAL')
+        ? '(Free)'
+        : '(Disediakan user)'
+    }
+    return '(Free)'
+  }
+
+  if (s.includes('customer') || s.includes('user') || s.includes('provide by')) {
+    return '(Disediakan user)'
+  }
+
+  // 2. Fallback cerdas jika support tidak ditentukan di matriks:
+  // Selama servis garansi / rutin (PS1, PS2, PS3):
+  const isWarrantyPS = j.includes('PS1') || j.includes('PS2') || j.includes('PS3') || j.includes('INITIAL')
+  if (d.includes('oil') || d.includes('oli') || d.includes('lubricant') || d.includes('coolant') || d.includes('solar')) {
+    return '(Disediakan user)'
+  }
+  if (d.includes('filter') || d.includes('element') || d.includes('cartridge')) {
+    return isWarrantyPS ? '(Free)' : '(Disediakan user)'
+  }
+
+  return '(Disediakan user)'
+}
+
+/**
+ * Format nama part agar rapi dan mudah dibaca di pesan WhatsApp
+ */
+export function formatCleanPartName(desc: string): string {
+  if (!desc) return 'Spare Part'
+  let clean = desc
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  // Rapikan format kapitalisasi jika ALL CAPS
+  if (clean === clean.toUpperCase()) {
+    clean = clean
+      .toLowerCase()
+      .replace(/(?:^|\s|\/|\(|\))\S/g, (a) => a.toUpperCase())
+      .replace(/\bAssy\b/gi, 'Assy')
+      .replace(/\bOil\b/gi, 'Oil')
+      .replace(/\bUdt13\b/gi, 'UDT13')
+      .replace(/\bKubota\b/gi, 'Kubota')
+      .replace(/\bPc\b/gi, 'PC')
+  }
+
+  return clean
+}
+
+/**
+ * Format ringkasan kebutuhan suku cadang untuk pesan WhatsApp dengan penanda (Free) atau (Disediakan user)
+ */
+export function formatMatrixPartsForWhatsApp(
+  matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[],
+  planParts?: { material?: string; description?: string; qty?: number; support?: string }[],
+  job: string = 'PS1'
+): string {
+  // 1. Ambil dari hasil Service Matrix jika tersedia
+  if (matrixParts && matrixParts.length > 0) {
+    const items = matrixParts.map((p) => {
+      const tag = getPartSupportTag(p.support, job, p.description)
+      const uom = (p.uom && (p.uom.toLowerCase() === 'liter' || p.uom.toLowerCase() === 'l')) ? 'L' : 'pcs'
+      const qtyStr = p.qty > 0 ? ` (${p.qty} ${uom})` : ''
+      const name = formatCleanPartName(p.description || p.material)
+      return {
+        text: `- ${name}${qtyStr} ${tag}`,
+        isFree: tag === '(Free)',
+      }
+    })
+
+    // Kelompokkan part (Free) di urutan awal, disusul (Disediakan user)
+    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
+    return items.map((it) => it.text).join('\n')
+  }
+
+  // 2. Fallback jika ada dari database partRequirements
+  if (planParts && planParts.length > 0) {
+    const items = planParts.map((p) => {
+      const tag = getPartSupportTag(p.support, job, p.description)
+      const qty = p.qty ?? 0
+      const qtyStr = qty > 0 ? ` (${qty} pcs)` : ''
+      const name = formatCleanPartName(p.description || p.material || 'Part')
+      return {
+        text: `- ${name}${qtyStr} ${tag}`,
+        isFree: tag === '(Free)',
+      }
+    })
+    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
+    return items.map((it) => it.text).join('\n')
+  }
+
+  // 3. Fallback berbasis jenis pekerjaan (job) jika matriks tidak mencakup model ini
+  const j = job.toUpperCase()
+  if (j.includes('PS3')) {
+    return [
+      '- Cartridge Oil Filter (1 pcs) (Free)',
+      '- Filter Hydraulic (1 pcs) (Free)',
+      '- Cartridge Fuel (1 pcs) (Free)',
+      '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+      '- Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
+    ].join('\n')
+  }
+  if (j.includes('PS2')) {
+    return [
+      '- Cartridge Oil Filter (1 pcs) (Free)',
+      '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+    ].join('\n')
+  }
+  return [
+    '- Cartridge Oil Filter (1 pcs) (Free)',
+    '- Filter Hydraulic (1 pcs) (Free)',
+    '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+  ].join('\n')
+}
+
 // ---------------------------------------------------------------- horizons
 
 export type HorizonKey = 'overdue' | 'thisWeek' | 'week2' | 'week3' | 'week4' | 'later'

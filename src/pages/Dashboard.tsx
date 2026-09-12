@@ -1,4 +1,8 @@
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth'
+import { getSUBranchSummaries, refreshSUAggregatedData } from '../db'
+import { KNOWN_BRANCHES } from '../supabase'
 import { useApp } from '../useApp'
 import { serviceStats, HORIZON_ORDER, horizonFor, effDate } from '../rules'
 import type { HorizonKey } from '../rules'
@@ -43,7 +47,40 @@ function ringFill(rate: number): string {
 export default function Dashboard() {
   const { db } = useApp()
   const nav = useNavigate()
-  const s = serviceStats(db)
+  const { isSuperAdmin, currentBranch } = useAuth()
+  const [syncingAll, setSyncingAll] = useState(false)
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('ALL')
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      refreshSUAggregatedData().catch(() => {})
+    }
+  }, [isSuperAdmin])
+
+  const handleSyncAllBranches = async () => {
+    setSyncingAll(true)
+    try {
+      await refreshSUAggregatedData()
+    } finally {
+      setSyncingAll(false)
+    }
+  }
+
+  const suSummaries = getSUBranchSummaries()
+
+  const activeDb = useMemo(() => {
+    if (!isSuperAdmin || selectedBranchFilter === 'ALL') return db
+    const code = selectedBranchFilter.toUpperCase()
+    return {
+      ...db,
+      units: db.units.filter((u) => (u.branch || '').toUpperCase() === code),
+      servicePlans: db.servicePlans.filter((p) => (p.branch || '').toUpperCase() === code),
+      customers: db.customers.filter((c) => !c.branch || (c.branch || '').toUpperCase() === code),
+      mechanics: db.mechanics.filter((m) => !m.branch || (m.branch || '').toUpperCase() === code),
+    }
+  }, [db, isSuperAdmin, selectedBranchFilter])
+
+  const s = serviceStats(activeDb)
   const today = todayISO()
   const refSettings = useRefSettings()
   const ws = startOfWeek(today)
@@ -62,7 +99,7 @@ export default function Dashboard() {
   const maxH = Math.max(1, ...HORIZON_ORDER.map((h) => s.byHorizon[h]))
 
   // upcoming service (next 8 open plans)
-  const upcoming = [...db.servicePlans]
+  const upcoming = [...activeDb.servicePlans]
       .filter((p) => p.status !== 'done' && effDate(db, p, today) >= today)
       .sort((a, b) => effDate(db, a, today).localeCompare(effDate(db, b, today)))
       .slice(0, 8)
@@ -82,11 +119,184 @@ export default function Dashboard() {
   return (
     <div className="dash">
       <header className="topbar">
-        <h1>Dashboard</h1>
-        <span className="small muted">{fmt(today)}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <h1>Dashboard {isSuperAdmin ? <span className="sub">/ Monitoring Nasional (Super User: roqimon)</span> : null}</h1>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {isSuperAdmin && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Filter Cabang:</span>
+                <select
+                  className="input small"
+                  value={selectedBranchFilter}
+                  onChange={(e) => setSelectedBranchFilter(e.target.value)}
+                  style={{ fontWeight: 750, minWidth: 170 }}
+                >
+                  <option value="ALL">🌐 Semua Cabang ({db.units.length} Unit)</option>
+                  {KNOWN_BRANCHES.filter((b) => b.code !== 'HO').map((b) => {
+                    const matchSum = suSummaries.find((s) => s.branchCode === b.code)
+                    const countTxt = matchSum ? ` (${matchSum.totalUnits} unit)` : ''
+                    return (
+                      <option key={b.code} value={b.code}>
+                        {b.code} - {b.name}{countTxt}
+                      </option>
+                    )
+                  })}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={handleSyncAllBranches}
+                disabled={syncingAll}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                title="Tarik & sinkronkan data terkini dari seluruh cabang otomatis tanpa upload file"
+              >
+                <span>{syncingAll ? '⏳ Sinkronisasi...' : '🔄 Sinkronkan Semua Cabang'}</span>
+              </button>
+            </>
+          )}
+
+          <span className="small muted">{fmt(today)}</span>
+        </div>
       </header>
 
       <div className="content">
+        {/* ============ SUPER USER NATIONAL MONITORING PANEL ============ */}
+        {isSuperAdmin && suSummaries.length > 0 && (
+          <section
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              padding: '18px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <h2 style={{ fontSize: 15, fontWeight: 800, margin: 0, color: 'var(--text)' }}>
+                    📊 Rekapitulasi Operasional Multi-Cabang ({suSummaries.length} Cabang)
+                  </h2>
+                  <span style={{ fontSize: 11, fontWeight: 750, padding: '2px 8px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.12)', color: '#10b981' }}>
+                    ✓ Auto-Sync Aktif
+                  </span>
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--muted)', margin: '3px 0 0' }}>
+                  Data dari seluruh cabang terintegrasi secara langsung tanpa upload file manual. Klik tombol filter cabang untuk memfokuskan tampilan.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Total Nasional: <strong>{db.units.length} Unit</strong> · <strong>{db.servicePlans.length} Plan</strong>
+                </span>
+                {selectedBranchFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setSelectedBranchFilter('ALL')}
+                    style={{ fontSize: 11.5, padding: '2px 8px' }}
+                  >
+                    Reset Filter (Semua)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
+              <table className="table" style={{ fontSize: 12, width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 80 }}>Cabang</th>
+                    <th>Nama Cabang &amp; Wilayah</th>
+                    <th style={{ width: 95, textAlign: 'center' }}>Total Unit</th>
+                    <th style={{ width: 95, textAlign: 'center' }}>Total Plan</th>
+                    <th style={{ width: 105, textAlign: 'center' }}>Sudah Servis</th>
+                    <th style={{ width: 95, textAlign: 'center' }}>Overdue</th>
+                    <th style={{ width: 130 }}>Coverage Servis</th>
+                    <th style={{ width: 110, textAlign: 'right' }}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {suSummaries.map((b) => {
+                    const known = KNOWN_BRANCHES.find((k) => k.code === b.branchCode)
+                    const isSelected = selectedBranchFilter === b.branchCode
+                    const covPct = b.totalPlans > 0 ? Math.round((b.plansDone / b.totalPlans) * 100) : 0
+                    const covColor = covPct >= 80 ? 'var(--good)' : covPct >= 50 ? 'var(--warn)' : 'var(--danger)'
+
+                    return (
+                      <tr
+                        key={b.branchCode}
+                        style={isSelected ? { background: 'rgba(37, 99, 235, 0.08)' } : undefined}
+                      >
+                        <td>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 7px',
+                              borderRadius: 5,
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              fontFamily: 'var(--font-mono)',
+                              background: isSelected ? 'var(--accent)' : 'var(--panel-2)',
+                              color: isSelected ? '#ffffff' : 'var(--text)',
+                              border: isSelected ? 'none' : '1px solid var(--border)',
+                            }}
+                          >
+                            {b.branchCode}
+                          </span>
+                        </td>
+                        <td>
+                          <strong style={{ color: 'var(--text)', display: 'block' }}>
+                            {known?.name || `Cabang ${b.branchCode}`}
+                          </strong>
+                          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                            {known?.region || 'Wilayah Regional'}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{b.totalUnits}</td>
+                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{b.totalPlans}</td>
+                        <td style={{ textAlign: 'center', fontWeight: 700, color: 'var(--good)' }}>{b.plansDone}</td>
+                        <td style={{ textAlign: 'center', fontWeight: 700, color: b.plansOverdue > 0 ? 'var(--danger)' : 'var(--muted)' }}>
+                          {b.plansOverdue}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ flex: 1, height: 6, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
+                              <div style={{ width: `${covPct}%`, height: '100%', background: covColor, borderRadius: 3 }} />
+                            </div>
+                            <span style={{ fontSize: 11, fontWeight: 750, color: covColor, minWidth: 32, textAlign: 'right' }}>
+                              {covPct}%
+                            </span>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            className={isSelected ? 'btn primary small' : 'btn ghost small'}
+                            onClick={() => setSelectedBranchFilter(isSelected ? 'ALL' : b.branchCode)}
+                            style={{ fontSize: 11, padding: '2px 8px' }}
+                          >
+                            {isSelected ? '✓ Aktif' : '🔎 Filter'}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
         {/* ============ KPI ROW ============ */}
         <div className="kpi-row kpi-row-5">
           {kpis.map((k) => (
@@ -190,7 +400,7 @@ export default function Dashboard() {
             </div>
             <div className="up-list">
               {upcoming.map((p) => {
-                const u = db.units.find((x) => x.id === p.unitId)
+                const u = activeDb.units.find((x) => x.id === p.unitId)
                 const tone = TYPE_TONE[(p.serviceType || p.job)] ?? 'pgray'
                 return (
                   <div key={p.id} className="up-item" onClick={() => nav(`/plans?planId=${p.id}`)} style={{ cursor: 'pointer' }}>

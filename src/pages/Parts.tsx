@@ -43,13 +43,13 @@ function periodBucketOf(d: string, today: string, status?: string): Exclude<Peri
 }
 
 const PERIOD_BUCKET_LABEL: Record<Exclude<PeriodBucket, 'all'>, string> = {
-  overdue: 'Overdue (Terlewat)',
-  thisWeek: 'Minggu ini',
-  beli: 'Minggu ini',
+  overdue: 'Overdue',
+  thisWeek: 'Minggu 1',
+  beli: 'Minggu 1',
   w2: 'Minggu 2',
   w3: 'Minggu 3',
   w4: 'Minggu 4',
-  nextmonth: 'Bulan depan+',
+  nextmonth: 'Bulan Depan+',
   done: 'Sudah Selesai',
 }
 
@@ -729,21 +729,28 @@ export default function Parts() {
     setTimeout(() => setCopiedQuick(false), 1500)
   }
 
-  // Opsi Periode Waktu — konsisten dengan halaman Plans (bucket: overdue, minggu ini, w2-w4, bulan depan, done)
+  // Opsi Periode Waktu — Overdue, Minggu 1, Minggu 2, Minggu 3, Minggu 4, Bulan Depan+
   const periodOptions = useMemo<DropdownOption[]>(() => {
     const counts = new Map<string, number>()
     for (const p of plansExcluding('period')) {
-      const b = p.periodBucket
+      const b = p.periodBucket === 'beli' ? 'thisWeek' : p.periodBucket
       counts.set(b, (counts.get(b) ?? 0) + 1)
     }
-    const buckets: Exclude<PeriodBucket, 'all' | 'beli'>[] = ['overdue', 'thisWeek', 'w2', 'w3', 'w4', 'nextmonth', 'done']
-    return buckets
-      .filter((b) => (counts.get(b) ?? 0) > 0)
-      .map((b) => ({
-        value: b,
-        label: PERIOD_BUCKET_LABEL[b],
-        sublabel: `${counts.get(b) ?? 0} plan`,
-      }))
+    const buckets: Exclude<PeriodBucket, 'all' | 'beli' | 'done'>[] = ['overdue', 'thisWeek', 'w2', 'w3', 'w4', 'nextmonth']
+    const keywordsMap: Record<string, string> = {
+      overdue: 'overdue lewat terlambat past',
+      thisWeek: 'minggu 1 m1 minggu ini this week w1',
+      w2: 'minggu 2 m2 week 2 w2',
+      w3: 'minggu 3 m3 week 3 w3',
+      w4: 'minggu 4 m4 week 4 w4',
+      nextmonth: 'bulan depan bulan depan+ next month nextmonth',
+    }
+    return buckets.map((b) => ({
+      value: b,
+      label: PERIOD_BUCKET_LABEL[b],
+      sublabel: `${counts.get(b) ?? 0} plan`,
+      keywords: keywordsMap[b],
+    }))
   }, [plansExcluding])
 
   // Pre-cache metadata customer agar pencarian alias/inisial instan tanpa kalkulasi ulang berulang
@@ -949,11 +956,11 @@ export default function Parts() {
         const p = periodFilter[0]
         const pMap: Record<string, string> = {
           overdue: 'Overdue',
-          beli: 'Minggu_Ini',
-          thisWeek: 'Minggu_Ini',
-          w2: 'Minggu_Ke2',
-          w3: 'Minggu_Ke3',
-          w4: 'Minggu_Ke4',
+          beli: 'Minggu_1',
+          thisWeek: 'Minggu_1',
+          w2: 'Minggu_2',
+          w3: 'Minggu_3',
+          w4: 'Minggu_4',
           nextmonth: 'Bulan_Depan',
           later: 'Nanti',
         }

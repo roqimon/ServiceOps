@@ -218,7 +218,7 @@ export function PartsDashboardCharts({
   const periodBreakdown = useMemo(() => {
     const buckets = [
       { key: 'overdue', label: 'Overdue' },
-      { key: 'thisWeek', label: 'Minggu Ini' },
+      { key: 'thisWeek', label: 'Minggu 1' },
       { key: 'w2', label: 'Minggu 2' },
       { key: 'w3', label: 'Minggu 3' },
       { key: 'w4', label: 'Minggu 4' },

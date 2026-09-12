@@ -406,18 +406,19 @@ export function seedDB(): DB {
     id, momId: moms[momIdx].id, customerId: units[unitIdx]?.customerId,
     job: `${job} · ${units[unitIdx]?.model ?? ''}`, description: desc, pic,
     dueDate: due, status, hidden: false,
+    createdAt: moms[momIdx].date,
   })
   const momActions: DB['momActions'] = [
-    act('ma1', 0, 0, 'PS1', 'Follow-up filter fuel ke logistik', ['Rohim', 'Wira Admajaya'], relativeDate(today, -4), 'done'),
-    act('ma2', 0, 1, 'FGC', 'Konfirmasi jadwal mekanik untuk unit baru', ['Rohim'], relativeDate(today, -2), 'done'),
-    act('ma3', 1, 2, 'PS2', 'Update matrix HM sesuai spec OEM', ['Rohim'], relativeDate(today, 2), 'open'),
-    act('ma4', 1, 3, 'PS3', 'Pesanan brake pad qty 4', ['Rohim'], relativeDate(today, 5), 'open'),
-    act('ma5', 2, 5, 'PS1', 'Cek ketersediaan oil filter minggu ini', ['Rohim'], relativeDate(today, 1), 'open'),
-    act('ma6', 2, 7, 'FGC', 'Kirim reminder FGC ke customer', ['Rohim'], relativeDate(today, 3), 'open'),
-    act('ma7', 0, 4, 'PS2', 'Klaim garansi filter element ke principal', ['Rohim'], relativeDate(today, -6), 'done'),
-    act('ma8', 1, 6, 'PS1', 'Konfirmasi jam operasional site (shift malam)', ['Rohim'], relativeDate(today, 4), 'open'),
-    act('ma9', 2, 8, 'FGC', 'Siapkan pre-filter untuk unit baru', ['Rohim'], relativeDate(today, 2), 'open'),
-    act('ma10', 2, 9, 'PS3', 'Reminder overhaul komponen yang jatuh tempo', ['Rohim'], relativeDate(today, 8), 'open'),
+    act('ma1', 0, 0, 'PS1', 'Follow-up filter fuel ke logistik', ['ROHIM', 'WIRA ADMAJAYA'], relativeDate(today, -4), 'done'),
+    act('ma2', 0, 1, 'FGC', 'Konfirmasi jadwal mekanik untuk unit baru', ['ROHIM'], relativeDate(today, -2), 'done'),
+    act('ma3', 1, 2, 'PS2', 'Update matrix HM sesuai spec OEM', ['ROHIM'], relativeDate(today, 2), 'open'),
+    act('ma4', 1, 3, 'PS3', 'Pesanan brake pad qty 4', ['ROHIM'], relativeDate(today, 5), 'open'),
+    act('ma5', 2, 5, 'PS1', 'Cek ketersediaan oil filter minggu ini', ['ROHIM'], relativeDate(today, 1), 'open'),
+    act('ma6', 2, 7, 'FGC', 'Kirim reminder FGC ke customer', ['WIRA ADMAJAYA'], relativeDate(today, 3), 'open'),
+    act('ma7', 0, 4, 'PS2', 'Klaim garansi filter element ke principal', ['IKHSAN BUDI PRASETYO'], relativeDate(today, -6), 'done'),
+    act('ma8', 1, 6, 'PS1', 'Konfirmasi jam operasional site (shift malam)', ['ROHIM'], relativeDate(today, 4), 'open'),
+    act('ma9', 2, 8, 'FGC', 'Siapkan pre-filter untuk unit baru', ['ARIS BUDIANTO'], relativeDate(today, 2), 'open'),
+    act('ma10', 2, 9, 'PS3', 'Reminder overhaul komponen yang jatuh tempo', ['DIMAS BAGUS'], relativeDate(today, 8), 'open'),
   ]
 
 

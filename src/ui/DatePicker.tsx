@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { fmt, parseDMYToISO, todayISO, sysTodayISO, addDays, addMonths, MONTH_NAMES_ID } from '../dates'
 import { IconCal } from './Icons'
 
@@ -39,6 +40,8 @@ export function DatePicker({
   const [inputValue, setInputValue] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
 
   // Calendar view navigation (Year and Month)
   const initialDate = value || sysTodayISO()
@@ -63,25 +66,58 @@ export function DatePicker({
     }
   }, [value])
 
-  // Close popover when clicking outside or pressing Escape
+  // Update floating popover position relative to input trigger
+  const updateCoords = () => {
+    if (!containerRef.current) return
+    const rect = containerRef.current.getBoundingClientRect()
+    const popoverHeight = 350
+    const popoverWidth = 300
+    const spaceBelow = window.innerHeight - rect.bottom
+    const top =
+      spaceBelow < popoverHeight && rect.top > popoverHeight
+        ? Math.max(8, rect.top - popoverHeight - 6)
+        : Math.min(window.innerHeight - popoverHeight - 8, rect.bottom + 6)
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - popoverWidth - 8)
+    setCoords({ top, left })
+  }
+
+  // Handle click outside and Escape key
   useEffect(() => {
     if (!isOpen) return
+
+    updateCoords()
+    const onScroll = () => updateCoords()
+    const onResize = () => updateCoords()
+
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+
     function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        popoverRef.current &&
+        !popoverRef.current.contains(target)
+      ) {
         setIsOpen(false)
-        // Revert input text to formatted value if unconfirmed
         setInputValue(value ? fmt(value) : '')
       }
     }
+
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setIsOpen(false)
         setInputValue(value ? fmt(value) : '')
       }
     }
+
     document.addEventListener('mousedown', handleClickOutside)
     document.addEventListener('keydown', handleKeyDown)
+
     return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
       document.removeEventListener('mousedown', handleClickOutside)
       document.removeEventListener('keydown', handleKeyDown)
     }
@@ -94,7 +130,6 @@ export function DatePicker({
 
     const parsedISO = parseDMYToISO(raw)
     if (parsedISO) {
-      // If valid date, check min / max limits
       if (min && parsedISO < min) return
       if (max && parsedISO > max) return
       onChange(parsedISO)
@@ -107,7 +142,6 @@ export function DatePicker({
   }
 
   const handleBlur = () => {
-    // On blur, normalize text if valid or revert to previous valid value
     const parsedISO = parseDMYToISO(inputValue)
     if (parsedISO) {
       onChange(parsedISO)
@@ -155,6 +189,9 @@ export function DatePicker({
     }
   }
 
+  const prevYear = () => setViewYear((y) => y - 1)
+  const nextYear = () => setViewYear((y) => y + 1)
+
   const jumpToToday = () => {
     const today = sysTodayISO()
     const [y, m] = today.split('-').map(Number)
@@ -165,9 +202,7 @@ export function DatePicker({
 
   // Days in calendar calculation
   const calendarDays = useMemo(() => {
-    // First day of month (0 = Sun, 1 = Mon, ..., 6 = Sat)
     const firstDay = new Date(viewYear, viewMonth - 1, 1).getDay()
-    // Convert to Monday-start (0 = Mon, ..., 6 = Sun)
     const startOffset = firstDay === 0 ? 6 : firstDay - 1
 
     const daysInCurrentMonth = new Date(viewYear, viewMonth, 0).getDate()
@@ -243,7 +278,12 @@ export function DatePicker({
           value={inputValue}
           onChange={handleInputChange}
           onBlur={handleBlur}
-          onClick={() => !disabled && setIsOpen(true)}
+          onClick={() => {
+            if (!disabled) {
+              setIsOpen(true)
+              updateCoords()
+            }
+          }}
           placeholder={placeholder}
           disabled={disabled}
           required={required}
@@ -286,7 +326,12 @@ export function DatePicker({
           <button
             type="button"
             className="date-picker-toggle-btn"
-            onClick={() => !disabled && setIsOpen(!isOpen)}
+            onClick={() => {
+              if (!disabled) {
+                setIsOpen(!isOpen)
+                if (!isOpen) updateCoords()
+              }
+            }}
             title="Buka kalender"
             disabled={disabled}
             tabIndex={-1}
@@ -296,120 +341,184 @@ export function DatePicker({
         </div>
       </div>
 
-      {/* Floating Popover Calendar */}
-      {isOpen && !disabled && (
-        <div className="date-picker-popover">
-          {/* Header Month / Year controls */}
-          <div className="date-picker-header">
-            <button
-              type="button"
-              className="date-picker-nav-btn"
-              onClick={prevMonth}
-              title="Bulan sebelumnya"
-            >
-              ‹
-            </button>
-
-            <div className="date-picker-title">
-              <span style={{ fontWeight: 800 }}>{MONTH_NAMES_ID[viewMonth - 1]}</span>{' '}
-              <span style={{ color: 'var(--muted)', fontWeight: 600 }}>{viewYear}</span>
-            </div>
-
-            <button
-              type="button"
-              className="date-picker-nav-btn"
-              onClick={nextMonth}
-              title="Bulan berikutnya"
-            >
-              ›
-            </button>
-          </div>
-
-          {/* Days of Week (Mon - Sun) */}
-          <div className="date-picker-weekdays">
-            {dayNames.map((n, idx) => (
-              <div
-                key={n}
-                className="date-picker-weekday"
-                style={{ color: idx >= 5 ? 'var(--warn)' : 'var(--faint)' }}
-              >
-                {n}
-              </div>
-            ))}
-          </div>
-
-          {/* Calendar Day Grid */}
-          <div className="date-picker-grid">
-            {calendarDays.map((d, i) => {
-              let cellClass = 'date-picker-cell'
-              if (!d.isCurrentMonth) cellClass += ' outside-month'
-              if (d.isToday) cellClass += ' is-today'
-              if (d.isSelected) cellClass += ' is-selected'
-              if (d.isDisabled) cellClass += ' is-disabled'
-
-              return (
+      {/* Floating Popover Calendar rendered directly to body to avoid overflow clipping */}
+      {isOpen &&
+        !disabled &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            className="date-picker-popover"
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              zIndex: 999999,
+            }}
+          >
+            {/* Header Month / Year controls with sleek navigation */}
+            <div className="date-picker-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                 <button
-                  key={`${d.iso}-${i}`}
                   type="button"
-                  className={cellClass}
-                  disabled={d.isDisabled}
-                  onClick={() => handleSelectDate(d.iso)}
-                  title={fmt(d.iso)}
+                  className="date-picker-nav-btn"
+                  onClick={prevYear}
+                  title="Tahun sebelumnya"
                 >
-                  <span>{d.dayNum}</span>
+                  «
                 </button>
-              )
-            })}
-          </div>
+                <button
+                  type="button"
+                  className="date-picker-nav-btn"
+                  onClick={prevMonth}
+                  title="Bulan sebelumnya"
+                >
+                  ‹
+                </button>
+              </div>
 
-          {/* Quick Preset Shortcuts */}
-          {showShortcuts && (
-            <div className="date-picker-shortcuts">
-              <span className="date-picker-shortcuts-label">Cepat:</span>
+              <div className="date-picker-title">
+                <span style={{ fontWeight: 800 }}>{MONTH_NAMES_ID[viewMonth - 1]}</span>{' '}
+                <span style={{ color: 'var(--accent)', fontWeight: 750, marginLeft: 2 }}>{viewYear}</span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                <button
+                  type="button"
+                  className="date-picker-nav-btn"
+                  onClick={nextMonth}
+                  title="Bulan berikutnya"
+                >
+                  ›
+                </button>
+                <button
+                  type="button"
+                  className="date-picker-nav-btn"
+                  onClick={nextYear}
+                  title="Tahun berikutnya"
+                >
+                  »
+                </button>
+              </div>
+            </div>
+
+            {/* Days of Week (Mon - Sun) */}
+            <div className="date-picker-weekdays">
+              {dayNames.map((n, idx) => (
+                <div
+                  key={n}
+                  className="date-picker-weekday"
+                  style={{ color: idx >= 5 ? 'var(--warn, #f59e0b)' : 'var(--faint)' }}
+                >
+                  {n}
+                </div>
+              ))}
+            </div>
+
+            {/* Calendar Day Grid */}
+            <div className="date-picker-grid">
+              {calendarDays.map((d, i) => {
+                let cellClass = 'date-picker-cell'
+                if (!d.isCurrentMonth) cellClass += ' outside-month'
+                if (d.isToday) cellClass += ' is-today'
+                if (d.isSelected) cellClass += ' is-selected'
+                if (d.isDisabled) cellClass += ' is-disabled'
+
+                return (
+                  <button
+                    key={`${d.iso}-${i}`}
+                    type="button"
+                    className={cellClass}
+                    disabled={d.isDisabled}
+                    onClick={() => handleSelectDate(d.iso)}
+                    title={fmt(d.iso)}
+                  >
+                    <span>{d.dayNum}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Quick Preset Shortcuts */}
+            {showShortcuts && (
+              <div className="date-picker-shortcuts">
+                <span className="date-picker-shortcuts-label">Cepat:</span>
+                <button
+                  type="button"
+                  className="date-picker-preset-pill"
+                  onClick={jumpToToday}
+                  title="Pilih hari ini"
+                >
+                  ⚡ Hari Ini
+                </button>
+                <button
+                  type="button"
+                  className="date-picker-preset-pill"
+                  onClick={() => handleSelectDate(addDays(todayISO(), 7))}
+                  title="+7 Hari kedepan"
+                >
+                  +7 Hari
+                </button>
+                <button
+                  type="button"
+                  className="date-picker-preset-pill"
+                  onClick={() => handleSelectDate(addMonths(todayISO(), 1))}
+                  title="+1 Bulan kedepan"
+                >
+                  +1 Bln
+                </button>
+                <button
+                  type="button"
+                  className="date-picker-preset-pill"
+                  onClick={() => handleSelectDate(addMonths(todayISO(), 3))}
+                  title="+3 Bulan kedepan"
+                >
+                  +3 Bln
+                </button>
+              </div>
+            )}
+
+            {/* Bottom Footer Actions */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderTop: '1px solid var(--border)',
+                marginTop: 8,
+                paddingTop: 6,
+              }}
+            >
+              {value ? (
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--danger, #ef4444)',
+                    fontSize: 10.5,
+                    cursor: 'pointer',
+                    fontWeight: 650,
+                    padding: '2px 4px',
+                  }}
+                >
+                  ✕ Kosongkan
+                </button>
+              ) : (
+                <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>Pilih tanggal di atas</span>
+              )}
               <button
                 type="button"
-                className="date-picker-preset-pill"
-                onClick={jumpToToday}
-                title="Pilih hari ini"
+                className="btn small primary"
+                onClick={() => setIsOpen(false)}
+                style={{ fontSize: 10.5, height: 22, padding: '1px 8px', marginLeft: 'auto' }}
               >
-                Hari Ini
-              </button>
-              <button
-                type="button"
-                className="date-picker-preset-pill"
-                onClick={() => handleSelectDate(addDays(todayISO(), 7))}
-                title="+7 Hari"
-              >
-                +7 Hari
-              </button>
-              <button
-                type="button"
-                className="date-picker-preset-pill"
-                onClick={() => handleSelectDate(addMonths(todayISO(), 1))}
-                title="+1 Bulan"
-              >
-                +1 Bln
-              </button>
-              <button
-                type="button"
-                className="date-picker-preset-pill"
-                onClick={() => handleSelectDate(addMonths(todayISO(), 3))}
-                title="+3 Bulan"
-              >
-                +3 Bln
-              </button>
-              <button
-                type="button"
-                className="date-picker-preset-pill"
-                onClick={() => handleSelectDate(addMonths(todayISO(), 6))}
-                title="+6 Bulan"
-              >
-                +6 Bln
+                Tutup
               </button>
             </div>
-          )}
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

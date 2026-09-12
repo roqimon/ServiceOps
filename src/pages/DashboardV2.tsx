@@ -97,10 +97,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const [syncingAll, setSyncingAll] = useState(false)
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('ALL')
   const [reminderModalTab, setReminderModalTab] = useState<ReminderTab | null>(null)
-  const [partHorizonFilter, setPartHorizonFilter] = useState<'all' | 'overdue' | 'h7' | 'h14' | 'h30'>('all')
-  const [partSortBy, setPartSortBy] = useState<'urgency' | 'customer' | 'model'>('urgency')
-  const [partStatusFilter, setPartStatusFilter] = useState<'pending' | 'ready' | 'not-ready' | 'partial' | 'all'>('pending')
-  const [partSearchQuery, setPartSearchQuery] = useState('')
+  const [partViewMode, setPartViewMode] = useState<'units' | 'skus'>('skus')
+  const [chartReadinessFilter, setChartReadinessFilter] = useState<string[]>([])
+  const [chartCustomerFilter, setChartCustomerFilter] = useState<string[]>([])
+  const [chartPeriodFilter, setChartPeriodFilter] = useState<string[]>([])
+  const [chartJobFilter, setChartJobFilter] = useState<string[]>([])
+  const [copiedSku, setCopiedSku] = useState<string | null>(null)
+  const [copiedAll, setCopiedAll] = useState(false)
+  const [skuSortKey, setSkuSortKey] = useState<'pn' | 'qty'>('pn')
   // TV / Presentation Mode (Full-screen Snap View)
   const [isTvMode, setIsTvMode] = useState(false)
   const [currentSlide, setCurrentSlide] = useState(0)
@@ -594,128 +598,164 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     [nav]
   )
 
-  // Statistik ketersediaan suku cadang dan horizon waktu untuk seluruh sparePartPlans
-  const partStats = useMemo(() => {
-    let overdue = 0
-    let h7 = 0
-    let h14 = 0
-    let h30 = 0
-    let ready = 0
-    let notReady = 0
-    let partial = 0
+  const hasActiveChartFilters =
+    chartReadinessFilter.length > 0 ||
+    chartCustomerFilter.length > 0 ||
+    chartPeriodFilter.length > 0 ||
+    chartJobFilter.length > 0
 
-    for (const p of sparePartPlans) {
-      const diff = diffDays(today, p.effectiveDate)
-      const isReady = p.readinessKey === 'ready'
-      const isPartial = p.readinessKey === 'partial'
+  const handleResetChartFilters = useCallback(() => {
+    setChartReadinessFilter([])
+    setChartCustomerFilter([])
+    setChartPeriodFilter([])
+    setChartJobFilter([])
+  }, [])
 
-      if (isReady) {
-        ready++
-      } else if (isPartial) {
-        partial++
-      } else {
-        notReady++
-      }
-
-      // Hitung horizon waktu berdasarkan filter status yang sedang aktif
-      const matchesStatus =
-        partStatusFilter === 'ready'
-          ? isReady
-          : partStatusFilter === 'not-ready'
-          ? (!isReady && !isPartial)
-          : partStatusFilter === 'partial'
-          ? isPartial
-          : partStatusFilter === 'all'
-          ? true
-          : !isReady // 'pending' (default)
-
-      if (matchesStatus) {
-        if (diff < 0) overdue++
-        if (diff >= 0 && diff <= 7) h7++
-        if (diff >= 0 && diff <= 14) h14++
-        if (diff >= 0 && diff <= 30) h30++
-      }
-    }
-
-    const pending = notReady + partial
-    const currentStatusTotal =
-      partStatusFilter === 'ready'
-        ? ready
-        : partStatusFilter === 'not-ready'
-        ? notReady
-        : partStatusFilter === 'partial'
-        ? partial
-        : partStatusFilter === 'all'
-        ? sparePartPlans.length
-        : pending
-
-    return {
-      overdue,
-      h7,
-      h14,
-      h30,
-      ready,
-      notReady,
-      partial,
-      pending,
-      total: sparePartPlans.length,
-      currentStatusTotal,
-    }
-  }, [sparePartPlans, partStatusFilter, today])
-
-  const filteredPendingParts = useMemo(() => {
-    const q = partSearchQuery.trim().toLowerCase()
+  // Data Rencana Servis Terfilter berdasarkan interaksi diagram Kesiapan Spare Part
+  const filteredPlansForParts = useMemo(() => {
     return sparePartPlans.filter((p) => {
-      const isReady = p.readinessKey === 'ready'
-      const isPartial = p.readinessKey === 'partial'
+      // Filter Readiness (dari klik diagram kesiapan part)
+      if (chartReadinessFilter.length > 0) {
+        if (!chartReadinessFilter.includes(p.readinessKey)) return false
+      } else {
+        // Default saat belum ada filter kesiapan aktif: tampilkan hanya unit yang partnya belum siap atau parsial
+        if (p.readinessKey === 'ready') return false
+      }
 
-      // Filter status: ready, not-ready, partial, pending (default), atau all
-      if (partStatusFilter === 'ready' && !isReady) return false
-      if (partStatusFilter === 'not-ready' && (isReady || isPartial)) return false
-      if (partStatusFilter === 'partial' && !isPartial) return false
-      if (partStatusFilter === 'pending' && isReady) return false
+      // Filter Customer (dari diagram customer)
+      if (chartCustomerFilter.length > 0) {
+        if (!chartCustomerFilter.includes(p.customerDisplayName)) return false
+      }
 
-      // Filter horizon
-      const diff = diffDays(today, p.effectiveDate)
-      if (partHorizonFilter === 'overdue' && diff >= 0) return false
-      if (partHorizonFilter === 'h7' && (diff < 0 || diff > 7)) return false
-      if (partHorizonFilter === 'h14' && (diff < 0 || diff > 14)) return false
-      if (partHorizonFilter === 'h30' && (diff < 0 || diff > 30)) return false
+      // Filter Periode (dari diagram periode / horizon)
+      if (chartPeriodFilter.length > 0) {
+        const matchesPeriod = chartPeriodFilter.some((pf) => {
+          if (pf === 'thisWeek') return p.periodBucket === 'thisWeek' || (p.periodBucket as string) === 'beli'
+          return p.periodBucket === pf
+        })
+        if (!matchesPeriod) return false
+      }
 
-      // Search query filter
-      if (q) {
-        const m = (p.unit?.model || p.plan.unitModel || '').toLowerCase()
-        const sn = (p.unit?.serial || '').toLowerCase()
-        const c = p.customerDisplayName.toLowerCase()
-        const j = (p.plan.job || p.plan.serviceType || '').toLowerCase()
-        const pt = p.parts.some(
-          (part) => part.material.toLowerCase().includes(q) || part.description.toLowerCase().includes(q)
-        )
-        if (!m.includes(q) && !sn.includes(q) && !c.includes(q) && !j.includes(q) && !pt) {
-          return false
-        }
+      // Filter Job / Jenis Pekerjaan (dari diagram job)
+      if (chartJobFilter.length > 0) {
+        const j = p.plan.job || p.plan.serviceType || 'PS'
+        if (!chartJobFilter.includes(j)) return false
       }
 
       return true
     })
-  }, [sparePartPlans, partStatusFilter, partHorizonFilter, partSearchQuery, today])
+  }, [sparePartPlans, chartReadinessFilter, chartCustomerFilter, chartPeriodFilter, chartJobFilter])
 
-  const sortedPendingParts = useMemo(() => {
-    const list = [...filteredPendingParts]
-    if (partSortBy === 'customer') {
-      list.sort((a, b) => a.customerDisplayName.localeCompare(b.customerDisplayName))
-    } else if (partSortBy === 'model') {
-      list.sort((a, b) => {
-        const mA = a.unit?.model || a.plan.unitModel || ''
-        const mB = b.unit?.model || b.plan.unitModel || ''
-        return mA.localeCompare(mB)
+  const sortedPlansForParts = useMemo(() => {
+    return [...filteredPlansForParts].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+  }, [filteredPlansForParts])
+
+  // TAMPILAN 2: DAFTAR SUKU CADANG PALING KRITIS DIBUTUHKAN ARMADA (TERSINKRONISASI DENGAN FILTER DIAGRAM)
+  const demandedParts = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        sku: string
+        desc: string
+        qty: number
+        unitIds: Set<string>
+        unitModels: Set<string>
+        customerNames: Set<string>
+        readyQty: number
+        pendingQty: number
+        uom: string
+        supportBpCount: number
+        supportCustCount: number
+      }
+    >()
+
+    filteredPlansForParts.forEach((p) => {
+      const isPlanReady = p.readinessKey === 'ready'
+      p.parts.forEach((pt) => {
+        if (pt.material && pt.material !== '—') {
+          const sku = pt.material.trim().toUpperCase()
+          const cur = map.get(sku) || {
+            sku,
+            desc: pt.description || sku,
+            qty: 0,
+            unitIds: new Set<string>(),
+            unitModels: new Set<string>(),
+            customerNames: new Set<string>(),
+            readyQty: 0,
+            pendingQty: 0,
+            uom: pt.uom || 'PC',
+            supportBpCount: 0,
+            supportCustCount: 0,
+          }
+          const itemQty = pt.qty || 1
+          cur.qty += itemQty
+          cur.unitIds.add(p.plan.unitId)
+          if (p.unit?.model) cur.unitModels.add(p.unit.model)
+          if (p.customerDisplayName) cur.customerNames.add(p.customerDisplayName)
+          if (isPlanReady) {
+            cur.readyQty += itemQty
+          } else {
+            cur.pendingQty += itemQty
+          }
+          const isCust = (pt.support || '').toUpperCase().includes('CUST') || (pt.support || '').toUpperCase().includes('PELANGGAN')
+          if (isCust) cur.supportCustCount++
+          else cur.supportBpCount++
+
+          map.set(sku, cur)
+        }
       })
-    } else {
-      // 'urgency' -> sort by effective date ascending
-      list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
-    }
-    return list
-  }, [filteredPendingParts, partSortBy])
+    })
+
+    return Array.from(map.values())
+      .map((item) => ({
+        sku: item.sku,
+        desc: item.desc,
+        qty: item.qty,
+        unitCount: item.unitIds.size,
+        models: Array.from(item.unitModels).slice(0, 2).join(', '),
+        customers: Array.from(item.customerNames).slice(0, 2).join(', '),
+        readyQty: item.readyQty,
+        pendingQty: item.pendingQty,
+        uom: item.uom,
+        supportBpCount: item.supportBpCount,
+        supportCustCount: item.supportCustCount,
+      }))
+      .sort((a, b) => {
+        // 1. Prioritaskan suku cadang yang disupport BP (warna biru) di atas Customer (hitam)
+        const isBpA = a.supportBpCount > 0 ? 1 : 0
+        const isBpB = b.supportBpCount > 0 ? 1 : 0
+        if (isBpB !== isBpA) return isBpB - isBpA
+
+        // 2. Urutkan berdasarkan PN (Part Number) secara alphanumerik atau Qty terbanyak
+        if (skuSortKey === 'qty') {
+          return b.qty - a.qty || a.sku.localeCompare(b.sku, undefined, { numeric: true, sensitivity: 'base' })
+        }
+        const pnCompare = a.sku.localeCompare(b.sku, undefined, { numeric: true, sensitivity: 'base' })
+        if (pnCompare !== 0) return pnCompare
+        return b.qty - a.qty
+      })
+  }, [filteredPlansForParts, skuSortKey])
+
+  const handleCopySku = useCallback((e: React.MouseEvent, sku: string) => {
+    e.stopPropagation()
+    navigator.clipboard.writeText(sku)
+    setCopiedSku(sku)
+    setTimeout(() => setCopiedSku(null), 1500)
+  }, [])
+
+  const handleCopyAllSkus = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation()
+    const lines = demandedParts.map((item, idx) => {
+      const isCust = item.supportCustCount > 0 && item.supportBpCount === 0
+      const isBp = item.supportBpCount > 0 && item.supportCustCount === 0
+      const support = isCust ? 'Customer' : isBp ? 'BP' : 'BP & Cust'
+      return `${idx + 1}.\t${item.sku}\t${item.desc}\t${item.qty} ${item.uom || 'PC'}\t[${support}]`
+    })
+    const text = `DAFTAR SUKU CADANG PALING DIBUTUHKAN ARMADA\n${lines.join('\n')}`
+    navigator.clipboard.writeText(text)
+    setCopiedAll(true)
+    setTimeout(() => setCopiedAll(false), 2000)
+  }, [demandedParts])
 
   // Personil bagian Mekanik di cabang aktif
   const branchMechanics = useMemo(() => {
@@ -1173,17 +1213,33 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             {/* RINGKASAN KINERJA KUARTAL (Q1 - Q4) */}
             <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                  📊 Rekap Kuartal ({selectedYear})
-                </span>
+                <div
+                  onClick={() => nav(`/plans?year=${selectedYear}`)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                  title={`Klik untuk membuka seluruh daftar rencana servis tahun ${selectedYear} di Plan Service`}
+                >
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                    📊 Rekap Kuartal ({selectedYear})
+                  </span>
+                  <span style={{ fontSize: 9.5, color: 'var(--accent)', fontWeight: 700 }}>
+                    Buka List ↗
+                  </span>
+                </div>
                 <span style={{ fontSize: 10, color: 'var(--muted)' }}>
-                  Pencapaian per 3 bulan
+                  Pencapaian per 3 bulan (Klik kuartal untuk melihat list)
                 </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                 {quarterlyStats.map((q) => (
                   <div
                     key={q.name}
+                    onClick={() => nav(`/plans?quarter=${q.name}&year=${selectedYear}`)}
                     style={{
                       background: 'var(--panel-2)',
                       border: '1px solid var(--border)',
@@ -1192,10 +1248,15 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 2,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
                     }}
+                    title={`Klik untuk membuka daftar rencana servis ${q.name} (${q.label}) ${selectedYear} di Plan Service`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text)' }}>{q.name}</span>
+                      <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text)' }}>
+                        {q.name} <span style={{ color: 'var(--accent)', fontSize: 9.5 }}>↗</span>
+                      </span>
                       <span style={{ fontSize: 9.5, color: 'var(--muted)' }}>{q.label}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 1 }}>
@@ -2105,16 +2166,18 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   // --- LAYAR 3: Kesiapan Spare Part Plan Service & Drilldown Unit Pending Kritis ---
   const renderSection3 = () => {
-    const partsToShow = sortedPendingParts.slice(0, isTvMode ? 6 : 25)
+    const partsToShow = sortedPlansForParts.slice(0, isTvMode ? 10 : 25)
+    const skusToShow = demandedParts.slice(0, isTvMode ? 14 : 35)
 
     return (
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
-          gap: 16,
+          gridTemplateColumns: isTvMode ? '1.1fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))',
+          gap: 14,
           height: isTvMode ? '100%' : 'auto',
           flex: isTvMode ? 1 : 'none',
+          minHeight: 0,
         }}
       >
         {/* PANEL 1: DASHBOARD KESIAPAN SPARE PART & DIAGRAM */}
@@ -2123,12 +2186,13 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
-            padding: isTvMode ? '20px 22px' : '16px 18px',
+            gap: 10,
+            padding: isTvMode ? '14px 16px' : '16px 18px',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg)',
-            height: '100%',
+            height: isTvMode ? '100%' : 'auto',
             flex: 1,
+            minHeight: 0,
             justifyContent: 'flex-start',
           }}
         >
@@ -2136,7 +2200,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 18 }}>📦</span>
               <div>
-                <h3 style={{ margin: 0, fontSize: isTvMode ? 15 : 14, fontWeight: 800, color: 'var(--text)' }}>
+                <h3 style={{ margin: 0, fontSize: isTvMode ? 14.5 : 14, fontWeight: 800, color: 'var(--text)' }}>
                   Kesiapan Spare Part Plan Service
                 </h3>
                 <span style={{ fontSize: 11, color: 'var(--muted)' }}>
@@ -2148,63 +2212,73 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               type="button"
               className="btn primary small"
               onClick={() => nav('/parts')}
-              style={{ fontSize: 11, padding: '4px 10px', fontWeight: 750 }}
+              style={{ fontSize: 11, padding: '3px 9px', fontWeight: 750 }}
             >
               Buka Menu Spare Part →
             </button>
           </div>
 
           {/* DIAGRAM DASHBOARD KESIAPAN SPARE PART INTERAKTIF */}
-          <PartsDashboardCharts
-            plans={sparePartPlans}
-            isCompact={true}
-            onNavigate={handleNavigateToParts}
-          />
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            <PartsDashboardCharts
+              plans={sparePartPlans}
+              isCompact={true}
+              readinessFilter={chartReadinessFilter}
+              onReadinessFilterChange={setChartReadinessFilter}
+              customerFilter={chartCustomerFilter}
+              onCustomerFilterChange={setChartCustomerFilter}
+              periodFilter={chartPeriodFilter}
+              onPeriodFilterChange={setChartPeriodFilter}
+              jobFilter={chartJobFilter}
+              onJobFilterChange={setChartJobFilter}
+              onResetFilters={handleResetChartFilters}
+              hasActiveFilters={hasActiveChartFilters}
+            />
+          </div>
         </section>
 
-        {/* PANEL 2: REDISAIN DAFTAR UNIT PENDING KRITIS (DRILLDOWN KESIAPAN PART) */}
+        {/* PANEL 2: REDISAIN DAFTAR UNIT PENDING KRITIS / MATRIKS SUKU CADANG (DRILLDOWN TERSINKRONISASI) */}
         <section
           className="panel"
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
-            padding: isTvMode ? '20px 22px' : '16px 18px',
+            gap: 10,
+            padding: isTvMode ? '14px 16px' : '16px 18px',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg)',
-            height: '100%',
+            height: isTvMode ? '100%' : 'auto',
             flex: 1,
+            minHeight: 0,
             justifyContent: 'flex-start',
           }}
         >
-          {/* Header Panel */}
+          {/* Header Panel with View Switcher */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 18 }}>🛠️</span>
+              <span style={{ fontSize: 18 }}>{partViewMode === 'units' ? '🚜' : '⚙️'}</span>
               <div>
-                <h3 style={{ margin: 0, fontSize: isTvMode ? 15 : 14, fontWeight: 800, color: 'var(--text)' }}>
-                  {partStatusFilter === 'ready'
-                    ? 'Daftar Unit Part Ready (Siap Servis)'
-                    : partStatusFilter === 'not-ready'
-                    ? 'Daftar Unit Part Belum Siap'
-                    : partStatusFilter === 'partial'
-                    ? 'Daftar Unit Part Siap Sebagian'
-                    : 'Daftar Unit Pending Kritis'}
+                <h3 style={{ margin: 0, fontSize: isTvMode ? 14.5 : 14, fontWeight: 800, color: 'var(--text)' }}>
+                  {partViewMode === 'units'
+                    ? chartReadinessFilter.length === 1 && chartReadinessFilter.includes('ready')
+                      ? 'Daftar Unit Part Ready (Siap Servis)'
+                      : chartReadinessFilter.length === 1 && chartReadinessFilter.includes('not-ready')
+                      ? 'Daftar Unit Part Belum Siap (0%)'
+                      : chartReadinessFilter.length === 1 && chartReadinessFilter.includes('partial')
+                      ? 'Daftar Unit Part Siap Sebagian (Parsial)'
+                      : 'Daftar Unit Part Belum Siap'
+                    : 'Suku Cadang Paling Kritis Dibutuhkan Armada'}
                 </h3>
                 <span style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span>
-                    {filteredPendingParts.length === partStats.currentStatusTotal
-                      ? `${partStatusFilter === 'ready' ? 'Rincian unit dengan material 100% siap' : 'Rincian unit dengan material belum siap / parsial'} (${partStats.currentStatusTotal} unit)`
-                      : `Menampilkan ${filteredPendingParts.length} dari ${partStats.currentStatusTotal} unit`}
-                  </span>
-                  {(partHorizonFilter !== 'all' || partStatusFilter !== 'pending' || partSearchQuery.trim() !== '') && (
+                  {partViewMode === 'units' ? (
+                    <span>Menampilkan {partsToShow.length} dari {sortedPlansForParts.length} unit rencana servis</span>
+                  ) : (
+                    <span>Menampilkan {skusToShow.length} dari {demandedParts.length} jenis SKU material armada</span>
+                  )}
+                  {hasActiveChartFilters && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setPartHorizonFilter('all')
-                        setPartStatusFilter('pending')
-                        setPartSearchQuery('')
-                      }}
+                      onClick={handleResetChartFilters}
                       style={{
                         background: 'none',
                         border: 'none',
@@ -2216,440 +2290,678 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                         textDecoration: 'underline',
                       }}
                     >
-                      ✕ Reset Filter
+                      ✕ Reset Filter Diagram
                     </button>
                   )}
                 </span>
               </div>
             </div>
-            <span
+
+            {/* View Mode Toggle Switcher */}
+            <div style={{ display: 'inline-flex', padding: 2, background: 'var(--panel-2)', borderRadius: 8, border: '1px solid var(--border)', gap: 2 }}>
+              <button
+                type="button"
+                onClick={() => setPartViewMode('skus')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 8px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: partViewMode === 'skus' ? 'var(--accent)' : 'transparent',
+                  color: partViewMode === 'skus' ? '#fff' : 'var(--muted)',
+                  fontSize: 11,
+                  fontWeight: 750,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Tampilkan daftar suku cadang paling kritis dibutuhkan armada (PN, Deskripsi, Qty)"
+              >
+                <span>⚙️</span>
+                <span>Per Suku Cadang</span>
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    padding: '0 5px',
+                    borderRadius: 10,
+                    background: partViewMode === 'skus' ? 'rgba(255, 255, 255, 0.25)' : 'var(--panel)',
+                    color: partViewMode === 'skus' ? '#fff' : 'var(--text)',
+                  }}
+                >
+                  {demandedParts.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPartViewMode('units')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 8px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: partViewMode === 'units' ? 'var(--accent)' : 'transparent',
+                  color: partViewMode === 'units' ? '#fff' : 'var(--muted)',
+                  fontSize: 11,
+                  fontWeight: 750,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Tampilkan rincian per unit armada yang butuh suku cadang"
+              >
+                <span>🚜</span>
+                <span>Per Unit</span>
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    padding: '0 5px',
+                    borderRadius: 10,
+                    background: partViewMode === 'units' ? 'rgba(255, 255, 255, 0.25)' : 'var(--panel)',
+                    color: partViewMode === 'units' ? '#fff' : 'var(--text)',
+                  }}
+                >
+                  {sortedPlansForParts.length}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Active Filter Synchronization Status Bar */}
+          {hasActiveChartFilters && (
+            <div
               style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '5px 10px',
+                background: 'rgba(37, 99, 235, 0.08)',
+                border: '1px solid rgba(37, 99, 235, 0.22)',
+                borderRadius: 6,
                 fontSize: 10.5,
-                fontWeight: 750,
-                padding: '2px 8px',
-                borderRadius: 12,
-                background: partStatusFilter === 'ready' ? 'rgba(34, 197, 94, 0.12)' : partStats.pending > 0 ? 'rgba(239, 68, 68, 0.12)' : 'rgba(34, 197, 94, 0.12)',
-                color: partStatusFilter === 'ready' ? 'var(--good)' : partStats.pending > 0 ? 'var(--danger)' : 'var(--good)',
-                border: `1px solid ${partStatusFilter === 'ready' ? 'rgba(34, 197, 94, 0.3)' : partStats.pending > 0 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+                color: 'var(--text)',
+                gap: 8,
               }}
             >
-              {partStatusFilter === 'ready'
-                ? `✨ ${partStats.ready} Unit Part Ready`
-                : partStats.pending > 0
-                ? `⚠️ ${partStats.pending} Unit Butuh Part`
-                : '✨ Seluruh Part Ready'}
-            </span>
-          </div>
-
-          {/* TOOLBAR FILTER & SEARCH */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--panel-2)', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}>
-            {/* Search Input */}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <div style={{ position: 'relative', flex: 1 }}>
-                <input
-                  type="text"
-                  placeholder="🔍 Cari unit, serial, customer, atau part number..."
-                  value={partSearchQuery}
-                  onChange={(e) => setPartSearchQuery(e.target.value)}
-                  style={{
-                    width: '100%',
-                    fontSize: 11,
-                    padding: '5px 8px 5px 24px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border)',
-                    background: 'var(--panel)',
-                    color: 'var(--text)',
-                  }}
-                />
-                <span style={{ position: 'absolute', left: 7, top: '50%', transform: 'translateY(-50%)', fontSize: 11, color: 'var(--muted)' }}>
-                  🔍
-                </span>
-                {partSearchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setPartSearchQuery('')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 750, color: 'var(--accent)' }}>⚡ Filter Diagram:</span>
+                {chartReadinessFilter.map((r) => (
+                  <span
+                    key={r}
                     style={{
-                      position: 'absolute',
-                      right: 6,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'transparent',
-                      border: 'none',
-                      fontSize: 12,
-                      cursor: 'pointer',
-                      color: 'var(--muted)',
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      background: r === 'ready' ? 'rgba(16, 185, 129, 0.15)' : r === 'partial' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                      color: r === 'ready' ? 'var(--good)' : r === 'partial' ? 'var(--warn)' : 'var(--danger)',
                     }}
                   >
-                    ✕
-                  </button>
-                )}
+                    {r === 'ready' ? '🟢 100% Ready' : r === 'partial' ? '🟡 Parsial' : '🔴 Belum Siap'}
+                  </span>
+                ))}
+                {chartCustomerFilter.map((c) => (
+                  <span
+                    key={c}
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      background: 'var(--panel)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    🏢 {c}
+                  </span>
+                ))}
+                {chartPeriodFilter.map((p) => (
+                  <span
+                    key={p}
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      background: 'var(--panel)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    📅 {p}
+                  </span>
+                ))}
+                {chartJobFilter.map((j) => (
+                  <span
+                    key={j}
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      background: 'var(--panel)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    🔧 {j}
+                  </span>
+                ))}
               </div>
-
-              {/* Sort Selector */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                <span style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>Urut:</span>
-                <select
-                  value={partSortBy}
-                  onChange={(e) => setPartSortBy(e.target.value as any)}
-                  style={{
-                    fontSize: 11,
-                    padding: '4px 6px',
-                    borderRadius: 6,
-                    background: 'var(--panel)',
-                    border: '1px solid var(--border)',
-                    color: 'var(--text)',
-                    cursor: 'pointer',
-                    fontWeight: 650,
-                  }}
-                >
-                  <option value="urgency">⚡ Urgensi / Tanggal</option>
-                  <option value="customer">🏢 Pelanggan (A-Z)</option>
-                  <option value="model">🚜 Model Unit</option>
-                </select>
-              </div>
+              <button
+                type="button"
+                onClick={handleResetChartFilters}
+                className="btn ghost small"
+                style={{ fontSize: 9.5, padding: '1px 6px', height: 'auto', color: 'var(--danger)' }}
+              >
+                ✕ Reset
+              </button>
             </div>
+          )}
 
-            {/* Filter Pills Row */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              {/* Horizon Filter Tabs */}
-              <div style={{ display: 'inline-flex', gap: 2, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn small ${partHorizonFilter === 'all' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartHorizonFilter('all')}
-                  style={{ fontSize: 10, padding: '2px 7px', fontWeight: 750 }}
-                >
-                  Semua ({partStats.currentStatusTotal})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partHorizonFilter === 'overdue' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartHorizonFilter('overdue')}
-                  style={{
-                    fontSize: 10,
-                    padding: '2px 7px',
-                    fontWeight: 750,
-                    color: partHorizonFilter === 'overdue' ? '#fff' : partStats.overdue > 0 ? 'var(--danger)' : undefined,
-                  }}
-                >
-                  ⚡ Overdue ({partStats.overdue})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partHorizonFilter === 'h7' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartHorizonFilter('h7')}
-                  style={{
-                    fontSize: 10,
-                    padding: '2px 7px',
-                    fontWeight: 750,
-                    color: partHorizonFilter === 'h7' ? '#fff' : partStats.h7 > 0 ? 'var(--warn)' : undefined,
-                  }}
-                >
-                  ⏰ H-7 ({partStats.h7})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partHorizonFilter === 'h14' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartHorizonFilter('h14')}
-                  style={{ fontSize: 10, padding: '2px 7px', fontWeight: 750 }}
-                >
-                  📅 H-14 ({partStats.h14})
-                </button>
-              </div>
-
-              {/* Status filter pills */}
-              <div style={{ display: 'inline-flex', gap: 3, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn small ${partStatusFilter === 'pending' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartStatusFilter('pending')}
-                  style={{
-                    fontSize: 9.5,
-                    padding: '2px 6px',
-                    fontWeight: 750,
-                  }}
-                  title="Tampilkan seluruh unit dengan kebutuhan part belum siap atau parsial"
-                >
-                  ⚠️ Pending ({partStats.pending})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partStatusFilter === 'not-ready' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartStatusFilter(partStatusFilter === 'not-ready' ? 'pending' : 'not-ready')}
-                  style={{
-                    fontSize: 9.5,
-                    padding: '2px 6px',
-                    fontWeight: 750,
-                    background: partStatusFilter === 'not-ready' ? 'var(--danger)' : undefined,
-                    color: partStatusFilter === 'not-ready' ? '#fff' : 'var(--danger)',
-                    border: '1px solid rgba(239, 68, 68, 0.3)',
-                  }}
-                  title="Filter hanya unit dengan status part Belum Siap (0%)"
-                >
-                  🔴 Belum Siap ({partStats.notReady})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partStatusFilter === 'partial' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartStatusFilter(partStatusFilter === 'partial' ? 'pending' : 'partial')}
-                  style={{
-                    fontSize: 9.5,
-                    padding: '2px 6px',
-                    fontWeight: 750,
-                    background: partStatusFilter === 'partial' ? '#f59e0b' : undefined,
-                    color: partStatusFilter === 'partial' ? '#fff' : '#d97706',
-                    border: '1px solid rgba(245, 158, 11, 0.3)',
-                  }}
-                  title="Filter hanya unit dengan status part Sebagian (Parsial)"
-                >
-                  🟡 Parsial ({partStats.partial})
-                </button>
-                <button
-                  type="button"
-                  className={`btn small ${partStatusFilter === 'ready' ? 'primary' : 'ghost'}`}
-                  onClick={() => setPartStatusFilter(partStatusFilter === 'ready' ? 'pending' : 'ready')}
-                  style={{
-                    fontSize: 9.5,
-                    padding: '2px 6px',
-                    fontWeight: 750,
-                    background: partStatusFilter === 'ready' ? '#10b981' : undefined,
-                    color: partStatusFilter === 'ready' ? '#fff' : '#10b981',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                  }}
-                  title="Filter unit dengan status part 100% Ready (Siap Servis)"
-                >
-                  🟢 Ready ({partStats.ready})
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* LIST UNIT PENDING KRITIS DETAIL DRILLDOWN */}
+          {/* LIST CONTAINER (VIEW 1: PER UNIT ATAU VIEW 2: PER SUKU CADANG) */}
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
-              gap: 10,
+              gap: isTvMode ? 6 : 10,
               flex: 1,
-              maxHeight: isTvMode ? 'none' : '520px',
+              minHeight: 0,
+              maxHeight: isTvMode ? 'none' : '580px',
               overflowY: 'auto',
               paddingRight: 4,
             }}
           >
-            {partsToShow.map((p) => {
-              const u = p.unit
-              const cName = p.customerDisplayName
-              const d = p.effectiveDate
-              const days = diffDays(today, d)
-              const isOverdue = days < 0
+            {/* VIEW 1: PER UNIT */}
+            {partViewMode === 'units' &&
+              partsToShow.map((p) => {
+                const u = p.unit
+                const cName = p.customerDisplayName
+                const d = p.effectiveDate
+                const days = diffDays(today, d)
+                const isOverdue = days < 0
 
-              const isReady = p.readinessKey === 'ready'
-              const isPartial = p.readinessKey === 'partial'
+                const isReady = p.readinessKey === 'ready'
+                const isPartial = p.readinessKey === 'partial'
 
-              let statusBadgeText = ''
-              let statusBorderColor = isReady ? '#10b981' : 'var(--accent)'
-              let statusTextColor = 'var(--text)'
+                let statusBadgeText = ''
+                let statusBorderColor = isReady ? '#10b981' : 'var(--accent)'
+                let statusTextColor = 'var(--text)'
 
-              if (isOverdue) {
-                statusBadgeText = `⚡ Overdue ${Math.abs(days)}h`
-                statusBorderColor = 'var(--danger)'
-                statusTextColor = 'var(--danger)'
-              } else if (days === 0) {
-                statusBadgeText = '🔔 Hari Ini'
-                statusBorderColor = 'var(--danger)'
-                statusTextColor = 'var(--danger)'
-              } else if (days <= 7) {
-                statusBadgeText = `⏰ H-${days}`
-                statusBorderColor = 'var(--warn)'
-                statusTextColor = 'var(--warn)'
-              } else if (days <= 14) {
-                statusBadgeText = `📅 H-${days}`
-                statusBorderColor = isReady ? '#10b981' : 'var(--accent)'
-                statusTextColor = 'var(--accent)'
-              } else {
-                statusBadgeText = `📆 H-${days}`
-                statusBorderColor = isReady ? '#10b981' : 'var(--border)'
-                statusTextColor = 'var(--muted)'
-              }
+                if (isOverdue) {
+                  statusBadgeText = `⚡ Overdue ${Math.abs(days)}h`
+                  statusBorderColor = 'var(--danger)'
+                  statusTextColor = 'var(--danger)'
+                } else if (days === 0) {
+                  statusBadgeText = '🔔 Hari Ini'
+                  statusBorderColor = 'var(--danger)'
+                  statusTextColor = 'var(--danger)'
+                } else if (days <= 7) {
+                  statusBadgeText = `⏰ H-${days}`
+                  statusBorderColor = 'var(--warn)'
+                  statusTextColor = 'var(--warn)'
+                } else if (days <= 14) {
+                  statusBadgeText = `📅 H-${days}`
+                  statusBorderColor = isReady ? '#10b981' : 'var(--accent)'
+                  statusTextColor = 'var(--accent)'
+                } else {
+                  statusBadgeText = `📆 H-${days}`
+                  statusBorderColor = isReady ? '#10b981' : 'var(--border)'
+                  statusTextColor = 'var(--muted)'
+                }
 
-              return (
-                <div
-                  key={p.plan.id}
-                  style={{
-                    background: 'var(--panel-2)',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                    borderLeft: `4px solid ${statusBorderColor}`,
-                    padding: '10px 12px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {/* Top Line: Unit Model, Job, Status, Urgency */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 2 }}>
-                        <strong style={{ fontSize: 13, color: 'var(--text)' }}>
-                          🚜 {u ? `${u.model} · ${u.serial}` : p.plan.unitId}
-                        </strong>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            padding: '1px 6px',
-                            borderRadius: 4,
-                            background: 'rgba(37, 99, 235, 0.1)',
-                            color: 'var(--accent)',
-                            fontWeight: 750,
-                          }}
-                        >
-                          {p.plan.job || p.plan.serviceType || 'PS'}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 9.5,
-                            fontWeight: 800,
-                            padding: '1px 6px',
-                            borderRadius: 4,
-                            background: isReady
-                              ? 'rgba(16, 185, 129, 0.14)'
-                              : isPartial
-                              ? 'rgba(245, 158, 11, 0.15)'
-                              : 'rgba(239, 68, 68, 0.12)',
-                            color: isReady ? '#10b981' : isPartial ? '#d97706' : 'var(--danger)',
-                          }}
-                        >
-                          {isReady ? '🟢 Ready (100% Siap)' : isPartial ? '🟡 Parsial (Sebagian Siap)' : '🔴 Belum Siap (0% Ready)'}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        🏢 <strong>{cName}</strong> · 📍 {p.zone || u?.areaZone || u?.location || 'Site Pelanggan'}
-                      </div>
-                    </div>
-
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: statusTextColor,
-                          fontWeight: 800,
-                          display: 'block',
-                        }}
-                      >
-                        {statusBadgeText}
-                      </span>
-                      <span style={{ fontSize: 10, color: 'var(--muted)' }}>
-                        Target: {fmt(d)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Material / Parts Needed Breakdown Box */}
+                return (
                   <div
+                    key={p.plan.id}
                     style={{
-                      background: 'var(--panel)',
-                      borderRadius: 6,
-                      padding: '6px 8px',
-                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--panel-2)',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      borderLeft: `4px solid ${statusBorderColor}`,
+                      padding: isTvMode ? '6px 10px' : '10px 12px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 4,
+                      gap: isTvMode ? 4 : 8,
+                      transition: 'all 0.15s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>
-                      <span>Kebutuhan Material Part ({p.parts.length} SKU · {p.totalQty} Pcs):</span>
-                      <span style={{ fontSize: 9.5 }}>
-                        {p.parts.filter((pt) => (pt.support || '').toUpperCase().includes('BP') || (pt.support || '').toUpperCase().includes('BINA')).length} Support BP · {p.parts.filter((pt) => (pt.support || '').toUpperCase().includes('CUST') || (pt.support || '').toUpperCase().includes('PELANGGAN')).length} Support Cust
-                      </span>
-                    </div>
-
-                    {/* Part list chips */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      {p.parts.slice(0, 3).map((pt, idx) => {
-                        const isCust = (pt.support || '').toUpperCase().includes('CUST') || (pt.support || '').toUpperCase().includes('PELANGGAN')
-                        return (
-                          <div
-                            key={`${pt.material}-${idx}`}
+                    {/* Top Line: Unit Model, Job, Status, Urgency */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 2 }}>
+                          <strong style={{ fontSize: isTvMode ? 12 : 13, color: 'var(--text)' }}>
+                            🚜 {u ? `${u.model} · ${u.serial}` : p.plan.unitId}
+                          </strong>
+                          <span
                             style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              fontSize: 10.5,
-                              padding: '2px 4px',
-                              background: 'var(--panel-2)',
+                              fontSize: 10,
+                              padding: '1px 6px',
                               borderRadius: 4,
+                              background: 'rgba(37, 99, 235, 0.1)',
+                              color: 'var(--accent)',
+                              fontWeight: 750,
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
-                              <span style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--text)' }}>
-                                {pt.material}
-                              </span>
-                              <span style={{ color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {pt.description}
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                              <span style={{ fontWeight: 800, color: 'var(--text)' }}>
-                                {pt.qty} {pt.uom || 'PC'}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 9,
-                                  fontWeight: 800,
-                                  padding: '0 4px',
-                                  borderRadius: 3,
-                                  background: isCust ? 'rgba(168, 85, 247, 0.15)' : 'rgba(37, 99, 235, 0.12)',
-                                  color: isCust ? '#9333ea' : 'var(--accent)',
-                                }}
-                              >
-                                {isCust ? 'Cust' : 'BP'}
-                              </span>
-                            </div>
-                          </div>
-                        )
-                      })}
-                      {p.parts.length > 3 && (
-                        <span style={{ fontSize: 9.5, color: 'var(--muted)', fontStyle: 'italic', paddingLeft: 4 }}>
-                          + {p.parts.length - 3} material suku cadang lainnya...
+                            {p.plan.job || p.plan.serviceType || 'PS'}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 800,
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              background: isReady
+                                ? 'rgba(16, 185, 129, 0.14)'
+                                : isPartial
+                                ? 'rgba(245, 158, 11, 0.15)'
+                                : 'rgba(239, 68, 68, 0.12)',
+                              color: isReady ? '#10b981' : isPartial ? '#d97706' : 'var(--danger)',
+                            }}
+                          >
+                            {isReady ? '🟢 Ready (100% Siap)' : isPartial ? '🟡 Parsial (Sebagian Siap)' : '🔴 Belum Siap (0% Ready)'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: isTvMode ? 10.5 : 11, color: 'var(--muted)' }}>
+                          🏢 <strong>{cName}</strong> · 📍 {p.zone || u?.areaZone || u?.location || 'Site Pelanggan'}
+                        </div>
+                      </div>
+
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <span
+                          style={{
+                            fontSize: isTvMode ? 10.5 : 11,
+                            color: statusTextColor,
+                            fontWeight: 800,
+                            display: 'block',
+                          }}
+                        >
+                          {statusBadgeText}
                         </span>
-                      )}
-                      {p.parts.length === 0 && (
-                        <span style={{ fontSize: 10, color: 'var(--muted)', fontStyle: 'italic', padding: '2px 4px' }}>
-                          Belum ada item matrix parts terasosiasi
+                        <span style={{ fontSize: 9.5, color: 'var(--muted)' }}>
+                          Target: {fmt(d)}
                         </span>
-                      )}
+                      </div>
+                    </div>
+
+                    {/* Material / Parts Needed Breakdown Box */}
+                    <div
+                      style={{
+                        background: 'var(--panel)',
+                        borderRadius: 6,
+                        padding: isTvMode ? '4px 6px' : '6px 8px',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: isTvMode ? 2 : 4,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 9.5, color: 'var(--muted)', fontWeight: 700 }}>
+                        <span>Kebutuhan Material Part ({p.parts.length} SKU · {p.totalQty} Pcs):</span>
+                        <span style={{ fontSize: 9 }}>
+                          {p.parts.filter((pt) => (pt.support || '').toUpperCase().includes('BP') || (pt.support || '').toUpperCase().includes('BINA')).length} Support BP · {p.parts.filter((pt) => (pt.support || '').toUpperCase().includes('CUST') || (pt.support || '').toUpperCase().includes('PELANGGAN')).length} Support Cust
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 2 : 3 }}>
+                        {p.parts.slice(0, 3).map((pt, idx) => {
+                          const isCust = (pt.support || '').toUpperCase().includes('CUST') || (pt.support || '').toUpperCase().includes('PELANGGAN')
+                          return (
+                            <div
+                              key={`${pt.material}-${idx}`}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                fontSize: isTvMode ? 10 : 10.5,
+                                padding: isTvMode ? '1px 3px' : '2px 4px',
+                                background: 'var(--panel-2)',
+                                borderRadius: 4,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
+                                <span style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--text)' }}>
+                                  {pt.material}
+                                </span>
+                                <span style={{ color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {pt.description}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <span style={{ fontWeight: 800, color: 'var(--text)' }}>
+                                  {pt.qty} {pt.uom || 'PC'}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 8.5,
+                                    fontWeight: 800,
+                                    padding: '0 3px',
+                                    borderRadius: 3,
+                                    background: isCust ? 'rgba(168, 85, 247, 0.15)' : 'rgba(37, 99, 235, 0.12)',
+                                    color: isCust ? '#9333ea' : 'var(--accent)',
+                                  }}
+                                >
+                                  {isCust ? 'Cust' : 'BP'}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })}
+                        {p.parts.length > 3 && (
+                          <span style={{ fontSize: 9, color: 'var(--muted)', fontStyle: 'italic', paddingLeft: 4 }}>
+                            + {p.parts.length - 3} material suku cadang lainnya...
+                          </span>
+                        )}
+                        {p.parts.length === 0 && (
+                          <span style={{ fontSize: 9.5, color: 'var(--muted)', fontStyle: 'italic', padding: '2px 4px' }}>
+                            Belum ada item matrix parts terasosiasi
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Actions footer */}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6, paddingTop: isTvMode ? 1 : 2 }}>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => nav(`/plans?unit=${encodeURIComponent(u?.serial || p.plan.unitId)}`)}
+                        style={{ fontSize: 10, padding: '1px 6px' }}
+                      >
+                        Buka Plan Jadwal ↗
+                      </button>
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={() => {
+                          const custParam = cName ? `&customer=${encodeURIComponent(cName)}` : ''
+                          nav(`/parts?readiness=${p.readinessKey}${custParam}`)
+                        }}
+                        style={{ fontSize: 10, padding: '1px 8px', fontWeight: 750 }}
+                      >
+                        Periksa di Spare Part →
+                      </button>
                     </div>
                   </div>
+                )
+              })}
 
-                  {/* Actions footer */}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, paddingTop: 2 }}>
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => nav(`/plans?unit=${encodeURIComponent(u?.serial || p.plan.unitId)}`)}
-                      style={{ fontSize: 10.5, padding: '2px 8px' }}
-                    >
-                      Buka Plan Jadwal ↗
-                    </button>
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      onClick={() => {
-                        const custParam = cName ? `&customer=${encodeURIComponent(cName)}` : ''
-                        nav(`/parts?readiness=${p.readinessKey}${custParam}`)
-                      }}
-                      style={{ fontSize: 10.5, padding: '2px 10px', fontWeight: 750 }}
-                    >
-                      Periksa di Spare Part →
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
+            {/* VIEW 2: PER SUKU CADANG (PN, DESC, QTY DENGAN WARNA SUPPORT & TOMBOL SALIN) */}
+            {/* VIEW 2: PER SUKU CADANG (TABEL GAYA EXCEL SPREADSHEET) */}
+            {partViewMode === 'skus' && (
+              <div
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  background: 'var(--panel)',
+                }}
+              >
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: isTvMode ? 11 : 12,
+                    textAlign: 'left',
+                  }}
+                >
+                  <thead
+                    style={{
+                      background: 'var(--panel-2)',
+                      borderBottom: '1px solid var(--border)',
+                    }}
+                  >
+                    <tr>
+                      <th
+                        style={{
+                          width: isTvMode ? 28 : 34,
+                          padding: isTvMode ? '5px 4px' : '6px 6px',
+                          textAlign: 'center',
+                          borderRight: '1px solid var(--border)',
+                          fontWeight: 800,
+                          color: 'var(--muted)',
+                          fontSize: 10,
+                          userSelect: 'none',
+                        }}
+                      >
+                        #
+                      </th>
+                      <th
+                        onClick={() => setSkuSortKey('pn')}
+                        style={{
+                          width: isTvMode ? 160 : 190,
+                          padding: isTvMode ? '5px 8px' : '6px 10px',
+                          borderRight: '1px solid var(--border)',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                          color: skuSortKey === 'pn' ? 'var(--accent)' : 'inherit',
+                        }}
+                        title="Klik untuk mengurutkan berdasarkan Part Number (Default: BP Biru dahulu, lalu PN)"
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                          <span>PN {skuSortKey === 'pn' ? '▲' : ''}</span>
+                          <span style={{ fontSize: 9, color: 'var(--muted)', fontWeight: 650, textTransform: 'none' }}>
+                            (<strong style={{ color: '#2563eb' }}>BP: Biru</strong> · <strong style={{ color: 'var(--text)' }}>Cust: Hitam</strong>)
+                          </span>
+                        </div>
+                      </th>
+                      <th
+                        style={{
+                          padding: isTvMode ? '5px 8px' : '6px 10px',
+                          borderRight: '1px solid var(--border)',
+                          fontWeight: 800,
+                          color: 'var(--muted)',
+                          fontSize: isTvMode ? 10 : 10.5,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.3px',
+                        }}
+                      >
+                        Deskripsi Part
+                      </th>
+                      <th
+                        style={{
+                          width: isTvMode ? 115 : 135,
+                          padding: isTvMode ? '5px 8px' : '6px 10px',
+                          textAlign: 'right',
+                          fontWeight: 800,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                          <span
+                            onClick={() => setSkuSortKey('qty')}
+                            style={{
+                              cursor: 'pointer',
+                              userSelect: 'none',
+                              color: skuSortKey === 'qty' ? 'var(--accent)' : 'inherit',
+                              fontSize: isTvMode ? 10 : 10.5,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.3px',
+                            }}
+                            title="Klik untuk mengurutkan berdasarkan Qty terbanyak"
+                          >
+                            Qty {skuSortKey === 'qty' ? '▼' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCopyAllSkus}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              padding: '1px 6px',
+                              background: copiedAll ? 'rgba(16, 185, 129, 0.15)' : 'var(--panel)',
+                              border: `1px solid ${copiedAll ? 'var(--good)' : 'var(--border)'}`,
+                              borderRadius: 4,
+                              color: copiedAll ? 'var(--good)' : 'var(--accent)',
+                              fontSize: 9.5,
+                              fontWeight: 750,
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                            }}
+                            title="Salin seluruh data daftar suku cadang ke clipboard"
+                          >
+                            <span>{copiedAll ? '✓' : '📋'}</span>
+                            <span>{copiedAll ? 'Tersalin' : 'Salin Semua'}</span>
+                          </button>
+                        </div>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {skusToShow.map((item, idx) => {
+                      const isBp = item.supportBpCount > 0
+                      // PN, Desc, Qty semua berwarna biru jika di support BP, hitam jika di support customer
+                      const itemColor = isBp ? '#2563eb' : 'var(--text)'
+                      const rowBg = isBp
+                        ? idx % 2 === 0 ? 'rgba(37, 99, 235, 0.04)' : 'rgba(37, 99, 235, 0.015)'
+                        : idx % 2 === 0 ? 'var(--panel)' : 'var(--panel-2)'
 
-            {partsToShow.length === 0 && (
-              partStats.currentStatusTotal > 0 ? (
+                      return (
+                        <tr
+                          key={item.sku}
+                          onClick={() => nav(`/parts?search=${encodeURIComponent(item.sku)}`)}
+                          style={{
+                            background: rowBg,
+                            borderBottom: '1px solid var(--border)',
+                            cursor: 'pointer',
+                            transition: 'background 0.12s ease',
+                          }}
+                          title={`Klik untuk melihat detail SKU ${item.sku} (${isBp ? 'Support BP (Biru)' : 'Support Customer (Hitam)'}) di Menu Suku Cadang`}
+                        >
+                          {/* Kolom 1: No. Baris Excel */}
+                          <td
+                            style={{
+                              padding: isTvMode ? '4px 2px' : '6px 4px',
+                              textAlign: 'center',
+                              borderRight: '1px solid var(--border)',
+                              color: 'var(--muted)',
+                              fontWeight: 700,
+                              fontSize: isTvMode ? 10 : 10.5,
+                              background: 'rgba(0, 0, 0, 0.02)',
+                              userSelect: 'none',
+                            }}
+                          >
+                            {idx + 1}
+                          </td>
+
+                          {/* Kolom 2: Part Number (PN) */}
+                          <td
+                            style={{
+                              padding: isTvMode ? '4px 8px' : '6px 10px',
+                              borderRight: '1px solid var(--border)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                              <span
+                                style={{
+                                  fontFamily: 'monospace',
+                                  fontWeight: 800,
+                                  fontSize: isTvMode ? 11.5 : 12.5,
+                                  color: itemColor,
+                                }}
+                              >
+                                {item.sku}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopySku(e, item.sku)}
+                                style={{
+                                  background: copiedSku === item.sku ? 'rgba(16, 185, 129, 0.18)' : 'transparent',
+                                  border: `1px solid ${copiedSku === item.sku ? 'var(--good)' : 'transparent'}`,
+                                  color: copiedSku === item.sku ? 'var(--good)' : isBp ? '#2563eb' : 'var(--muted)',
+                                  borderRadius: 3,
+                                  padding: '1px 4px',
+                                  fontSize: 10,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  flexShrink: 0,
+                                  transition: 'all 0.15s ease',
+                                }}
+                                title={`Salin Part Number: ${item.sku}`}
+                              >
+                                {copiedSku === item.sku ? (
+                                  <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--good)' }}>✓</span>
+                                ) : (
+                                  <span style={{ fontSize: 10, opacity: 0.65 }}>📋</span>
+                                )}
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* Kolom 3: Deskripsi Part */}
+                          <td
+                            style={{
+                              padding: isTvMode ? '4px 8px' : '6px 10px',
+                              borderRight: '1px solid var(--border)',
+                              color: itemColor,
+                              fontWeight: 650,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              maxWidth: 0,
+                            }}
+                            title={item.desc}
+                          >
+                            {item.desc || '—'}
+                          </td>
+
+                          {/* Kolom 4: Qty & Status */}
+                          <td
+                            style={{
+                              padding: isTvMode ? '4px 8px' : '6px 10px',
+                              textAlign: 'right',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                              <span style={{ fontSize: isTvMode ? 11.5 : 12.5, fontWeight: 800, color: itemColor }}>
+                                {item.qty} {item.uom || 'PC'}
+                              </span>
+                              {item.pendingQty > 0 ? (
+                                <span
+                                  title="Not Ready (Belum Siap)"
+                                  style={{
+                                    fontSize: isTvMode ? 11.5 : 12.5,
+                                    lineHeight: 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    cursor: 'help',
+                                  }}
+                                >
+                                  🔴
+                                </span>
+                              ) : (
+                                <span
+                                  title="Ready (Siap)"
+                                  style={{
+                                    fontSize: isTvMode ? 11.5 : 12.5,
+                                    lineHeight: 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    cursor: 'help',
+                                  }}
+                                >
+                                  🟢
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* EMPTY STATE */}
+            {((partViewMode === 'units' && partsToShow.length === 0) || (partViewMode === 'skus' && skusToShow.length === 0)) && (
+              hasActiveChartFilters ? (
                 <div
                   style={{
                     fontSize: 12,
@@ -2667,26 +2979,18 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                 >
                   <span style={{ fontSize: 24 }}>🔍</span>
                   <strong style={{ color: 'var(--text)' }}>
-                    {partStatusFilter === 'ready'
-                      ? 'Tidak ada unit dengan part Ready pada filter horizon / pencarian ini'
-                      : 'Tidak ada unit pending yang cocok dengan filter saat ini'}
+                    Tidak ada data {partViewMode === 'units' ? 'unit' : 'suku cadang'} yang cocok dengan kombinasi filter diagram saat ini
                   </strong>
                   <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    {partStatusFilter === 'ready'
-                      ? `Terdapat total ${partStats.ready} unit ready di periode ini dengan rentang waktu / kata kunci lain.`
-                      : `Terdapat ${partStats.currentStatusTotal} unit di periode ini dengan kriteria filter lain.`}
+                    Coba pilih kategori kesiapan, pelanggan, periode, atau pekerjaan lain pada diagram di sebelah kiri.
                   </span>
                   <button
                     type="button"
                     className="btn primary small"
-                    onClick={() => {
-                      setPartHorizonFilter('all')
-                      setPartStatusFilter('pending')
-                      setPartSearchQuery('')
-                    }}
+                    onClick={handleResetChartFilters}
                     style={{ fontSize: 11, padding: '5px 14px', marginTop: 4, fontWeight: 750 }}
                   >
-                    Reset Filter (Tampilkan Semua Pending: {partStats.pending} Unit) ➔
+                    Reset Filter Diagram ➔
                   </button>
                 </div>
               ) : (

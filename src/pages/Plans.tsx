@@ -366,6 +366,31 @@ export default function Plans() {
     }
     return []
   })
+  const [yearFilter, setYearFilter] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('year')
+    }
+    return null
+  })
+  const [quarterFilter, setQuarterFilter] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('quarter')
+    }
+    return null
+  })
+  const [monthFilter, setMonthFilter] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('month')
+    }
+    return null
+  })
+  const [planIdsFilter, setPlanIdsFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const pIds = new URLSearchParams(window.location.search).get('planIds')
+      return pIds ? pIds.split(',').map((id) => id.trim()).filter(Boolean) : []
+    }
+    return []
+  })
 
   useEffect(() => {
     const mechParam = searchParams.get('mechanic')
@@ -414,6 +439,21 @@ export default function Plans() {
     const partStatusParam = searchParams.get('partStatus')
     if (partStatusParam) {
       setReadinessFilter(partStatusParam.split(','))
+    }
+    const yearParam = searchParams.get('year')
+    setYearFilter(yearParam || null)
+
+    const quarterParam = searchParams.get('quarter')
+    setQuarterFilter(quarterParam || null)
+
+    const monthParam = searchParams.get('month')
+    setMonthFilter(monthParam || null)
+
+    const planIdsParam = searchParams.get('planIds')
+    if (planIdsParam) {
+      setPlanIdsFilter(planIdsParam.split(',').map((id) => id.trim()).filter(Boolean))
+    } else {
+      setPlanIdsFilter([])
     }
   }, [searchParams, db.servicePlans])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')
@@ -641,6 +681,36 @@ export default function Plans() {
           return true
         })
         .filter((p) => {
+          if (planIdsFilter.length > 0 && !planIdsFilter.includes(p.id)) return false
+          if (yearFilter) {
+            const d = effDate(db, p, today)
+            if (!d.startsWith(yearFilter)) return false
+          }
+          if (monthFilter) {
+            const d = effDate(db, p, today)
+            if (monthFilter.includes('-')) {
+              if (!d.startsWith(monthFilter)) return false
+            } else {
+              const mPart = d.split('-')[1]
+              if (mPart !== monthFilter.padStart(2, '0')) return false
+            }
+          }
+          if (quarterFilter) {
+            const d = effDate(db, p, today)
+            const mStr = d.split('-')[1]
+            const mNum = parseInt(mStr, 10)
+            const qMap: Record<string, number[]> = {
+              Q1: [1, 2, 3],
+              Q2: [4, 5, 6],
+              Q3: [7, 8, 9],
+              Q4: [10, 11, 12],
+            }
+            const validMonths = qMap[quarterFilter.toUpperCase()]
+            if (validMonths && !validMonths.includes(mNum)) return false
+          }
+          return true
+        })
+        .filter((p) => {
           if (periodFilter.length === 0 || periodFilter.includes('all')) return true
           const b = bucketOf(p, today, db)
           return periodFilter.includes(b) || (b === 'thisWeek' && periodFilter.includes('beli')) || (b === 'beli' && periodFilter.includes('thisWeek'))
@@ -784,12 +854,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
     setPage(1)
-  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir])
+  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, yearFilter, quarterFilter, monthFilter, planIdsFilter])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -1554,7 +1624,11 @@ export default function Plans() {
     areaFilter.length > 0 ||
     readinessFilter.length > 0 ||
     mechanicFilter.length > 0 ||
-    statusFilter.length > 0
+    statusFilter.length > 0 ||
+    !!yearFilter ||
+    !!quarterFilter ||
+    !!monthFilter ||
+    planIdsFilter.length > 0
 
   const resetFilters = () => {
     setPeriodFilter([])
@@ -1566,6 +1640,10 @@ export default function Plans() {
     setReadinessFilter([])
     setMechanicFilter([])
     setStatusFilter([])
+    setYearFilter(null)
+    setQuarterFilter(null)
+    setMonthFilter(null)
+    setPlanIdsFilter([])
     setPage(1)
     if (searchParams.toString()) {
       setSearchParams({}, { replace: true })
@@ -1987,6 +2065,69 @@ export default function Plans() {
                 style={{
                   color: 'var(--accent)',
                   borderColor: 'rgba(59, 130, 246, 0.4)',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  padding: '4px 10px',
+                }}
+              >
+                ✕ Hapus Filter (Tampilkan Semua)
+              </button>
+            </div>
+          )}
+
+          {/* Active Filter Notification Banner for Quarter / Year / Month / PlanIds */}
+          {(quarterFilter || yearFilter || monthFilter || planIdsFilter.length > 0) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'rgba(37, 99, 235, 0.08)',
+                border: '1px solid rgba(37, 99, 235, 0.3)',
+                borderRadius: '8px',
+                marginBottom: '14px',
+                fontSize: '13px',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '18px' }}>📊</span>
+                <div>
+                  <span style={{ color: 'var(--accent)', fontWeight: 800 }}>
+                    Filter Aktif:{' '}
+                    {quarterFilter
+                      ? `Rekap Kuartal ${quarterFilter}${yearFilter ? ` (${yearFilter})` : ''}`
+                      : monthFilter
+                      ? `Bulan ${monthFilter}`
+                      : yearFilter
+                      ? `Tahun ${yearFilter}`
+                      : 'Koleksi Plan Pilihan'}
+                  </span>
+                  <span style={{ color: 'var(--muted)', fontSize: '12px', marginLeft: '6px' }}>
+                    Menampilkan <strong>{plans.length} plan</strong> servis.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  setQuarterFilter(null)
+                  setYearFilter(null)
+                  setMonthFilter(null)
+                  setPlanIdsFilter([])
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.delete('quarter')
+                  nextParams.delete('year')
+                  nextParams.delete('month')
+                  nextParams.delete('planIds')
+                  setSearchParams(nextParams, { replace: true })
+                }}
+                style={{
+                  color: 'var(--accent)',
+                  borderColor: 'rgba(37, 99, 235, 0.4)',
                   fontWeight: 700,
                   fontSize: '12px',
                   padding: '4px 10px',

@@ -187,6 +187,7 @@ export interface MOMAction {
   progressLogs?: MOMProgressLog[] // Riwayat catatan tindak lanjut & progres
   status: 'open' | 'done'
   hidden?: boolean
+  createdAt?: string // Tanggal task dibuat (YYYY-MM-DD)
 }
 
 // ---------------------------------------------------------------- execution tracking & delay logging

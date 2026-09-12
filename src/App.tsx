@@ -12,7 +12,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary'
 import { lazyWithRetry } from './utils/lazyWithRetry'
 
 // Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
-const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'), 'Dashboard')
+const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'), 'Dashboard')
 const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
 const Units = lazyWithRetry(() => import('./pages/Units'), 'Units')
 const Parts = lazyWithRetry(() => import('./pages/Parts'), 'Parts')

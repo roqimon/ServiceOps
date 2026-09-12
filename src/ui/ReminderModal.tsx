@@ -45,11 +45,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       return initialCategory as ReminderTab
     }
     if (reminders.overdue.length > 0) return 'overdue'
-    if (reminders.momCount > 0) return 'mom'
     if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
     if (reminders.upcoming30d.length > 0) return 'upcoming_30d'
     if (reminders.endWarrantyCount > 0) return 'end_warranty'
-    return 'mom'
+    if (reminders.momCount > 0) return 'mom'
+    return 'overdue'
   })
 
   const [search, setSearch] = useState('')
@@ -338,17 +338,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
           {/* Categorized Tabs */}
           <div className="seg" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flexShrink: 0 }}>
             <button
-              className={activeTab === 'mom' ? 'on' : ''}
-              onClick={() => handleTabChange('mom')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <span>📋 Follow up MOM</span>
-              <span className="count-pill" style={{ background: activeTab === 'mom' ? 'rgba(255,255,255,0.3)' : 'var(--accent-soft)', color: activeTab === 'mom' ? '#fff' : 'var(--accent)' }}>
-                {reminders.momCount}
-              </span>
-            </button>
-
-            <button
               className={activeTab === 'overdue' ? 'on' : ''}
               onClick={() => handleTabChange('overdue')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
@@ -375,7 +364,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               onClick={() => handleTabChange('upcoming_30d')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              <span>📅 Service -30</span>
+              <span>📅 Service H-30</span>
               <span className="count-pill" style={{ background: activeTab === 'upcoming_30d' ? 'rgba(255,255,255,0.3)' : 'var(--info-soft, rgba(6, 182, 212, 0.15))', color: activeTab === 'upcoming_30d' ? '#fff' : 'var(--info, #0891b2)' }}>
                 {reminders.upcoming30d.length}
               </span>
@@ -395,6 +384,17 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                 }}
               >
                 {reminders.endWarrantyCount}
+              </span>
+            </button>
+
+            <button
+              className={activeTab === 'mom' ? 'on' : ''}
+              onClick={() => handleTabChange('mom')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <span>📋 Follow up MOM</span>
+              <span className="count-pill" style={{ background: activeTab === 'mom' ? 'rgba(255,255,255,0.3)' : 'var(--accent-soft)', color: activeTab === 'mom' ? '#fff' : 'var(--accent)' }}>
+                {reminders.momCount}
               </span>
             </button>
           </div>

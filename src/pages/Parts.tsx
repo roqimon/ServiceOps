@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect, Fragment, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../useApp'
 import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } from '../types'
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate } from '../rules'
@@ -15,6 +16,7 @@ import { PaginationBar } from '../ui/PaginationBar'
 import { Modal } from '../ui/Modal'
 import { copyTsv } from '../export'
 import { IconCopy } from '../ui/Icons'
+import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
 type SortDir = 'asc' | 'desc'
@@ -396,7 +398,7 @@ function SearchableDropdown({
   )
 }
 
-interface PlanWithParts {
+export interface PlanWithParts {
   plan: ServicePlan
   unit?: Unit
   customer?: Customer
@@ -416,12 +418,65 @@ export default function Parts() {
   const { db } = useApp()
   const today = todayISO()
 
+  const [searchParams] = useSearchParams()
+
   // 1 Baris Filter dengan Searchable Dropdown (multi-select: array kosong = semua)
-  const [periodFilter, setPeriodFilter] = useState<string[]>([])
-  const [customerFilter, setCustomerFilter] = useState<string[]>([])
-  const [unitModelFilter, setUnitModelFilter] = useState<string[]>([])
-  const [readinessFilter, setReadinessFilter] = useState<string[]>([])
-  const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const [periodFilter, setPeriodFilter] = useState<string[]>(() => {
+    const p = searchParams.get('period')
+    return p ? p.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [customerFilter, setCustomerFilter] = useState<string[]>(() => {
+    const c = searchParams.get('customer')
+    return c ? c.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [unitModelFilter, setUnitModelFilter] = useState<string[]>(() => {
+    const m = searchParams.get('model') || searchParams.get('unitModel')
+    return m ? m.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [jobFilter, setJobFilter] = useState<string[]>(() => {
+    const j = searchParams.get('job') || searchParams.get('serviceType')
+    return j ? j.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [readinessFilter, setReadinessFilter] = useState<string[]>(() => {
+    const r = searchParams.get('readiness') || searchParams.get('partStatus')
+    return r ? r.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [statusFilter, setStatusFilter] = useState<string[]>(() => {
+    const s = searchParams.get('status')
+    return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
+  const [searchQuery, setSearchQuery] = useState<string>('')
+
+  // Toggle Tampilan Dashboard Visual (default di-hide sesuai preferensi user)
+  const [showDashboard, setShowDashboard] = useState<boolean>(false)
+
+  // Sync state if URL query params change dynamically
+  useEffect(() => {
+    const p = searchParams.get('period')
+    if (p !== null) {
+      setPeriodFilter(p ? p.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const c = searchParams.get('customer')
+    if (c !== null) {
+      setCustomerFilter(c ? c.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const m = searchParams.get('model') || searchParams.get('unitModel')
+    if (m !== null) {
+      setUnitModelFilter(m ? m.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const j = searchParams.get('job') || searchParams.get('serviceType')
+    if (j !== null) {
+      setJobFilter(j ? j.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const r = searchParams.get('readiness') || searchParams.get('partStatus')
+    if (r !== null) {
+      setReadinessFilter(r ? r.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const s = searchParams.get('status')
+    if (s !== null) {
+      setStatusFilter(s ? s.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+  }, [searchParams])
 
   // Grouping & Sorting: customer | date | route | model | qty | readiness
   const [sortBy, setSortBy] = useState<SortField>('customer')
@@ -434,9 +489,8 @@ export default function Parts() {
   // Modal edit parts per plan
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null)
 
-  // Mode tampilan: 'struktur' (tree default) | 'format' (preview sesuai format salin)
-  const [viewMode, setViewMode] = useState<'struktur' | 'format'>('struktur')
-  const [formatView, setFormatView] = useState<'pn' | 'customer'>('pn')
+  // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN) | 'struktur' (tree)
+  const [viewMode, setViewMode] = useState<'customer' | 'pn' | 'struktur'>('customer')
   const [copiedQuick, setCopiedQuick] = useState(false)
 
   const unitsById = useMemo(() => new Map(db.units.map((u) => [u.id, u])), [db.units])
@@ -555,7 +609,7 @@ export default function Parts() {
   }, [db.servicePlans, partsByPlanId, db.serviceMatrix, db.units, db.customers, unitsById, customersById, db, today, matrixLookupByMaterial])
 
   // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
-  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status') => {
+  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job') => {
     return plansWithCalculatedParts.filter((item) => {
       const { unit, customerDisplayName } = item
 
@@ -573,6 +627,11 @@ export default function Parts() {
         if (!unitModelFilter.includes(item.cleanedModel)) return false
       }
 
+      if (exclude !== 'job' && jobFilter.length > 0) {
+        const j = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
+        if (!jobFilter.includes(j)) return false
+      }
+
       if (exclude !== 'readiness' && readinessFilter.length > 0) {
         if (!readinessFilter.includes(item.readinessKey)) return false
       }
@@ -581,9 +640,20 @@ export default function Parts() {
         if (!statusFilter.includes(item.statusKey)) return false
       }
 
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim()
+        const matchCust = (item.customerDisplayName || '').toLowerCase().includes(q)
+        const matchModel = (item.unit?.model || item.plan.unitModel || '').toLowerCase().includes(q)
+        const matchSerial = (item.unit?.serial || item.plan.serial || '').toLowerCase().includes(q)
+        const matchParts = item.parts.some(
+          (pt) => (pt.material || '').toLowerCase().includes(q) || (pt.description || '').toLowerCase().includes(q)
+        )
+        if (!matchCust && !matchModel && !matchSerial && !matchParts) return false
+      }
+
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, readinessFilter, statusFilter])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery])
 
   const filteredPlans = useMemo(() => plansExcluding('none'), [plansExcluding])
 
@@ -594,10 +664,11 @@ export default function Parts() {
 
   const totalFilteredPlans = filteredPlans.length
 
-  // Quick Copy sesuai mode format aktif (By PN atau By Customer)
+  // Quick Copy sesuai mode tampilan aktif (By PN atau By Customer)
   const handleQuickCopyFormat = () => {
     if (filteredPlans.length === 0) return
-    if (formatView === 'pn') {
+    const isPn = viewMode === 'pn'
+    if (isPn) {
       const headers = ['Part Number', 'Material Description', 'Total Qty', 'Support', 'Remarks']
       const aggregated = aggregatePartsByMaterial(filteredPlans)
       const rows = aggregated.map((item) => [
@@ -749,6 +820,22 @@ export default function Parts() {
       }))
   }, [plansExcluding])
 
+  const jobOptions = useMemo<DropdownOption[]>(() => {
+    const counts = new Map<string, number>()
+    for (const p of plansExcluding('job')) {
+      const j = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
+      counts.set(j, (counts.get(j) ?? 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([job, count]) => ({
+        value: job,
+        label: `🛠️ ${job}`,
+        sublabel: `${count} plan`,
+        keywords: job,
+      }))
+  }, [plansExcluding])
+
   const statusOptions = useMemo<DropdownOption[]>(() => {
     const counts = new Map<string, number>()
     for (const p of plansExcluding('status')) {
@@ -779,7 +866,9 @@ export default function Parts() {
     periodFilter.length > 0,
     customerFilter.length > 0,
     unitModelFilter.length > 0,
+    jobFilter.length > 0,
     readinessFilter.length > 0,
+    searchQuery.trim().length > 0,
     (viewMode === 'struktur' ? statusFilter.length > 0 : false),
   ].filter(Boolean).length
 
@@ -787,7 +876,9 @@ export default function Parts() {
     setPeriodFilter([])
     setCustomerFilter([])
     setUnitModelFilter([])
+    setJobFilter([])
     setReadinessFilter([])
+    setSearchQuery('')
     setStatusFilter([])
   }
 
@@ -1093,7 +1184,7 @@ export default function Parts() {
   // Reset pagination ke halaman 1 saat filter atau sort berubah
   useEffect(() => {
     setPage(1)
-  }, [periodFilter, customerFilter, unitModelFilter, readinessFilter, statusFilter, sortBy, sortDir, viewMode])
+  }, [periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery, sortBy, sortDir, viewMode])
 
   const paginatedDateGroups = useMemo(() => {
     if (pageSize === 'all') return dateGroups
@@ -1189,20 +1280,77 @@ export default function Parts() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
           <div>
             <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <span>📦</span> Kebutuhan Spare Part
+              <span>📦</span> Spare Part
             </h1>
+            <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block', marginTop: '2px' }}>
+              Dashboard Kebutuhan Part Service Plan & Monitoring Kesiapan Material
+            </span>
           </div>
 
-          {/* Multi-View Mode Switcher: Struktur vs Part List */}
-          <div style={{ display: 'inline-flex', background: 'var(--bg-soft)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)', flexWrap: 'nowrap', gap: '3px' }}>
+          {/* 3-Way View Mode Switcher: By Cust vs By PN vs Struktur */}
+          <div
+            style={{
+              display: 'inline-flex',
+              background: 'var(--bg-soft)',
+              padding: '3px',
+              borderRadius: '8px',
+              border: '1px solid var(--border)',
+              flexWrap: 'nowrap',
+              gap: '3px',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('customer')}
+              style={{
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: viewMode === 'customer' ? 800 : 600,
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'customer' ? 'var(--panel)' : 'transparent',
+                color: viewMode === 'customer' ? 'var(--accent)' : 'var(--muted)',
+                boxShadow: viewMode === 'customer' ? 'var(--shadow-xs)' : 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Tampilan daftar kebutuhan per Customer & Unit"
+            >
+              <span>🏢</span> List per Cust
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('pn')}
+              style={{
+                padding: '6px 14px',
+                fontSize: '12px',
+                fontWeight: viewMode === 'pn' ? 800 : 600,
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'pn' ? 'var(--panel)' : 'transparent',
+                color: viewMode === 'pn' ? 'var(--accent)' : 'var(--muted)',
+                boxShadow: viewMode === 'pn' ? 'var(--shadow-xs)' : 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Tampilan rekap agregat per SKU / Part Number"
+            >
+              <span>📦</span> List per PN
+            </button>
+
             <button
               type="button"
               onClick={() => setViewMode('struktur')}
               style={{
-                width: '110px',
-                justifyContent: 'center',
-                padding: '7px 16px',
-                fontSize: '12.5px',
+                padding: '6px 14px',
+                fontSize: '12px',
                 fontWeight: viewMode === 'struktur' ? 800 : 600,
                 borderRadius: '6px',
                 border: 'none',
@@ -1212,38 +1360,33 @@ export default function Parts() {
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                transition: 'background 0.15s ease, color 0.15s ease',
-                flexShrink: 0,
+                gap: '5px',
+                transition: 'all 0.15s ease',
               }}
+              title="Tampilan navigasi hierarki pohon (Customer/Tanggal/Zona/Model)"
             >
               <span>🌳</span> Struktur
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('format')}
-              style={{
-                width: '130px',
-                justifyContent: 'center',
-                padding: '7px 16px',
-                fontSize: '12.5px',
-                fontWeight: viewMode === 'format' ? 800 : 600,
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'format' ? 'var(--panel)' : 'transparent',
-                color: viewMode === 'format' ? 'var(--accent)' : 'var(--muted)',
-                boxShadow: viewMode === 'format' ? 'var(--shadow-xs)' : 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                transition: 'background 0.15s ease, color 0.15s ease',
-                flexShrink: 0,
-              }}
-            >
-              <span>📋</span> Part List
-            </button>
           </div>
+
+          {/* Toggle Button Dashboard Diagram */}
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => setShowDashboard((prev) => !prev)}
+            style={{
+              fontSize: '11.5px',
+              padding: '5px 10px',
+              fontWeight: 700,
+              gap: '4px',
+              borderColor: showDashboard ? 'var(--accent)' : 'var(--border)',
+              color: showDashboard ? 'var(--accent)' : 'var(--muted)',
+              background: showDashboard ? 'var(--accent-soft)' : 'transparent',
+            }}
+            title="Tampilkan atau sembunyikan diagram visual"
+          >
+            <span>{showDashboard ? '📊 Sembunyikan Diagram' : '📈 Tampilkan Diagram'}</span>
+          </button>
         </div>
 
         <div className="flex desktop-only" style={{ gap: '8px' }}>
@@ -1266,7 +1409,7 @@ export default function Parts() {
       </header>
 
       <div className="content">
-        {/* 2. SATU BARIS FILTER & SORT DENGAN SEARCH BOX DI SETIAP KOLOM */}
+        {/* 2. SATU BARIS FILTER & SEARCH DENGAN MULTI-PARAMETER */}
         <div className="panel" style={{ padding: '8px 12px', marginBottom: '14px' }}>
           <div
             style={{
@@ -1276,138 +1419,134 @@ export default function Parts() {
               flexWrap: 'wrap',
             }}
           >
-            {/* Filter: 📅 Periode Waktu (Searchable) */}
+            {/* Quick Text Search Bar */}
+            <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
+              <input
+                type="text"
+                placeholder="🔍 Cari PN, Deskripsi, Cust, Unit..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '4px 24px 4px 26px',
+                  fontSize: '11.5px',
+                  borderRadius: '6px',
+                  border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
+                  background: searchQuery ? 'var(--accent-soft)' : 'var(--bg-soft)',
+                  color: 'var(--text)',
+                  height: '29px',
+                  outline: 'none',
+                }}
+              />
+              <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--muted)' }}>
+                🔍
+              </span>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  style={{
+                    position: 'absolute',
+                    right: '6px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--muted)',
+                    cursor: 'pointer',
+                    fontSize: '11px',
+                    padding: '2px',
+                  }}
+                  title="Hapus pencarian"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Filter: 📅 Periode Waktu */}
             <SearchableDropdown
               label="📅 Periode"
               value={periodFilter}
               onChange={(vals) => setPeriodFilter(vals as string[])}
               options={periodOptions}
               placeholder="📅 Periode Waktu"
-              minWidth="150px"
+              minWidth="135px"
             />
 
-            {/* Filter: 🏢 Customer (Searchable with alias like SWP, AKS, UTT) */}
+            {/* Filter: 🏢 Customer */}
             <SearchableDropdown
               label="🏢 Customer"
               value={customerFilter}
               onChange={(vals) => setCustomerFilter(vals as string[])}
               options={customerOptions}
               placeholder="🏢 Customer"
-              minWidth="160px"
+              minWidth="150px"
             />
 
-            {/* Filter: 🚜 Model Unit (Searchable) */}
+            {/* Filter: 🚜 Model Unit */}
             <SearchableDropdown
               label="🚜 Unit"
               value={unitModelFilter}
               onChange={(vals) => setUnitModelFilter(vals as string[])}
               options={modelOptions}
               placeholder="🚜 Model Unit"
-              minWidth="140px"
+              minWidth="130px"
             />
 
-            {/* Filter: 🚦 Part Readiness (Searchable) */}
+            {/* Filter: 🛠️ Jenis Pekerjaan (Job) */}
+            <SearchableDropdown
+              label="🛠️ Pekerjaan"
+              value={jobFilter}
+              onChange={(vals) => setJobFilter(vals as string[])}
+              options={jobOptions}
+              placeholder="🛠️ Jenis Pekerjaan"
+              minWidth="130px"
+            />
+
+            {/* Filter: 🚦 Part Readiness */}
             <SearchableDropdown
               label="🚦 Readiness"
               value={readinessFilter}
               onChange={(vals) => setReadinessFilter(vals as string[])}
               options={readinessOptions}
               placeholder="🚦 Part Readiness"
-              minWidth="140px"
+              minWidth="135px"
             />
 
-            {/* Filter: 🎯 Status Pengerjaan (Hanya di mode Struktur) / Mode Part List + Icon Salin (di mode Part List) */}
-            {viewMode === 'struktur' ? (
+            {/* Filter: 🎯 Status Pengerjaan (Hanya di mode Struktur) */}
+            {viewMode === 'struktur' && (
               <SearchableDropdown
                 label="🎯 Status"
                 value={statusFilter}
                 onChange={(vals) => setStatusFilter(vals as string[])}
                 options={statusOptions}
                 placeholder="🎯 Status Pengerjaan"
-                minWidth="140px"
+                minWidth="130px"
               />
-            ) : (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    background: 'var(--bg-soft)',
-                    padding: '2px',
-                    borderRadius: '6px',
-                    border: '1px solid var(--border)',
-                    gap: '2px',
-                    height: '29px',
-                    alignItems: 'center',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setFormatView('pn')}
-                    style={{
-                      padding: '2px 10px',
-                      fontSize: '11.5px',
-                      fontWeight: formatView === 'pn' ? 800 : 600,
-                      borderRadius: '4px',
-                      border: 'none',
-                      background: formatView === 'pn' ? 'var(--panel)' : 'transparent',
-                      color: formatView === 'pn' ? 'var(--accent)' : 'var(--muted)',
-                      boxShadow: formatView === 'pn' ? 'var(--shadow-xs)' : 'none',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      height: '23px',
-                      transition: 'all 0.15s ease',
-                    }}
-                    title="Tampilan rekap By Part Number"
-                  >
-                    <span>📦</span> By PN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormatView('customer')}
-                    style={{
-                      padding: '2px 10px',
-                      fontSize: '11.5px',
-                      fontWeight: formatView === 'customer' ? 800 : 600,
-                      borderRadius: '4px',
-                      border: 'none',
-                      background: formatView === 'customer' ? 'var(--panel)' : 'transparent',
-                      color: formatView === 'customer' ? 'var(--accent)' : 'var(--muted)',
-                      boxShadow: formatView === 'customer' ? 'var(--shadow-xs)' : 'none',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      height: '23px',
-                      transition: 'all 0.15s ease',
-                    }}
-                    title="Tampilan spreadsheet By Customer"
-                  >
-                    <span>🏢</span> By Customer
-                  </button>
-                </div>
+            )}
 
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={handleQuickCopyFormat}
-                  disabled={filteredPlans.length === 0}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    height: '29px',
-                    padding: '0 10px',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                  }}
-                  title={`Salin data ke clipboard (${formatView === 'pn' ? 'By Part Number' : 'By Customer'})`}
-                >
-                  <IconCopy size={13} />
-                  <span>{copiedQuick ? '✓ Tersalin!' : 'Salin'}</span>
-                </button>
-              </div>
+            {/* Quick Copy Button if in list per Cust or per PN */}
+            {viewMode !== 'struktur' && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={handleQuickCopyFormat}
+                disabled={filteredPlans.length === 0}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  height: '29px',
+                  padding: '0 10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                }}
+                title={`Salin data ke clipboard (${viewMode === 'pn' ? 'By Part Number' : 'By Customer'})`}
+              >
+                <IconCopy size={13} />
+                <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
+              </button>
             )}
 
             {/* Reset Filter Button */}
@@ -1426,6 +1565,24 @@ export default function Parts() {
             )}
           </div>
         </div>
+
+        {/* 3. DASHBOARD DIAGRAMS (KESIAPAN PART & BREAKDOWN) */}
+        {showDashboard && (
+          <PartsDashboardCharts
+            plans={filteredPlans}
+            allPlansCount={plansWithCalculatedParts.length}
+            readinessFilter={readinessFilter}
+            onReadinessFilterChange={setReadinessFilter}
+            customerFilter={customerFilter}
+            onCustomerFilterChange={setCustomerFilter}
+            periodFilter={periodFilter}
+            onPeriodFilterChange={setPeriodFilter}
+            jobFilter={jobFilter}
+            onJobFilterChange={setJobFilter}
+            onResetFilters={resetAllFilters}
+            hasActiveFilters={activeFiltersCount > 0}
+          />
+        )}
 
         {/* 3. HIERARKI MULTI-LEVEL DINAMIS (MODE STRUKTUR) */}
         {viewMode === 'struktur' && (
@@ -1701,7 +1858,7 @@ export default function Parts() {
                                                 <tr style={{ background: 'var(--bg-soft)' }}>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                                  <th style={{ width: 'auto', padding: '2px 14px' }}>Description</th>
+                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
                                                 </tr>
                                               </thead>
@@ -1717,7 +1874,7 @@ export default function Parts() {
                                                   <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
                                                     <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
                                                     <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                                    <td style={{ padding: '3px 14px' }}>{p.description}</td>
+                                                    <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
                                                     <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
                                                   </tr>
                                                 ))
@@ -1915,7 +2072,7 @@ export default function Parts() {
                                                 <tr style={{ background: 'var(--bg-soft)' }}>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                                  <th style={{ width: 'auto', padding: '2px 14px' }}>Description</th>
+                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
                                                   <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
                                                 </tr>
                                               </thead>
@@ -1931,7 +2088,7 @@ export default function Parts() {
                                                   <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
                                                     <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
                                                     <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                                    <td style={{ padding: '3px 14px' }}>{p.description}</td>
+                                                    <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
                                                     <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
                                                   </tr>
                                                 ))
@@ -2097,7 +2254,7 @@ export default function Parts() {
                                       <tr style={{ background: 'var(--bg-soft)' }}>
                                         <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
                                         <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                        <th style={{ width: 'auto', padding: '2px 14px' }}>Description</th>
+                                        <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
                                         <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
                                       </tr>
                                     </thead>
@@ -2113,7 +2270,7 @@ export default function Parts() {
                                         <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
                                           <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
                                           <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                          <td style={{ padding: '3px 14px' }}>{p.description}</td>
+                                          <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
                                           <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
                                         </tr>
                                       ))
@@ -2358,7 +2515,7 @@ export default function Parts() {
                                         <tr style={{ background: 'var(--bg-soft)' }}>
                                           <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '3px 6px' }}>No</th>
                                           <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '3px 14px' }}>Part Number (PN)</th>
-                                          <th style={{ width: 'auto', padding: '3px 14px' }}>Description</th>
+                                          <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '3px 14px' }}>Description</th>
                                           <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '3px 6px' }}>Qty Required</th>
                                         </tr>
                                       </thead>
@@ -2371,7 +2528,7 @@ export default function Parts() {
                                             <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '4px 14px', whiteSpace: 'nowrap' }}>
                                               {p.material}
                                             </td>
-                                            <td style={{ padding: '4px 14px' }}>{p.description}</td>
+                                            <td style={{ padding: '4px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
                                             <td style={{ textAlign: 'center', padding: '4px 6px', color: 'var(--text)', whiteSpace: 'nowrap' }}>
                                                {renderQtyBadge(p.qty, p.uom)}
                                             </td>
@@ -2415,15 +2572,27 @@ export default function Parts() {
         </div>
         )}
 
-        {/* 4. PREVIEW PART LIST (MODE FORMAT) */}
-        {viewMode === 'format' && (
+        {/* 4. TAMPILAN LIST: PER CUSTOMER */}
+        {viewMode === 'customer' && (
           <div className="table-card" style={{ borderRadius: '8px', overflow: 'visible' }}>
-            {/* Konten Preview */}
             <div style={{ padding: '10px 12px' }}>
               <PartsFormatPreview
                 plans={filteredPlans}
-                formatView={formatView}
-                onFormatViewChange={setFormatView}
+                formatView="customer"
+                onFormatViewChange={(v) => setViewMode(v === 'pn' ? 'pn' : 'customer')}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* 5. TAMPILAN LIST: PER PART NUMBER (PN) */}
+        {viewMode === 'pn' && (
+          <div className="table-card" style={{ borderRadius: '8px', overflow: 'visible' }}>
+            <div style={{ padding: '10px 12px' }}>
+              <PartsFormatPreview
+                plans={filteredPlans}
+                formatView="pn"
+                onFormatViewChange={(v) => setViewMode(v === 'pn' ? 'pn' : 'customer')}
               />
             </div>
           </div>

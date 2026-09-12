@@ -19,7 +19,7 @@ const NAV: { to: string; label: string; icon: (p: { size?: number }) => React.JS
   { to: '/', label: 'Dashboard', icon: IconGrid },
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/units', label: 'Data Unit', icon: IconTruck },
-  { to: '/parts', label: 'Spare Parts', icon: IconBox },
+  { to: '/parts', label: 'Spare Part', icon: IconBox },
   { to: '/mom', label: 'MOM', icon: IconNote },
   { to: '/master', label: 'Raw Data', icon: IconBook },
 ]

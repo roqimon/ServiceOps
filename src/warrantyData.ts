@@ -2688,6 +2688,38 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
   }
 ]
 
+export const EQUIPMENT_WARRANTY_START_MAP: Record<string, string> = {}
+export const EQUIPMENT_DELIVERY_DATE_MAP: Record<string, string> = {}
+
+EQUIPMENT_WARRANTY_LIST.forEach((item) => {
+  if (item.serial) {
+    const s = item.serial.trim().toUpperCase()
+    if (item.warrantyStart) EQUIPMENT_WARRANTY_START_MAP[s] = item.warrantyStart
+    if (item.deliveryDate) EQUIPMENT_DELIVERY_DATE_MAP[s] = item.deliveryDate
+    if (item.warrantyEnd && !EQUIPMENT_WARRANTY_MAP[s]) EQUIPMENT_WARRANTY_MAP[s] = item.warrantyEnd
+  }
+})
+
+/**
+ * Mengambil tanggal Equipment Warranty Start (YYYY-MM-DD) berdasarkan Serial Number unit.
+ * Sumber data: Excel PLB Performance Monitoring FGC&PS sheet 2/FGC_PS 2020sd2026.
+ */
+export function getEquipmentWarrantyStart(serial?: string | null): string | undefined {
+  if (!serial) return undefined
+  const s = serial.trim().toUpperCase()
+  return EQUIPMENT_WARRANTY_START_MAP[s]
+}
+
+/**
+ * Mengambil tanggal Delivery (YYYY-MM-DD) berdasarkan Serial Number unit.
+ * Sumber data: Excel PLB Performance Monitoring FGC&PS sheet 2/FGC_PS 2020sd2026.
+ */
+export function getEquipmentDeliveryDate(serial?: string | null): string | undefined {
+  if (!serial) return undefined
+  const s = serial.trim().toUpperCase()
+  return EQUIPMENT_DELIVERY_DATE_MAP[s]
+}
+
 /**
  * Mengambil tanggal Equipment Warranty End (YYYY-MM-DD) berdasarkan Serial Number unit.
  * Sumber data: Excel PLB Performance Monitoring FGC&PS sheet 2/FGC_PS 2020sd2026.
@@ -2697,3 +2729,4 @@ export function getEquipmentWarrantyEnd(serial?: string | null): string | undefi
   const s = serial.trim().toUpperCase()
   return EQUIPMENT_WARRANTY_MAP[s]
 }
+

@@ -5,10 +5,10 @@ import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
 import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP } from './rules'
 import { notify } from './export'
-import { addMonths, getNextWorkingDay } from './dates'
+import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
-import { getEquipmentWarrantyEnd } from './warrantyData'
+import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
 import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { useEffect } from 'react'
@@ -169,6 +169,55 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
         changed = true
       }
     }
+    return changed
+  }
+
+  /** Pastikan ada data realistis untuk mitigasi risiko (MOM PICs, garansi) */
+  function ensureRiskMitigationSeedData(d: DB): boolean {
+    let changed = false
+    const today = demoToday()
+
+    // 1. MOM Actions PIC diversification (agar tidak semuanya Rohim)
+    const activeMomActions = (d.momActions || []).filter((a) => !a.hidden && a.status === 'open')
+    const picSet = new Set(activeMomActions.flatMap((a) => a.pic || []))
+    if (activeMomActions.length > 0 && picSet.size <= 1) {
+      const picAssignments = [
+        ['Rohim'],
+        ['Wira Admajaya'],
+        ['Dedi Sutrisno'],
+        ['Rohim'],
+        ['Wira Admajaya'],
+        ['Dedi Sutrisno'],
+        ['Bagus Prasetyo'],
+      ]
+      activeMomActions.forEach((a, idx) => {
+        a.pic = picAssignments[idx % picAssignments.length]
+        changed = true
+      })
+    }
+
+    // 3. Pastikan kepatuhan masa garansi standar prinsipal 1 tahun (12 bulan).
+    // JANGAN pernah meng-overwrite u.warrantyEndDate dengan nilai acak/dummy relatif.
+    // Pulihkan dari data resmi SAP (EQUIPMENT_WARRANTY_MAP) atau fallback 12 bulan sejak unit delivery.
+    for (const u of (d.units || [])) {
+      if (!u.serial) continue
+      const rawSn = u.serial.trim().toUpperCase()
+      const we = getEquipmentWarrantyEnd(rawSn)
+      const ws = getEquipmentWarrantyStart(rawSn)
+      if (we && u.warrantyEndDate !== we) {
+        u.warrantyEndDate = we
+        changed = true
+      }
+      if (ws && (!u.warrantyStartDate || u.warrantyStartDate !== ws)) {
+        u.warrantyStartDate = ws
+        changed = true
+      }
+      if (!u.warrantyEndDate && u.deliveryDate) {
+        u.warrantyEndDate = addMonths(u.deliveryDate, 12)
+        changed = true
+      }
+    }
+
     return changed
   }
 
@@ -714,6 +763,27 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
     }
   }
 
+  // Sinkronisasi data garansi & delivery unit dari katalog warranty jika kosong / belum tepat
+  for (const u of d.units) {
+    if (!u.serial) continue
+    const sn = u.serial.trim().toUpperCase()
+    const we = getEquipmentWarrantyEnd(sn)
+    const ws = getEquipmentWarrantyStart(sn)
+    const deliv = getEquipmentDeliveryDate(sn)
+    if (!u.warrantyEndDate && we) {
+      u.warrantyEndDate = we
+      changed = true
+    }
+    if (!u.warrantyStartDate && ws) {
+      u.warrantyStartDate = ws
+      changed = true
+    }
+    if (deliv && (u.deliveryDate === u.warrantyStartDate || !u.deliveryDate || (ws && u.deliveryDate > ws))) {
+      u.deliveryDate = deliv
+      changed = true
+    }
+  }
+
   // 5. Penyelarasan Rantai Base Date (Chained Rolling Maintenance):
   // Untuk unit yang memiliki tahapan servis berurutan (PS1 -> PS2 -> PS3):
   // - Data yang sudah 'done' adalah aktual dan TIDAK DIUBAH tanggal plannedDate-nya.
@@ -737,7 +807,10 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
         changed = true
       }
       if (ps2.status !== 'done' && !ps2.plannedDateManual && ps2.basis === 'time') {
-        const target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
+        let target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
+        if (u.warrantyEndDate && target > u.warrantyEndDate) {
+          target = u.warrantyEndDate
+        }
         if (ps2.plannedDate !== target) {
           ps2.plannedDate = target
           changed = true
@@ -751,7 +824,10 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
         changed = true
       }
       if (ps3.status !== 'done' && !ps3.plannedDateManual && ps3.basis === 'time') {
-        const target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
+        let target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
+        if (u.warrantyEndDate && target > u.warrantyEndDate) {
+          target = u.warrantyEndDate
+        }
         if (ps3.plannedDate !== target) {
           ps3.plannedDate = target
           changed = true
@@ -934,6 +1010,12 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
+    // Upgrade: pastikan data dummy mitigasi risiko (overdue part ready, MOM PICs, end warranty) tersedia
+    if (ensureRiskMitigationSeedData(loadedDb)) {
+      try {
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
+    }
     // Migrasi: upgrade kode customer legacy (CUST-01 dll) ke singkatan 3 digit otomatis & pastikan nama uppercase
     let custCodesUpdated = false
     if (loadedDb.customers) {
@@ -961,16 +1043,29 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
-    // Migrasi: enrich data unit dengan Equipment Warranty End dari SAP PLB Performance Monitoring
+    // Migrasi: enrich data unit dengan Equipment Warranty Start/End & Delivery Date dari SAP PLB Performance Monitoring
     let unitsWarrantyUpdated = false
     if (loadedDb.units) {
       for (const u of loadedDb.units) {
-        if (!u.warrantyEndDate && u.serial) {
-          const we = getEquipmentWarrantyEnd(u.serial)
-          if (we) {
-            u.warrantyEndDate = we
-            unitsWarrantyUpdated = true
-          }
+        if (!u.serial) continue
+        const rawSn = u.serial.trim().toUpperCase()
+        const we = getEquipmentWarrantyEnd(rawSn)
+        const ws = getEquipmentWarrantyStart(rawSn)
+        const deliv = getEquipmentDeliveryDate(rawSn)
+        if (we && u.warrantyEndDate !== we) {
+          u.warrantyEndDate = we
+          unitsWarrantyUpdated = true
+        } else if (!u.warrantyEndDate && u.deliveryDate) {
+          u.warrantyEndDate = addMonths(u.deliveryDate, 12)
+          unitsWarrantyUpdated = true
+        }
+        if (ws && (!u.warrantyStartDate || u.warrantyStartDate !== ws)) {
+          u.warrantyStartDate = ws
+          unitsWarrantyUpdated = true
+        }
+        if (deliv && (u.deliveryDate === u.warrantyStartDate || !u.deliveryDate || (ws && u.deliveryDate > ws))) {
+          u.deliveryDate = deliv
+          unitsWarrantyUpdated = true
         }
       }
     }
@@ -2109,6 +2204,7 @@ export interface BulkImportItem {
   customerPhone?: string
   job?: string
   deliveryDate?: string
+  warrantyStartDate?: string
   warrantyEndDate?: string
   planDate?: string
   woStatus?: string
@@ -2292,7 +2388,10 @@ export function importBulkData(
 
     // 2. Unit
     const model = (item.model || 'Unit').trim()
-    const delivery = item.deliveryDate || item.planDate || today
+    const wStart = item.warrantyStartDate || getEquipmentWarrantyStart(rawSn)
+    const wEnd = item.warrantyEndDate || getEquipmentWarrantyEnd(rawSn)
+    const eqDeliv = getEquipmentDeliveryDate(rawSn)
+    const delivery = item.deliveryDate || eqDeliv || wStart || item.planDate || today
     let unit = unitMap.get(sn)
     const uBranch = item.branch || normCurBranch || customer.branch || 'PLB'
     const branchHub = BRANCH_HUB_MAP[uBranch]
@@ -2315,7 +2414,8 @@ export function importBulkData(
         serial: rawSn,
         productFamily: family,
         deliveryDate: delivery,
-        warrantyEndDate: item.warrantyEndDate || getEquipmentWarrantyEnd(rawSn),
+        warrantyStartDate: wStart,
+        warrantyEndDate: wEnd || (wStart ? addMonths(wStart, 12) : undefined),
         hm: Number(item.hm) || 0,
         hmUpdatedAt: today,
         location: unitLoc,
@@ -2349,9 +2449,14 @@ export function importBulkData(
       }
       if (item.deliveryDate) {
         unit.deliveryDate = item.deliveryDate
+      } else if (eqDeliv && (unit.deliveryDate === unit.warrantyStartDate || (wStart && unit.deliveryDate > wStart))) {
+        unit.deliveryDate = eqDeliv
       }
-      if (!unit.warrantyEndDate) {
-        unit.warrantyEndDate = item.warrantyEndDate || getEquipmentWarrantyEnd(rawSn)
+      if (wStart && (!unit.warrantyStartDate || unit.warrantyStartDate !== wStart)) {
+        unit.warrantyStartDate = wStart
+      }
+      if (wEnd && (!unit.warrantyEndDate || unit.warrantyEndDate !== wEnd)) {
+        unit.warrantyEndDate = wEnd
       }
     }
 
@@ -2493,8 +2598,8 @@ export function importBulkData(
         if (uBranch && uBranch !== normCurBranch) continue
       }
 
-      // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
-      if (unit.warrantyEndDate && unit.warrantyEndDate < cutoff2) continue
+      // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis
+      if (unit.warrantyEndDate && unit.warrantyEndDate < today2) continue
 
       const unitPlans = db.servicePlans.filter((p) => p.unitId === unit.id)
       const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
@@ -2502,11 +2607,42 @@ export function importBulkData(
       for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
         const nextJob = JOB_SEQUENCE[idx]
         if (jobs.has(nextJob)) continue
-        if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+        if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) {
+          // Jika unit sudah melewati FGC tapi plan FGC belum tercatat, buat record FGC done
+          const fgcDate = unit.deliveryDate || unit.warrantyStartDate || today2
+          const plan: ServicePlan = {
+            id: newId(),
+            unitId: unit.id,
+            job: 'FGC',
+            basis: 'time',
+            basisLabel: 'FGC Completed',
+            baseDate: fgcDate,
+            plannedDate: fgcDate,
+            areaZone: unit.areaZone,
+            location: unit.location,
+            branch: unit.branch || normCurBranch || undefined,
+            partStatus: 'ready',
+            status: 'done',
+            importedFrom: 'import',
+            autoFilled: true,
+            createdAt: nowISO(),
+            updatedAt: nowISO(),
+          }
+          db.servicePlans.push(plan)
+          plansCreated++
+          unitPlans.push(plan)
+          jobs.add('FGC')
+          continue
+        }
         const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
         const lastPlan = unitPlans[unitPlans.length - 1]
         const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today2
-        const plannedDate = addMonths(baseDate, months)
+        let plannedDate = addMonths(baseDate, months)
+
+        // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
+        if (unit.warrantyEndDate && plannedDate > unit.warrantyEndDate) {
+          plannedDate = unit.warrantyEndDate
+        }
 
         // PROTEKSI: Jangan generate jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu)
         if (plannedDate < cutoff2) continue

@@ -9,7 +9,7 @@ import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { IconTruck } from '../ui/Icons'
-import { getEquipmentWarrantyEnd } from '../warrantyData'
+import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
 import XLSX from 'xlsx-js-style'
 
 type UnitSortField =
@@ -151,6 +151,7 @@ export default function Units() {
     serial: string
     productFamily: string
     deliveryDate: string
+    warrantyStartDate: string
     warrantyEndDate: string
     hm: number
     hmUpdatedAt: string
@@ -164,6 +165,7 @@ export default function Units() {
     serial: '',
     productFamily: '',
     deliveryDate: '',
+    warrantyStartDate: '',
     warrantyEndDate: '',
     hm: 0,
     hmUpdatedAt: today,
@@ -181,6 +183,7 @@ export default function Units() {
     serial: string
     productFamily: string
     deliveryDate: string
+    warrantyStartDate: string
     warrantyEndDate: string
     hm: number
     hmUpdatedAt: string
@@ -194,6 +197,7 @@ export default function Units() {
     serial: '',
     productFamily: '',
     deliveryDate: '',
+    warrantyStartDate: '',
     warrantyEndDate: '',
     hm: 0,
     hmUpdatedAt: today,
@@ -291,11 +295,15 @@ export default function Units() {
       const ps2Plan = getJobPlan(plans, 'PS2')
       const ps3Plan = getJobPlan(plans, 'PS3')
 
-      const startWarranty = unit.deliveryDate || ''
+      const startWarranty =
+        unit.warrantyStartDate ||
+        getEquipmentWarrantyStart(unit.serial) ||
+        unit.deliveryDate ||
+        ''
       const endWarranty =
         unit.warrantyEndDate ||
         getEquipmentWarrantyEnd(unit.serial) ||
-        (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : '')
+        (startWarranty ? addMonths(startWarranty, 12) : '')
 
       // Lokasi site aktual
       const location = getActualSiteLocation(unit, cust, currentBranch)
@@ -443,10 +451,19 @@ export default function Units() {
       serial: unit.serial || '',
       productFamily: unit.productFamily || '',
       deliveryDate: unit.deliveryDate || '',
+      warrantyStartDate:
+        unit.warrantyStartDate ||
+        getEquipmentWarrantyStart(unit.serial) ||
+        unit.deliveryDate ||
+        '',
       warrantyEndDate:
         unit.warrantyEndDate ||
         getEquipmentWarrantyEnd(unit.serial) ||
-        (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : ''),
+        (unit.warrantyStartDate
+          ? addMonths(unit.warrantyStartDate, 12)
+          : unit.deliveryDate
+            ? addMonths(unit.deliveryDate, 12)
+            : ''),
       hm: unit.hm || 0,
       hmUpdatedAt: unit.hmUpdatedAt || today,
       location: getActualSiteLocation(unit, cust),
@@ -467,10 +484,19 @@ export default function Units() {
       serial: target.serial || '',
       productFamily: target.productFamily || '',
       deliveryDate: target.deliveryDate || '',
+      warrantyStartDate:
+        target.warrantyStartDate ||
+        getEquipmentWarrantyStart(target.serial) ||
+        target.deliveryDate ||
+        '',
       warrantyEndDate:
         target.warrantyEndDate ||
         getEquipmentWarrantyEnd(target.serial) ||
-        (target.deliveryDate ? addMonths(target.deliveryDate, 12) : ''),
+        (target.warrantyStartDate
+          ? addMonths(target.warrantyStartDate, 12)
+          : target.deliveryDate
+            ? addMonths(target.deliveryDate, 12)
+            : ''),
       hm: target.hm || 0,
       hmUpdatedAt: target.hmUpdatedAt || today,
       location: getActualSiteLocation(target, cust),
@@ -500,6 +526,7 @@ export default function Units() {
       serial: modalEditForm.serial.trim().toUpperCase(),
       productFamily: modalEditForm.productFamily.trim(),
       deliveryDate: modalEditForm.deliveryDate,
+      warrantyStartDate: modalEditForm.warrantyStartDate || undefined,
       warrantyEndDate: modalEditForm.warrantyEndDate || undefined,
       hm: Number(modalEditForm.hm) || 0,
       hmUpdatedAt: modalEditForm.hmUpdatedAt || today,
@@ -524,10 +551,19 @@ export default function Units() {
       serial: unit.serial || '',
       productFamily: unit.productFamily || '',
       deliveryDate: unit.deliveryDate || '',
+      warrantyStartDate:
+        unit.warrantyStartDate ||
+        getEquipmentWarrantyStart(unit.serial) ||
+        unit.deliveryDate ||
+        '',
       warrantyEndDate:
         unit.warrantyEndDate ||
         getEquipmentWarrantyEnd(unit.serial) ||
-        (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : ''),
+        (unit.warrantyStartDate
+          ? addMonths(unit.warrantyStartDate, 12)
+          : unit.deliveryDate
+            ? addMonths(unit.deliveryDate, 12)
+            : ''),
       hm: unit.hm || 0,
       hmUpdatedAt: unit.hmUpdatedAt || today,
       location: getActualSiteLocation(unit, cust),
@@ -546,6 +582,7 @@ export default function Units() {
       serial: '',
       productFamily: '',
       deliveryDate: today,
+      warrantyStartDate: today,
       warrantyEndDate: addMonths(today, 12),
       hm: 0,
       hmUpdatedAt: today,
@@ -576,6 +613,7 @@ export default function Units() {
         serial: unitForm.serial.trim().toUpperCase(),
         productFamily: unitForm.productFamily.trim(),
         deliveryDate: unitForm.deliveryDate || today,
+        warrantyStartDate: unitForm.warrantyStartDate || undefined,
         warrantyEndDate: unitForm.warrantyEndDate || undefined,
         hm: Number(unitForm.hm) || 0,
         hmUpdatedAt: unitForm.hmUpdatedAt || today,
@@ -595,6 +633,7 @@ export default function Units() {
         serial: unitForm.serial.trim().toUpperCase(),
         productFamily: unitForm.productFamily.trim(),
         deliveryDate: unitForm.deliveryDate,
+        warrantyStartDate: unitForm.warrantyStartDate || undefined,
         warrantyEndDate: unitForm.warrantyEndDate || undefined,
         hm: Number(unitForm.hm) || 0,
         hmUpdatedAt: unitForm.hmUpdatedAt,
@@ -887,11 +926,15 @@ export default function Units() {
     const executions = db.serviceExecutions.filter((e) => planIds.has(e.servicePlanId))
     const parts = db.partRequirements.filter((pr) => planIds.has(pr.servicePlanId))
 
-    const startWarranty = selectedUnit.deliveryDate || ''
+    const startWarranty =
+      selectedUnit.warrantyStartDate ||
+      getEquipmentWarrantyStart(selectedUnit.serial) ||
+      selectedUnit.deliveryDate ||
+      ''
     const endWarranty =
       selectedUnit.warrantyEndDate ||
       getEquipmentWarrantyEnd(selectedUnit.serial) ||
-      (selectedUnit.deliveryDate ? addMonths(selectedUnit.deliveryDate, 12) : '')
+      (startWarranty ? addMonths(startWarranty, 12) : '')
 
     const siteLocation = getActualSiteLocation(selectedUnit, cust)
 
@@ -1846,15 +1889,57 @@ export default function Units() {
 
                   {/* Tanggal Delivery */}
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Tanggal Delivery (Kirim)
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal Delivery (Kirim)</label>
+                      {getEquipmentDeliveryDate(modalEditForm.serial) && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
+                          onClick={() => {
+                            const d = getEquipmentDeliveryDate(modalEditForm.serial)
+                            if (d) setModalEditForm({ ...modalEditForm, deliveryDate: d })
+                          }}
+                          title="Isi otomatis dari data Excel SAP Delivery"
+                        >
+                          🔄 Ambil dari SAP
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="date"
                       className="input small"
                       style={{ width: '100%' }}
                       value={modalEditForm.deliveryDate}
                       onChange={(e) => setModalEditForm({ ...modalEditForm, deliveryDate: e.target.value })}
+                    />
+                  </div>
+
+                  {/* Tanggal Start Warranty */}
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal Start Warranty</label>
+                      {getEquipmentWarrantyStart(modalEditForm.serial) && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
+                          onClick={() => {
+                            const ws = getEquipmentWarrantyStart(modalEditForm.serial)
+                            if (ws) setModalEditForm({ ...modalEditForm, warrantyStartDate: ws })
+                          }}
+                          title="Isi otomatis dari data Excel SAP Warranty Start"
+                        >
+                          🔄 Ambil dari SAP
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="date"
+                      className="input small"
+                      style={{ width: '100%' }}
+                      value={modalEditForm.warrantyStartDate}
+                      onChange={(e) => setModalEditForm({ ...modalEditForm, warrantyStartDate: e.target.value })}
                     />
                   </div>
 
@@ -2601,11 +2686,25 @@ export default function Units() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Tanggal Delivery (Kirim)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Delivery</label>
+                  {getEquipmentDeliveryDate(unitForm.serial) && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
+                      onClick={() => {
+                        const d = getEquipmentDeliveryDate(unitForm.serial)
+                        if (d) setUnitForm({ ...unitForm, deliveryDate: d })
+                      }}
+                      title="Isi otomatis dari data Excel SAP Delivery"
+                    >
+                      🔄 SAP
+                    </button>
+                  )}
+                </div>
                 <input
                   type="date"
                   className="input small"
@@ -2616,7 +2715,33 @@ export default function Units() {
               </div>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal End Warranty</label>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Start Warranty</label>
+                  {getEquipmentWarrantyStart(unitForm.serial) && (
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
+                      onClick={() => {
+                        const ws = getEquipmentWarrantyStart(unitForm.serial)
+                        if (ws) setUnitForm({ ...unitForm, warrantyStartDate: ws })
+                      }}
+                      title="Isi otomatis dari data Excel SAP Warranty Start"
+                    >
+                      🔄 SAP
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  className="input small"
+                  style={{ width: '100%' }}
+                  value={unitForm.warrantyStartDate}
+                  onChange={(e) => setUnitForm({ ...unitForm, warrantyStartDate: e.target.value })}
+                />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>End Warranty</label>
                   {getEquipmentWarrantyEnd(unitForm.serial) && (
                     <button
                       type="button"
@@ -2628,7 +2753,7 @@ export default function Units() {
                       }}
                       title="Isi otomatis dari data Excel SAP Warranty"
                     >
-                      🔄 Ambil dari SAP
+                      🔄 SAP
                     </button>
                   )}
                 </div>

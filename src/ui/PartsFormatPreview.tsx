@@ -1,6 +1,10 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import type { PlanWithParts } from './PartsCopyDropdown'
 import { useApp } from '../useApp'
+import { useAuth } from '../auth'
+import { upsert } from '../db'
+import { notify } from '../export'
+import type { PartStatus } from '../types'
 import { cleanModel } from '../rules'
 import { fmt } from '../dates'
 import { PaginationBar } from './PaginationBar'
@@ -111,6 +115,7 @@ const pnTdStyle: React.CSSProperties = {
   fontSize: '11.5px',
   borderBottom: '1px solid var(--border)',
   verticalAlign: 'middle',
+  whiteSpace: 'nowrap',
 }
 
 // ==========================================
@@ -140,6 +145,7 @@ const excelCellStyle: React.CSSProperties = {
   lineHeight: '1.25',
   fontFamily: 'Calibri, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
   color: '#1F2937',
+  whiteSpace: 'nowrap',
 }
 
 export function PartsFormatPreview({
@@ -152,9 +158,14 @@ export function PartsFormatPreview({
   onFormatViewChange?: (view: 'pn' | 'customer') => void
 }) {
   const { db } = useApp()
+  const { canEdit } = useAuth()
   const [internalFormatView, setInternalFormatView] = useState<'pn' | 'customer'>('pn')
   const formatView = controlledFormatView !== undefined ? controlledFormatView : internalFormatView
   const setFormatView = onFormatViewChange || setInternalFormatView
+
+  // Selection state untuk Multiple Choice / Bulk Edit pada Tampilan By Customer
+  const [selectedPlanIds, setSelectedPlanIds] = useState<Set<string>>(new Set())
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
 
   // Fallback data Support & Remarks langsung dari Matrix Part (db.serviceMatrix)
   const matrixGlobalMap = useMemo(() => {
@@ -334,14 +345,160 @@ export function PartsFormatPreview({
     return aggPn.reduce((s, it) => s + it.totalQty, 0)
   }, [aggPn])
 
-  // Data terurut By Customer
-  const sortedPlans = useMemo(() => {
-    return [...plans].sort((a, b) =>
-      a.customerDisplayName.localeCompare(b.customerDisplayName) ||
-      (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
-      cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+  type CustSortCol =
+    | 'no'
+    | 'customer'
+    | 'model'
+    | 'serial'
+    | 'job'
+    | 'date'
+    | 'pn'
+    | 'description'
+    | 'qty'
+    | 'support'
+    | 'remarks'
+    | 'readiness'
+
+  // Default: urutkan dari tanggal plan terdekat ('date', 'asc')
+  const [custSortCol, setCustSortCol] = useState<CustSortCol>('date')
+  const [custSortDir, setCustSortDir] = useState<SortDir>('asc')
+
+  const handleCustSort = (col: CustSortCol) => {
+    if (custSortCol === col) {
+      setCustSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setCustSortCol(col)
+      if (col === 'qty') {
+        setCustSortDir('desc')
+      } else {
+        setCustSortDir('asc')
+      }
+    }
+  }
+
+  const renderCustSortIndicator = (col: CustSortCol, type: 'text' | 'date' | 'num' | 'readiness' = 'text') => {
+    if (custSortCol !== col) {
+      return (
+        <span
+          style={{
+            marginLeft: '4px',
+            opacity: 0.35,
+            fontSize: '9.5px',
+            fontWeight: 400,
+          }}
+        >
+          ↕
+        </span>
+      )
+    }
+
+    let badge = ''
+    if (type === 'date') {
+      badge = custSortDir === 'asc' ? '▲ Terdekat' : '▼ Terjauh'
+    } else if (type === 'num') {
+      badge = custSortDir === 'asc' ? '▲ Min' : '▼ Max'
+    } else if (type === 'readiness') {
+      badge = custSortDir === 'asc' ? '▲ Ready' : '▼ Not Ready'
+    } else {
+      badge = custSortDir === 'asc' ? '▲ A-Z' : '▼ Z-A'
+    }
+
+    return (
+      <span
+        style={{
+          marginLeft: '4px',
+          fontSize: '9px',
+          fontWeight: 800,
+          color: '#1E3A8A',
+          background: '#BFDBFE',
+          border: '1px solid #93C5FD',
+          borderRadius: '3px',
+          padding: '1px 4px',
+          display: 'inline-flex',
+          alignItems: 'center',
+          lineHeight: 1.1,
+          verticalAlign: 'middle',
+        }}
+      >
+        {badge}
+      </span>
     )
-  }, [plans])
+  }
+
+  // Data terurut By Customer (Default: urut dari tanggal plan terdekat)
+  const sortedPlans = useMemo(() => {
+    return [...plans].sort((a, b) => {
+      let cmp = 0
+      if (custSortCol === 'date') {
+        const dateA = a.effectiveDate || a.plan.plannedDate || '9999-99-99'
+        const dateB = b.effectiveDate || b.plan.plannedDate || '9999-99-99'
+        cmp = dateA.localeCompare(dateB)
+      } else if (custSortCol === 'customer') {
+        cmp = a.customerDisplayName.localeCompare(b.customerDisplayName)
+      } else if (custSortCol === 'model') {
+        const modA = cleanModel(a.unit?.model || a.plan.unitModel) || ''
+        const modB = cleanModel(b.unit?.model || b.plan.unitModel) || ''
+        cmp = modA.localeCompare(modB)
+      } else if (custSortCol === 'serial') {
+        const snA = (a.unit?.serial || a.plan.serial || '').trim().toUpperCase()
+        const snB = (b.unit?.serial || b.plan.serial || '').trim().toUpperCase()
+        cmp = snA.localeCompare(snB)
+      } else if (custSortCol === 'job') {
+        const jobA = (a.plan.serviceType || a.plan.job || '').trim()
+        const jobB = (b.plan.serviceType || b.plan.job || '').trim()
+        cmp = jobA.localeCompare(jobB)
+      } else if (custSortCol === 'pn') {
+        const pnA = (a.parts[0]?.material || '').trim().toUpperCase()
+        const pnB = (b.parts[0]?.material || '').trim().toUpperCase()
+        cmp = pnA.localeCompare(pnB)
+      } else if (custSortCol === 'description') {
+        const descA = (a.parts[0]?.description || '').trim()
+        const descB = (b.parts[0]?.description || '').trim()
+        cmp = descA.localeCompare(descB)
+      } else if (custSortCol === 'qty') {
+        cmp = a.totalQty - b.totalQty
+      } else if (custSortCol === 'support') {
+        const getSup = (p: PlanWithParts) => {
+          const m = p.parts[0]?.material.trim().toUpperCase() || ''
+          return (p.parts[0]?.support || matrixGlobalMap.get(m)?.support || '').trim().toLowerCase()
+        }
+        cmp = getSup(a).localeCompare(getSup(b))
+      } else if (custSortCol === 'remarks') {
+        const getRem = (p: PlanWithParts) => {
+          const m = p.parts[0]?.material.trim().toUpperCase() || ''
+          return (p.parts[0]?.remarks || matrixGlobalMap.get(m)?.remarks || '').trim().toLowerCase()
+        }
+        cmp = getRem(a).localeCompare(getRem(b))
+      } else if (custSortCol === 'readiness') {
+        const rank = (status?: string) => {
+          if (status === 'ready') return 1
+          if (status === 'partial') return 2
+          if (status === 'not-ready') return 3
+          if (status === 'by-customer') return 4
+          return 5
+        }
+        cmp = rank(a.plan.partStatus) - rank(b.plan.partStatus)
+      }
+
+      if (cmp !== 0) {
+        return custSortDir === 'asc' ? cmp : -cmp
+      }
+
+      // Fallback tie-breaker: Tanggal Plan Terdekat -> Customer -> Model -> Serial
+      const fDateA = a.effectiveDate || a.plan.plannedDate || '9999-99-99'
+      const fDateB = b.effectiveDate || b.plan.plannedDate || '9999-99-99'
+      const dateCmp = fDateA.localeCompare(fDateB)
+      if (dateCmp !== 0) return dateCmp
+
+      const custCmp = a.customerDisplayName.localeCompare(b.customerDisplayName)
+      if (custCmp !== 0) return custCmp
+
+      const modCmp = cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+      if (modCmp !== 0) return modCmp
+
+      return (a.unit?.serial || a.plan.serial || '').localeCompare(b.unit?.serial || b.plan.serial || '')
+    })
+  }, [plans, custSortCol, custSortDir, matrixGlobalMap])
 
   // Statistik baris & total kuantitas By Customer
   const { totalCustomerRows, totalCustomerQty } = useMemo(() => {
@@ -375,7 +532,7 @@ export function PartsFormatPreview({
 
   useEffect(() => {
     setCustPage(1)
-  }, [plans])
+  }, [plans, custSortCol, custSortDir])
 
   const paginatedAggPn = useMemo(() => {
     if (pnPageSize === 'all') return sortedAggPn
@@ -388,6 +545,113 @@ export function PartsFormatPreview({
     const start = (custPage - 1) * custPageSize
     return sortedPlans.slice(start, start + custPageSize)
   }, [sortedPlans, custPage, custPageSize])
+
+
+  // Bersihkan ID yang sudah tidak ada dalam daftar plans (misal akibat filter berubah)
+  useEffect(() => {
+    setSelectedPlanIds((prev) => {
+      if (prev.size === 0) return prev
+      const validIds = new Set(plans.map((p) => p.plan.id))
+      const next = new Set([...prev].filter((id) => validIds.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [plans])
+
+  const isAllPageSelected =
+    paginatedPlans.length > 0 && paginatedPlans.every((it) => selectedPlanIds.has(it.plan.id))
+  const isSomePageSelected =
+    paginatedPlans.some((it) => selectedPlanIds.has(it.plan.id))
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = !isAllPageSelected && isSomePageSelected
+    }
+  }, [isAllPageSelected, isSomePageSelected])
+
+  const handleTogglePlanSelect = (planId: string) => {
+    setSelectedPlanIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(planId)) {
+        next.delete(planId)
+      } else {
+        next.add(planId)
+      }
+      return next
+    })
+  }
+
+  const handleToggleSelectAllOnPage = () => {
+    setSelectedPlanIds((prev) => {
+      const next = new Set(prev)
+      if (isAllPageSelected) {
+        paginatedPlans.forEach((it) => next.delete(it.plan.id))
+      } else {
+        paginatedPlans.forEach((it) => next.add(it.plan.id))
+      }
+      return next
+    })
+  }
+
+  const handleSelectAllFiltered = () => {
+    setSelectedPlanIds(new Set(sortedPlans.map((it) => it.plan.id)))
+  }
+
+  const handleClearSelection = () => {
+    setSelectedPlanIds(new Set())
+  }
+
+  const handleBulkReadiness = (targetStatus: PartStatus) => {
+    if (selectedPlanIds.size === 0) return
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.')
+      return
+    }
+
+    const count = selectedPlanIds.size
+    for (const pid of selectedPlanIds) {
+      const plan = db.servicePlans.find((p) => p.id === pid)
+      if (plan) {
+        upsert('servicePlans', {
+          ...plan,
+          partStatus: targetStatus,
+          partReady: targetStatus === 'ready',
+          updatedAt: new Date().toISOString(),
+        })
+      }
+    }
+
+    const statusLabels: Record<PartStatus, string> = {
+      ready: 'Ready',
+      partial: 'Partial',
+      'not-ready': 'Not Ready',
+      'by-customer': 'By Customer',
+    }
+    notify(`Berhasil mengubah Part Readiness ${count} unit menjadi "${statusLabels[targetStatus]}"`)
+    setSelectedPlanIds(new Set())
+  }
+
+  const handleSingleReadinessChange = (planId: string, targetStatus: PartStatus) => {
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.')
+      return
+    }
+    const plan = db.servicePlans.find((p) => p.id === planId)
+    if (plan) {
+      upsert('servicePlans', {
+        ...plan,
+        partStatus: targetStatus,
+        partReady: targetStatus === 'ready',
+        updatedAt: new Date().toISOString(),
+      })
+      const statusLabels: Record<PartStatus, string> = {
+        ready: 'Ready',
+        partial: 'Partial',
+        'not-ready': 'Not Ready',
+        'by-customer': 'By Customer',
+      }
+      notify(`Part Readiness diubah ke "${statusLabels[targetStatus]}"`)
+    }
+  }
 
   if (plans.length === 0) {
     return (
@@ -405,7 +669,7 @@ export function PartsFormatPreview({
       {/* ============================================================== */}
       {formatView === 'pn' && (
         <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
-          <table className="data" style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
+          <table className="data" style={{ width: '100%', minWidth: 'max-content', fontSize: '11.5px', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
                 <th
@@ -579,6 +843,180 @@ export function PartsFormatPreview({
       {/* ============================================================== */}
       {formatView === 'customer' && (
         <>
+          {/* BULK ACTION BAR UNTUK PILIHAN GANDA (MULTIPLE CHOICE) */}
+          {selectedPlanIds.size > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                padding: '8px 14px',
+                marginBottom: '10px',
+                background: '#1E293B',
+                color: '#FFFFFF',
+                borderRadius: '8px',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.18)',
+                border: '1px solid #334155',
+              }}
+            >
+              {/* Sisi Kiri: Status Pilihan & Tombol Seleksi */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '12px',
+                    color: '#60A5FA',
+                    paddingRight: '8px',
+                    borderRight: '1px solid #475569',
+                  }}
+                >
+                  <span style={{ fontSize: '14px' }}>☑️</span>
+                  <span><strong>{selectedPlanIds.size}</strong> unit terpilih</span>
+                </span>
+
+                {sortedPlans.length > paginatedPlans.length && selectedPlanIds.size < sortedPlans.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllFiltered}
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.12)',
+                      border: '1px solid rgba(255, 255, 255, 0.25)',
+                      color: '#F8FAFC',
+                      padding: '3px 9px',
+                      borderRadius: '5px',
+                      fontSize: '11px',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Pilih Semua ({sortedPlans.length} Unit)
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleClearSelection}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid #64748B',
+                    color: '#CBD5E1',
+                    padding: '3px 8px',
+                    borderRadius: '5px',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                  }}
+                  title="Batalkan semua pilihan"
+                >
+                  ✕ Batal Pilih
+                </button>
+              </div>
+
+              {/* Sisi Kanan: Bulk Edit Part Readiness Buttons */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600, marginRight: '2px' }}>
+                  Ubah Massal Part Readiness:
+                </span>
+
+                {/* Tombol Ready */}
+                <button
+                  type="button"
+                  onClick={() => handleBulkReadiness('ready')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: '#15803D',
+                    color: '#FFFFFF',
+                    border: '1px solid #22C55E',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                  title="Ubah semua unit terpilih menjadi Ready"
+                >
+                  <span>●</span> Ready
+                </button>
+
+                {/* Tombol Partial */}
+                <button
+                  type="button"
+                  onClick={() => handleBulkReadiness('partial')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: '#D97706',
+                    color: '#FFFFFF',
+                    border: '1px solid #F59E0B',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                  title="Ubah semua unit terpilih menjadi Partial"
+                >
+                  <span>●</span> Partial
+                </button>
+
+                {/* Tombol Not Ready */}
+                <button
+                  type="button"
+                  onClick={() => handleBulkReadiness('not-ready')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: '#DC2626',
+                    color: '#FFFFFF',
+                    border: '1px solid #EF4444',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                  title="Ubah semua unit terpilih menjadi Not Ready"
+                >
+                  <span>●</span> Not Ready
+                </button>
+
+                {/* Tombol By Customer */}
+                <button
+                  type="button"
+                  onClick={() => handleBulkReadiness('by-customer')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: '#2563EB',
+                    color: '#FFFFFF',
+                    border: '1px solid #3B82F6',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                  title="Ubah semua unit terpilih menjadi By Customer"
+                >
+                  <span>●</span> By Customer
+                </button>
+              </div>
+            </div>
+          )}
+
           <div
           className="excel-table-scroll"
           style={{
@@ -593,6 +1031,7 @@ export function PartsFormatPreview({
           <table
             style={{
               width: '100%',
+              minWidth: 'max-content',
               borderCollapse: 'collapse',
               fontSize: '11px',
               background: '#FFFFFF',
@@ -601,18 +1040,225 @@ export function PartsFormatPreview({
           >
             <thead>
               <tr>
-                <th style={{ ...excelHeaderStyle, width: '36px' }}>No</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'left', paddingLeft: '8px', whiteSpace: 'nowrap' }}>Customer</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>Model Unit</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>Serial Number</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>Pekerjaan</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>Tanggal Plan</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>Part Number (PN)</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'left', paddingLeft: '8px' }}>Material Description</th>
-                <th style={{ ...excelHeaderStyle, width: '55px', textAlign: 'center', whiteSpace: 'nowrap' }}>Qty</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'left', paddingLeft: '8px', whiteSpace: 'nowrap' }}>Support</th>
-                <th style={{ ...excelHeaderStyle, textAlign: 'left', paddingLeft: '8px' }}>Remarks</th>
-                <th style={{ ...excelHeaderStyle, width: '85px', textAlign: 'center', whiteSpace: 'nowrap' }}>Part Readiness</th>
+                <th style={{ ...excelHeaderStyle, width: '36px', textAlign: 'center', padding: '4px 6px' }}>
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={isAllPageSelected}
+                    onChange={handleToggleSelectAllOnPage}
+                    title={isAllPageSelected ? 'Batal pilih semua di halaman ini' : 'Pilih semua di halaman ini'}
+                    style={{ cursor: 'pointer', transform: 'scale(1.15)', verticalAlign: 'middle' }}
+                  />
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    width: '42px',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'no' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('no')}
+                  title="Klik untuk mengurutkan nomor urut"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>No</span>
+                    {renderCustSortIndicator('no', 'num')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'left',
+                    paddingLeft: '8px',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'customer' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('customer')}
+                  title="Klik untuk mengurutkan Customer (A-Z / Z-A)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span>Customer</span>
+                    {renderCustSortIndicator('customer', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'model' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('model')}
+                  title="Klik untuk mengurutkan Model Unit (A-Z / Z-A)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Model Unit</span>
+                    {renderCustSortIndicator('model', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'serial' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('serial')}
+                  title="Klik untuk mengurutkan Serial Number (SN)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Serial Number</span>
+                    {renderCustSortIndicator('serial', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'job' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('job')}
+                  title="Klik untuk mengurutkan Pekerjaan (A-Z / Z-A)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Pekerjaan</span>
+                    {renderCustSortIndicator('job', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'date' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('date')}
+                  title="Klik untuk mengurutkan Tanggal Plan (Terdekat / Terjauh)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Tanggal Plan</span>
+                    {renderCustSortIndicator('date', 'date')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'pn' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('pn')}
+                  title="Klik untuk mengurutkan Part Number (PN)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Part Number (PN)</span>
+                    {renderCustSortIndicator('pn', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'left',
+                    paddingLeft: '8px',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'description' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('description')}
+                  title="Klik untuk mengurutkan Material Description (A-Z / Z-A)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span>Material Description</span>
+                    {renderCustSortIndicator('description', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    width: '65px',
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'qty' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('qty')}
+                  title="Klik untuk mengurutkan Total Qty Part (Terkecil / Terbesar)"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Qty</span>
+                    {renderCustSortIndicator('qty', 'num')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'left',
+                    paddingLeft: '8px',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'support' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('support')}
+                  title="Klik untuk mengurutkan Support"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span>Support</span>
+                    {renderCustSortIndicator('support', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    textAlign: 'left',
+                    paddingLeft: '8px',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'remarks' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('remarks')}
+                  title="Klik untuk mengurutkan Remarks"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span>Remarks</span>
+                    {renderCustSortIndicator('remarks', 'text')}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...excelHeaderStyle,
+                    width: '105px',
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: custSortCol === 'readiness' ? '#BDD7EE' : excelHeaderStyle.background,
+                  }}
+                  onClick={() => handleCustSort('readiness')}
+                  title="Klik untuk mengurutkan Part Readiness"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Part Readiness</span>
+                    {renderCustSortIndicator('readiness', 'readiness')}
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -630,10 +1276,16 @@ export function PartsFormatPreview({
                         },
                       ]
                 const rowSpan = parts.length
-                const unitBg = uIdx % 2 === 0 ? '#FFFFFF' : '#F9FAFB'
+                const serial = it.unit?.serial || it.plan.serial || '—'
+                const isSelected = selectedPlanIds.has(it.plan.id)
+                // Latar belakang selang-seling per baris unit (Tema Putih & Orange Muda)
+                const unitBg = isSelected
+                  ? '#E0EDFD'
+                  : uIdx % 2 === 0
+                  ? '#FFFFFF'
+                  : '#FFF3E5'
                 const rBadge = getReadinessBadge(it.plan.partStatus)
                 const model = cleanModel(it.unit?.model || it.plan.unitModel) || '—'
-                const serial = it.unit?.serial || it.plan.serial || '—'
                 const job = it.plan.serviceType || it.plan.job || '—'
                 const date = fmt(it.effectiveDate || it.plan.plannedDate)
                 const unitNo = custPageSize === 'all' ? uIdx + 1 : (custPage - 1) * custPageSize + uIdx + 1
@@ -647,8 +1299,40 @@ export function PartsFormatPreview({
                   return (
                     <tr
                       key={`${it.plan.id}-${p.material}-${pIdx}`}
-                      style={{ background: unitBg }}
+                      style={{
+                        background: unitBg,
+                      }}
                     >
+                      {/* 0. CHECKBOX (MERGED PER UNIT) */}
+                      {pIdx === 0 && (
+                        <td
+                          rowSpan={rowSpan}
+                          style={{
+                            ...excelCellStyle,
+                            textAlign: 'center',
+                            padding: '4px 6px',
+                            whiteSpace: 'nowrap',
+                            background: unitBg,
+                            cursor: 'pointer',
+                            width: '36px',
+                            userSelect: 'none',
+                          }}
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).tagName === 'INPUT') return
+                            handleTogglePlanSelect(it.plan.id)
+                          }}
+                          title={isSelected ? 'Hapus centang unit ini' : 'Centang unit ini untuk bulk edit'}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => handleTogglePlanSelect(it.plan.id)}
+                            style={{ cursor: 'pointer', transform: 'scale(1.15)', verticalAlign: 'middle' }}
+                          />
+                        </td>
+                      )}
+
                       {/* 1. NO (MERGED PER UNIT) */}
                       {pIdx === 0 && (
                         <td
@@ -702,7 +1386,7 @@ export function PartsFormatPreview({
                         </td>
                       )}
 
-                      {/* 4. SERIAL NUMBER (MERGED PER UNIT) */}
+                      {/* 4. SERIAL NUMBER (MERGED PER UNIT - TANPA MARGIN / BADGE) */}
                       {pIdx === 0 && (
                         <td
                           rowSpan={rowSpan}
@@ -711,8 +1395,9 @@ export function PartsFormatPreview({
                             textAlign: 'center',
                             fontFamily: 'var(--font-mono)',
                             fontSize: '11px',
+                            fontWeight: 600,
                             whiteSpace: 'nowrap',
-                            color: '#374151',
+                            color: '#1F2937',
                             background: unitBg,
                           }}
                         >
@@ -784,6 +1469,7 @@ export function PartsFormatPreview({
                           ...excelCellStyle,
                           textAlign: 'left',
                           paddingLeft: '8px',
+                          whiteSpace: 'nowrap',
                           color: p.material !== '—' ? '#1F2937' : '#9CA3AF',
                         }}
                       >
@@ -826,6 +1512,7 @@ export function PartsFormatPreview({
                           textAlign: 'left',
                           paddingLeft: '8px',
                           fontSize: '11px',
+                          whiteSpace: 'nowrap',
                           color: rem !== '—' ? '#1F2937' : '#9CA3AF',
                         }}
                       >
@@ -843,20 +1530,30 @@ export function PartsFormatPreview({
                             background: unitBg,
                           }}
                         >
-                          <span
+                          <select
+                            value={it.plan.partStatus || 'not-ready'}
+                            onChange={(e) => {
+                              const newStatus = e.target.value as PartStatus
+                              handleSingleReadinessChange(it.plan.id, newStatus)
+                            }}
                             style={{
-                              fontSize: '9.5px',
+                              fontSize: '10px',
                               fontWeight: 700,
-                              padding: '2px 6px',
+                              padding: '2px 5px',
                               borderRadius: '4px',
                               background: rBadge.bg,
                               color: rBadge.color,
                               border: `1px solid ${rBadge.border}`,
-                              display: 'inline-block',
+                              cursor: 'pointer',
+                              outline: 'none',
                             }}
+                            title="Ubah Part Readiness unit ini (klik untuk memilih)"
                           >
-                            ● {rBadge.label}
-                          </span>
+                            <option value="ready" style={{ background: '#FFFFFF', color: '#15803D' }}>● Ready</option>
+                            <option value="partial" style={{ background: '#FFFFFF', color: '#B45309' }}>● Partial</option>
+                            <option value="not-ready" style={{ background: '#FFFFFF', color: '#B91C1C' }}>● Not Ready</option>
+                            <option value="by-customer" style={{ background: '#FFFFFF', color: '#4338CA' }}>● By Customer</option>
+                          </select>
                         </td>
                       )}
                     </tr>
@@ -867,7 +1564,7 @@ export function PartsFormatPreview({
             <tfoot>
               <tr style={{ background: '#E9EEF4' }}>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   style={{
                     ...excelCellStyle,
                     fontWeight: 800,

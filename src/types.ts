@@ -20,6 +20,7 @@ export interface Unit {
   serial: string
   productFamily: string
   deliveryDate: string // YYYY-MM-DD
+  warrantyStartDate?: string // YYYY-MM-DD Equipment Warranty Start dari SAP
   warrantyEndDate?: string // YYYY-MM-DD Equipment Warranty End dari SAP
   hm: number // current hours meter
   hmUpdatedAt: string // last HM update date

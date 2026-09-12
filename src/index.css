@@ -1054,7 +1054,7 @@ table.data td.link:hover { text-decoration: underline; }
   position: fixed; inset: 0;
   background: rgba(13, 18, 28, 0.55);
   display: grid; place-items: center;
-  z-index: 1000;
+  z-index: 2000;
   animation: fadeIn 0.14s ease;
 }
 @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
@@ -1341,8 +1341,12 @@ table.data td.link:hover { text-decoration: underline; }
   border-bottom: 1px dashed var(--border);
   cursor: pointer;
 }
-.up-item:last-child { border-bottom: none; }
 .up-item:hover { background: var(--panel-2); }
+.up-item-hover:hover {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent-border) !important;
+  transform: translateY(-1px);
+}
 .up-badge {
   flex-shrink: 0;
   font-size: 10.5px; font-weight: 800; letter-spacing: 0.02em;
@@ -4423,3 +4427,165 @@ table.data td.link:hover { text-decoration: underline; }
     justify-content: center !important;
   }
 }
+
+/* ------------------------------------------------------------------
+   DASHBOARD PRESENTATION & SMART TV KIOSK MODE (FULL-PAGE SNAP)
+------------------------------------------------------------------ */
+.tv-presentation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.tv-presentation-overlay::-webkit-scrollbar {
+  width: 6px;
+}
+.tv-presentation-overlay::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.tv-slide {
+  height: 100vh;
+  min-height: 100vh;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  padding: 76px 36px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  position: relative;
+  overflow-y: auto;
+}
+
+.tv-slide > div,
+.tv-slide > section {
+  width: 100%;
+  max-width: 1720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Floating Top Control Bar */
+.tv-floating-bar {
+  position: fixed;
+  top: 14px;
+  left: 24px;
+  right: 24px;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 18px;
+  border-radius: var(--radius-lg, 12px);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+/* Floating Right Side Dots Indicator */
+.tv-side-nav {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 12px 8px;
+  border-radius: 24px;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+
+.tv-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  padding: 0;
+  position: relative;
+}
+
+.tv-dot:hover {
+  border-color: var(--accent);
+  transform: scale(1.2);
+}
+
+.tv-dot.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.3);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.6);
+}
+
+.tv-slide .kpi-card {
+  padding: 12px 16px !important;
+}
+
+.tv-slide .kpi-value {
+  font-size: 22px !important;
+}
+
+.tv-slide .kpi-label {
+  font-size: 12px !important;
+  font-weight: 750 !important;
+}
+
+@media (max-width: 1200px) {
+  .tv-floating-bar .tv-shortcuts-pill {
+    display: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .tv-floating-bar {
+    left: 10px;
+    right: 10px;
+    padding: 8px 12px;
+  }
+  .tv-slide {
+    padding: 68px 16px 20px 16px;
+  }
+}
+
+@media (min-width: 1600px) {
+  /* 42" Smart TV / 1080p-4K display optimization */
+  .tv-slide {
+    padding: 76px 48px 28px 48px;
+  }
+  .tv-slide .kpi-value {
+    font-size: 24px !important;
+  }
+  .tv-slide .kpi-label {
+    font-size: 13px !important;
+  }
+  .tv-floating-bar {
+    top: 18px;
+    left: 48px;
+    right: 48px;
+    padding: 12px 24px;
+  }
+}
+
+

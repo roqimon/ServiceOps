@@ -17,13 +17,20 @@ import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } fr
 import { notify } from '../export'
 import {
   ROUTE_CORRIDORS,
+  type RouteCorridor,
+  type RouteStop,
   getCorridorForZoneOrCustomer,
   getRouteSortScore,
+  getTechnicianOrigin,
   buildGoogleMapsRouteUrl,
   buildCorridorMapsUrl,
   detectCoTravelOpportunities,
+  CABANG_PALEMBANG,
+  KOTA_BANDAR_LAMPUNG,
   SDP_PALEMBANG_HUB,
 } from '../corridors'
+import { CorridorMapModal } from '../components/CorridorMapModal'
+import { CorridorInlineMap } from '../components/CorridorInlineMap'
 import { getCustomerAliases, getCustomerCode, getCustomerTheme } from '../customerColors'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import CalendarView from '../ui/CalendarView'
@@ -345,16 +352,41 @@ export default function Plans() {
   const [jobFilter, setJobFilter] = useState<string[]>([])
   const [areaFilter, setAreaFilter] = useState<string[]>([])
   const [readinessFilter, setReadinessFilter] = useState<string[]>([])
+  const [mechanicFilter, setMechanicFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const m = new URLSearchParams(window.location.search).get('mechanic')
+      return m ? [m] : []
+    }
+    return []
+  })
+  const [statusFilter, setStatusFilter] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const s = new URLSearchParams(window.location.search).get('status')
+      return s ? [s] : []
+    }
+    return []
+  })
 
   useEffect(() => {
-    const periodParam = searchParams.get('period')
-    if (periodParam) {
-      setPeriodFilter([periodParam])
+    const mechParam = searchParams.get('mechanic')
+    if (mechParam) {
+      setMechanicFilter([mechParam])
     }
     const statusParam = searchParams.get('status')
     if (statusParam) {
-      if (statusParam === 'done') setPeriodFilter(['done'])
-      else if (statusParam === 'overdue') setPeriodFilter(['overdue'])
+      if (statusParam === 'done') {
+        setPeriodFilter(['done'])
+        setStatusFilter(['done'])
+      } else if (statusParam === 'overdue') {
+        setPeriodFilter(['overdue'])
+        setStatusFilter(['overdue'])
+      } else {
+        setStatusFilter([statusParam])
+      }
+    }
+    const periodParam = searchParams.get('period')
+    if (periodParam) {
+      setPeriodFilter([periodParam])
     }
     const createParam = searchParams.get('create')
     if (createParam === '1') {
@@ -374,6 +406,14 @@ export default function Plans() {
     const snParam = searchParams.get('sn')
     if (snParam) {
       setSnFilter([snParam])
+    }
+    const jobParam = searchParams.get('job')
+    if (jobParam) {
+      setJobFilter([jobParam])
+    }
+    const partStatusParam = searchParams.get('partStatus')
+    if (partStatusParam) {
+      setReadinessFilter(partStatusParam.split(','))
     }
   }, [searchParams, db.servicePlans])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')
@@ -560,6 +600,9 @@ export default function Plans() {
   const [draftRefSettings, setDraftRefSettings] = useState<RefSettings>(refSettings)
   const [expandedZoneNames, setExpandedZoneNames] = useState<Set<string>>(new Set())
   const [expandedCustKeys, setExpandedCustKeys] = useState<Set<string>>(new Set())
+  const [selectedCorridorId, setSelectedCorridorId] = useState<string>('ALL')
+  const [selectedCorridorStopId, setSelectedCorridorStopId] = useState<string | null>(null)
+  const [mapCorridorId, setMapCorridorId] = useState<string | null>(null)
   const today = todayISO()
 
   const toggleZoneExpand = (zoneName: string) => {
@@ -580,39 +623,6 @@ export default function Plans() {
     })
   }
 
-  // Buka Semua bertahap:
-  // Tahap 1: Buka semua Zona (tampil list model/customer)
-  // Tahap 2: Buka semua Customer (tampil list SN)
-  const handleExpandAll = () => {
-    const allZoneNames = plansHierarchy.map((zg) => zg.zoneName)
-    const allCustKeys: string[] = []
-    for (const zg of plansHierarchy) {
-      for (const cg of zg.customers) {
-        allCustKeys.push(`${zg.zoneName}__${cg.customerName}`)
-      }
-    }
-
-    const allZonesOpen = allZoneNames.length > 0 && allZoneNames.every((z) => expandedZoneNames.has(z))
-    if (!allZonesOpen) {
-      setExpandedZoneNames(new Set(allZoneNames))
-      return
-    }
-
-    setExpandedCustKeys(new Set(allCustKeys))
-  }
-
-  // Tutup Semua bertahap (naik 1 tingkat):
-  // Jika list SN (Customer) terbuka -> tutup semua customer (kembali ke Zona terbuka)
-  // Jika list SN sudah tertutup -> tutup semua Zona (kembali ke default tertutup)
-  const handleCollapseAll = () => {
-    if (expandedCustKeys.size > 0) {
-      setExpandedCustKeys(new Set())
-      return
-    }
-    if (expandedZoneNames.size > 0) {
-      setExpandedZoneNames(new Set())
-    }
-  }
 
   const plans = useMemo(() => {
       return db.servicePlans
@@ -671,6 +681,29 @@ export default function Plans() {
         const u = resolvePlanUnit(db, p)
         const sn = (u?.serial || p.serial || '').trim()
         return sn ? snFilter.includes(sn) : false
+      })
+      .filter((p) => {
+        if (statusFilter.length === 0 || statusFilter.includes('all')) return true
+        if (statusFilter.includes('active') && p.status === 'done') return false
+        if (statusFilter.includes('done') && p.status !== 'done') return false
+        if (statusFilter.includes('in-progress') && p.status !== 'in-progress') return false
+        if (statusFilter.includes('overdue')) {
+          const b = bucketOf(p, today, db)
+          if (b !== 'overdue') return false
+        }
+        return true
+      })
+      .filter((p) => {
+        if (mechanicFilter.length === 0 || mechanicFilter.includes('all')) return true
+        const pMechIds = getPlanMechanicIds(p)
+        const validMechIds = pMechIds.filter((id) => {
+          const m = db.mechanics.find((x) => x.id === id)
+          return m && isMechanic(m)
+        })
+        const isUnassigned = validMechIds.length === 0
+        const matchUnassigned = mechanicFilter.includes('unassigned') && isUnassigned
+        const matchMech = validMechIds.some((id) => mechanicFilter.includes(id))
+        return matchUnassigned || matchMech
       })
       .sort((a, b) => {
         let cmp = 0
@@ -751,12 +784,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
     setPage(1)
-  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, sortBy, sortDir])
+  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -840,6 +873,129 @@ export default function Plans() {
       })
   }, [plans, db, today, sortBy])
 
+  // Corridor statistics based on CURRENT filtered plansHierarchy
+  const corridorSummaryList = useMemo(() => {
+    return ROUTE_CORRIDORS.map((corridor) => {
+      const matchingZoneGroups = plansHierarchy.filter((zg) => {
+        const c = getCorridorForZoneOrCustomer(zg.zoneName)
+        return c.id === corridor.id
+      })
+
+      const totalPlans = matchingZoneGroups.reduce((acc, zg) => acc + zg.totalZonePlans, 0)
+      const activeCount = matchingZoneGroups.reduce((acc, zg) => acc + (zg.totalZonePlans - zg.doneCount), 0)
+      const overdueCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.overdueCount, 0)
+      const readyCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.readyPartsCount, 0)
+      const customerCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.customers.length, 0)
+
+      return {
+        corridor,
+        totalPlans,
+        activeCount,
+        overdueCount,
+        readyCount,
+        customerCount,
+        zoneGroups: matchingZoneGroups,
+      }
+    })
+  }, [plansHierarchy])
+
+  // Hanya koridor yang relevan (memiliki unit aktif/total plan sesuai filter)
+  const relevantCorridors = useMemo(() => {
+    const isOnlyDone = periodFilter.length === 1 && periodFilter[0] === 'done'
+    return corridorSummaryList.filter((c) => (isOnlyDone ? c.totalPlans > 0 : c.activeCount > 0))
+  }, [corridorSummaryList, periodFilter])
+
+  // Otomatis reset tab koridor jika koridor yang dipilih tidak lagi memiliki unit sesuai filter
+  useEffect(() => {
+    if (selectedCorridorId !== 'ALL' && !relevantCorridors.some((c) => c.corridor.id === selectedCorridorId)) {
+      setSelectedCorridorId('ALL')
+      setSelectedCorridorStopId(null)
+    }
+  }, [relevantCorridors, selectedCorridorId])
+
+  // Filter hierarchy berdasarkan koridor yang dipilih
+  const displayedHierarchy = useMemo(() => {
+    if (selectedCorridorId === 'ALL') {
+      return plansHierarchy.filter((zg) => {
+        const c = getCorridorForZoneOrCustomer(zg.zoneName)
+        return relevantCorridors.some((rc) => rc.corridor.id === c.id)
+      })
+    }
+    return plansHierarchy.filter((zg) => {
+      const c = getCorridorForZoneOrCustomer(zg.zoneName)
+      return c.id === selectedCorridorId
+    })
+  }, [plansHierarchy, selectedCorridorId, relevantCorridors])
+
+  // Klik lokasi singgah pada rel rute -> scroll ke zona terkait & otomatis buka seluruh customer/pekerjaan
+  const handleSelectCorridorStop = (stop: RouteStop) => {
+    setSelectedCorridorStopId(stop.id)
+    const targetZg = plansHierarchy.find((zg) => {
+      const zName = zg.zoneName.toLowerCase()
+      const sZone = stop.zone.toLowerCase()
+      const sName = stop.name.toLowerCase()
+      return (
+        zName.includes(sZone) ||
+        sZone.includes(zName) ||
+        sName.includes(zName) ||
+        zName.includes(sName) ||
+        (stop.customerMatch &&
+          stop.customerMatch.some((cm) =>
+            zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
+          ))
+      )
+    })
+
+    if (targetZg) {
+      // 1. Buka Zona
+      setExpandedZoneNames((prev) => new Set([...prev, targetZg.zoneName]))
+      // 2. Otomatis buka seluruh customer di zona tersebut agar daftar pekerjaan/unit langsung terlihat
+      const custKeys = targetZg.customers.map((cg) => `${targetZg.zoneName}__${cg.customerName}`)
+      setExpandedCustKeys((prev) => new Set([...prev, ...custKeys]))
+      // 3. Scroll halus ke zona card
+      setTimeout(() => {
+        const el = document.getElementById(`zone-card-${encodeURIComponent(targetZg.zoneName)}`)
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+      }, 60)
+    }
+  }
+
+  // Buka Semua bertahap pada hierarki yang sedang tampil:
+  // Tahap 1: Buka semua Zona (tampil list model/customer)
+  // Tahap 2: Buka semua Customer (tampil list SN & pekerjaan)
+  const handleExpandAll = () => {
+    const allZoneNames = displayedHierarchy.map((zg) => zg.zoneName)
+    const allCustKeys: string[] = []
+    for (const zg of displayedHierarchy) {
+      for (const cg of zg.customers) {
+        allCustKeys.push(`${zg.zoneName}__${cg.customerName}`)
+      }
+    }
+
+    const allZonesOpen = allZoneNames.length > 0 && allZoneNames.every((z) => expandedZoneNames.has(z))
+    if (!allZonesOpen) {
+      setExpandedZoneNames(new Set([...expandedZoneNames, ...allZoneNames]))
+      return
+    }
+
+    setExpandedCustKeys(new Set([...expandedCustKeys, ...allCustKeys]))
+  }
+
+  // Tutup Semua bertahap (naik 1 tingkat):
+  // Jika list SN (Customer) terbuka -> tutup semua customer (kembali ke Zona terbuka)
+  // Jika list SN sudah tertutup -> tutup semua Zona (kembali ke default tertutup)
+  const handleCollapseAll = () => {
+    if (expandedCustKeys.size > 0) {
+      setExpandedCustKeys(new Set())
+      return
+    }
+    if (expandedZoneNames.size > 0) {
+      setExpandedZoneNames(new Set())
+    }
+  }
+
   // Toggle individual mechanic assignment for a single plan
   const handleTogglePlanMechanic = (plan: ServicePlan, mechanicId: string) => {
     if (!canEdit) return
@@ -895,8 +1051,7 @@ export default function Plans() {
   }
 
   // --- FILTER SALING TERINTEGRASI (cascading) ---
-  // --- FILTER SALING TERINTEGRASI (cascading) ---
-  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area'): ServicePlan[] {
+  function plansExcluding(exclude: 'bucket' | 'job' | 'unit' | 'sn' | 'customer' | 'readiness' | 'area' | 'mechanic'): ServicePlan[] {
       return db.servicePlans.filter((p) => {
         if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
           const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
@@ -907,6 +1062,15 @@ export default function Plans() {
           if (ub && ub !== curUpper) return false
           if (!pb && !ub) {
             if (curUpper !== 'PLB') return false
+          }
+        }
+        if (statusFilter.length > 0 && !statusFilter.includes('all')) {
+          if (statusFilter.includes('active') && p.status === 'done') return false
+          if (statusFilter.includes('done') && p.status !== 'done') return false
+          if (statusFilter.includes('in-progress') && p.status !== 'in-progress') return false
+          if (statusFilter.includes('overdue')) {
+            const b = bucketOf(p, today, db)
+            if (b !== 'overdue') return false
           }
         }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
@@ -943,6 +1107,17 @@ export default function Plans() {
         }
         if (exclude !== 'readiness' && readinessFilter.length > 0 && !readinessFilter.includes('all')) {
           if (!readinessFilter.includes(p.partStatus ?? '')) return false
+        }
+        if (exclude !== 'mechanic' && mechanicFilter.length > 0 && !mechanicFilter.includes('all')) {
+          const pMechIds = getPlanMechanicIds(p)
+          const validMechIds = pMechIds.filter((id) => {
+            const m = db.mechanics.find((x) => x.id === id)
+            return m && isMechanic(m)
+          })
+          const isUnassigned = validMechIds.length === 0
+          const matchUnassigned = mechanicFilter.includes('unassigned') && isUnassigned
+          const matchMech = validMechIds.some((id) => mechanicFilter.includes(id))
+          if (!matchUnassigned && !matchMech) return false
         }
         return true
       })
@@ -1377,7 +1552,9 @@ export default function Plans() {
     snFilter.length > 0 ||
     jobFilter.length > 0 ||
     areaFilter.length > 0 ||
-    readinessFilter.length > 0
+    readinessFilter.length > 0 ||
+    mechanicFilter.length > 0 ||
+    statusFilter.length > 0
 
   const resetFilters = () => {
     setPeriodFilter([])
@@ -1387,6 +1564,8 @@ export default function Plans() {
     setJobFilter([])
     setAreaFilter([])
     setReadinessFilter([])
+    setMechanicFilter([])
+    setStatusFilter([])
     setPage(1)
     if (searchParams.toString()) {
       setSearchParams({}, { replace: true })
@@ -1467,6 +1646,45 @@ export default function Plans() {
         (m.role && m.role.toLowerCase().includes(q))
     )
   }, [allActiveMechs, mechanicSearchQuery])
+
+  // Opsi Mekanik — dibatasi filter lain, mendukung Belum Ditugaskan & per personil teknisi mekanik
+  const mechanicOptions: Option[] = useMemo(() => {
+    const base = plansExcluding('mechanic')
+    let unassignedCount = 0
+    const mechCounts = new Map<string, number>()
+
+    for (const p of base) {
+      const pMechIds = getPlanMechanicIds(p)
+      const validMechIds = pMechIds.filter((id) => {
+        const m = db.mechanics.find((x) => x.id === id)
+        return m && isMechanic(m)
+      })
+
+      if (validMechIds.length === 0) {
+        unassignedCount++
+      } else {
+        for (const mId of validMechIds) {
+          mechCounts.set(mId, (mechCounts.get(mId) || 0) + 1)
+        }
+      }
+    }
+
+    return [
+      { value: 'all', label: 'Semua mekanik', sublabel: `${base.length} plan`, keywords: 'all semua' },
+      {
+        value: 'unassigned',
+        label: '⚠️ Belum Ditugaskan',
+        sublabel: `${unassignedCount} plan`,
+        keywords: 'unassigned belum ditugaskan kosong none',
+      },
+      ...allActiveMechs.map((m) => ({
+        value: m.id,
+        label: m.name,
+        sublabel: `${mechCounts.get(m.id) || 0} plan · ${m.areaZone || m.location || 'PLB'}`,
+        keywords: `${m.name} ${m.areaZone || ''} ${m.location || ''} mekanik teknisi`,
+      })),
+    ]
+  }, [plansExcluding, allActiveMechs, db.mechanics])
 
   return (
     <div>
@@ -1659,6 +1877,13 @@ export default function Plans() {
                 onChange={setReadinessFilter}
                 options={readinessOptions}
               />
+              <SearchableSelect
+                label="👨‍🔧 Mekanik"
+                placeholder="👨‍🔧 Mekanik"
+                value={mechanicFilter}
+                onChange={setMechanicFilter}
+                options={mechanicOptions}
+              />
               {hasActiveFilters && (
                 <div className="filter-col filter-col-action">
                   <button className="btn small ghost" onClick={resetFilters} title="Reset semua filter">
@@ -1669,15 +1894,505 @@ export default function Plans() {
             </div>
           )}
 
+          {/* Active Filter Notification Banner */}
+          {mechanicFilter.includes('unassigned') && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                borderRadius: '8px',
+                marginBottom: '14px',
+                fontSize: '13px',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '18px' }}>⚠️</span>
+                <div>
+                  <span style={{ color: 'var(--danger)', fontWeight: 800 }}>
+                    Filter Aktif: Belum Ditugaskan ke Mekanik
+                  </span>
+                  <span style={{ color: 'var(--muted)', fontSize: '12px', marginLeft: '6px' }}>
+                    Menampilkan <strong>{plans.length} plan</strong> servis aktif yang belum memiliki penugasan teknisi.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  setMechanicFilter([])
+                  setStatusFilter((prev) => prev.filter((s) => s !== 'active'))
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.delete('mechanic')
+                  if (nextParams.get('status') === 'active') nextParams.delete('status')
+                  setSearchParams(nextParams, { replace: true })
+                }}
+                style={{
+                  color: 'var(--danger)',
+                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  padding: '4px 10px',
+                }}
+              >
+                ✕ Hapus Filter (Tampilkan Semua)
+              </button>
+            </div>
+          )}
+
+          {mechanicFilter.length > 0 && !mechanicFilter.includes('unassigned') && !mechanicFilter.includes('all') && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'rgba(59, 130, 246, 0.08)',
+                border: '1px solid rgba(59, 130, 246, 0.3)',
+                borderRadius: '8px',
+                marginBottom: '14px',
+                fontSize: '13px',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '18px' }}>👨‍🔧</span>
+                <div>
+                  <span style={{ color: 'var(--accent)', fontWeight: 800 }}>
+                    Filter Mekanik: {mechanicFilter.map((mId) => db.mechanics.find((m) => m.id === mId)?.name || mId).join(', ')}
+                  </span>
+                  <span style={{ color: 'var(--muted)', fontSize: '12px', marginLeft: '6px' }}>
+                    Menampilkan <strong>{plans.length} plan</strong> servis yang ditugaskan.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  setMechanicFilter([])
+                  setStatusFilter((prev) => prev.filter((s) => s !== 'active'))
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.delete('mechanic')
+                  if (nextParams.get('status') === 'active') nextParams.delete('status')
+                  setSearchParams(nextParams, { replace: true })
+                }}
+                style={{
+                  color: 'var(--accent)',
+                  borderColor: 'rgba(59, 130, 246, 0.4)',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  padding: '4px 10px',
+                }}
+              >
+                ✕ Hapus Filter (Tampilkan Semua)
+              </button>
+            </div>
+          )}
+
           {/* VIEW 1: 3-TIER HIERARCHY BY AREA / RUTE (ZONA -> PT CUSTOMER -> UNIT SERVICE PLANS) */}
           {viewMode === 'area' && !isMobile && (
             <div className="desktop-only" style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
+              {/* PANEL KORIDOR JALUR RUTE & WAYPOINTS SINGGAH */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                  boxShadow: 'var(--shadow-xs)',
+                }}
+              >
+                {/* Baris Atas: Info Asal Keberangkatan & Tombol Peta Modal */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '18px' }}>🛣️</span>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 800, fontSize: '13.5px', color: 'var(--text)' }}>
+                          Jalur Koridor Rute Operasional
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            background: 'rgba(59, 130, 246, 0.1)',
+                            color: 'var(--accent)',
+                            border: '1px solid rgba(59, 130, 246, 0.25)',
+                          }}
+                        >
+                          {relevantCorridors.length} Koridor Relevan
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
+                        📍 Titik Keberangkatan: <strong>Cabang Palembang</strong> (Jl. Soekarno-Hatta) · <em>Khusus Nova Catur Irianto start dari Bandar Lampung</em>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      onClick={() => setMapCorridorId(selectedCorridorId !== 'ALL' ? selectedCorridorId : relevantCorridors[0]?.corridor.id || 'jalintim')}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontSize: '11.5px',
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        fontWeight: 700,
+                        border: '1px solid var(--accent)',
+                        color: 'var(--accent)',
+                      }}
+                      title="Buka Peta Interaktif Seluruh Koridor & Waypoints di Sumatera Selatan"
+                    >
+                      <span>🗺️</span>
+                      <span>Buka Peta Interaktif</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tab Switcher: Semua Koridor vs Koridor Relevan yang Memiliki Unit */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    overflowX: 'auto',
+                    paddingBottom: '2px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCorridorId('ALL')
+                      setSelectedCorridorStopId(null)
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 12px',
+                      borderRadius: '7px',
+                      fontSize: '11.5px',
+                      fontWeight: selectedCorridorId === 'ALL' ? 800 : 600,
+                      background: selectedCorridorId === 'ALL' ? 'var(--accent)' : 'var(--panel-2)',
+                      color: selectedCorridorId === 'ALL' ? '#fff' : 'var(--text)',
+                      border: selectedCorridorId === 'ALL' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span>🌐 Semua Koridor</span>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        padding: '1px 5px',
+                        borderRadius: '10px',
+                        background: selectedCorridorId === 'ALL' ? 'rgba(255, 255, 255, 0.25)' : 'var(--border)',
+                        color: selectedCorridorId === 'ALL' ? '#fff' : 'var(--muted)',
+                      }}
+                    >
+                      {relevantCorridors.reduce((acc, c) => acc + c.activeCount, 0)} unit
+                    </span>
+                  </button>
+
+                  {relevantCorridors.map(({ corridor: c, activeCount, overdueCount }) => {
+                    const isSelected = selectedCorridorId === c.id
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCorridorId(c.id)
+                          setSelectedCorridorStopId(null)
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '5px 12px',
+                          borderRadius: '7px',
+                          fontSize: '11.5px',
+                          fontWeight: isSelected ? 800 : 600,
+                          background: isSelected ? c.bgLight : 'var(--panel-2)',
+                          color: isSelected ? c.color : 'var(--text)',
+                          border: isSelected ? `1.5px solid ${c.color}` : '1px solid var(--border)',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            background: c.color,
+                            display: 'inline-block',
+                          }}
+                        />
+                        <span>{c.shortName}</span>
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            padding: '1px 5px',
+                            borderRadius: '10px',
+                            background: isSelected ? 'rgba(255, 255, 255, 0.4)' : 'var(--border)',
+                            color: isSelected ? c.color : 'var(--muted)',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {activeCount}
+                        </span>
+                        {overdueCount > 0 && (
+                          <span
+                            style={{
+                              fontSize: '9.5px',
+                              padding: '1px 4px',
+                              borderRadius: '6px',
+                              background: 'var(--danger-soft)',
+                              color: 'var(--danger)',
+                              border: '1px solid var(--danger-border)',
+                              fontWeight: 800,
+                            }}
+                            title={`${overdueCount} job overdue di koridor ini`}
+                          >
+                            ! {overdueCount}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* KONDISI 1: JIKA KORIDOR SPESIFIK DIPILIH -> TAMPILKAN PITA WAYPOINTS SINGGAH DENGAN INTERAKSI KLIK */}
+                {selectedCorridorId !== 'ALL' && (() => {
+                  const activeC = ROUTE_CORRIDORS.find((c) => c.id === selectedCorridorId)
+                  if (!activeC) return null
+                  const mapsNavUrl = buildCorridorMapsUrl(activeC)
+
+                  return (
+                    <div
+                      style={{
+                        background: activeC.bgLight,
+                        border: `1px solid ${activeC.borderLight}`,
+                        borderRadius: '8px',
+                        padding: '10px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '14px' }}>🛣️</span>
+                          <strong style={{ fontSize: '12px', color: activeC.color }}>{activeC.roadName}</strong>
+                          <span style={{ fontSize: '11px', color: 'var(--muted)' }}>• Klik salah satu titik singgah untuk langsung membuka pekerjaan:</span>
+                        </div>
+                        <a
+                          href={mapsNavUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            fontSize: '11px',
+                            color: activeC.color,
+                            textDecoration: 'none',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                          title="Buka rute berurutan ini langsung di Google Maps"
+                        >
+                          <span>🧭 Buka Rute di Google Maps ↗</span>
+                        </a>
+                      </div>
+
+                      {/* PETA VISUAL AREA LOKASI KERJA (DARI CABANG PALEMBANG KE SELURUH TITIK CUSTOMER) */}
+                      <CorridorInlineMap
+                        corridor={activeC}
+                        selectedStopId={selectedCorridorStopId}
+                        onSelectStop={handleSelectCorridorStop}
+                        plansHierarchy={plansHierarchy}
+                        onOpenFullMap={() => setMapCorridorId(activeC.id)}
+                      />
+
+                      {/* Pita Rute Waypoint Berurutan */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          overflowX: 'auto',
+                          padding: '6px 0',
+                        }}
+                      >
+                        {activeC.stops
+                          .filter((stop, idx) => {
+                            const isHub =
+                              idx === 0 ||
+                              stop.id.includes('plb') ||
+                              stop.name.toLowerCase().includes('hub') ||
+                              stop.name.toLowerCase().includes('cabang') ||
+                              stop.id.includes('bdl') ||
+                              stop.name.toLowerCase().includes('bandar lampung')
+                            if (isHub) return true
+
+                            const matchingZg = plansHierarchy.find((zg) => {
+                              const zName = zg.zoneName.toLowerCase()
+                              const sZone = stop.zone.toLowerCase()
+                              const sName = stop.name.toLowerCase()
+                              return (
+                                zName.includes(sZone) ||
+                                sZone.includes(zName) ||
+                                sName.includes(zName) ||
+                                zName.includes(sName) ||
+                                (stop.customerMatch &&
+                                  stop.customerMatch.some((cm) =>
+                                    zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
+                                  ))
+                              )
+                            })
+                            const stopActivePlans = matchingZg ? matchingZg.totalZonePlans - matchingZg.doneCount : 0
+                            return stopActivePlans > 0
+                          })
+                          .map((stop, idx, filteredStops) => {
+                            const isSelected = selectedCorridorStopId === stop.id
+                            // Hitung jumlah plan aktif di stop ini
+                            const matchingZg = plansHierarchy.find((zg) => {
+                              const zName = zg.zoneName.toLowerCase()
+                              const sZone = stop.zone.toLowerCase()
+                              const sName = stop.name.toLowerCase()
+                              return (
+                                zName.includes(sZone) ||
+                                sZone.includes(zName) ||
+                                sName.includes(zName) ||
+                                zName.includes(sName) ||
+                                (stop.customerMatch &&
+                                  stop.customerMatch.some((cm) =>
+                                    zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
+                                  ))
+                              )
+                            })
+                            const stopActivePlans = matchingZg ? matchingZg.totalZonePlans - matchingZg.doneCount : 0
+                            const stopOverdue = matchingZg ? matchingZg.overdueCount : 0
+                            const isHub =
+                              idx === 0 ||
+                              stop.id.includes('plb') ||
+                              stop.name.toLowerCase().includes('hub') ||
+                              stop.name.toLowerCase().includes('cabang') ||
+                              stop.id.includes('bdl') ||
+                              stop.name.toLowerCase().includes('bandar lampung')
+
+                            return (
+                              <div key={stop.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                <div
+                                  onClick={() => handleSelectCorridorStop(stop)}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    padding: '5px 10px',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    background: isSelected ? 'var(--panel)' : 'rgba(255, 255, 255, 0.7)',
+                                    border: isSelected ? `2px solid ${activeC.color}` : '1px solid var(--border)',
+                                    boxShadow: isSelected ? `0 0 0 2px ${activeC.color}33` : 'none',
+                                    transition: 'all 0.15s ease',
+                                    userSelect: 'none',
+                                  }}
+                                  title={`Klik untuk scroll dan otomatis membuka seluruh pekerjaan di ${stop.name}`}
+                                >
+                                  <span
+                                    style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      background: isHub ? 'var(--accent)' : 'var(--panel-2)',
+                                      color: isHub ? '#fff' : 'var(--muted)',
+                                    }}
+                                  >
+                                    {isHub ? 'START' : `${stop.kmFromHub} km`}
+                                  </span>
+                                  <span style={{ fontSize: '12px', fontWeight: isSelected ? 800 : 600, color: 'var(--text)' }}>
+                                    {stop.name}
+                                  </span>
+                                  {stopActivePlans > 0 && (
+                                    <span
+                                      style={{
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        padding: '1px 6px',
+                                        borderRadius: '10px',
+                                        background: stopOverdue > 0 ? 'var(--danger)' : activeC.color,
+                                        color: '#fff',
+                                      }}
+                                    >
+                                      {stopActivePlans}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {idx < filteredStops.length - 1 && (
+                                  <span style={{ color: activeC.color, fontWeight: 800, fontSize: '11px', opacity: 0.7 }}>➔</span>
+                                )}
+                              </div>
+                            )
+                          })}
+                      </div>
+                    </div>
+                  )
+                })()}
+
+                {/* KONDISI 2: JIKA TIDAK ADA KORIDOR RELEVAN SESUAI FILTER */}
+                {relevantCorridors.length === 0 && (
+                  <div
+                    style={{
+                      padding: '12px 16px',
+                      borderRadius: '6px',
+                      background: 'var(--panel-2)',
+                      border: '1px dashed var(--border)',
+                      fontSize: '12px',
+                      color: 'var(--muted)',
+                      textAlign: 'center',
+                    }}
+                  >
+                    ℹ️ Tidak ada unit servis yang sesuai dengan filter saat ini di seluruh koridor rute. Silakan ubah filter periode atau status di atas.
+                  </div>
+                )}
+              </div>
+
               {/* Quick Accordion Controls & Route Sort Status */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
                   {sortBy === 'route' ? (
                     <strong style={{ color: 'var(--accent)' }}>
-                      🛣️ Diurutkan berdasarkan Rute Sejalan: Betung ➔ Sungai Lilin ➔ Bayung Lencir, Jalinsum, Sekayu, Bangka &amp; Belitung.
+                      🛣️ Diurutkan berdasarkan Rute Sejalan Koridor Operasional (Banyuasin ➔ Sungai Lilin ➔ Jambi, Jalinsum, Sekayu, Lampung, Bangka &amp; Belitung)
                     </strong>
                   ) : (
                     <>💡 <em>Klik pada Zona atau Customer untuk membuka/menutup rincian secara bertingkat.</em></>
@@ -1705,17 +2420,45 @@ export default function Plans() {
                 </div>
               </div>
 
-              {plansHierarchy.map((zg) => {
+              {displayedHierarchy.length === 0 && (
+                <div
+                  style={{
+                    padding: '32px 20px',
+                    textAlign: 'center',
+                    background: 'var(--panel)',
+                    border: '1px dashed var(--border)',
+                    borderRadius: '8px',
+                    color: 'var(--muted)',
+                    fontSize: '13px',
+                  }}
+                >
+                  Tidak ada unit rencana servis yang cocok dengan koridor dan filter yang dipilih.
+                </div>
+              )}
+
+              {displayedHierarchy.map((zg) => {
                 const isZoneExpanded = expandedZoneNames.has(zg.zoneName)
+                const selectedStop = selectedCorridorStopId
+                  ? ROUTE_CORRIDORS.flatMap((c) => c.stops).find((s) => s.id === selectedCorridorStopId)
+                  : null
+                const isSelectedStopZone = Boolean(
+                  selectedStop &&
+                    (zg.zoneName.toLowerCase().includes(selectedStop.zone.toLowerCase()) ||
+                      selectedStop.zone.toLowerCase().includes(zg.zoneName.toLowerCase()) ||
+                      selectedStop.name.toLowerCase().includes(zg.zoneName.toLowerCase()))
+                )
+
                 return (
                   <div
                     key={zg.zoneName}
+                    id={`zone-card-${encodeURIComponent(zg.zoneName)}`}
                     style={{
                       background: 'var(--panel)',
-                      border: '1px solid var(--border)',
+                      border: isSelectedStopZone ? '2px solid var(--accent)' : '1px solid var(--border)',
                       borderRadius: '8px',
                       overflow: 'visible',
-                      boxShadow: 'var(--shadow-xs)',
+                      boxShadow: isSelectedStopZone ? '0 0 0 3px rgba(59, 130, 246, 0.25)' : 'var(--shadow-xs)',
+                      transition: 'all 0.25s ease',
                     }}
                   >
                     {/* LEVEL 1: ZONA HEADER BANNER (CLICKABLE ACCORDION) */}
@@ -2552,8 +3295,9 @@ export default function Plans() {
                   const planMechIds = getPlanMechanicIds(p)
                   const mechs = mechanicNames(db, planMechIds)
                   const targetLoc = cust?.location || u?.location || p.location || cName
+                  const mechOrigin = getTechnicianOrigin(planMechIds.length > 0 ? planMechIds[0] : mechs)
                   const mapsUrl = buildGoogleMapsRouteUrl({
-                    origin: SDP_PALEMBANG_HUB,
+                    origin: mechOrigin.address,
                     destination: targetLoc !== '—' ? targetLoc : 'Palembang',
                   })
 
@@ -3794,9 +4538,11 @@ export default function Plans() {
         const rp = partBadge(p)
         const planMechIds = getPlanMechanicIds(p)
         const assignedMechs = planMechIds.map((id) => db.mechanics.find((m) => m.id === id)).filter(Boolean) as Mechanic[]
+        const mechNames = assignedMechs.map((m) => m.name).join(' ')
+        const mechOrigin = getTechnicianOrigin(planMechIds.length > 0 ? planMechIds[0] : mechNames)
         const targetLoc = cust?.location || u?.location || p.location || cName
         const mapsUrl = buildGoogleMapsRouteUrl({
-          origin: SDP_PALEMBANG_HUB,
+          origin: mechOrigin.address,
           destination: targetLoc !== '—' ? targetLoc : 'Palembang',
         })
         const parts = db.partRequirements.filter((r) => r.servicePlanId === p.id)
@@ -4213,6 +4959,21 @@ export default function Plans() {
                   </div>
                 </div>
               </Modal>
+            )}
+
+            {mapCorridorId && (
+              <CorridorMapModal
+                initialCorridorId={mapCorridorId}
+                onClose={() => setMapCorridorId(null)}
+                onSelectPlan={(p) => {
+                  setMapCorridorId(null)
+                  setModal(p)
+                }}
+                periodFilter={{
+                  buckets: periodFilter.length > 0 && !periodFilter.includes('all') ? periodFilter : undefined,
+                  label: periodFilter.length > 0 ? `Filter: ${periodFilter.join(', ')}` : undefined,
+                }}
+              />
             )}
           </div>
         )

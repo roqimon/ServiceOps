@@ -3,7 +3,7 @@
 // Semua bucket horizon: overdue / thisWeek / week2 / week3 / week4 / later.
 import type { DB, ServicePlan, MatrixRowItem, Mechanic } from './types'
 import { DB_VERSION } from './types'
-import { addDays, startOfWeek } from './dates'
+import { addDays, addMonths, startOfWeek } from './dates'
 import { demoToday } from './demo'
 import { MATRIX_FAMILIES, SEED_CUSTOMERS, SEED_UNITS, SEED_PLANS } from './seed-data'
 import { getEquipmentWarrantyEnd } from './warrantyData'
@@ -222,7 +222,7 @@ export function seedDB(): DB {
       serial: u.serial,
       productFamily: family,
       deliveryDate: delivery,
-      warrantyEndDate: u.warrantyEnd || getEquipmentWarrantyEnd(u.serial),
+      warrantyEndDate: u.warrantyEnd || getEquipmentWarrantyEnd(u.serial) || (delivery ? addMonths(delivery, 12) : undefined),
       hm,
       hmUpdatedAt: hmUpdated,
       location: geo.location || cleanZoneName(geo.zone) || 'Palembang',

@@ -25,6 +25,23 @@ export default function Mom() {
   // Default showDone = false sehingga ketika dicentang otomatis autohide
   const [showDone, setShowDone] = useState(false)
   const [filterCustomer, setFilterCustomer] = useState('all')
+  const [filterPic, setFilterPic] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('pic') || 'all'
+    }
+    return 'all'
+  })
+
+  const allPics = useMemo(() => {
+    const s = new Set<string>()
+    db.momActions.forEach((a) => {
+      (a.pic || []).forEach((p) => {
+        const clean = p.trim()
+        if (clean) s.add(clean)
+      })
+    })
+    return Array.from(s).sort()
+  }, [db.momActions])
   const [editMom, setEditMom] = useState<MOMRecord | null>(null)
   const [showMomModal, setShowMomModal] = useState(false)
   const [alertAction, setAlertAction] = useState<MOMAction | null>(null)
@@ -37,7 +54,11 @@ export default function Mom() {
         .sort((a, b) => b.date.localeCompare(a.date))
         .map((mom) => {
           const allMomActions = db.momActions.filter(
-            (a) => a.momId === mom.id && !a.hidden && (filterCustomer === 'all' ? true : a.customerId === filterCustomer)
+            (a) =>
+              a.momId === mom.id &&
+              !a.hidden &&
+              (filterCustomer === 'all' ? true : a.customerId === filterCustomer) &&
+              (filterPic === 'all' ? true : (a.pic || []).some((p) => p.toLowerCase().includes(filterPic.toLowerCase())))
           )
           const visibleActions = allMomActions
             .filter((a) => showDone || a.status === 'open')
@@ -56,7 +77,7 @@ export default function Mom() {
             doneCount,
           }
         }),
-    [db.moms, db.momActions, showDone, filterCustomer],
+    [db.moms, db.momActions, showDone, filterCustomer, filterPic],
   )
 
   const totalOpenCount = db.momActions.filter((a) => !a.hidden && a.status === 'open').length
@@ -135,6 +156,16 @@ export default function Mom() {
             <option value="all">Semua customer</option>
             {db.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <select className="select" style={{ maxWidth: 180 }} value={filterPic} onChange={(e) => setFilterPic(e.target.value)}>
+            <option value="all">Semua PIC</option>
+            {allPics.map((p) => <option key={p} value={p}>👤 {p}</option>)}
+          </select>
+          {filterPic !== 'all' && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 8px', background: 'rgba(59, 130, 246, 0.12)', border: '1px solid var(--accent)', borderRadius: 6, fontSize: 11, color: 'var(--accent)', fontWeight: 700 }}>
+              <span>PIC: <strong>{filterPic}</strong></span>
+              <button type="button" onClick={() => setFilterPic('all')} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--accent)', fontWeight: 900, padding: 0 }} title="Reset filter PIC">✕</button>
+            </div>
+          )}
           <span className="grow" />
           <span className="muted small">
             <Badge tone="amber">{totalOpenCount} open</Badge>{' '}

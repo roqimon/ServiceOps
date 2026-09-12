@@ -9,7 +9,7 @@ import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode } from '../rules'
-import { getEquipmentWarrantyEnd } from '../warrantyData'
+import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
 import { useAuth } from '../auth'
 import type { Customer, Unit } from '../types'
 
@@ -505,7 +505,10 @@ export function UploadDataView({
         const parsedPlan = parseDateStr(rawPlan)
         const parsedDel = parseDateStr(rawDel)
         const parsedComp = parseDateStr(rawComp)
-        const deliveryDate = parsedDel || parsedPlan || today
+        const eqDeliv = getEquipmentDeliveryDate(serial)
+        const eqWStart = getEquipmentWarrantyStart(serial)
+        const eqWEnd = getEquipmentWarrantyEnd(serial)
+        const deliveryDate = parsedDel || eqDeliv || parsedPlan || today
         const woCol = mapping.woStatus
         const woStatus = woCol ? String(r[woCol] ?? '').trim() : ''
         const branchCol = mapping.branch
@@ -578,6 +581,8 @@ export function UploadDataView({
           branch: finalBranch,
           job: job || 'FGC',
           deliveryDate,
+          warrantyStartDate: eqWStart || undefined,
+          warrantyEndDate: eqWEnd || undefined,
           planDate,
           woStatus: woStatus || undefined,
           status,
@@ -662,10 +667,12 @@ export function UploadDataView({
     let headerRow = -1
     let serialIdx = 24
     let delivIdx = 5
+    let wsIdx = 22
+    let weIdx = 23
+    let fgcIdx = 64
     let custIdx = 9
     let matIdx = 19
     let mDescIdx = 17
-    let weIdx = 23
     let plantIdx = 15
     let routeIdx = -1
     let picIdx = 14
@@ -688,8 +695,15 @@ export function UploadDataView({
 
         const findCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n || c.includes(n)))
         const findExactCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n))
-        const dIdx = findCol(['delivery date', 'tgl delivery', 'delivery'])
-        if (dIdx >= 0) delivIdx = dIdx
+        // PENTING: Prioritaskan pencocokan 'delivery date' agar tidak tertukar dengan nomor dokumen SAP 'delivery' (kolom 3)
+        const exactDelivDate = findCol(['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'tanggal kirim'])
+        if (exactDelivDate >= 0) {
+          delivIdx = exactDelivDate
+        } else {
+          const dIdx = strRow.findIndex((c) => (c === 'delivery' || c.includes('delivery')) && !c.includes('item') && !c.includes('status') && !c.includes('pica'))
+          if (dIdx >= 0) delivIdx = dIdx
+        }
+
         const cIdx = findCol(['customer name', 'customer', 'pelanggan'])
         if (cIdx >= 0) custIdx = cIdx
         const pIdx = findCol(['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang'])
@@ -708,8 +722,20 @@ export function UploadDataView({
         if (exactMat >= 0) matIdx = exactMat
         const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
         if (descCol >= 0) mDescIdx = descCol
-        const wEndCol = findCol(['equipment warranty end', 'warranty end', 'akhir warranty'])
+
+        const wStartCol = findCol(['equipment warranty start', 'warranty start', 'start warranty', 'awal warranty', 'mulai garansi'])
+        if (wStartCol >= 0) wsIdx = wStartCol
+
+        const wEndCol = findCol(['equipment warranty end', 'warranty end', 'akhir warranty', 'selesai garansi'])
         if (wEndCol >= 0) weIdx = wEndCol
+
+        const exactFgc = strRow.findIndex((c) => c === 'fgc')
+        if (exactFgc >= 0) {
+          fgcIdx = exactFgc
+        } else {
+          const fCol = findCol(['field guidance', 'summ fgc'])
+          if (fCol >= 0) fgcIdx = fCol
+        }
 
         const p1Plan = findCol(['ps1 plan date', 'ps 1 plan date', 'plan ps 1'])
         const p1Comp = findCol(['ps1 completion date', 'ps 1 completion date'])
@@ -759,7 +785,7 @@ export function UploadDataView({
       if (!serial || !/^[A-Za-z0-9][A-Za-z0-9-./]*$/.test(serial)) continue
       if (['serial', 'serial number', 'sn', 'total', 'grand total'].includes(serial.toLowerCase())) continue
 
-      const delivery = cellDate(row, delivIdx)
+      const delivery = (delivIdx >= 0 ? cellDate(row, delivIdx) : '') || getEquipmentDeliveryDate(serial)
       // Filter: hanya unit delivery 2 tahun terakhir (jika tanggal delivery tercantum)
       if (delivery) {
         const d = new Date(delivery)
@@ -864,10 +890,34 @@ export function UploadDataView({
         }
       }
 
+      const warrantyStartDate = (wsIdx >= 0 ? cellDate(row, wsIdx) : '') || getEquipmentWarrantyStart(serial) || rawUnit?.warrantyStartDate
       const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
       const cachedContact = sheetCustContactMap.get(customerName.trim().toUpperCase())
       const customerContact = (picIdx >= 0 ? cell(row, picIdx) : '') || cachedContact?.pic || undefined
       const customerPhone = (phoneIdx >= 0 ? cell(row, phoneIdx) : '') || cachedContact?.phone || undefined
+
+      // Cek FGC (Field Guidance & Commissioning)
+      const fgcVal = (fgcIdx >= 0 ? cell(row, fgcIdx) : '').toUpperCase()
+      const isFgcDone = fgcVal === 'FGC' || fgcVal === 'DONE' || fgcVal === 'TECO' || fgcVal === '1' || fgcVal === 'V' || fgcVal === 'TRUE'
+      if (isFgcDone) {
+        const fgcDate = delivery || warrantyStartDate || today
+        items.push({
+          serial,
+          model,
+          customerName,
+          customerContact: customerContact || undefined,
+          customerPhone: customerPhone || undefined,
+          branch: finalBranch,
+          job: 'FGC',
+          deliveryDate: delivery || undefined,
+          warrantyStartDate: warrantyStartDate || undefined,
+          warrantyEndDate: warrantyEndDate || undefined,
+          planDate: fgcDate,
+          woStatus: 'DONE',
+          status: 'done',
+          location,
+        })
+      }
 
       let ps1Item: BulkImportItem | undefined
       let ps2Item: BulkImportItem | undefined
@@ -900,6 +950,7 @@ export function UploadDataView({
           branch: finalBranch,
           job: `PS${psNum}`,
           deliveryDate: delivery || undefined,
+          warrantyStartDate: warrantyStartDate || undefined,
           warrantyEndDate: warrantyEndDate || undefined,
           planDate: effectiveDate,
           woStatus: woStatus || undefined,
@@ -915,11 +966,16 @@ export function UploadDataView({
       // Aturan: Jika PS1 done, dan belum ada plan PS2 dan PS3, maka otomatis dibuatkan plan sesuai bulan interval:
       // - PS2: 3 bulan setelah PS1 (status: 'planned')
       // - PS3: 6 bulan setelah PS2 (status: 'planned')
-      // Proteksi: Hanya buat plan jika tanggal jatuh tempo masih relevan (>= 6 bulan lalu)
+      // Proteksi: Hanya buat plan jika unit MASIH dalam masa garansi atau baru lewat (>= 6 bulan lalu)
       const sixMonthsAgo = addMonths(today, -6)
-      if (ps1Item && ps1Item.status === 'done') {
+      const isUnitWarrantyExpired = Boolean(warrantyEndDate && warrantyEndDate < today)
+
+      if (ps1Item && ps1Item.status === 'done' && !isUnitWarrantyExpired) {
         if (!ps2Item) {
-          const ps2Date = addMonths(ps1Item.planDate, 3)
+          let ps2Date = addMonths(ps1Item.planDate, 3)
+          if (warrantyEndDate && ps2Date > warrantyEndDate) {
+            ps2Date = warrantyEndDate
+          }
           if (ps2Date >= sixMonthsAgo) {
             ps2Item = {
               serial,
@@ -930,6 +986,8 @@ export function UploadDataView({
               branch: finalBranch,
               job: 'PS2',
               deliveryDate: delivery || undefined,
+              warrantyStartDate: warrantyStartDate || undefined,
+              warrantyEndDate: warrantyEndDate || undefined,
               planDate: ps2Date,
               status: 'planned',
               location,
@@ -938,8 +996,12 @@ export function UploadDataView({
           }
         }
         if (!ps3Item && ps2Item) {
-          const ps3Date = addMonths(ps2Item.planDate, 6)
-          if (ps3Date >= sixMonthsAgo) {
+          let ps3Date = addMonths(ps2Item.planDate, 6)
+          // PROTEKSI KETAT: PS3 dalam masa garansi tidak boleh melewati batas akhir garansi!
+          if (warrantyEndDate && ps3Date > warrantyEndDate) {
+            ps3Date = warrantyEndDate
+          }
+          if (ps3Date >= sixMonthsAgo && (!warrantyEndDate || ps2Item.planDate <= warrantyEndDate)) {
             ps3Item = {
               serial,
               model,
@@ -949,6 +1011,8 @@ export function UploadDataView({
               branch: finalBranch,
               job: 'PS3',
               deliveryDate: delivery || undefined,
+              warrantyStartDate: warrantyStartDate || undefined,
+              warrantyEndDate: warrantyEndDate || undefined,
               planDate: ps3Date,
               status: 'planned',
               location,

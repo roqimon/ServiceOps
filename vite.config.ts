@@ -708,4 +708,8 @@ export default defineConfig({
     strictPort: true,
     host: '0.0.0.0',
   },
+  build: {
+    sourcemap: false, // Nonaktifkan sourcemap agar source code asli (.tsx) tidak bisa diintip via browser DevTools (F12)
+    chunkSizeWarningLimit: 2000,
+  },
 })

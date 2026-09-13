@@ -66,8 +66,8 @@ export function PaginationBar({
         userSelect: 'none',
       }}
     >
-      {/* Informasi Item Aktif */}
-      <div style={{ color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+      {/* Sisi Kiri: Informasi Item Aktif & Pilihan Jumlah Data (Sebaris, Tanpa Teks 'Per halaman:') */}
+      <div style={{ color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         <span>
           Menampilkan{' '}
           <strong style={{ color: 'var(--text)' }}>{startIdx.toLocaleString()}</strong>–
@@ -75,9 +75,35 @@ export function PaginationBar({
           <strong style={{ color: 'var(--accent)' }}>{totalCount.toLocaleString()}</strong> {itemLabel}
           {subLabel && <span style={{ color: 'var(--muted)', fontWeight: 500 }}> {subLabel}</span>}
         </span>
+
+        <select
+          value={pageSize}
+          onChange={(e) => {
+            const val = e.target.value === 'all' ? 'all' : Number(e.target.value)
+            onPageSizeChange(val)
+          }}
+          style={{
+            padding: '2px 7px',
+            fontSize: '11.5px',
+            borderRadius: '4px',
+            border: '1px solid var(--border)',
+            background: 'var(--panel)',
+            color: 'var(--text)',
+            cursor: 'pointer',
+            outline: 'none',
+            height: '24px',
+          }}
+          title="Pilih jumlah data per halaman"
+        >
+          {pageSizeOptions.map((opt) => (
+            <option key={String(opt)} value={opt}>
+              {opt === 'all' ? `Semua (${totalCount})` : `${opt} / hal`}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Kontrol Navigasi Halaman */}
+      {/* Sisi Kanan: Kontrol Navigasi Halaman */}
       {pageSize !== 'all' && totalPages > 1 && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
           <button
@@ -151,34 +177,6 @@ export function PaginationBar({
           </button>
         </div>
       )}
-
-      {/* Pilihan Jumlah Data Per Halaman */}
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-        <span style={{ color: 'var(--muted)', fontSize: '11px' }}>Per halaman:</span>
-        <select
-          value={pageSize}
-          onChange={(e) => {
-            const val = e.target.value === 'all' ? 'all' : Number(e.target.value)
-            onPageSizeChange(val)
-          }}
-          style={{
-            padding: '2px 6px',
-            fontSize: '11.5px',
-            borderRadius: '4px',
-            border: '1px solid var(--border)',
-            background: 'var(--panel)',
-            color: 'var(--text)',
-            cursor: 'pointer',
-            outline: 'none',
-          }}
-        >
-          {pageSizeOptions.map((opt) => (
-            <option key={String(opt)} value={opt}>
-              {opt === 'all' ? `Semua (${totalCount})` : opt}
-            </option>
-          ))}
-        </select>
-      </div>
     </div>
   )
 }

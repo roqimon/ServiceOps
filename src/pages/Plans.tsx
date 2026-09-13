@@ -16,28 +16,19 @@ import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, chec
 import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } from '../refSettings'
 import { notify } from '../export'
 import {
-  ROUTE_CORRIDORS,
-  type RouteCorridor,
-  type RouteStop,
-  getCorridorForZoneOrCustomer,
   getRouteSortScore,
   getTechnicianOrigin,
   buildGoogleMapsRouteUrl,
-  buildCorridorMapsUrl,
-  detectCoTravelOpportunities,
-  CABANG_PALEMBANG,
-  KOTA_BANDAR_LAMPUNG,
-  SDP_PALEMBANG_HUB,
 } from '../corridors'
-import { CorridorMapModal } from '../components/CorridorMapModal'
-import { CorridorInlineMap } from '../components/CorridorInlineMap'
 import { getCustomerAliases, getCustomerCode, getCustomerTheme } from '../customerColors'
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
+import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
+import { matchPeriodFilter } from '../partsCalc'
 import CalendarView from '../ui/CalendarView'
 import { PaginationBar } from '../ui/PaginationBar'
 
-/* Filter buckets — bayangan dari codex (weekBucket) diperluas dengan status selesai 'done'. */
-type Bucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w2' | 'w3' | 'w4' | 'nextmonth' | 'done'
+/* Filter buckets — bayangan dari codex (weekBucket) diperluas dengan status selesai 'done', w1-w4, m1-m3. */
+type Bucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
 
 /* Filter status plan — hanya 5 status: Planned, Overdue, In progress, Done, Pending */
 type StatusKey = 'planned' | 'overdue' | 'in-progress' | 'done'
@@ -54,20 +45,26 @@ function bucketOf(p: ServicePlan, today: string, db?: DB): Exclude<Bucket, 'all'
   const d = db ? effDate(db, p, today) : (p.plannedDate || today)
   if (d < today) return 'overdue'
   const ws = startOfWeek(today)
-  if (d < addDays(ws, 7)) return 'thisWeek'
+  if (d < addDays(ws, 7)) return 'w1'
   if (d < addDays(ws, 14)) return 'w2'
   if (d < addDays(ws, 21)) return 'w3'
   if (d < addDays(ws, 28)) return 'w4'
+  if (d < addDays(ws, 56)) return 'm2'
+  if (d < addDays(ws, 84)) return 'm3'
   return 'nextmonth'
 }
 
 const BUCKET_LABEL: Record<Exclude<Bucket, 'all'>, string> = {
   overdue: 'Overdue (Terlewat)',
-  thisWeek: 'Minggu ini',
-  beli: 'Minggu ini',
-  w2: 'Minggu 2',
-  w3: 'Minggu 3',
-  w4: 'Minggu 4',
+  thisWeek: 'Minggu 1 (W1)',
+  w1: 'Minggu 1 (W1)',
+  beli: 'Minggu 1 (W1)',
+  w2: 'Minggu 2 (W2)',
+  w3: 'Minggu 3 (W3)',
+  w4: 'Minggu 4 (W4)',
+  m1: 'Bulan Ini (M1: W1-W4)',
+  m2: 'Bulan 2 (M2)',
+  m3: 'Bulan 3 (M3)',
   nextmonth: 'Bulan depan+',
   done: 'Sudah Selesai',
 }
@@ -712,8 +709,8 @@ export default function Plans() {
         })
         .filter((p) => {
           if (periodFilter.length === 0 || periodFilter.includes('all')) return true
-          const b = bucketOf(p, today, db)
-          return periodFilter.includes(b) || (b === 'thisWeek' && periodFilter.includes('beli')) || (b === 'beli' && periodFilter.includes('thisWeek'))
+          const d = effDate(db, p, today)
+          return matchPeriodFilter(d, periodFilter, today, p.status)
         })
       .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
@@ -943,94 +940,8 @@ export default function Plans() {
       })
   }, [plans, db, today, sortBy])
 
-  // Corridor statistics based on CURRENT filtered plansHierarchy
-  const corridorSummaryList = useMemo(() => {
-    return ROUTE_CORRIDORS.map((corridor) => {
-      const matchingZoneGroups = plansHierarchy.filter((zg) => {
-        const c = getCorridorForZoneOrCustomer(zg.zoneName)
-        return c.id === corridor.id
-      })
-
-      const totalPlans = matchingZoneGroups.reduce((acc, zg) => acc + zg.totalZonePlans, 0)
-      const activeCount = matchingZoneGroups.reduce((acc, zg) => acc + (zg.totalZonePlans - zg.doneCount), 0)
-      const overdueCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.overdueCount, 0)
-      const readyCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.readyPartsCount, 0)
-      const customerCount = matchingZoneGroups.reduce((acc, zg) => acc + zg.customers.length, 0)
-
-      return {
-        corridor,
-        totalPlans,
-        activeCount,
-        overdueCount,
-        readyCount,
-        customerCount,
-        zoneGroups: matchingZoneGroups,
-      }
-    })
-  }, [plansHierarchy])
-
-  // Hanya koridor yang relevan (memiliki unit aktif/total plan sesuai filter)
-  const relevantCorridors = useMemo(() => {
-    const isOnlyDone = periodFilter.length === 1 && periodFilter[0] === 'done'
-    return corridorSummaryList.filter((c) => (isOnlyDone ? c.totalPlans > 0 : c.activeCount > 0))
-  }, [corridorSummaryList, periodFilter])
-
-  // Otomatis reset tab koridor jika koridor yang dipilih tidak lagi memiliki unit sesuai filter
-  useEffect(() => {
-    if (selectedCorridorId !== 'ALL' && !relevantCorridors.some((c) => c.corridor.id === selectedCorridorId)) {
-      setSelectedCorridorId('ALL')
-      setSelectedCorridorStopId(null)
-    }
-  }, [relevantCorridors, selectedCorridorId])
-
-  // Filter hierarchy berdasarkan koridor yang dipilih
-  const displayedHierarchy = useMemo(() => {
-    if (selectedCorridorId === 'ALL') {
-      return plansHierarchy.filter((zg) => {
-        const c = getCorridorForZoneOrCustomer(zg.zoneName)
-        return relevantCorridors.some((rc) => rc.corridor.id === c.id)
-      })
-    }
-    return plansHierarchy.filter((zg) => {
-      const c = getCorridorForZoneOrCustomer(zg.zoneName)
-      return c.id === selectedCorridorId
-    })
-  }, [plansHierarchy, selectedCorridorId, relevantCorridors])
-
-  // Klik lokasi singgah pada rel rute -> scroll ke zona terkait & otomatis buka seluruh customer/pekerjaan
-  const handleSelectCorridorStop = (stop: RouteStop) => {
-    setSelectedCorridorStopId(stop.id)
-    const targetZg = plansHierarchy.find((zg) => {
-      const zName = zg.zoneName.toLowerCase()
-      const sZone = stop.zone.toLowerCase()
-      const sName = stop.name.toLowerCase()
-      return (
-        zName.includes(sZone) ||
-        sZone.includes(zName) ||
-        sName.includes(zName) ||
-        zName.includes(sName) ||
-        (stop.customerMatch &&
-          stop.customerMatch.some((cm) =>
-            zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
-          ))
-      )
-    })
-
-    if (targetZg) {
-      // 1. Buka Zona
-      setExpandedZoneNames((prev) => new Set([...prev, targetZg.zoneName]))
-      // 2. Otomatis buka seluruh customer di zona tersebut agar daftar pekerjaan/unit langsung terlihat
-      const custKeys = targetZg.customers.map((cg) => `${targetZg.zoneName}__${cg.customerName}`)
-      setExpandedCustKeys((prev) => new Set([...prev, ...custKeys]))
-      // 3. Scroll halus ke zona card
-      setTimeout(() => {
-        const el = document.getElementById(`zone-card-${encodeURIComponent(targetZg.zoneName)}`)
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
-      }, 60)
-    }
-  }
+  // Hierarki Zonasi Wilayah -> Customer -> Unit
+  const displayedHierarchy = plansHierarchy
 
   // Buka Semua bertahap pada hierarki yang sedang tampil:
   // Tahap 1: Buka semua Zona (tampil list model/customer)
@@ -1144,8 +1055,8 @@ export default function Plans() {
           }
         }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
-          const b = bucketOf(p, today, db)
-          if (!periodFilter.includes(b) && !(b === 'thisWeek' && periodFilter.includes('beli')) && !(b === 'beli' && periodFilter.includes('thisWeek'))) return false
+          const d = effDate(db, p, today)
+          if (!matchPeriodFilter(d, periodFilter, today, p.status)) return false
         }
         if (exclude !== 'customer' && customerFilter.length > 0 && !customerFilter.includes('all')) {
           const u = resolvePlanUnit(db, p)
@@ -1451,31 +1362,58 @@ export default function Plans() {
     }
   }
 
-  // Opsi Periode — format ringkas sederhana sesuai urutan: Semua, Overdue, Minggu ini, Minggu 2, Minggu 3, Minggu 4, Bulan depan+, Done
+  const periodCounts = useMemo(() => {
+    const base = plansExcluding('bucket')
+    const counts: Record<string, number> = {
+      all: base.length,
+      overdue: 0,
+      w1: 0,
+      w2: 0,
+      w3: 0,
+      w4: 0,
+      m1: 0,
+      m2: 0,
+      m3: 0,
+      done: 0,
+    }
+    for (const p of base) {
+      if (p.status === 'done') counts.done++
+      const b = bucketOf(p, today, db)
+      if (b === 'overdue') counts.overdue++
+      else if (b === 'w1' || b === 'thisWeek' || b === 'beli') counts.w1++
+      else if (b === 'w2') counts.w2++
+      else if (b === 'w3') counts.w3++
+      else if (b === 'w4') counts.w4++
+      else if (b === 'm2') counts.m2++
+      else if (b === 'm3') counts.m3++
+    }
+    // M1 = Bulan ini = jumlah dari W1 sampai W4
+    counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
+    return counts
+  }, [plansExcluding, today, db])
+
+  // Opsi Periode — format ringkas sederhana sesuai urutan: Semua, Overdue, W1, W2, W3, W4, M1, M2, M3, Done
   const periodOptions: Option[] = useMemo(() => {
     const base = plansExcluding('bucket')
-    const orderedBuckets: { key: Exclude<Bucket, 'all' | 'beli'>; label: string }[] = [
+    const orderedBuckets: { key: string; label: string }[] = [
       { key: 'overdue', label: 'Overdue' },
-      { key: 'thisWeek', label: 'Minggu ini' },
-      { key: 'w2', label: 'Minggu 2' },
-      { key: 'w3', label: 'Minggu 3' },
-      { key: 'w4', label: 'Minggu 4' },
-      { key: 'nextmonth', label: 'Bulan depan+' },
+      { key: 'w1', label: 'W1 (Minggu 1)' },
+      { key: 'w2', label: 'W2 (Minggu 2)' },
+      { key: 'w3', label: 'W3 (Minggu 3)' },
+      { key: 'w4', label: 'W4 (Minggu 4)' },
+      { key: 'm1', label: 'M1 (Bulan ini: W1-W4)' },
+      { key: 'm2', label: 'M2 (Bulan 2)' },
+      { key: 'm3', label: 'M3 (Bulan 3)' },
       { key: 'done', label: 'Done' },
     ]
-    const counts = new Map<string, number>()
-    for (const p of base) {
-      const b = bucketOf(p, today, db)
-      counts.set(b, (counts.get(b) ?? 0) + 1)
-    }
     return [
       { value: 'all', label: `Semua (${base.length} Plan)` },
       ...orderedBuckets.map((b) => ({
         value: b.key,
-        label: `${b.label} (${counts.get(b.key) ?? 0} Plan)`,
+        label: `${b.label} (${periodCounts[b.key] ?? 0} Plan)`,
       })),
     ]
-  }, [db.servicePlans, db.units, db.customers, today, refSettings, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [plansExcluding, periodCounts])
 
   // Opsi Customer — dibatasi filter periode/job/unit/sn/readiness/area (mendukung pencarian alias SWP, AKS, AMM, UTT, dll)
   const customerOptions: Option[] = useMemo(() => {
@@ -1842,6 +1780,68 @@ export default function Plans() {
           </div>
         </div>
         <div className="flex desktop-only" style={{ gap: 8, alignItems: 'center' }}>
+          {viewMode === 'area' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                background: 'var(--panel)',
+                border: '1px solid var(--border)',
+                borderRadius: '8px',
+                padding: '3px 4px',
+                gap: '2px',
+                boxShadow: 'var(--shadow-xs, 0 1px 2px rgba(0,0,0,0.04))',
+              }}
+            >
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={handleExpandAll}
+                title="Buka Semua (Klik 1x: Buka semua Zona. Klik 2x: Buka semua list SN)"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontWeight: 600,
+                  fontSize: '12px',
+                  padding: '3px 8px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <span style={{ fontSize: '13px' }}>📂</span>
+                <span>Buka</span>
+              </button>
+              <div style={{ width: '1px', height: '14px', background: 'var(--border)' }} />
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={handleCollapseAll}
+                title="Tutup Semua (Klik untuk menutup bertahap 1 tingkat)"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontWeight: 600,
+                  fontSize: '12px',
+                  padding: '3px 8px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <span style={{ fontSize: '13px' }}>📁</span>
+                <span>Tutup</span>
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className="btn ghost"
@@ -1906,12 +1906,12 @@ export default function Plans() {
           {/* Filter Row: Hanya muncul pada By Timeline dan By Area, disembunyikan pada Calendar */}
           {viewMode !== 'calendar' && (
             <div className="part-filter-row">
-              <SearchableSelect
+              <PeriodFilterPicker
                 label="📅 Periode"
                 placeholder="📅 Periode"
                 value={periodFilter}
                 onChange={setPeriodFilter}
-                options={periodOptions}
+                counts={periodCounts}
               />
               <SearchableSelect
                 label="🏢 Customer"
@@ -2140,427 +2140,7 @@ export default function Plans() {
 
           {/* VIEW 1: 3-TIER HIERARCHY BY AREA / RUTE (ZONA -> PT CUSTOMER -> UNIT SERVICE PLANS) */}
           {viewMode === 'area' && !isMobile && (
-            <div className="desktop-only" style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
-              {/* PANEL KORIDOR JALUR RUTE & WAYPOINTS SINGGAH */}
-              <div
-                style={{
-                  background: 'var(--panel)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '10px',
-                  padding: '14px 16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                  boxShadow: 'var(--shadow-xs)',
-                }}
-              >
-                {/* Baris Atas: Info Asal Keberangkatan & Tombol Peta Modal */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '18px' }}>🛣️</span>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 800, fontSize: '13.5px', color: 'var(--text)' }}>
-                          Jalur Koridor Rute Operasional
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: '12px',
-                            background: 'rgba(59, 130, 246, 0.1)',
-                            color: 'var(--accent)',
-                            border: '1px solid rgba(59, 130, 246, 0.25)',
-                          }}
-                        >
-                          {relevantCorridors.length} Koridor Relevan
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        📍 Titik Keberangkatan: <strong>Cabang Palembang</strong> (Jl. Soekarno-Hatta) · <em>Khusus Nova Catur Irianto start dari Bandar Lampung</em>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      onClick={() => setMapCorridorId(selectedCorridorId !== 'ALL' ? selectedCorridorId : relevantCorridors[0]?.corridor.id || 'jalintim')}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '11.5px',
-                        padding: '5px 10px',
-                        borderRadius: '6px',
-                        fontWeight: 700,
-                        border: '1px solid var(--accent)',
-                        color: 'var(--accent)',
-                      }}
-                      title="Buka Peta Interaktif Seluruh Koridor & Waypoints di Sumatera Selatan"
-                    >
-                      <span>🗺️</span>
-                      <span>Buka Peta Interaktif</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Tab Switcher: Semua Koridor vs Koridor Relevan yang Memiliki Unit */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    overflowX: 'auto',
-                    paddingBottom: '2px',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCorridorId('ALL')
-                      setSelectedCorridorStopId(null)
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '5px 12px',
-                      borderRadius: '7px',
-                      fontSize: '11.5px',
-                      fontWeight: selectedCorridorId === 'ALL' ? 800 : 600,
-                      background: selectedCorridorId === 'ALL' ? 'var(--accent)' : 'var(--panel-2)',
-                      color: selectedCorridorId === 'ALL' ? '#fff' : 'var(--text)',
-                      border: selectedCorridorId === 'ALL' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span>🌐 Semua Koridor</span>
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        padding: '1px 5px',
-                        borderRadius: '10px',
-                        background: selectedCorridorId === 'ALL' ? 'rgba(255, 255, 255, 0.25)' : 'var(--border)',
-                        color: selectedCorridorId === 'ALL' ? '#fff' : 'var(--muted)',
-                      }}
-                    >
-                      {relevantCorridors.reduce((acc, c) => acc + c.activeCount, 0)} unit
-                    </span>
-                  </button>
-
-                  {relevantCorridors.map(({ corridor: c, activeCount, overdueCount }) => {
-                    const isSelected = selectedCorridorId === c.id
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCorridorId(c.id)
-                          setSelectedCorridorStopId(null)
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '5px 12px',
-                          borderRadius: '7px',
-                          fontSize: '11.5px',
-                          fontWeight: isSelected ? 800 : 600,
-                          background: isSelected ? c.bgLight : 'var(--panel-2)',
-                          color: isSelected ? c.color : 'var(--text)',
-                          border: isSelected ? `1.5px solid ${c.color}` : '1px solid var(--border)',
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: '8px',
-                            height: '8px',
-                            borderRadius: '50%',
-                            background: c.color,
-                            display: 'inline-block',
-                          }}
-                        />
-                        <span>{c.shortName}</span>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            padding: '1px 5px',
-                            borderRadius: '10px',
-                            background: isSelected ? 'rgba(255, 255, 255, 0.4)' : 'var(--border)',
-                            color: isSelected ? c.color : 'var(--muted)',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {activeCount}
-                        </span>
-                        {overdueCount > 0 && (
-                          <span
-                            style={{
-                              fontSize: '9.5px',
-                              padding: '1px 4px',
-                              borderRadius: '6px',
-                              background: 'var(--danger-soft)',
-                              color: 'var(--danger)',
-                              border: '1px solid var(--danger-border)',
-                              fontWeight: 800,
-                            }}
-                            title={`${overdueCount} job overdue di koridor ini`}
-                          >
-                            ! {overdueCount}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* KONDISI 1: JIKA KORIDOR SPESIFIK DIPILIH -> TAMPILKAN PITA WAYPOINTS SINGGAH DENGAN INTERAKSI KLIK */}
-                {selectedCorridorId !== 'ALL' && (() => {
-                  const activeC = ROUTE_CORRIDORS.find((c) => c.id === selectedCorridorId)
-                  if (!activeC) return null
-                  const mapsNavUrl = buildCorridorMapsUrl(activeC)
-
-                  return (
-                    <div
-                      style={{
-                        background: activeC.bgLight,
-                        border: `1px solid ${activeC.borderLight}`,
-                        borderRadius: '8px',
-                        padding: '10px 14px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontSize: '14px' }}>🛣️</span>
-                          <strong style={{ fontSize: '12px', color: activeC.color }}>{activeC.roadName}</strong>
-                          <span style={{ fontSize: '11px', color: 'var(--muted)' }}>• Klik salah satu titik singgah untuk langsung membuka pekerjaan:</span>
-                        </div>
-                        <a
-                          href={mapsNavUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            fontSize: '11px',
-                            color: activeC.color,
-                            textDecoration: 'none',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                          title="Buka rute berurutan ini langsung di Google Maps"
-                        >
-                          <span>🧭 Buka Rute di Google Maps ↗</span>
-                        </a>
-                      </div>
-
-                      {/* PETA VISUAL AREA LOKASI KERJA (DARI CABANG PALEMBANG KE SELURUH TITIK CUSTOMER) */}
-                      <CorridorInlineMap
-                        corridor={activeC}
-                        selectedStopId={selectedCorridorStopId}
-                        onSelectStop={handleSelectCorridorStop}
-                        plansHierarchy={plansHierarchy}
-                        onOpenFullMap={() => setMapCorridorId(activeC.id)}
-                      />
-
-                      {/* Pita Rute Waypoint Berurutan */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          overflowX: 'auto',
-                          padding: '6px 0',
-                        }}
-                      >
-                        {activeC.stops
-                          .filter((stop, idx) => {
-                            const isHub =
-                              idx === 0 ||
-                              stop.id.includes('plb') ||
-                              stop.name.toLowerCase().includes('hub') ||
-                              stop.name.toLowerCase().includes('cabang') ||
-                              stop.id.includes('bdl') ||
-                              stop.name.toLowerCase().includes('bandar lampung')
-                            if (isHub) return true
-
-                            const matchingZg = plansHierarchy.find((zg) => {
-                              const zName = zg.zoneName.toLowerCase()
-                              const sZone = stop.zone.toLowerCase()
-                              const sName = stop.name.toLowerCase()
-                              return (
-                                zName.includes(sZone) ||
-                                sZone.includes(zName) ||
-                                sName.includes(zName) ||
-                                zName.includes(sName) ||
-                                (stop.customerMatch &&
-                                  stop.customerMatch.some((cm) =>
-                                    zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
-                                  ))
-                              )
-                            })
-                            const stopActivePlans = matchingZg ? matchingZg.totalZonePlans - matchingZg.doneCount : 0
-                            return stopActivePlans > 0
-                          })
-                          .map((stop, idx, filteredStops) => {
-                            const isSelected = selectedCorridorStopId === stop.id
-                            // Hitung jumlah plan aktif di stop ini
-                            const matchingZg = plansHierarchy.find((zg) => {
-                              const zName = zg.zoneName.toLowerCase()
-                              const sZone = stop.zone.toLowerCase()
-                              const sName = stop.name.toLowerCase()
-                              return (
-                                zName.includes(sZone) ||
-                                sZone.includes(zName) ||
-                                sName.includes(zName) ||
-                                zName.includes(sName) ||
-                                (stop.customerMatch &&
-                                  stop.customerMatch.some((cm) =>
-                                    zg.customers.some((cg) => cg.customerName.toLowerCase().includes(cm.toLowerCase()))
-                                  ))
-                              )
-                            })
-                            const stopActivePlans = matchingZg ? matchingZg.totalZonePlans - matchingZg.doneCount : 0
-                            const stopOverdue = matchingZg ? matchingZg.overdueCount : 0
-                            const isHub =
-                              idx === 0 ||
-                              stop.id.includes('plb') ||
-                              stop.name.toLowerCase().includes('hub') ||
-                              stop.name.toLowerCase().includes('cabang') ||
-                              stop.id.includes('bdl') ||
-                              stop.name.toLowerCase().includes('bandar lampung')
-
-                            return (
-                              <div key={stop.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                                <div
-                                  onClick={() => handleSelectCorridorStop(stop)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                    padding: '5px 10px',
-                                    borderRadius: '6px',
-                                    cursor: 'pointer',
-                                    background: isSelected ? 'var(--panel)' : 'rgba(255, 255, 255, 0.7)',
-                                    border: isSelected ? `2px solid ${activeC.color}` : '1px solid var(--border)',
-                                    boxShadow: isSelected ? `0 0 0 2px ${activeC.color}33` : 'none',
-                                    transition: 'all 0.15s ease',
-                                    userSelect: 'none',
-                                  }}
-                                  title={`Klik untuk scroll dan otomatis membuka seluruh pekerjaan di ${stop.name}`}
-                                >
-                                  <span
-                                    style={{
-                                      fontSize: '9.5px',
-                                      fontWeight: 800,
-                                      padding: '1px 5px',
-                                      borderRadius: '4px',
-                                      background: isHub ? 'var(--accent)' : 'var(--panel-2)',
-                                      color: isHub ? '#fff' : 'var(--muted)',
-                                    }}
-                                  >
-                                    {isHub ? 'START' : `${stop.kmFromHub} km`}
-                                  </span>
-                                  <span style={{ fontSize: '12px', fontWeight: isSelected ? 800 : 600, color: 'var(--text)' }}>
-                                    {stop.name}
-                                  </span>
-                                  {stopActivePlans > 0 && (
-                                    <span
-                                      style={{
-                                        fontSize: '10px',
-                                        fontWeight: 800,
-                                        padding: '1px 6px',
-                                        borderRadius: '10px',
-                                        background: stopOverdue > 0 ? 'var(--danger)' : activeC.color,
-                                        color: '#fff',
-                                      }}
-                                    >
-                                      {stopActivePlans}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {idx < filteredStops.length - 1 && (
-                                  <span style={{ color: activeC.color, fontWeight: 800, fontSize: '11px', opacity: 0.7 }}>➔</span>
-                                )}
-                              </div>
-                            )
-                          })}
-                      </div>
-                    </div>
-                  )
-                })()}
-
-                {/* KONDISI 2: JIKA TIDAK ADA KORIDOR RELEVAN SESUAI FILTER */}
-                {relevantCorridors.length === 0 && (
-                  <div
-                    style={{
-                      padding: '12px 16px',
-                      borderRadius: '6px',
-                      background: 'var(--panel-2)',
-                      border: '1px dashed var(--border)',
-                      fontSize: '12px',
-                      color: 'var(--muted)',
-                      textAlign: 'center',
-                    }}
-                  >
-                    ℹ️ Tidak ada unit servis yang sesuai dengan filter saat ini di seluruh koridor rute. Silakan ubah filter periode atau status di atas.
-                  </div>
-                )}
-              </div>
-
-              {/* Quick Accordion Controls & Route Sort Status */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                  {sortBy === 'route' ? (
-                    <strong style={{ color: 'var(--accent)' }}>
-                      🛣️ Diurutkan berdasarkan Rute Sejalan Koridor Operasional (Banyuasin ➔ Sungai Lilin ➔ Jambi, Jalinsum, Sekayu, Lampung, Bangka &amp; Belitung)
-                    </strong>
-                  ) : (
-                    <>💡 <em>Klik pada Zona atau Customer untuk membuka/menutup rincian secara bertingkat.</em></>
-                  )}
-                </span>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    onClick={handleExpandAll}
-                    title="Klik 1x: Buka semua Zona. Klik lagi: Buka semua list SN."
-                    style={{ fontSize: '11px', padding: '2px 8px' }}
-                  >
-                    📂 Buka Semua
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    onClick={handleCollapseAll}
-                    title="Klik untuk menutup bertahap 1 tingkat (list SN ➔ Zona tertutup)"
-                    style={{ fontSize: '11px', padding: '2px 8px' }}
-                  >
-                    📁 Tutup Semua
-                  </button>
-                </div>
-              </div>
-
+            <div className="desktop-only" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
               {displayedHierarchy.length === 0 && (
                 <div
                   style={{
@@ -2573,21 +2153,12 @@ export default function Plans() {
                     fontSize: '13px',
                   }}
                 >
-                  Tidak ada unit rencana servis yang cocok dengan koridor dan filter yang dipilih.
+                  Tidak ada unit rencana servis yang cocok dengan filter yang dipilih.
                 </div>
               )}
 
               {displayedHierarchy.map((zg) => {
                 const isZoneExpanded = expandedZoneNames.has(zg.zoneName)
-                const selectedStop = selectedCorridorStopId
-                  ? ROUTE_CORRIDORS.flatMap((c) => c.stops).find((s) => s.id === selectedCorridorStopId)
-                  : null
-                const isSelectedStopZone = Boolean(
-                  selectedStop &&
-                    (zg.zoneName.toLowerCase().includes(selectedStop.zone.toLowerCase()) ||
-                      selectedStop.zone.toLowerCase().includes(zg.zoneName.toLowerCase()) ||
-                      selectedStop.name.toLowerCase().includes(zg.zoneName.toLowerCase()))
-                )
 
                 return (
                   <div
@@ -2595,10 +2166,10 @@ export default function Plans() {
                     id={`zone-card-${encodeURIComponent(zg.zoneName)}`}
                     style={{
                       background: 'var(--panel)',
-                      border: isSelectedStopZone ? '2px solid var(--accent)' : '1px solid var(--border)',
+                      border: '1px solid var(--border)',
                       borderRadius: '8px',
                       overflow: 'visible',
-                      boxShadow: isSelectedStopZone ? '0 0 0 3px rgba(59, 130, 246, 0.25)' : 'var(--shadow-xs)',
+                      boxShadow: 'var(--shadow-xs)',
                       transition: 'all 0.25s ease',
                     }}
                   >
@@ -5102,20 +4673,6 @@ export default function Plans() {
               </Modal>
             )}
 
-            {mapCorridorId && (
-              <CorridorMapModal
-                initialCorridorId={mapCorridorId}
-                onClose={() => setMapCorridorId(null)}
-                onSelectPlan={(p) => {
-                  setMapCorridorId(null)
-                  setModal(p)
-                }}
-                periodFilter={{
-                  buckets: periodFilter.length > 0 && !periodFilter.includes('all') ? periodFilter : undefined,
-                  label: periodFilter.length > 0 ? `Filter: ${periodFilter.join(', ')}` : undefined,
-                }}
-              />
-            )}
           </div>
         )
       }

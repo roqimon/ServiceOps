@@ -3,17 +3,53 @@ import { resolvePlanUnit, resolvePlanCustomer, customerName } from './selectors'
 import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate } from './rules'
 import { addDays, startOfWeek } from './dates'
 
-export type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w2' | 'w3' | 'w4' | 'nextmonth' | 'done'
+export type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
 
 export function periodBucketOf(d: string, today: string, status?: string): Exclude<PeriodBucket, 'all'> {
   if (status === 'done') return 'done'
   if (d < today) return 'overdue'
   const ws = startOfWeek(today)
-  if (d < addDays(ws, 7)) return 'thisWeek'
+  if (d < addDays(ws, 7)) return 'w1'
   if (d < addDays(ws, 14)) return 'w2'
   if (d < addDays(ws, 21)) return 'w3'
   if (d < addDays(ws, 28)) return 'w4'
+  if (d < addDays(ws, 56)) return 'm2'
+  if (d < addDays(ws, 84)) return 'm3'
   return 'nextmonth'
+}
+
+/** Evaluasi apakah suatu tanggal/plan memenuhi filter periode aktif (mendukung preset & rentang tanggal A - B) */
+export function matchPeriodFilter(d: string, filterValues: string[], today: string, status?: string): boolean {
+  if (!filterValues || filterValues.length === 0 || filterValues.includes('all')) return true
+  if (status === 'done' && filterValues.includes('done')) return true
+
+  const b = periodBucketOf(d, today, status)
+  for (const f of filterValues) {
+    if (f === 'overdue' && (b === 'overdue' || d < today)) return true
+    if ((f === 'w1' || f === 'thisWeek' || f === 'beli') && (b === 'w1' || b === 'thisWeek' || b === 'beli')) return true
+    if (f === 'w2' && b === 'w2') return true
+    if (f === 'w3' && b === 'w3') return true
+    if (f === 'w4' && b === 'w4') return true
+    // M1 = Bulan ini (jumlah dari W1 sampai W4)
+    if (f === 'm1' && (b === 'w1' || b === 'w2' || b === 'w3' || b === 'w4' || b === 'm1' || b === 'thisWeek' || b === 'beli')) return true
+    if (f === 'm2' && b === 'm2') return true
+    if (f === 'm3' && b === 'm3') return true
+    if (f === 'nextmonth' && (b === 'nextmonth' || b === 'm2' || b === 'm3')) return true
+
+    // Format rentang tanggal: 'range:YYYY-MM-DD..YYYY-MM-DD' atau 'YYYY-MM-DD..YYYY-MM-DD'
+    if (f.includes('..') || f.startsWith('range:')) {
+      const cleanRange = f.replace(/^range:/, '')
+      const [start, end] = cleanRange.split('..')
+      if (start && end) {
+        if (d >= start && d <= end) return true
+      } else if (start && d >= start) {
+        return true
+      } else if (end && d <= end) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 export type PlanStatusKey = 'overdue' | 'planned' | 'in-progress' | 'done'

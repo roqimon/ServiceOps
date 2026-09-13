@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { Modal } from './Modal'
-import { KNOWN_BRANCHES, getBranchByCode } from '../supabase'
+import { KNOWN_BRANCHES, getBranchByCode, getAllBranches, fetchBranchRecords } from '../supabase'
 import { useAuth } from '../auth'
 
 interface Props {
@@ -20,18 +20,29 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const branchInputRef = useRef<HTMLInputElement>(null)
   const passwordInputRef = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    fetchBranchRecords().catch(() => {})
+  }, [])
+
   const branchSuggestions = useMemo(() => {
     const query = username.trim().toLowerCase()
-    if (!query) return KNOWN_BRANCHES.filter((b) => b.code !== 'HO')
-    return KNOWN_BRANCHES.filter((b) => b.code !== 'HO' && `${b.code} ${b.name} ${b.region}`.toLowerCase().includes(query))
+    const list: Array<{ code: string; name: string; region: string; isSU?: boolean }> = getAllBranches().filter(
+      (b) => b.code !== 'HO'
+    )
+    if (!query) return list
+    return list.filter(
+      (b) => `${b.code} ${b.name} ${b.region}`.toLowerCase().includes(query)
+    )
   }, [username])
 
-  const targetCode = (username.trim() || currentBranch).toUpperCase()
+  const isTargetSU = username.trim().toLowerCase() === 'roqimon'
+  const isTargetHO = !isTargetSU && username.trim().toUpperCase() === 'HO'
+  const targetCode = isTargetSU ? 'HO' : (username.trim() || (currentBranch === 'HO' ? '' : currentBranch)).toUpperCase()
   const targetInfo = getBranchByCode(targetCode)
 
   useEffect(() => {
-    if (targetInfo) setShowSuggestions(false)
-  }, [targetInfo])
+    if (targetInfo || isTargetSU) setShowSuggestions(false)
+  }, [targetInfo, isTargetSU])
 
   // Keyboard navigation for autocomplete
   const handleBranchKeyDown = (e: React.KeyboardEvent) => {
@@ -82,8 +93,12 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   const handleSwitchViewer = async () => {
     setError('')
     const u = (username.trim() || currentBranch).toUpperCase()
+    if (u === 'HO' || u === 'ROQIMON') {
+      setError('Akses akun ini memerlukan otentikasi login password.')
+      return
+    }
     const targetBranch = getBranchByCode(u)
-    if (!targetBranch && u !== 'HO') {
+    if (!targetBranch) {
       setError('Silakan pilih atau ketik kode cabang yang valid terlebih dahulu.')
       return
     }
@@ -110,7 +125,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     if (e) e.preventDefault()
     setError('')
 
-    const u = (username.trim() || currentBranch).toUpperCase()
+    const u = username.trim() || currentBranch
     const p = password.trim()
 
     if (!u) {
@@ -118,7 +133,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
       return
     }
     if (!p) {
-      setError('Silakan masukkan password untuk hak akses Editor.')
+      setError('Silakan masukkan password untuk hak akses.')
       return
     }
 
@@ -196,19 +211,37 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               style={{ width: '100%', padding: '10px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
             />
             {showSuggestions && branchSuggestions.length > 0 && (
-              <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--surface, #ffffff)', border: '1px solid var(--border, #d1d5db)', borderRadius: 10, boxShadow: '0 12px 28px rgba(15, 23, 42, .18)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
+              <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--panel-elevated)', border: '1px solid var(--border-strong)', borderRadius: 10, boxShadow: 'var(--shadow-xl)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
                 {branchSuggestions.map((b, idx) => {
                   const isSelected = targetCode === b.code
+                  const isActive = idx === activeSuggestion
                   return (
                     <button
                       key={b.code}
                       type="button"
                       onMouseDown={() => selectBranch(b.code)}
-                      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '10px 14px', border: 'none', borderBottom: '1px solid var(--border, #e5e7eb)', background: isSelected ? 'var(--accent)' : idx === activeSuggestion ? 'rgba(147, 197, 253, 0.35)' : 'var(--surface, #ffffff)', color: isSelected ? '#fff' : 'var(--text, #111827)', cursor: 'pointer', fontSize: 13, textAlign: 'left' }}
+                      onMouseEnter={() => setActiveSuggestion(idx)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        width: '100%',
+                        padding: '10px 14px',
+                        border: 'none',
+                        borderBottom: '1px solid var(--border)',
+                        background: isSelected ? 'var(--accent)' : isActive ? 'var(--accent-soft)' : 'transparent',
+                        color: isSelected ? '#ffffff' : 'var(--text)',
+                        cursor: 'pointer',
+                        fontSize: 13,
+                        textAlign: 'left',
+                        transition: 'background 0.1s ease',
+                      }}
                     >
-                      <span style={{ fontWeight: 700, minWidth: 36 }}>{b.code}</span>
-                      <span style={{ flex: 1 }}>{b.name}</span>
-                      <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.6)' : 'var(--muted)' }}>{b.region}</span>
+                      <span style={{ fontWeight: 700, minWidth: 36, color: isSelected ? '#ffffff' : 'var(--text)' }}>
+                        {b.code}
+                      </span>
+                      <span style={{ flex: 1, color: isSelected ? '#ffffff' : 'var(--text)' }}>{b.name}</span>
+                      <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.75)' : 'var(--muted)' }}>{b.region}</span>
                     </button>
                   )
                 })}
@@ -219,14 +252,18 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           {/* 2. Password */}
           <div>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
-              Password
+              Password {targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? `Cabang ${targetCode}` : ''}
             </label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 ref={passwordInputRef}
                 type={showPassword ? 'text' : 'password'}
                 className="input"
-                placeholder={`Password cabang ${targetCode}...`}
+                placeholder={
+                  targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON'
+                    ? `Password cabang ${targetCode}...`
+                    : 'Masukkan password...'
+                }
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError('') }}
                 onKeyDown={(e) => {
@@ -265,7 +302,11 @@ export function BranchSwitchModal({ open, onClose }: Props) {
                 opacity: loading || !password.trim() ? 0.6 : 1,
               }}
             >
-              {loading ? 'Memverifikasi...' : 'Login sebagai Editor'}
+              {loading
+                ? 'Memverifikasi...'
+                : targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON'
+                ? `Login Editor Cabang ${targetCode}`
+                : 'Masuk sebagai Editor'}
             </button>
           </div>
         </form>
@@ -284,7 +325,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>Tanpa password</span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 10, lineHeight: 1.4 }}>
-            Akses baca saja — lihat jadwal servis, unit, dan kebutuhan part cabang {targetCode}.
+            Akses baca saja — lihat jadwal servis, unit, dan kebutuhan part {targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? `cabang ${targetCode}` : 'cabang'}.
           </div>
           <button
             type="button"
@@ -303,7 +344,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
               opacity: loading ? 0.6 : 1,
             }}
           >
-            {loading ? 'Membuka...' : `Buka ${targetCode} sebagai Peninjau`}
+            {loading ? 'Membuka...' : `Buka ${targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? targetCode : 'Cabang'} sebagai Peninjau`}
           </button>
         </section>
 

@@ -248,22 +248,24 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
               flexDirection: 'column',
               alignItems: 'center',
               padding: 20,
-              background: '#ffffff',
+              background: 'var(--panel)',
               borderRadius: 12,
               border: '2px dashed #eab308',
-              boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
-              color: '#0f172a',
+              boxShadow: 'var(--shadow-md, 0 4px 14px rgba(0,0,0,0.08))',
+              color: 'var(--text)',
             }}
           >
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8, color: '#0f172a' }}>
+            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8, color: 'var(--text)' }}>
               📱 Scan QR Code Ini Menggunakan WhatsApp di HP:
             </div>
-            <img
-              src={statusData.qrDataUrl!}
-              alt="Scan WhatsApp QR"
-              style={{ width: 240, height: 240, borderRadius: 8, border: '1px solid #cbd5e1' }}
-            />
-            <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.6, textAlign: 'center', color: '#475569', maxWidth: 460 }}>
+            <div style={{ background: '#ffffff', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
+              <img
+                src={statusData.qrDataUrl!}
+                alt="Scan WhatsApp QR"
+                style={{ width: 240, height: 240, borderRadius: 4, display: 'block' }}
+              />
+            </div>
+            <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.6, textAlign: 'center', color: 'var(--muted)', maxWidth: 460 }}>
               <strong>Cara Scan:</strong>
               <br />
               1. Buka aplikasi WhatsApp di HP Anda (nomor yang ingin dijadikan pengirim).

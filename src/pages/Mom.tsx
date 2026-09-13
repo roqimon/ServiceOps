@@ -587,7 +587,7 @@ export default function Mom() {
         {canEdit && (
           <select
             className="select small mom-dropdown-blue"
-            style={{ maxWidth: 215, height: 32, fontSize: 11.5, background: '#e0f2fe', borderColor: '#38bdf8', color: '#0369a1', fontWeight: 750 }}
+            style={{ maxWidth: 215, height: 32, fontSize: 11.5, fontWeight: 750 }}
             value=""
             onChange={(e) => {
               if (e.target.value) {
@@ -1366,9 +1366,9 @@ function MomExcelDateCell({
           textAlign: 'center',
           fontSize: 11,
           padding: '2px 4px',
-          background: '#f0f7ff',
-          color: '#0f172a',
-          border: '1px solid #3b82f6',
+          background: 'var(--panel-2)',
+          color: 'var(--text)',
+          border: '1px solid var(--border-strong)',
           borderRadius: 4,
           width: '100%',
           cursor: 'pointer',
@@ -1609,22 +1609,22 @@ function MomExcelPicCell({
               left: coords.left,
               zIndex: 999999,
               width: 320,
-              background: '#f0f7ff',
-              border: '1px solid #93c5fd',
+              background: 'var(--panel-elevated)',
+              border: '1px solid var(--border-strong)',
               borderRadius: 10,
-              boxShadow: '0 16px 40px -6px rgba(14, 116, 144, 0.25), 0 8px 20px rgba(0,0,0,0.12)',
+              boxShadow: '0 16px 40px -6px rgba(0,0,0,0.35), 0 8px 20px rgba(0,0,0,0.2)',
               padding: 12,
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
-              color: '#0f172a',
+              color: 'var(--text)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 12, fontWeight: 750, color: '#0369a1' }}>
+              <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)' }}>
                 👥 Pilih PIC dari Data Karyawan:
               </span>
-              <span style={{ fontSize: 10.5, color: '#0284c7', background: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: 12, padding: '1px 7px', fontWeight: 750 }}>
+              <span style={{ fontSize: 10.5, color: 'var(--accent)', background: 'var(--accent-soft)', border: '1px solid var(--accent-border)', borderRadius: 12, padding: '1px 7px', fontWeight: 750 }}>
                 {pics.length} terpilih
               </span>
             </div>
@@ -1640,9 +1640,9 @@ function MomExcelPicCell({
                 width: '100%',
                 height: 28,
                 fontSize: 11.5,
-                background: '#ffffff',
-                border: '1px solid #93c5fd',
-                color: '#0f172a',
+                background: 'var(--panel-2)',
+                border: '1px solid var(--border)',
+                color: 'var(--text)',
                 borderRadius: 6,
                 padding: '0 8px',
                 outline: 'none',
@@ -1651,7 +1651,7 @@ function MomExcelPicCell({
 
             <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 2 }}>
               {filteredEmployees.length === 0 ? (
-                <div style={{ fontSize: 11, color: '#64748b', textAlign: 'center', padding: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', padding: 8 }}>
                   Karyawan tidak ditemukan
                 </div>
               ) : (
@@ -1669,17 +1669,17 @@ function MomExcelPicCell({
                         borderRadius: 6,
                         fontSize: 11,
                         cursor: 'pointer',
-                        background: selected ? '#dbeafe' : '#ffffff',
-                        border: selected ? '1px solid #3b82f6' : '1px solid #e2e8f0',
-                        color: selected ? '#1d4ed8' : '#1e293b',
+                        background: selected ? 'var(--accent-soft)' : 'var(--panel-2)',
+                        border: selected ? '1px solid var(--accent)' : '1px solid var(--border)',
+                        color: selected ? 'var(--accent)' : 'var(--text)',
                         fontWeight: selected ? 750 : 500,
                         transition: 'all 0.12s ease',
                       }}
                       onMouseEnter={(e) => {
-                        if (!selected) (e.currentTarget as HTMLElement).style.background = '#e0f2fe'
+                        if (!selected) (e.currentTarget as HTMLElement).style.background = 'var(--panel)'
                       }}
                       onMouseLeave={(e) => {
-                        if (!selected) (e.currentTarget as HTMLElement).style.background = '#ffffff'
+                        if (!selected) (e.currentTarget as HTMLElement).style.background = 'var(--panel-2)'
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1687,7 +1687,7 @@ function MomExcelPicCell({
                         <div>
                           <span style={{ fontWeight: 650 }}>{emp.name}</span>
                           {emp.role && (
-                            <span style={{ fontSize: 9.5, color: '#64748b', marginLeft: 6 }}>
+                            <span style={{ fontSize: 9.5, color: 'var(--muted)', marginLeft: 6 }}>
                               ({emp.role})
                             </span>
                           )}
@@ -1695,11 +1695,11 @@ function MomExcelPicCell({
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         {emp.branch && (
-                          <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: '#e2e8f0', color: '#475569', fontWeight: 600 }}>
+                          <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: 'var(--panel)', color: 'var(--muted)', border: '1px solid var(--border)', fontWeight: 600 }}>
                             {emp.branch}
                           </span>
                         )}
-                        <span style={{ fontSize: 12, color: selected ? '#2563eb' : '#94a3b8', fontWeight: 800 }}>
+                        <span style={{ fontSize: 12, color: selected ? 'var(--accent)' : 'var(--faint)', fontWeight: 800 }}>
                           {selected ? '✓' : '＋'}
                         </span>
                       </div>
@@ -1709,7 +1709,7 @@ function MomExcelPicCell({
               )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #bfdbfe', paddingTop: 8, marginTop: 2 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 2 }}>
               {pics.length > 0 ? (
                 <button
                   type="button"
@@ -1719,7 +1719,7 @@ function MomExcelPicCell({
                     border: 'none',
                     cursor: 'pointer',
                     fontSize: 11,
-                    color: '#dc2626',
+                    color: 'var(--danger)',
                     fontWeight: 650,
                     padding: '2px 6px',
                   }}
@@ -1731,7 +1731,7 @@ function MomExcelPicCell({
                 type="button"
                 onClick={() => setOpen(false)}
                 style={{
-                  background: '#2563eb',
+                  background: 'var(--accent)',
                   border: 'none',
                   color: '#ffffff',
                   borderRadius: 6,
@@ -1739,7 +1739,7 @@ function MomExcelPicCell({
                   fontSize: 11,
                   fontWeight: 700,
                   padding: '4px 12px',
-                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.3)',
+                  boxShadow: '0 2px 6px var(--accent-glow)',
                 }}
               >
                 ✓ Selesai

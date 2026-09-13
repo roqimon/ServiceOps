@@ -104,9 +104,9 @@ export function MaintenanceModal({ open, onClose }: Props) {
             lineHeight: 1.5,
           }}
         >
-          <strong>Catatan Keamanan Super Admin:</strong>
+          <strong>Catatan Keamanan Super User:</strong>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-            <li>Sebagai Super Admin (roqimon / HO), Anda tetap dapat mengakses semua menu selama pemeliharaan.</li>
+            <li>Sebagai Super User (roqimon), Anda tetap dapat mengakses semua menu selama pemeliharaan.</li>
             <li>Data cabang tidak hilang atau berubah, hanya ditutup akses publiknya.</li>
             <li>Setelah selesai update/perbaikan, hilangkan centang & simpan untuk membuka kembali.</li>
           </ul>

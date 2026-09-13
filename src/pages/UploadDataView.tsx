@@ -32,16 +32,15 @@ function resolveItemBranch(
   dbUnits: Unit[]
 ): string {
   const normRaw = normalizeBranchCode(rawBranch)
+  const normCurBranch = currentBranch && currentBranch !== 'HO' ? normalizeBranchCode(currentBranch) : undefined
   const custUpper = customerName.toUpperCase()
   const locUpper = (location || '').toUpperCase()
   const isExportOrHoniara = custUpper.includes('NEW BRITAIN') || locUpper.includes('HONIARA') || locUpper.includes('SOLOMON')
 
-  // Khusus jika rawBranch adalah JKT (atau tidak ada):
-  // Cek apakah lokasi fisik unit sebenarnya berada di cabang daerah lain (Opsi 1)
+  // Khusus jika rawBranch adalah JKT (atau tidak ada) dan bukan unit ekspor:
+  // Cek apakah lokasi fisik unit sebenarnya berada di cabang daerah lain
   if (normRaw === 'JKT' && !isExportOrHoniara) {
-    if (
-      locUpper.includes('SAMARINDA') || locUpper.includes('KUTAI') || locUpper.includes('SANGATTA') || locUpper.includes('BERAU')
-    ) return 'SMD'
+    if (locUpper.includes('SAMARINDA') || locUpper.includes('KUTAI') || locUpper.includes('SANGATTA') || locUpper.includes('BERAU')) return 'SMD'
     if (locUpper.includes('BANJARMASIN') || locUpper.includes('BANJARBARU') || locUpper.includes('TABALONG')) return 'BJM'
     if (locUpper.includes('BALIKPAPAN') || locUpper.includes('PASIR') || locUpper.includes('PENAJAM')) return 'BLP'
     if (locUpper.includes('MEDAN') || locUpper.includes('DELI SERDANG') || locUpper.includes('TEBING TINGGI') || locUpper.includes('LABURA')) return 'TBT'
@@ -50,6 +49,7 @@ function resolveItemBranch(
     if (locUpper.includes('SIDRAP') || locUpper.includes('MAKASSAR') || locUpper.includes('LUWU') || locUpper.includes('WAJO')) return 'SDP'
     if (locUpper.includes('SURABAYA') || locUpper.includes('GRESIK') || locUpper.includes('JEMBER')) return 'SBY'
     if (locUpper.includes('SEMARANG') || locUpper.includes('DEMAK') || locUpper.includes('KUDUS') || locUpper.includes('SOLO')) return 'SMG'
+    if (normCurBranch) return normCurBranch
   }
 
   // 1. Dari kolom cabang/plant di baris data
@@ -65,19 +65,18 @@ function resolveItemBranch(
   // 3. Dari Master Customer jika customer sudah terdaftar
   const existingCust = dbCustomers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
   if (existingCust) {
-    const b = getCustomerBranch(existingCust, dbUnits.filter((u) => u.customerId === existingCust.id))
+    const b = getCustomerBranch(existingCust, dbUnits.filter((u) => u.customerId === existingCust.id), normCurBranch || 'PLB')
     if (b) return b
   }
 
-  // 4. Dari lokasi aktual unit/customer
+  // 4. Jika user sedang aktif di cabang tertentu (non-HO), prioritaskan cabang aktif tersebut!
+  if (normCurBranch) {
+    return normCurBranch
+  }
+
+  // 5. Dari deteksi lokasi geografis aktual customer/unit
   if (location) {
-    const b = getCustomerBranch({ name: customerName, location })
-    if (b) return b
-  }
-
-  // 5. Dari cabang aktif user yang sedang login jika bukan Kantor Pusat
-  if (currentBranch && currentBranch !== 'HO') {
-    const b = normalizeBranchCode(currentBranch)
+    const b = getCustomerBranch({ name: customerName, location }, undefined, normCurBranch || 'PLB')
     if (b) return b
   }
 

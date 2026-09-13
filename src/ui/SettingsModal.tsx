@@ -5,6 +5,7 @@ import { useAuth } from '../auth'
 import { useTheme } from '../theme'
 import { notify } from '../export'
 import { IconCopy, IconSun, IconMoon } from './Icons'
+import { safeGetItem, safeSetItem } from '../utils/storage'
 
 interface Props {
   onClose: () => void
@@ -43,9 +44,22 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
       })
   }, [])
 
+  const isCurrentCloud = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+  )
+
+  const [serverTarget, setServerTarget] = useState<'local' | 'cloud'>(() => {
+    const saved = safeGetItem('serviceops:wifi_server_target', '')
+    if (saved === 'local' || saved === 'cloud') return saved
+    return isCurrentCloud ? 'cloud' : 'local'
+  })
+
   const displayIp = hostIp || (typeof window !== 'undefined' ? window.location.hostname : '10.133.20.96')
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
-  const fullUrl = `http://${displayIp}:${port}/`
+  const localUrl = `http://${displayIp}:${port}/`
+  const cloudUrl = 'https://service-ops-ten.vercel.app/'
+  const fullUrl = serverTarget === 'cloud' ? cloudUrl : localUrl
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopy = () => {
@@ -123,7 +137,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
               </div>
             </div>
 
-            {canEdit && !isHost && (
+            {canEdit && (
               <button
                 type="button"
                 className="btn ghost small"
@@ -304,11 +318,26 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
             gap: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <strong style={{ fontSize: 14, display: 'block' }}>📱 Barcode &amp; Akses HP (WiFi)</strong>
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Buka aplikasi dari HP / Laptop lain yang terhubung ke WiFi kantor yang sama
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <strong style={{ fontSize: 14 }}>📱 Barcode &amp; Akses HP</strong>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 12,
+                    background: isCurrentCloud ? 'rgba(59, 130, 246, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                    color: isCurrentCloud ? '#3b82f6' : '#10b981',
+                    border: isCurrentCloud ? '1px solid rgba(59, 130, 246, 0.25)' : '1px solid rgba(16, 185, 129, 0.25)',
+                  }}
+                >
+                  {isCurrentCloud ? 'Server: Cloud Vercel' : 'Server: Laptop Host Localhost'}
+                </span>
+              </div>
+              <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
+                Buka aplikasi dari HP via WiFi kantor atau Cloud Production Vercel
               </span>
             </div>
             <button
@@ -321,6 +350,61 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
               style={{ fontSize: 11, padding: '4px 8px' }}
             >
               Panduan Lengkap ↗
+            </button>
+          </div>
+
+          {/* Toggle Target Server */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setServerTarget('local')
+                safeSetItem('serviceops:wifi_server_target', 'local')
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: '7px 10px',
+                borderRadius: 'var(--radius-sm)',
+                border: serverTarget === 'local' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                background: serverTarget === 'local' ? 'var(--accent-subtle, rgba(37,99,235,0.08))' : 'var(--panel-2)',
+                color: serverTarget === 'local' ? 'var(--accent)' : 'var(--text)',
+                fontWeight: serverTarget === 'local' ? 700 : 500,
+                cursor: 'pointer',
+                fontSize: 11.5,
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <span>🏠 WiFi Kantor</span>
+              {serverTarget === 'local' && <span>✓</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setServerTarget('cloud')
+                safeSetItem('serviceops:wifi_server_target', 'cloud')
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: '7px 10px',
+                borderRadius: 'var(--radius-sm)',
+                border: serverTarget === 'cloud' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                background: serverTarget === 'cloud' ? 'var(--accent-subtle, rgba(37,99,235,0.08))' : 'var(--panel-2)',
+                color: serverTarget === 'cloud' ? 'var(--accent)' : 'var(--text)',
+                fontWeight: serverTarget === 'cloud' ? 700 : 500,
+                cursor: 'pointer',
+                fontSize: 11.5,
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <span>☁️ Cloud Vercel</span>
+              {serverTarget === 'cloud' && <span>✓</span>}
             </button>
           </div>
 
@@ -338,8 +422,8 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
             {/* Direct QR Code Thumbnail */}
             <div
               style={{
-                width: 90,
-                height: 90,
+                width: 95,
+                height: 95,
                 padding: 4,
                 background: '#ffffff',
                 borderRadius: 6,
@@ -358,9 +442,11 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
               />
             </div>
 
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
               <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                Scan barcode dengan kamera HP atau buka tautan:
+                {serverTarget === 'cloud'
+                  ? 'Scan barcode atau buka via browser HP / internet:'
+                  : 'Scan barcode via WiFi kantor yang sama:'}
               </div>
               <div
                 style={{
@@ -373,7 +459,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
               >
                 {fullUrl}
               </div>
-              <div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={handleCopy}
@@ -389,6 +475,23 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
                   <IconCopy size={13} />
                   <span>{copied ? 'Tersalin ✓' : 'Salin URL Link'}</span>
                 </button>
+                <a
+                  href={fullUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn small ghost"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    padding: '3px 8px',
+                    textDecoration: 'none',
+                  }}
+                >
+                  <span>🔗</span>
+                  <span>Buka Web</span>
+                </a>
               </div>
             </div>
           </div>

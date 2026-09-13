@@ -25,7 +25,7 @@ import {
   type EmployeeImportRow,
   type BackupPreviewSummary,
 } from '../db'
-import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX } from '../rules'
+import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX, BRANCH_HUB_MAP } from '../rules'
 import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import { UploadDataView } from './UploadDataView'
@@ -51,10 +51,17 @@ interface MatrixGroup {
 export default function Master() {
   const { db } = useApp()
   const { canEdit, currentBranch } = useAuth()
-  const [tab, setTab] = useState<Tab>('import')
+  const [tab, setTab] = useState<Tab>('matrix')
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
   const [selectedCustBranchFilter, setSelectedCustBranchFilter] = useState<string>('ALL')
+
+  // Selain editor, hanya Matrix Part yang diizinkan (Data Customer, Karyawan, dsb merupakan rahasia cabang)
+  useEffect(() => {
+    if (!canEdit && tab !== 'matrix') {
+      setTab('matrix')
+    }
+  }, [canEdit, tab])
 
 
 
@@ -641,13 +648,20 @@ export default function Master() {
     }
   }
 
-  const tabs: { key: Tab; label: string; icon: string; count?: number }[] = [
-    { key: 'matrix', label: 'Matrix Part', icon: '📊' },
-    { key: 'customers', label: 'Data Customer', icon: '🏢', count: db.customers.length },
-    { key: 'mechanics', label: 'Data Karyawan', icon: '👥', count: db.mechanics.length },
-    { key: 'whatsapp', label: 'Custom Pesan WA', icon: '💬' },
-    { key: 'import', label: 'Import/Export', icon: '📥' },
-  ]
+  const tabs: { key: Tab; label: string; icon: string; count?: number }[] = useMemo(() => {
+    if (!canEdit) {
+      return [
+        { key: 'matrix' as const, label: 'Matrix Part', icon: '📊' },
+      ]
+    }
+    return [
+      { key: 'matrix' as const, label: 'Matrix Part', icon: '📊' },
+      { key: 'customers' as const, label: 'Data Customer', icon: '🏢', count: db.customers.length },
+      { key: 'mechanics' as const, label: 'Data Karyawan', icon: '👥', count: db.mechanics.length },
+      { key: 'whatsapp' as const, label: 'Custom Pesan WA', icon: '💬' },
+      { key: 'import' as const, label: 'Import/Export', icon: '📥' },
+    ]
+  }, [canEdit, db.customers.length, db.mechanics.length])
 
   // Group matrix items by Model Unit
   const allModelGroups = useMemo<MatrixGroup[]>(() => {
@@ -928,15 +942,19 @@ export default function Master() {
 
   // Add New Customer with Auto-Generated Code (Direct Inline Editable, No Popup)
   const handleAddNewCustomer = () => {
+    const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
+    const defaultCity = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : 'Palembang'
+    const defaultZone = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.zone || `Zona ${currentBranch}`) : 'Zona Palembang'
     const newIdStr = newId()
     const newCustomer: Customer = {
       id: newIdStr,
       code: '',
       name: '',
-      areaZone: 'Zona Palembang',
-      location: 'Palembang',
-      contact: 'Andre Batubara',
-      phone: '0821-4315-9596',
+      areaZone: defaultZone,
+      location: defaultCity,
+      contact: activeBranch === 'PLB' ? 'Andre Batubara' : '',
+      phone: activeBranch === 'PLB' ? '0821-4315-9596' : '',
+      branch: activeBranch,
     }
     upsert<Customer>('customers', newCustomer)
     setEditingCustId(newIdStr)
@@ -966,13 +984,16 @@ export default function Master() {
   // Save Inline Customer Edit
   const handleSaveInlineCustomer = () => {
     if (!draftCust) return
+    const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
+    const defaultCity = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : 'Palembang'
+    const defaultZone = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.zone || `Zona ${currentBranch}`) : 'Zona Palembang'
     const nameVal = (draftCust.name.trim() || 'CUSTOMER TANPA NAMA').toUpperCase()
     const codeVal = draftCust.code.trim() && !/^CUST-\d+$/i.test(draftCust.code.trim())
       ? draftCust.code.trim().toUpperCase()
       : getCustomerCode(nameVal)
-    const locRaw = draftCust.location?.trim() || cleanZoneName(draftCust.areaZone) || 'Palembang'
-    const locClean = cleanZoneName(locRaw) || locRaw
-    const normZone = normalizeAreaZone(locRaw)
+    const locRaw = draftCust.location?.trim() || cleanZoneName(draftCust.areaZone, activeBranch) || defaultCity
+    const locClean = cleanZoneName(locRaw, activeBranch) || locRaw
+    const normZone = normalizeAreaZone(locRaw, activeBranch) || defaultZone
     const updated: Customer = {
       ...draftCust,
       name: nameVal,
@@ -981,6 +1002,7 @@ export default function Master() {
       location: locClean,
       contact: draftCust.contact?.trim() || undefined,
       phone: draftCust.phone?.trim() || undefined,
+      branch: draftCust.branch || activeBranch,
     }
     upsert<Customer>('customers', updated)
     setEditingCustId(null)
@@ -1230,6 +1252,25 @@ export default function Master() {
                     )
                   })}
                 </div>
+                {!canEdit && (
+                  <span
+                    style={{
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      color: 'var(--muted)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(234, 179, 8, 0.08)',
+                      border: '1px solid rgba(234, 179, 8, 0.25)',
+                    }}
+                  >
+                    <span>🔒</span>
+                    <span>Mode Peninjau: Hanya Service Matrix yang ditampilkan (Data cabang dirahasiakan)</span>
+                  </span>
+                )}
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                     {canEdit && tab === 'customers' && (
                       <>
@@ -1336,11 +1377,11 @@ export default function Master() {
                 className="input"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={`Cari data ${tab === 'customers' ? 'customer (nama, kode, zona)...' : tab === 'mechanics' ? 'karyawan (nama, bagian, lokasi/site, no hp)...' : 'matrix (model, part no, deskripsi, remarks)...'}`}
+                placeholder={`Cari data ${canEdit && tab === 'customers' ? 'customer (nama, kode, zona)...' : canEdit && tab === 'mechanics' ? 'karyawan (nama, bagian, lokasi/site, no hp)...' : 'matrix (model, part no, deskripsi, remarks)...'}`}
               />
             </div>
 
-            {tab === 'customers' && (
+            {canEdit && tab === 'customers' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="small muted" style={{ fontWeight: 700 }}>Filter Cabang:</span>
                 <select
@@ -1376,7 +1417,7 @@ export default function Master() {
               </div>
             )}
 
-            {(search || (tab === 'matrix' && selectedModelFilter !== 'ALL') || (tab === 'customers' && selectedCustBranchFilter !== 'ALL')) && (
+            {(search || (tab === 'matrix' && selectedModelFilter !== 'ALL') || (canEdit && tab === 'customers' && selectedCustBranchFilter !== 'ALL')) && (
               <button
                 className="btn small ghost"
                 onClick={() => {
@@ -1389,7 +1430,7 @@ export default function Master() {
               </button>
             )}
 
-            {tab === 'customers' && (
+            {canEdit && tab === 'customers' && (
               <div className="faint small" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
                 <span>💡</span> Klik baris customer atau tombol <strong>Edit</strong> untuk mengedit langsung di tabel.
               </div>
@@ -1403,14 +1444,14 @@ export default function Master() {
         )}
 
         {/* TAB: CUSTOM PESAN WHATSAPP */}
-        {tab === 'whatsapp' && (
+        {canEdit && tab === 'whatsapp' && (
           <div style={{ marginTop: 4 }}>
             <WhatsAppTemplateView />
           </div>
         )}
 
         {/* TAB 1: IMPORT & EXPORT (SIMPLE & CLEAN BUTTON TOOLBAR) */}
-        {tab === 'import' && (
+        {canEdit && tab === 'import' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
             {/* Simple Clean Action Bar */}
             <div
@@ -1518,7 +1559,7 @@ export default function Master() {
         )}
 
         {/* TAB 2: DATA CUSTOMER (INLINE DIRECT EDITABLE, TANPA POPUP MODAL) */}
-        {tab === 'customers' && (
+        {canEdit && tab === 'customers' && (
           <div className="table-card">
             {canEdit && selectedCustIds.size > 0 && (
               <div
@@ -2016,7 +2057,7 @@ export default function Master() {
         )}
 
         {/* TAB 3: DATA KARYAWAN */}
-        {tab === 'mechanics' && (
+        {canEdit && tab === 'mechanics' && (
           <div className="table-card">
             {canEdit && selectedMechIds.size > 0 && (
               <div
@@ -2350,14 +2391,16 @@ export default function Master() {
                   <div style={{ color: 'var(--muted)', fontSize: 13, maxWidth: 450, textAlign: 'center', lineHeight: 1.5 }}>
                     Data matriks suku cadang berkala (Komatsu Forklift, Kubota, Bomag, Towerlamp) belum termuat. Anda dapat mengembalikannya secara instan.
                   </div>
-                  <button
-                    type="button"
-                    className="btn primary small"
-                    onClick={() => restoreDefaultServiceMatrix()}
-                    style={{ fontWeight: 700, padding: '8px 20px', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4 }}
-                  >
-                    <span>🔄</span> Pulihkan Seluruh Data Matrix Bawaan
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={() => restoreDefaultServiceMatrix()}
+                      style={{ fontWeight: 700, padding: '8px 20px', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4 }}
+                    >
+                      <span>🔄</span> Pulihkan Seluruh Data Matrix Bawaan
+                    </button>
+                  )}
                 </div>
               </div>
             ) : filteredMatrixGroups.length === 0 ? (
@@ -2602,11 +2645,29 @@ export default function Master() {
           </div>
         )}
 
+        {/* FALLBACK JIKA NON-EDITOR MENGAKSES TAB SELAIN MATRIX */}
+        {!canEdit && tab !== 'matrix' && (
+          <div className="table-card" style={{ padding: 36, textAlign: 'center' }}>
+            <div style={{ fontSize: 36, marginBottom: 12 }}>🔒</div>
+            <h3 style={{ margin: '0 0 8px 0', fontSize: 16 }}>Akses Dibatasi — Khusus Editor</h3>
+            <p style={{ margin: '0 auto', color: 'var(--muted)', fontSize: 13, maxWidth: 480, lineHeight: 1.5 }}>
+              Selain akun Editor, halaman ini hanya menampilkan <strong>Matrix Part</strong> karena data lain merupakan rahasia cabang.
+            </p>
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={() => setTab('matrix')}
+              style={{ marginTop: 16, fontWeight: 700 }}
+            >
+              📊 Buka Matrix Part
+            </button>
+          </div>
+        )}
 
       </div>
 
       {/* Modal Edit / Tambah Karyawan */}
-      {editMechanic && (
+      {canEdit && editMechanic && (
         <EmployeeModal
           mechanic={editMechanic === 'new' ? undefined : editMechanic}
           onClose={() => setEditMechanic(null)}
@@ -2614,7 +2675,7 @@ export default function Master() {
       )}
 
     {/* Modal Konfirmasi Clear Data */}
-        {showClearConfirm && (
+        {canEdit && showClearConfirm && (
           <Modal
             title="🧹 Clear Data Operasional"
             onClose={() => {
@@ -2836,7 +2897,7 @@ export default function Master() {
         )}
 
       {/* Modal Import Excel Customer */}
-      {showCustImportModal && (
+      {canEdit && showCustImportModal && (
         <Modal
           title="📥 Import Data Customer dari Excel"
           onClose={() => {
@@ -3025,7 +3086,7 @@ export default function Master() {
       )}
 
       {/* Modal Import Excel Karyawan */}
-      {showMechImportModal && (
+      {canEdit && showMechImportModal && (
         <Modal
           title="📥 Import Data Karyawan / Mekanik dari Excel"
           onClose={() => {
@@ -3212,7 +3273,7 @@ export default function Master() {
       )}
 
       {/* Modal Edit / Tambah Part di Service Matrix */}
-      {editMatrixRow && (
+      {canEdit && editMatrixRow && (
         <MatrixPartModal
           familyId={editMatrixRow.familyId}
           defaultModel={editMatrixRow.defaultModel}
@@ -3222,7 +3283,7 @@ export default function Master() {
       )}
 
       {/* Modal Konfirmasi Restore Full Backup */}
-      {pendingRestore && (
+      {canEdit && pendingRestore && (
         <Modal
           title="Konfirmasi Restore Database Penuh"
           onClose={() => setPendingRestore(null)}
@@ -3289,23 +3350,34 @@ export default function Master() {
           </div>
         </Modal>
       )}
+
+      {/* Modal Tambah / Edit Karyawan */}
+      {canEdit && editMechanic && (
+        <EmployeeModal
+          mechanic={editMechanic === 'new' ? undefined : editMechanic}
+          currentBranch={currentBranch}
+          onClose={() => setEditMechanic(null)}
+        />
+      )}
     </div>
   )
 }
 
 // ---------------------------------------------------------------- Modal Karyawan
-function EmployeeModal({ mechanic, onClose }: { mechanic?: Mechanic; onClose: () => void }) {
+function EmployeeModal({ mechanic, currentBranch, onClose }: { mechanic?: Mechanic; currentBranch?: string; onClose: () => void }) {
   const create = !mechanic
+  const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
+  const defaultCity = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : 'Palembang'
   const [name, setName] = useState(mechanic?.name ?? '')
   const [role, setRole] = useState(mechanic?.role ?? mechanic?.specialty ?? '')
-  const [location, setLocation] = useState(cleanZoneName(mechanic?.location ?? mechanic?.areaZone ?? 'Palembang'))
+  const [location, setLocation] = useState(cleanZoneName(mechanic?.location ?? mechanic?.areaZone, activeBranch) || defaultCity)
   const [phone, setPhone] = useState(mechanic?.phone ?? '')
   const [active, setActive] = useState(mechanic?.active ?? true)
   const [err, setErr] = useState('')
 
   const save = () => {
     if (!name.trim()) return setErr('Nama karyawan wajib diisi')
-    const cleanLoc = cleanZoneName(location) || 'Palembang'
+    const cleanLoc = cleanZoneName(location, activeBranch) || defaultCity
     upsert<Mechanic>('mechanics', {
       id: mechanic?.id ?? newId(),
       name: name.trim(),
@@ -3315,6 +3387,7 @@ function EmployeeModal({ mechanic, onClose }: { mechanic?: Mechanic; onClose: ()
       areaZone: cleanLoc,
       phone: phone.trim(),
       active,
+      branch: mechanic?.branch || activeBranch,
     })
     onClose()
   }

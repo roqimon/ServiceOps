@@ -16,7 +16,9 @@ import { PaginationBar } from '../ui/PaginationBar'
 import { Modal } from '../ui/Modal'
 import { copyTsv } from '../export'
 import { IconCopy } from '../ui/Icons'
+import { getPlansWithCalculatedParts, type PlanWithParts, matchPeriodFilter } from '../partsCalc'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
+import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
 type SortDir = 'asc' | 'desc'
@@ -28,27 +30,33 @@ interface DropdownOption {
   keywords?: string
 }
 
-/* Filter buckets — konsisten dengan halaman Plans (weekBucket) diperluas status 'done'. */
-type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w2' | 'w3' | 'w4' | 'nextmonth' | 'done'
+/* Filter buckets — konsisten dengan halaman Plans (weekBucket) diperluas status 'done', w1-w4, m1-m3. */
+type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
 
 function periodBucketOf(d: string, today: string, status?: string): Exclude<PeriodBucket, 'all'> {
   if (status === 'done') return 'done'
   if (d < today) return 'overdue'
   const ws = startOfWeek(today)
-  if (d < addDays(ws, 7)) return 'thisWeek'
+  if (d < addDays(ws, 7)) return 'w1'
   if (d < addDays(ws, 14)) return 'w2'
   if (d < addDays(ws, 21)) return 'w3'
   if (d < addDays(ws, 28)) return 'w4'
+  if (d < addDays(ws, 56)) return 'm2'
+  if (d < addDays(ws, 84)) return 'm3'
   return 'nextmonth'
 }
 
 const PERIOD_BUCKET_LABEL: Record<Exclude<PeriodBucket, 'all'>, string> = {
   overdue: 'Overdue',
-  thisWeek: 'Minggu 1',
-  beli: 'Minggu 1',
-  w2: 'Minggu 2',
-  w3: 'Minggu 3',
-  w4: 'Minggu 4',
+  thisWeek: 'Minggu 1 (W1)',
+  w1: 'Minggu 1 (W1)',
+  beli: 'Minggu 1 (W1)',
+  w2: 'Minggu 2 (W2)',
+  w3: 'Minggu 3 (W3)',
+  w4: 'Minggu 4 (W4)',
+  m1: 'Bulan Ini (M1: W1-W4)',
+  m2: 'Bulan 2 (M2)',
+  m3: 'Bulan 3 (M3)',
   nextmonth: 'Bulan Depan+',
   done: 'Sudah Selesai',
 }
@@ -397,22 +405,7 @@ function SearchableDropdown({
     </div>
   )
 }
-
-export interface PlanWithParts {
-  plan: ServicePlan
-  unit?: Unit
-  customer?: Customer
-  customerDisplayName: string
-  zone: string
-  parts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[]
-  totalQty: number
-  uniqueSkuCount: number
-  effectiveDate: string // tanggal service efektif sesuai basis Referensi (Waktu → plannedDate; HM → hitung dari HM aktual)
-  cleanedModel: string
-  periodBucket: Exclude<PeriodBucket, 'all'>
-  statusKey: PlanStatusKey
-  readinessKey: string
-}
+export type { PlanWithParts } from '../partsCalc'
 
 export default function Parts() {
   const { db } = useApp()
@@ -427,7 +420,20 @@ export default function Parts() {
   })
   const [customerFilter, setCustomerFilter] = useState<string[]>(() => {
     const c = searchParams.get('customer')
-    return c ? c.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (!c) return []
+    const tokens = c.split(',').map((x) => x.trim()).filter(Boolean)
+    const result: string[] = []
+    for (const t of tokens) {
+      result.push(t)
+      const match = db.customers.find(
+        (cust) => cust.id === t || cust.name.toLowerCase() === t.toLowerCase() || cust.code.toLowerCase() === t.toLowerCase()
+      )
+      if (match) {
+        if (!result.includes(match.id)) result.push(match.id)
+        if (!result.includes(match.name)) result.push(match.name)
+      }
+    }
+    return result
   })
   const [unitModelFilter, setUnitModelFilter] = useState<string[]>(() => {
     const m = searchParams.get('model') || searchParams.get('unitModel')
@@ -445,7 +451,9 @@ export default function Parts() {
     const s = searchParams.get('status')
     return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []
   })
-  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [searchQuery, setSearchQuery] = useState<string>(() => searchParams.get('search') || searchParams.get('q') || '')
+  const [monthFilter, setMonthFilter] = useState<string>(() => searchParams.get('month') || '')
+  const [yearFilter, setYearFilter] = useState<string>(() => searchParams.get('year') || '')
 
   // Toggle Tampilan Dashboard Visual (default di-hide sesuai preferensi user)
   const [showDashboard, setShowDashboard] = useState<boolean>(false)
@@ -458,7 +466,19 @@ export default function Parts() {
     }
     const c = searchParams.get('customer')
     if (c !== null) {
-      setCustomerFilter(c ? c.split(',').map((x) => x.trim()).filter(Boolean) : [])
+      const tokens = c ? c.split(',').map((x) => x.trim()).filter(Boolean) : []
+      const result: string[] = []
+      for (const t of tokens) {
+        result.push(t)
+        const match = db.customers.find(
+          (cust) => cust.id === t || cust.name.toLowerCase() === t.toLowerCase() || cust.code.toLowerCase() === t.toLowerCase()
+        )
+        if (match) {
+          if (!result.includes(match.id)) result.push(match.id)
+          if (!result.includes(match.name)) result.push(match.name)
+        }
+      }
+      setCustomerFilter(result)
     }
     const m = searchParams.get('model') || searchParams.get('unitModel')
     if (m !== null) {
@@ -476,7 +496,19 @@ export default function Parts() {
     if (s !== null) {
       setStatusFilter(s ? s.split(',').map((x) => x.trim()).filter(Boolean) : [])
     }
-  }, [searchParams])
+    const q = searchParams.get('search') || searchParams.get('q')
+    if (q !== null) {
+      setSearchQuery(q)
+    }
+    const mth = searchParams.get('month')
+    if (mth !== null) {
+      setMonthFilter(mth)
+    }
+    const yr = searchParams.get('year')
+    if (yr !== null) {
+      setYearFilter(yr)
+    }
+  }, [searchParams, db.customers])
 
   // Grouping & Sorting: customer | date | route | model | qty | readiness
   const [sortBy, setSortBy] = useState<SortField>('customer')
@@ -493,120 +525,12 @@ export default function Parts() {
   const [viewMode, setViewMode] = useState<'customer' | 'pn' | 'struktur'>('customer')
   const [copiedQuick, setCopiedQuick] = useState(false)
 
-  const unitsById = useMemo(() => new Map(db.units.map((u) => [u.id, u])), [db.units])
   const customersById = useMemo(() => new Map(db.customers.map((c) => [c.id, c])), [db.customers])
-
-  // Pre-index explicit partRequirements by servicePlanId for O(1) instant lookup (meringankan loop 2.3 juta iterasi)
-  const partsByPlanId = useMemo(() => {
-    const map = new Map<string, PartRequirement[]>()
-    for (const r of db.partRequirements) {
-      const list = map.get(r.servicePlanId)
-      if (list) {
-        list.push(r)
-      } else {
-        map.set(r.servicePlanId, [r])
-      }
-    }
-    return map
-  }, [db.partRequirements])
-
-  // Lookup data Matrix Part global berdasarkan Material (PN) untuk fallback Support, Remarks & UoM
-  const matrixLookupByMaterial = useMemo(() => {
-    const map = new Map<string, { support?: string; remarks?: string; uom?: string }>()
-    for (const entry of db.serviceMatrix) {
-      if (!entry.rows) continue
-      for (const row of entry.rows) {
-        const key = (row.material || '').trim().toUpperCase()
-        if (!key) continue
-        const existing = map.get(key)
-        if (!existing) {
-          map.set(key, { support: row.support, remarks: row.remarks, uom: row.uom })
-        } else {
-          if (!existing.support && row.support) existing.support = row.support
-          if (!existing.remarks && row.remarks) existing.remarks = row.remarks
-          if (!existing.uom && row.uom) existing.uom = row.uom
-        }
-      }
-    }
-    return map
-  }, [db.serviceMatrix])
 
   // 1. Kalkulasi Kebutuhan Spare Part dari Service Plans yang belum selesai (plan.status !== 'done')
   const plansWithCalculatedParts = useMemo<PlanWithParts[]>(() => {
-    return db.servicePlans
-      .filter((plan) => plan.status !== 'done')
-      .map((plan) => {
-      const unit = resolvePlanUnit(db, plan)
-      const customer = resolvePlanCustomer(db, plan)
-      const custDisplayName = customer?.name || (unit ? customerName(db, unit.customerId) : (plan.customerName || 'Customer Umum'))
-      const zone = getAreaZoneOfPlan(db, plan)
-
-      // Cari parts eksplisit dari DB dengan O(1) Map Lookup
-      const explicitParts = partsByPlanId.get(plan.id) || []
-      const matrixParts = getMatrixPartsForPlan(db, plan, unit)
-      const matrixByMat = new Map(matrixParts.map((mp) => [mp.material.trim().toUpperCase(), mp]))
-
-      let resolvedParts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[] = []
-
-      if (explicitParts.length > 0) {
-        resolvedParts = explicitParts.map((r) => {
-          const matKey = (r.material || '').trim().toUpperCase()
-          const matched = matrixByMat.get(matKey)
-          const fallback = matrixLookupByMaterial.get(matKey)
-          return {
-            id: r.id,
-            material: r.material,
-            description: r.description || matched?.description || '',
-            qty: r.qty || 1,
-            uom: r.uom || (matched as any)?.uom || fallback?.uom || 'PC',
-            support: r.support || matched?.support || fallback?.support || '',
-            remarks: r.note || matched?.remarks || fallback?.remarks || '',
-          }
-        })
-      } else {
-        // Fallback langsung dari Service Matrix (Revis_Matrix_Parts...)
-        resolvedParts = matrixParts.map((r, idx) => {
-          const matKey = (r.material || '').trim().toUpperCase()
-          const fallback = matrixLookupByMaterial.get(matKey)
-          return {
-            id: `matrix-${plan.id}-${idx}`,
-            material: r.material,
-            description: r.description,
-            qty: r.qty,
-            uom: (r as any).uom || fallback?.uom || 'PC',
-            support: r.support || fallback?.support || '',
-            remarks: r.remarks || fallback?.remarks || '',
-          }
-        })
-      }
-
-      const totalQty = resolvedParts.reduce((s, p) => s + p.qty, 0)
-      const uniqueSkuCount = new Set(resolvedParts.map((p) => p.material)).size
-
-      // Tanggal service efektif — satu sumber kebenaran dari pengaturan global (Waktu/HM)
-      const effectiveDate = effDate(db, plan, today)
-      const cleanedModel = cleanModel(unit?.model || plan.unitModel || '')
-      const periodBucket = periodBucketOf(effectiveDate, today, plan.status)
-      const statusKey = planStatusKey(plan, today, db)
-      const readinessKey = plan.partStatus || 'not-ready'
-
-      return {
-        plan,
-        unit,
-        customer,
-        customerDisplayName: custDisplayName,
-        zone,
-        parts: resolvedParts,
-        totalQty,
-        uniqueSkuCount,
-        effectiveDate,
-        cleanedModel,
-        periodBucket,
-        statusKey,
-        readinessKey,
-      }
-    })
-  }, [db.servicePlans, partsByPlanId, db.serviceMatrix, db.units, db.customers, unitsById, customersById, db, today, matrixLookupByMaterial])
+    return getPlansWithCalculatedParts(db, today)
+  }, [db, today])
 
   // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
   const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job') => {
@@ -614,8 +538,7 @@ export default function Parts() {
       const { unit, customerDisplayName } = item
 
       if (exclude !== 'period' && periodFilter.length > 0) {
-        const b = item.periodBucket
-        if (!periodFilter.includes(b) && !(b === 'thisWeek' && periodFilter.includes('beli')) && !(b === 'beli' && periodFilter.includes('thisWeek'))) return false
+        if (!matchPeriodFilter(item.effectiveDate, periodFilter, today, item.plan.status)) return false
       }
 
       if (exclude !== 'customer' && customerFilter.length > 0) {
@@ -640,6 +563,9 @@ export default function Parts() {
         if (!statusFilter.includes(item.statusKey)) return false
       }
 
+      if (monthFilter && !item.effectiveDate.startsWith(monthFilter)) return false
+      if (!monthFilter && yearFilter && !item.effectiveDate.startsWith(yearFilter)) return false
+
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim()
         const matchCust = (item.customerDisplayName || '').toLowerCase().includes(q)
@@ -653,7 +579,7 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery, monthFilter, yearFilter])
 
   const filteredPlans = useMemo(() => plansExcluding('none'), [plansExcluding])
 
@@ -729,29 +655,56 @@ export default function Parts() {
     setTimeout(() => setCopiedQuick(false), 1500)
   }
 
-  // Opsi Periode Waktu — Overdue, Minggu 1, Minggu 2, Minggu 3, Minggu 4, Bulan Depan+
-  const periodOptions = useMemo<DropdownOption[]>(() => {
-    const counts = new Map<string, number>()
-    for (const p of plansExcluding('period')) {
-      const b = p.periodBucket === 'beli' ? 'thisWeek' : p.periodBucket
-      counts.set(b, (counts.get(b) ?? 0) + 1)
+  const periodCounts = useMemo(() => {
+    const base = plansExcluding('period')
+    const counts: Record<string, number> = {
+      all: base.length,
+      overdue: 0,
+      w1: 0,
+      w2: 0,
+      w3: 0,
+      w4: 0,
+      m1: 0,
+      m2: 0,
+      m3: 0,
     }
-    const buckets: Exclude<PeriodBucket, 'all' | 'beli' | 'done'>[] = ['overdue', 'thisWeek', 'w2', 'w3', 'w4', 'nextmonth']
+    for (const p of base) {
+      const b = p.periodBucket === 'beli' ? 'w1' : p.periodBucket
+      if (b === 'overdue') counts.overdue++
+      else if (b === 'w1' || b === 'thisWeek') counts.w1++
+      else if (b === 'w2') counts.w2++
+      else if (b === 'w3') counts.w3++
+      else if (b === 'w4') counts.w4++
+      else if (b === 'm2') counts.m2++
+      else if (b === 'm3') counts.m3++
+    }
+    // M1 = Bulan ini = jumlah dari W1 sampai W4
+    counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
+    return counts
+  }, [plansExcluding])
+
+  // Opsi Periode Waktu — Overdue, W1, W2, W3, W4, M1, M2, M3
+  const periodOptions = useMemo<DropdownOption[]>(() => {
+    const buckets: Exclude<PeriodBucket, 'all' | 'beli' | 'done'>[] = ['overdue', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'nextmonth']
     const keywordsMap: Record<string, string> = {
       overdue: 'overdue lewat terlambat past',
+      w1: 'minggu 1 m1 minggu ini this week w1',
       thisWeek: 'minggu 1 m1 minggu ini this week w1',
       w2: 'minggu 2 m2 week 2 w2',
       w3: 'minggu 3 m3 week 3 w3',
       w4: 'minggu 4 m4 week 4 w4',
+      m1: 'bulan 1 m1 next month',
+      m2: 'bulan 2 m2',
+      m3: 'bulan 3 m3',
       nextmonth: 'bulan depan bulan depan+ next month nextmonth',
     }
     return buckets.map((b) => ({
       value: b,
       label: PERIOD_BUCKET_LABEL[b],
-      sublabel: `${counts.get(b) ?? 0} plan`,
+      sublabel: `${periodCounts[b] ?? 0} plan`,
       keywords: keywordsMap[b],
     }))
-  }, [plansExcluding])
+  }, [periodCounts])
 
   // Pre-cache metadata customer agar pencarian alias/inisial instan tanpa kalkulasi ulang berulang
   const customerMetaMap = useMemo(() => {
@@ -876,6 +829,8 @@ export default function Parts() {
     jobFilter.length > 0,
     readinessFilter.length > 0,
     searchQuery.trim().length > 0,
+    Boolean(monthFilter),
+    Boolean(yearFilter),
     (viewMode === 'struktur' ? statusFilter.length > 0 : false),
   ].filter(Boolean).length
 
@@ -887,6 +842,8 @@ export default function Parts() {
     setReadinessFilter([])
     setSearchQuery('')
     setStatusFilter([])
+    setMonthFilter('')
+    setYearFilter('')
   }
 
   // Accordion toggle helpers:
@@ -1472,13 +1429,13 @@ export default function Parts() {
             </div>
 
             {/* Filter: 📅 Periode Waktu */}
-            <SearchableDropdown
+            <PeriodFilterPicker
               label="📅 Periode"
-              value={periodFilter}
-              onChange={(vals) => setPeriodFilter(vals as string[])}
-              options={periodOptions}
               placeholder="📅 Periode Waktu"
-              minWidth="135px"
+              value={periodFilter}
+              onChange={(vals) => setPeriodFilter(vals)}
+              counts={periodCounts}
+              style={{ flex: '1 1 135px', minWidth: '135px' }}
             />
 
             {/* Filter: 🏢 Customer */}
@@ -1554,6 +1511,46 @@ export default function Parts() {
                 <IconCopy size={13} />
                 <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
               </button>
+            )}
+
+            {/* Filter Waktu Aktif dari Dashboard */}
+            {(monthFilter || yearFilter) && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  background: 'var(--accent-soft)',
+                  border: '1px solid var(--accent)',
+                  borderRadius: '6px',
+                  padding: '2px 8px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: 'var(--accent)',
+                  height: '29px',
+                }}
+              >
+                <span>📅 {monthFilter ? `Bulan ${monthFilter}` : `Tahun ${yearFilter}`}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonthFilter('')
+                    setYearFilter('')
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--accent)',
+                    cursor: 'pointer',
+                    fontSize: '11px',
+                    padding: 0,
+                    lineHeight: 1,
+                  }}
+                  title="Hapus filter waktu"
+                >
+                  ✕
+                </button>
+              </div>
             )}
 
             {/* Reset Filter Button */}

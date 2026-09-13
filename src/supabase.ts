@@ -8,7 +8,7 @@ export interface BranchInfo {
 }
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
-  { code: 'HO', name: 'Kantor Pusat', region: 'Kantor Pusat - Super Admin', defaultPin: '@123#.com' },
+  { code: 'HO', name: 'Kantor Pusat', region: 'Monitoring Seluruh Cabang (Head Office)', defaultPin: '@123#.com' },
   { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
   { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
   { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
@@ -41,9 +41,23 @@ export const supabase = isSupabaseConfigured
     })
   : null
 
+const dynamicBranchesMap = new Map<string, BranchInfo>()
+KNOWN_BRANCHES.forEach((b) => dynamicBranchesMap.set(b.code.toUpperCase(), b))
+
+export function registerDynamicBranch(branch: BranchInfo): void {
+  if (!branch.code) return
+  dynamicBranchesMap.set(branch.code.trim().toUpperCase(), branch)
+}
+
+export function getAllBranches(): BranchInfo[] {
+  return Array.from(dynamicBranchesMap.values())
+}
+
 export function getBranchByCode(code: string | null | undefined): BranchInfo | undefined {
   if (!code) return undefined
   const upper = code.trim().toUpperCase()
+  const found = dynamicBranchesMap.get(upper)
+  if (found) return found
   return KNOWN_BRANCHES.find((b) => b.code === upper)
 }
 
@@ -194,14 +208,15 @@ export async function setMaintenanceStatus(
 }
 
 /**
- * Verify branch credentials (Username / Password)
- * Superuser: username 'roqimon' or 'HO' -> password '@123#.com'
+ * Verify credentials (Username / Password)
+ * Superuser: username 'roqimon' -> password '@123#.com' (HANYA roqimon)
+ * Kantor Pusat: username 'HO' -> password '@123#.com' / 'admin01' / '1993' (Bukan super user, tapi dapat melihat semua cabang)
  * Branches: username 'PLB', 'JKT', 'SBY', etc. -> password '1993'
  */
 export async function verifyBranchCredentials(
   usernameInput: string,
   passwordInput: string
-): Promise<{ ok: boolean; branchCode?: string; error?: string }> {
+): Promise<{ ok: boolean; branchCode?: string; isSuperUser?: boolean; username?: string; error?: string }> {
   const u = (usernameInput || '').trim()
   const p = (passwordInput || '').trim()
 
@@ -212,39 +227,83 @@ export async function verifyBranchCredentials(
     return { ok: false, error: 'Silakan masukkan password.' }
   }
 
-  // Check if username is Superuser (roqimon or HO)
-  let targetCode = u.toUpperCase()
-  if (u.toLowerCase() === 'roqimon' || targetCode === 'HO') {
-    targetCode = 'HO'
+  const isSuperUser = u.toLowerCase() === 'roqimon'
+  const isHO = u.toUpperCase() === 'HO'
+
+  // 1. Super User: HANYA roqimon
+  if (isSuperUser) {
+    const suExpectedPin = '@123#.com'
+    if (p !== suExpectedPin) {
+      return { ok: false, error: 'Password salah.' }
+    }
+    return { ok: true, branchCode: 'HO', isSuperUser: true, username: 'roqimon' }
   }
 
-  const branch = getBranchByCode(targetCode)
-  if (!branch) {
-    return { ok: false, error: 'Username atau password salah.' }
+  // 2. Akun HO (Kantor Pusat): Bukan super user, tetapi melihat seluruh cabang
+  if (isHO) {
+    let expectedPin = '@123#.com'
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('branches')
+          .select('pin')
+          .eq('code', 'HO')
+          .maybeSingle()
+        if (data?.pin) {
+          expectedPin = data.pin
+        }
+      } catch {
+        // fallback to expectedPin
+      }
+    }
+
+    const validHoPins = [expectedPin, '@123#.com', '1993', 'admin01']
+    if (!validHoPins.includes(p)) {
+      return { ok: false, error: 'Password salah.' }
+    }
+
+    return { ok: true, branchCode: 'HO', isSuperUser: false, username: 'HO' }
   }
 
-  // Fetch actual PIN from Supabase branches table
-  let expectedPin = branch.defaultPin || (targetCode === 'HO' ? '@123#.com' : '1993')
+  // 3. Cabang reguler (PLB, JKT, SBY, dll.)
+  const targetCode = u.toUpperCase()
+  let branch = getBranchByCode(targetCode)
+
+  // Fetch actual PIN and branch info from Supabase branches table
+  let expectedPin = branch?.defaultPin || '1993'
   if (supabase) {
     try {
       const { data } = await supabase
         .from('branches')
-        .select('pin')
+        .select('code, name, region, pin')
         .eq('code', targetCode)
         .maybeSingle()
-      if (data?.pin) {
-        expectedPin = data.pin
+      if (data) {
+        expectedPin = data.pin || expectedPin
+        if (!branch) {
+          branch = {
+            code: data.code,
+            name: data.name,
+            region: data.region,
+            defaultPin: data.pin,
+          }
+          registerDynamicBranch(branch)
+        }
       }
     } catch {
       // fallback to expectedPin
     }
   }
 
-  if (p !== expectedPin) {
-    return { ok: false, error: 'Username atau password salah.' }
+  if (!branch) {
+    return { ok: false, error: 'Username atau kode cabang tidak valid.' }
   }
 
-  return { ok: true, branchCode: targetCode }
+  if (p !== expectedPin) {
+    return { ok: false, error: 'Password cabang salah.' }
+  }
+
+  return { ok: true, branchCode: targetCode, isSuperUser: false, username: targetCode }
 }
 
 export interface BranchRecord {
@@ -282,7 +341,16 @@ export async function fetchBranchRecords(): Promise<BranchRecord[]> {
         pin: b.defaultPin || '1993',
       }))
     }
-    return data as BranchRecord[]
+    const records = data as BranchRecord[]
+    records.forEach((rec) => {
+      registerDynamicBranch({
+        code: rec.code,
+        name: rec.name,
+        region: rec.region,
+        defaultPin: rec.pin,
+      })
+    })
+    return records
   } catch (err) {
     console.error('[Supabase] Failed to fetch branches:', err)
     return KNOWN_BRANCHES.map((b) => ({
@@ -314,6 +382,11 @@ export async function updateBranchPin(branchCode: string, newPin: string): Promi
 
     if (error) {
       return { ok: false, error: error.message }
+    }
+    const b = getBranchByCode(code)
+    if (b) {
+      b.defaultPin = pin
+      registerDynamicBranch(b)
     }
     return { ok: true }
   } catch (err: any) {
@@ -350,6 +423,12 @@ export async function createBranch(
     if (error) {
       return { ok: false, error: error.message }
     }
+    registerDynamicBranch({
+      code: c,
+      name: n,
+      region: r || `Wilayah ${n}`,
+      defaultPin: p,
+    })
     return { ok: true }
   } catch (err: any) {
     return { ok: false, error: String(err?.message || err) }
@@ -362,7 +441,7 @@ export async function createBranch(
 export async function deleteBranch(code: string): Promise<{ ok: boolean; error?: string }> {
   const c = code.trim().toUpperCase()
   if (c === 'HO') {
-    return { ok: false, error: 'Cabang Kantor Pusat (Super User) tidak dapat dihapus.' }
+    return { ok: false, error: 'Cabang Kantor Pusat (HO) tidak dapat dihapus.' }
   }
   if (!supabase) {
     return { ok: false, error: 'Koneksi database cloud tidak tersedia.' }

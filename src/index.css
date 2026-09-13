@@ -14,7 +14,9 @@
   --panel: #ffffff;
   --panel-2: #f8fafc;
   --panel-elevated: #ffffff;
+  --surface: #ffffff;
   --text: #0f172a;
+  --foreground: #0f172a;
   --muted: #475569;
   --faint: #94a3b8;
   --border: #e2e8f0;
@@ -84,7 +86,9 @@ html[data-theme='dark'] {
   --panel: #131c2e;
   --panel-2: #182338;
   --panel-elevated: #1e293b;
+  --surface: #1e293b;
   --text: #f8fafc;
+  --foreground: #f8fafc;
   --muted: #94a3b8;
   --faint: #64748b;
   --border: #1e293b;
@@ -718,6 +722,10 @@ th, td { text-align: left; }
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 .select { cursor: pointer; }
+select option, select optgroup {
+  background-color: var(--panel);
+  color: var(--text);
+}
 
 .label {
   display: block;
@@ -799,6 +807,19 @@ th, td { text-align: left; }
 }
 .excel-table-scroll::-webkit-scrollbar-thumb:hover {
   background: #1f4e79;
+}
+
+html[data-theme='dark'] .excel-table-scroll {
+  scrollbar-color: var(--border-strong) var(--panel-2);
+}
+html[data-theme='dark'] .excel-table-scroll::-webkit-scrollbar-track {
+  background: var(--panel-2);
+}
+html[data-theme='dark'] .excel-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+html[data-theme='dark'] .excel-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
 }
 
 .table-nav-bar {
@@ -898,6 +919,30 @@ table.data tbody tr.row-active td:first-child {
 table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.data td.link { cursor: pointer; color: var(--accent); font-weight: 650; }
 table.data td.link:hover { text-decoration: underline; }
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 750;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+.table tbody tr:hover {
+  background: var(--panel-2);
+}
 
 /* ---------------------------------------------------------------- badges */
 .badge {
@@ -1871,6 +1916,51 @@ table.data td.link:hover { text-decoration: underline; }
   padding: 4px 8px;
 }
 
+html[data-theme='dark'] .mom-excel-date-fix:hover {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent) !important;
+}
+
+html[data-theme='dark'] .mom-dropdown-blue {
+  background: var(--panel-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border-strong) !important;
+}
+
+html[data-theme='dark'] .mom-dropdown-blue:hover {
+  border-color: var(--accent) !important;
+  background: var(--panel) !important;
+}
+
+html[data-theme='dark'] .mom-dropdown-blue:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-glow) !important;
+  background: var(--panel) !important;
+}
+
+html[data-theme='dark'] .mom-dropdown-blue option {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+}
+
+/* Leaflet map popup dark mode support */
+html[data-theme='dark'] .leaflet-popup-content-wrapper,
+html[data-theme='dark'] .leaflet-popup-tip {
+  background-color: var(--panel-elevated) !important;
+  color: var(--text) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5) !important;
+}
+
+html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button {
+  color: var(--muted) !important;
+}
+
+html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
+  color: var(--text) !important;
+}
+
 .mom-excel-statusbar {
   display: flex;
   align-items: center;
@@ -2430,18 +2520,134 @@ table.data td.link:hover { text-decoration: underline; }
   background: var(--panel-2);
   color: var(--muted);
   font-size: 10.5px;
-  font-weight: 650;
+  font-weight: 700;
   padding: 2.5px 8px;
   border-radius: 999px;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
   white-space: nowrap;
+  box-sizing: border-box;
 }
 .date-picker-preset-pill:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
-  transform: translateY(-1px);
+}
+
+.date-picker-preset-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+.date-picker-preset-pill.pill-overdue {
+  color: var(--danger, #ef4444);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+.date-picker-preset-pill.pill-overdue:hover,
+.date-picker-preset-pill.pill-overdue.active {
+  background: var(--danger, #ef4444);
+  border-color: var(--danger, #ef4444);
+  color: #ffffff;
+}
+
+/* Range selection in calendar */
+.date-picker-cell.in-range {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.18));
+  color: var(--accent);
+  border-radius: 0;
+  font-weight: 700;
+}
+.date-picker-cell.range-start {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 800;
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0 4px 10px var(--accent-glow);
+}
+.date-picker-cell.range-end {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 800;
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: 0 4px 10px var(--accent-glow);
+}
+.date-picker-cell.range-start.range-end {
+  border-radius: 8px;
+}
+
+.date-picker-tabs {
+  display: flex;
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 2px;
+  margin-bottom: 8px;
+  gap: 2px;
+}
+.date-picker-tab {
+  flex: 1;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.date-picker-tab.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+/* Period Filter Picker Button & Popover */
+.period-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-weight: 650;
+  height: 36px;
+  min-width: 140px;
+  justify-content: space-between;
+}
+.period-filter-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.period-filter-btn.has-filter {
+  border-color: var(--accent);
+  background: rgba(59, 130, 246, 0.08);
+  color: var(--accent);
+  font-weight: 750;
+}
+
+.part-filter-row .period-filter-btn,
+.panel .period-filter-btn {
+  height: 29px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  min-width: 135px;
 }
 
 /* Date Pill / Badge in tables & lists */

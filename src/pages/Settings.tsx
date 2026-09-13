@@ -24,6 +24,7 @@ import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '..
 import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
 import { fetchBranchRecords, updateBranchPin, createBranch, deleteBranch, type BranchRecord } from '../supabase'
+import { safeGetItem, safeSetItem } from '../utils/storage'
 
 type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
 
@@ -425,7 +426,15 @@ export default function Settings() {
   const [pinError, setPinError] = useState('')
   const [showNumpad, setShowNumpad] = useState(false)
 
-  // WiFi / Host Info
+  // WiFi / Host Info & Cloud Server Target
+  const isCurrentCloud = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+  )
+  const [serverTarget, setServerTarget] = useState<'local' | 'cloud'>(() => {
+    if (isCurrentCloud) return 'cloud'
+    return (safeGetItem('serviceops:wifi_server_target', 'local') as 'local' | 'cloud') || 'local'
+  })
   const [hostIp, setHostIp] = useState<string>('')
   const [copiedUrl, setCopiedUrl] = useState(false)
 
@@ -637,16 +646,18 @@ export default function Settings() {
     }
   }
 
-  const displayIp = hostIp || (typeof window !== 'undefined' ? window.location.hostname : '10.133.20.96')
+  const displayIp = hostIp || (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' ? window.location.hostname : '10.133.20.96')
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
-  const fullUrl = `http://${displayIp}:${port}/`
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(fullUrl)}`
+  const localUrl = `http://${displayIp}:${port}/`
+  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://service-ops-ten.vercel.app/'
+  const fullUrl = serverTarget === 'cloud' ? cloudUrl : localUrl
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopyUrl = () => {
     try {
       navigator.clipboard.writeText(fullUrl)
       setCopiedUrl(true)
-      notify('Link URL WiFi berhasil disalin ke clipboard!')
+      notify(serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor (Localhost) berhasil disalin ke clipboard!')
       setTimeout(() => setCopiedUrl(false), 2200)
     } catch {
       notify('Gagal menyalin link', 'err')
@@ -1370,22 +1381,24 @@ export default function Settings() {
                     flexDirection: 'column',
                     alignItems: 'center',
                     padding: 24,
-                    background: '#ffffff',
+                    background: 'var(--panel)',
                     borderRadius: 12,
                     border: '2px dashed #eab308',
-                    boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
-                    color: '#0f172a',
+                    boxShadow: 'var(--shadow-md, 0 4px 14px rgba(0,0,0,0.08))',
+                    color: 'var(--text)',
                   }}
                 >
-                  <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12, color: '#0f172a' }}>
+                  <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12, color: 'var(--text)' }}>
                     📱 Scan QR Code WhatsApp di HP:
                   </div>
-                  <img
-                    src={waStatusData.qrDataUrl}
-                    alt="Scan WhatsApp QR"
-                    style={{ width: 230, height: 230, borderRadius: 8, border: '1px solid #cbd5e1' }}
-                  />
-                  <div style={{ marginTop: 12, fontSize: 12.5, color: '#475569', textAlign: 'center' }}>
+                  <div style={{ background: '#ffffff', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
+                    <img
+                      src={waStatusData.qrDataUrl}
+                      alt="Scan WhatsApp QR"
+                      style={{ width: 230, height: 230, borderRadius: 4, display: 'block' }}
+                    />
+                  </div>
+                  <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center' }}>
                     Buka <strong>WhatsApp di HP</strong> &gt; menu <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
                   </div>
                 </div>
@@ -2105,15 +2118,110 @@ export default function Settings() {
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                <div>
-                  <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)', margin: 0 }}>
-                    📱 Akses Smartphone via WiFi Kantor
-                  </h2>
-                  <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
-                    Mekanik, supervisor, atau teknisi di lapangan dapat membuka ServiceOps langsung dari HP tanpa instalasi apapun.
-                  </p>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <h2 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span>📱</span> Akses Smartphone via WiFi &amp; Cloud
+                    </h2>
+                    <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+                      Sesuaikan tujuan akses smartphone sesuai lokasi server aplikasi: <strong>Localhost / WiFi Kantor</strong> atau <strong>Cloud Vercel</strong>.
+                    </p>
+                  </div>
+
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: '3px 10px',
+                      borderRadius: 20,
+                      background: isCurrentCloud ? 'rgba(59, 130, 246, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                      color: isCurrentCloud ? '#3b82f6' : '#10b981',
+                      border: isCurrentCloud ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                  >
+                    <span style={{ fontSize: 8 }}>●</span>
+                    {isCurrentCloud ? 'Server Aktif: Cloud (Vercel)' : 'Server Aktif: Laptop Host (Localhost)'}
+                  </span>
                 </div>
 
+                {/* PILIHAN TARGET SERVER */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', background: 'var(--panel-2)', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Pilih Lokasi Server Akses Smartphone:</span>
+                    <span style={{ fontSize: 11, color: 'var(--muted)' }}>Klik tombol untuk mengubah QR &amp; link</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServerTarget('local')
+                        safeSetItem('serviceops:wifi_server_target', 'local')
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: 3,
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius)',
+                        border: serverTarget === 'local' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                        background: serverTarget === 'local' ? 'var(--accent-subtle, rgba(37,99,235,0.08))' : 'var(--panel)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                        <span style={{ fontSize: 15 }}>🏠</span>
+                        <strong style={{ fontSize: 13, color: serverTarget === 'local' ? 'var(--accent)' : 'var(--text)' }}>
+                          WiFi Kantor (Localhost)
+                        </strong>
+                        {serverTarget === 'local' && <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 12 }}>✓</span>}
+                      </div>
+                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        http://{displayIp}:{port}/
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServerTarget('cloud')
+                        safeSetItem('serviceops:wifi_server_target', 'cloud')
+                      }}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: 3,
+                        padding: '10px 14px',
+                        borderRadius: 'var(--radius)',
+                        border: serverTarget === 'cloud' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                        background: serverTarget === 'cloud' ? 'var(--accent-subtle, rgba(37,99,235,0.08))' : 'var(--panel)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                        <span style={{ fontSize: 15 }}>☁️</span>
+                        <strong style={{ fontSize: 13, color: serverTarget === 'cloud' ? 'var(--accent)' : 'var(--text)' }}>
+                          Cloud Production (Vercel)
+                        </strong>
+                        {serverTarget === 'cloud' && <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 12 }}>✓</span>}
+                      </div>
+                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        https://service-ops-ten.vercel.app/
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* QR CODE & LINK CARD */}
                 <div
                   style={{
                     display: 'flex',
@@ -2147,8 +2255,24 @@ export default function Settings() {
                   </div>
 
                   <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                      Arahkan kamera HP ke barcode di samping, atau buka tautan URL berikut:
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 750,
+                          padding: '2px 8px',
+                          borderRadius: 4,
+                          background: serverTarget === 'cloud' ? 'rgba(59, 130, 246, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                          color: serverTarget === 'cloud' ? '#3b82f6' : '#10b981',
+                        }}
+                      >
+                        {serverTarget === 'cloud' ? '☁️ URL Cloud (Vercel)' : '🏠 URL Intranet (WiFi Kantor)'}
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        {serverTarget === 'cloud'
+                          ? 'Akses online via internet / paket data seluler:'
+                          : 'Akses offline via jaringan WiFi kantor:'}
+                      </span>
                     </div>
 
                     <div
@@ -2168,7 +2292,7 @@ export default function Settings() {
                       {fullUrl}
                     </div>
 
-                    <div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn small primary"
@@ -2178,18 +2302,31 @@ export default function Settings() {
                         {copiedUrl ? <IconCheck size={14} /> : <IconCopy size={14} />}
                         <span>{copiedUrl ? 'Tersalin ✓' : 'Salin URL Link'}</span>
                       </button>
+
+                      <a
+                        href={fullUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn small ghost"
+                        style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <span>🔗</span>
+                        <span>Buka di Tab Baru</span>
+                      </a>
                     </div>
                   </div>
                 </div>
 
-                {/* PANDUAN RINGKAS 3 LANGKAH */}
+                {/* PANDUAN RINGKAS 3 LANGKAH DINAMIS */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 4 }}>
                   <div style={{ background: 'var(--panel-2)', padding: '12px 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
                     <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', marginBottom: 2 }}>
-                      1. WiFi Yang Sama
+                      {serverTarget === 'cloud' ? '1. Jaringan Internet' : '1. WiFi Yang Sama'}
                     </strong>
                     <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      Pastikan HP terhubung ke jaringan WiFi yang sama dengan laptop host ini.
+                      {serverTarget === 'cloud'
+                        ? 'HP dapat menggunakan jaringan apa saja (paket data seluler 4G/5G atau WiFi mana pun).'
+                        : 'Pastikan HP terhubung ke jaringan WiFi yang sama dengan laptop host ini.'}
                     </span>
                   </div>
 
@@ -2198,19 +2335,38 @@ export default function Settings() {
                       2. Scan / Buka Browser
                     </strong>
                     <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      Buka aplikasi Kamera bawaan HP atau browser Chrome / Safari.
+                      Buka aplikasi Kamera bawaan HP lalu scan QR Code, atau buka browser Chrome / Safari.
                     </span>
                   </div>
 
                   <div style={{ background: 'var(--panel-2)', padding: '12px 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
                     <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', marginBottom: 2 }}>
-                      3. Akses Instan
+                      {serverTarget === 'cloud' ? '3. Cloud Real-Time' : '3. Akses Langsung LAN'}
                     </strong>
                     <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      Aplikasi siap digunakan untuk melihat status plan, customer, dan suku cadang.
+                      {serverTarget === 'cloud'
+                        ? 'Data tersinkronisasi otomatis dengan database Supabase Cloud dari mana saja.'
+                        : 'Mengakses database lokal secara langsung melalui jaringan WiFi tanpa menggunakan kuota internet.'}
                     </span>
                   </div>
                 </div>
+
+                {/* TIPS TROUBLESHOOTING FIREWALL KHUSUS LOCALHOST */}
+                {serverTarget === 'local' && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--muted)',
+                      padding: '10px 14px',
+                      background: 'var(--panel-2)',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px dashed var(--border)',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    💡 <strong>Tips Troubleshooting WiFi:</strong> Jika di HP muncul <em>"Situs tidak dapat dijangkau"</em>, buka folder aplikasi di laptop dan klik ganda <strong><code>Akses_HP_WiFi.bat</code></strong>, lalu pilih menu <strong>[2]</strong> untuk membuka izin Windows Firewall.
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -167,7 +167,7 @@ export function MaintenanceScreen({ onOpenAdminLogin }: Props) {
               marginTop: 4,
             }}
           >
-            🔐 Login Super Admin (HO)
+            🔐 Login Super User (roqimon)
           </button>
         </div>
 

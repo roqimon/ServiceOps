@@ -111,7 +111,7 @@ export default function PendingParts() {
     padding: '4px 6px',
     borderRadius: 4,
     fontSize: 12.5,
-    color: 'var(--foreground)',
+    color: 'var(--text)',
     outline: 'none',
   }
   const inputFocusStyle: React.CSSProperties = {
@@ -167,7 +167,7 @@ export default function PendingParts() {
             border: '1px solid var(--border)',
             background: 'var(--panel)',
             fontSize: 12.5,
-            color: 'var(--foreground)',
+            color: 'var(--text)',
             outline: 'none',
           }}
         >

@@ -7,6 +7,7 @@ import { addDays, fmtMonthLong, parseISO, startOfWeek, todayISO, toISO, fmt, dif
 import { customerName, mechanicNames, resolvePlanUnit, resolvePlanCustomer, normalizeCustomerName } from '../selectors'
 import { cleanModel, effDate } from '../rules'
 import { useRefSettings } from '../refSettings'
+import { useTheme } from '../theme'
 import { PlanServiceModal } from './PlansModal'
 import { getCustomerTheme, getCustomerInitials, getCustomerShortName, type CustomerTheme } from '../customerColors'
 import { Badge, type Tone } from '../ui/Badge'
@@ -60,6 +61,8 @@ interface CustomerDayGroup {
 export default function CalendarPage() {
   const { db } = useApp()
   const { canEdit } = useAuth()
+  const { theme } = useTheme()
+  const isDark = theme === 'dark'
   const today = todayISO()
     const refSettings = useRefSettings()
 
@@ -263,9 +266,9 @@ export default function CalendarPage() {
                         key={g.customerId}
                         className="cal-cust-row-single"
                         style={{
-                          background: g.theme.bgLight,
-                          borderColor: g.theme.borderLight,
-                          color: g.theme.textLight,
+                          background: isDark ? g.theme.bgDark : g.theme.bgLight,
+                          borderColor: isDark ? g.theme.borderDark : g.theme.borderLight,
+                          color: isDark ? g.theme.textDark : g.theme.textLight,
                         }}
                         onClick={(e) => {
                           e.stopPropagation()
@@ -284,7 +287,7 @@ export default function CalendarPage() {
                         {count > 1 && (
                           <span
                             className="cal-cust-row-count"
-                            style={{ background: g.theme.borderLight, color: g.theme.textLight }}
+                            style={{ background: isDark ? g.theme.borderDark : g.theme.borderLight, color: isDark ? g.theme.textDark : g.theme.textLight }}
                           >
                             {count}
                           </span>
@@ -400,8 +403,8 @@ export default function CalendarPage() {
                       <div
                         className="cal-day-cust-head"
                         style={{
-                          background: group.theme.bgLight,
-                          borderColor: group.theme.borderLight,
+                          background: isDark ? group.theme.bgDark : group.theme.bgLight,
+                          borderColor: isDark ? group.theme.borderDark : group.theme.borderLight,
                         }}
                       >
                         <div className="cal-day-cust-title">
@@ -418,10 +421,10 @@ export default function CalendarPage() {
                             {getCustomerInitials(group.customerName)}
                           </span>
                           <div>
-                            <div style={{ fontWeight: 800, fontSize: 13.5, color: group.theme.textLight }}>
+                            <div style={{ fontWeight: 800, fontSize: 13.5, color: isDark ? group.theme.textDark : group.theme.textLight }}>
                               {group.customerName}
                             </div>
-                            <div className="small" style={{ opacity: 0.8, color: group.theme.textLight }}>
+                            <div className="small" style={{ opacity: 0.8, color: isDark ? group.theme.textDark : group.theme.textLight }}>
                               {group.units.length} Unit Terjadwal · {group.plans.length} Pekerjaan
                             </div>
                           </div>

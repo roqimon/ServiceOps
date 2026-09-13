@@ -1513,6 +1513,15 @@ export async function initDiskSync(): Promise<void> {
 
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
+  if (currentBranch === 'HO') {
+    try {
+      await loadAggregatedBranchesForSU()
+    } catch (e) {
+      console.warn('[ServiceOps Persistence] Gagal memuat agregasi seluruh cabang saat startup:', e)
+    }
+    return
+  }
+
   try {
     const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
     if (res.ok) {
@@ -1658,11 +1667,20 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
         const combinedPlans: any[] = []
         const combinedCustomers: any[] = []
         const combinedMechanics: any[] = []
+        const combinedPartRequirements: any[] = []
+        const combinedExecutions: any[] = []
+        const combinedPendingParts: any[] = []
+        const combinedMoms: any[] = []
+        const combinedMomActions: any[] = []
         const summaries: any[] = []
 
         const seenCust = new Set<string>()
         const seenUnit = new Set<string>()
         const seenPlan = new Set<string>()
+        const seenPr = new Set<string>()
+        const seenExec = new Set<string>()
+        const seenMom = new Set<string>()
+        const seenAction = new Set<string>()
 
         for (const row of allRows) {
           const bCode = row.branch_code
@@ -1673,6 +1691,11 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           const plans = Array.isArray(bData.servicePlans) ? bData.servicePlans : []
           const customers = Array.isArray(bData.customers) ? bData.customers : []
           const mechanics = Array.isArray(bData.mechanics) ? bData.mechanics : []
+          const partReqs = Array.isArray(bData.partRequirements) ? bData.partRequirements : []
+          const executions = Array.isArray(bData.serviceExecutions) ? bData.serviceExecutions : []
+          const pendingParts = Array.isArray(bData.pendingParts) ? bData.pendingParts : []
+          const moms = Array.isArray(bData.moms) ? bData.moms : []
+          const momActions = Array.isArray(bData.momActions) ? bData.momActions : []
 
           summaries.push({
             branchCode: bCode,
@@ -1708,6 +1731,37 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           mechanics.forEach((m: any) => {
             combinedMechanics.push({ ...m, branch: bCode })
           })
+          partReqs.forEach((pr: any) => {
+            const prid = pr.id || `${bCode}_pr_${Math.random()}`
+            if (!seenPr.has(prid)) {
+              seenPr.add(prid)
+              combinedPartRequirements.push({ ...pr, id: prid })
+            }
+          })
+          executions.forEach((ex: any) => {
+            const exid = ex.id || `${bCode}_ex_${Math.random()}`
+            if (!seenExec.has(exid)) {
+              seenExec.add(exid)
+              combinedExecutions.push({ ...ex, id: exid })
+            }
+          })
+          pendingParts.forEach((pp: any) => {
+            combinedPendingParts.push(pp)
+          })
+          moms.forEach((mom: any) => {
+            const momId = mom.id || `${bCode}_mom_${Math.random()}`
+            if (!seenMom.has(momId)) {
+              seenMom.add(momId)
+              combinedMoms.push({ ...mom, id: momId, branch: bCode })
+            }
+          })
+          momActions.forEach((act: any) => {
+            const actId = act.id || `${bCode}_act_${Math.random()}`
+            if (!seenAction.has(actId)) {
+              seenAction.add(actId)
+              combinedMomActions.push({ ...act, id: actId, branch: bCode })
+            }
+          })
         }
 
         db = {
@@ -1719,12 +1773,12 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           units: combinedUnits,
           servicePlans: combinedPlans,
           mechanics: combinedMechanics,
-          partRequirements: [],
+          partRequirements: combinedPartRequirements,
           serviceMatrix: seedFresh().serviceMatrix,
-          serviceExecutions: [],
-          pendingParts: [],
-          moms: [],
-          momActions: [],
+          serviceExecutions: combinedExecutions,
+          pendingParts: combinedPendingParts,
+          moms: combinedMoms,
+          momActions: combinedMomActions,
           materials: [],
         }
         suBranchSummaries = summaries
@@ -1762,9 +1816,20 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   const code = branchCode.trim().toUpperCase()
   const prevBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
-  // 1. Simpan kondisi DB cabang sebelumnya ke Supabase
-  if (isSupabaseConfigured) {
+  // 1. Simpan kondisi DB cabang sebelumnya ke Supabase jika bukan HO
+  if (isSupabaseConfigured && prevBranch !== 'HO') {
     await saveBranchDbToSupabase(prevBranch, db)
+  }
+
+  // 2. Jika tujuan adalah HO, langsung muat agregasi seluruh cabang!
+  if (code === 'HO') {
+    const ok = await loadAggregatedBranchesForSU()
+    if (ok) {
+      try {
+        safeStorage.setItem('serviceops:current_branch', 'HO')
+      } catch { /* ignore */ }
+      return true
+    }
   }
 
   // 2. Muat data cabang tujuan dari Supabase

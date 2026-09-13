@@ -345,15 +345,15 @@ export function CorridorMapModal({
       // Interactive Leaflet Popup (No KM distance, only active jobs to be done)
       const popupContent = `
         <div style="font-family: inherit; min-width: 220px; padding: 2px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px;">
-            <strong style="font-size: 13px; color: #0f172a;">${stop.name}</strong>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 4px;">
+            <strong style="font-size: 13px; color: var(--text, #0f172a);">${stop.name}</strong>
             <span style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: ${hasOverdue ? 'rgba(239,68,68,0.1)' : 'rgba(2,132,199,0.1)'}; color: ${hasOverdue ? '#dc2626' : '#0284c7'};">
               ${hasOverdue ? 'Ada Overdue' : 'Terjadwal'}
             </span>
           </div>
-          <p style="margin: 0 0 6px; font-size: 11px; color: #475569;">${stop.areaDescription || stop.zone}</p>
-          <div style="background: #f8fafc; border-radius: 6px; padding: 6px; font-size: 11.5px; margin-bottom: 8px;">
-            <div style="display: flex; justify-content: space-between; font-weight: 700; color: #0f172a; margin-bottom: 2px;">
+          <p style="margin: 0 0 6px; font-size: 11px; color: var(--muted, #475569);">${stop.areaDescription || stop.zone}</p>
+          <div style="background: var(--panel-2, #f8fafc); border-radius: 6px; padding: 6px; font-size: 11.5px; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; font-weight: 700; color: var(--text, #0f172a); margin-bottom: 2px;">
               <span>Akan Dikerjakan:</span>
               <strong>${active} Unit</strong>
             </div>
@@ -368,7 +368,7 @@ export function CorridorMapModal({
               <strong>${scheduled} Unit</strong>
             </div>` : ''}
           </div>
-          <div style="font-size: 10px; color: #64748b; font-style: italic;">
+          <div style="font-size: 10px; color: var(--muted, #64748b); font-style: italic;">
             *Pilih titik ini untuk melihat rincian unit di panel samping
           </div>
         </div>
@@ -577,7 +577,7 @@ export function CorridorMapModal({
         {/* MODAL MAIN CONTENT (SPLIT VIEW) */}
         <div style={{ display: 'flex', flex: 1, minHeight: 0, position: 'relative' }}>
           {/* LEFT: LEAFLET MAP CONTAINER */}
-          <div style={{ flex: 1, position: 'relative', minHeight: 0, background: '#f1f5f9' }}>
+          <div style={{ flex: 1, position: 'relative', minHeight: 0, background: 'var(--panel-2)' }}>
             <div
               ref={mapContainerRef}
               style={{ width: '100%', height: '100%', outline: 'none' }}
@@ -600,8 +600,8 @@ export function CorridorMapModal({
                 onClick={handleResetFocus}
                 className="btn small"
                 style={{
-                  background: 'var(--panel, #ffffff)',
-                  border: '1px solid var(--border, #cbd5e1)',
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
                   boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
                   fontSize: 11.5,
                   fontWeight: 750,
@@ -625,9 +625,9 @@ export function CorridorMapModal({
                 bottom: 14,
                 left: 14,
                 zIndex: 400,
-                background: 'rgba(255, 255, 255, 0.92)',
+                background: 'var(--panel)',
                 backdropFilter: 'blur(6px)',
-                border: '1px solid rgba(0, 0, 0, 0.1)',
+                border: '1px solid var(--border)',
                 borderRadius: 8,
                 padding: '8px 12px',
                 fontSize: 11,
@@ -635,7 +635,7 @@ export function CorridorMapModal({
                 flexDirection: 'column',
                 gap: 5,
                 boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
-                color: '#0f172a',
+                color: 'var(--text)',
               }}
             >
               <span style={{ fontWeight: 800, fontSize: 11.5, marginBottom: 2 }}>Legenda Rute &amp; Area:</span>

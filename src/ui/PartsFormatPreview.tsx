@@ -1549,10 +1549,10 @@ export function PartsFormatPreview({
                             }}
                             title="Ubah Part Readiness unit ini (klik untuk memilih)"
                           >
-                            <option value="ready" style={{ background: '#FFFFFF', color: '#15803D' }}>● Ready</option>
-                            <option value="partial" style={{ background: '#FFFFFF', color: '#B45309' }}>● Partial</option>
-                            <option value="not-ready" style={{ background: '#FFFFFF', color: '#B91C1C' }}>● Not Ready</option>
-                            <option value="by-customer" style={{ background: '#FFFFFF', color: '#4338CA' }}>● By Customer</option>
+                            <option value="ready" style={{ background: 'var(--panel, #FFFFFF)', color: '#15803D' }}>● Ready</option>
+                            <option value="partial" style={{ background: 'var(--panel, #FFFFFF)', color: '#B45309' }}>● Partial</option>
+                            <option value="not-ready" style={{ background: 'var(--panel, #FFFFFF)', color: '#B91C1C' }}>● Not Ready</option>
+                            <option value="by-customer" style={{ background: 'var(--panel, #FFFFFF)', color: '#4338CA' }}>● By Customer</option>
                           </select>
                         </td>
                       )}

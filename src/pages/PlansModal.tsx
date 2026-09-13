@@ -4,7 +4,7 @@ import { newId, upsert, remove } from '../db'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { Modal, DatePicker } from '../ui'
-import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow } from '../rules'
+import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP } from '../rules'
 import { fmt, todayISO, MONTHS } from '../dates'
 import { notify } from '../export'
 import { getCustomerCode, getCustomerAliases } from '../customerColors'
@@ -1076,9 +1076,13 @@ export function PlanServiceModal({
       return
     }
 
+    const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
+    const defaultCity = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch).toUpperCase() : 'PALEMBANG'
+    const defaultZone = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.zone || `Zona ${currentBranch}`) : 'Zona Palembang'
+
     const planId = plan?.id ?? newId()
-    const cleanLoc = cleanZoneName(location).toUpperCase() || location.trim().toUpperCase() || 'PALEMBANG'
-    const normZone = normalizeAreaZone(cleanLoc)
+    const cleanLoc = cleanZoneName(location).toUpperCase() || location.trim().toUpperCase() || defaultCity
+    const normZone = normalizeAreaZone(cleanLoc, activeBranch) || defaultZone
     const siteLoc = cleanLoc
     const custNameUpper = customerName.trim().toUpperCase()
 
@@ -1100,10 +1104,11 @@ export function PlanServiceModal({
         id: newCustId,
         name: custNameUpper,
         code: getCustomerCode(custNameUpper),
-        areaZone: normZone || (currentBranch ? `Zona ${currentBranch}` : 'Zona Palembang'),
+        areaZone: normZone,
         location: siteLoc,
         contact: branchPic.contact,
         phone: branchPic.phone,
+        branch: activeBranch,
       }
       upsert<Customer>('customers', customer)
     } else {
@@ -1112,7 +1117,11 @@ export function PlanServiceModal({
       // Langsung update Master Customer (Raw Data) jika lokasi diisi/diubah saat buat plan manual
       if (siteLoc && (customer.location !== siteLoc || !customer.areaZone)) {
         updatedCust.location = siteLoc
-        updatedCust.areaZone = normZone || normalizeAreaZone(siteLoc)
+        updatedCust.areaZone = normZone || normalizeAreaZone(siteLoc, activeBranch)
+        changed = true
+      }
+      if (!customer.branch) {
+        updatedCust.branch = activeBranch
         changed = true
       }
       if (changed) {
@@ -1143,7 +1152,8 @@ export function PlanServiceModal({
         hm: currentHm ? Number(currentHm) : 0,
         hmUpdatedAt: today,
         location: siteLoc,
-        areaZone: normZone || customer.areaZone || 'Zona Palembang',
+        areaZone: normZone || customer.areaZone || defaultZone,
+        branch: activeBranch,
       }
       upsert<Unit>('units', unit)
     } else if (unit) {
@@ -1164,7 +1174,11 @@ export function PlanServiceModal({
       }
       if (siteLoc && (unit.location !== siteLoc || !unit.areaZone)) {
         updatedUnit.location = siteLoc
-        updatedUnit.areaZone = normZone || normalizeAreaZone(siteLoc)
+        updatedUnit.areaZone = normZone || normalizeAreaZone(siteLoc, activeBranch)
+        unitChanged = true
+      }
+      if (!unit.branch) {
+        updatedUnit.branch = activeBranch
         unitChanged = true
       }
       if (unitChanged) {
@@ -1200,6 +1214,7 @@ export function PlanServiceModal({
       status: status as ServicePlan['status'],
       overrideNote: overrideNote.trim() || undefined,
       notes: plan?.notes,
+      branch: plan?.branch || unit?.branch || customer?.branch || activeBranch,
       createdAt: plan?.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }

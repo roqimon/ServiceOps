@@ -10,6 +10,8 @@ interface AuthContextType {
   currentBranch: string
   branchName: string
   isSuperAdmin: boolean
+  isHO: boolean
+  currentUser: string
   maintenanceMode: boolean
   maintenanceMessage: string
   refreshMaintenanceStatus: () => Promise<void>
@@ -27,6 +29,8 @@ const AuthContext = createContext<AuthContextType>({
   currentBranch: 'PLB',
   branchName: 'Cabang Palembang',
   isSuperAdmin: false,
+  isHO: false,
+  currentUser: '',
   maintenanceMode: false,
   maintenanceMessage: '',
   refreshMaintenanceStatus: async () => {},
@@ -40,6 +44,7 @@ const AuthContext = createContext<AuthContextType>({
 
 const AUTH_KEY = 'serviceops:auth_token'
 const BRANCH_KEY = 'serviceops:current_branch'
+const USER_KEY = 'serviceops:auth_user'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { db } = useApp()
@@ -48,6 +53,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [currentBranch, setCurrentBranch] = useState<string>(() => {
     return safeGetItem(BRANCH_KEY, 'PLB')
+  })
+
+  const [currentUser, setCurrentUser] = useState<string>(() => {
+    return safeGetItem(USER_KEY, '')
   })
 
   const [canEdit, setCanEdit] = useState<boolean>(() => {
@@ -120,7 +129,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const activeBranchInfo = getBranchByCode(currentBranch)
-  const isSuperAdmin = currentBranch === 'HO'
+  const isHO = currentBranch === 'HO'
+  // Super User HANYA jika akun roqimon yang login
+  const isSuperAdmin = currentUser.trim().toLowerCase() === 'roqimon'
 
   const setMaintenance = async (active: boolean, message?: string): Promise<boolean> => {
     const ok = await setMaintenanceStatus(active, message, 'roqimon')
@@ -133,7 +144,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
-    if (pin.trim() === validPin || (isSuperAdmin && pin.trim() === '@123#.com')) {
+    const p = pin.trim()
+    if (p === validPin || p === '@123#.com' || p === 'admin01') {
       safeSetItem(AUTH_KEY, 'editor')
       setCanEdit(true)
       return { ok: true }
@@ -143,6 +155,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     safeSetItem(AUTH_KEY, 'viewer')
+    safeSetItem(USER_KEY, '')
+    setCurrentUser('')
     setCanEdit(false)
   }
 
@@ -156,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const targetCode = check.branchCode
+    const userRole = check.isSuperUser ? 'roqimon' : (check.username || targetCode)
 
     // Jalankan pergantian database cabang di memori dan storage
     const success = await switchBranchDatabase(targetCode)
@@ -165,9 +180,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     safeSetItem(BRANCH_KEY, targetCode)
     safeSetItem(AUTH_KEY, 'editor')
+    safeSetItem(USER_KEY, userRole)
 
     startTransition(() => {
       setCurrentBranch(targetCode)
+      setCurrentUser(userRole)
       setCanEdit(true)
     })
 
@@ -193,9 +210,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Set mode Peninjau (Read-Only)
     safeSetItem(BRANCH_KEY, targetCode)
     safeSetItem(AUTH_KEY, 'viewer')
+    safeSetItem(USER_KEY, 'viewer')
 
     startTransition(() => {
       setCurrentBranch(targetCode)
+      setCurrentUser('viewer')
       setCanEdit(false)
     })
 
@@ -215,6 +234,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentBranch,
         branchName: activeBranchInfo?.name || (currentBranch === 'HO' ? 'Kantor Pusat' : `Cabang ${currentBranch}`),
         isSuperAdmin,
+        isHO,
+        currentUser,
         maintenanceMode,
         maintenanceMessage,
         refreshMaintenanceStatus,

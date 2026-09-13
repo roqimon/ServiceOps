@@ -54,6 +54,15 @@ export function Layout() {
   const openMomCount = useMemo(() => db.momActions.filter((a) => !a.hidden && a.status === 'open').length, [db.momActions])
   const pendingPartsCount = useMemo(() => db.pendingParts.filter((p) => p.status === 'pending').length, [db.pendingParts])
 
+  const navItems = useMemo(() => [
+    { to: '/', label: 'Dashboard', icon: IconGrid },
+    { to: '/plans', label: 'Plan Service', icon: IconWrench },
+    { to: '/units', label: 'Data Unit', icon: IconTruck },
+    { to: '/parts', label: 'Spare Part', icon: IconBox },
+    { to: '/mom', label: 'MOM', icon: IconNote },
+    { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
+  ], [canEdit])
+
   useEffect(() => {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
@@ -111,7 +120,7 @@ export function Layout() {
             style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
             🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}
-            {!isSuperAdmin && !canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>} ▾
+            {isSuperAdmin ? <span style={{ fontSize: 9, opacity: 0.9 }}>👑</span> : (!canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>)} ▾
           </button>
           <button
             type="button"
@@ -148,7 +157,16 @@ export function Layout() {
             <div className="brand-info">
               <span className="brand-title">Plan Service</span>
               <span className="brand-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                {branchName} {!isSuperAdmin && !canEdit && <span style={{ fontSize: 9.5, background: 'rgba(234, 179, 8, 0.2)', color: 'var(--warn)', padding: '0 4px', borderRadius: 3, fontWeight: 700 }}>👁️ Peninjau</span>} ▾
+                {branchName}{' '}
+                {isSuperAdmin ? (
+                  <span style={{ fontSize: 9.5, background: 'rgba(37, 99, 235, 0.2)', color: 'var(--accent)', padding: '0 4px', borderRadius: 3, fontWeight: 700 }}>
+                    👑 Super User
+                  </span>
+                ) : !canEdit ? (
+                  <span style={{ fontSize: 9.5, background: 'rgba(234, 179, 8, 0.2)', color: 'var(--warn)', padding: '0 4px', borderRadius: 3, fontWeight: 700 }}>
+                    👁️ Peninjau
+                  </span>
+                ) : null} ▾
               </span>
             </div>
           </div>
@@ -190,7 +208,7 @@ export function Layout() {
         )}
 
         <nav className="nav">
-          {NAV.map((i) => {
+          {navItems.map((i) => {
             const Ico = i.icon
             const badgeCount =
               i.to === '/plans' ? openPlansCount

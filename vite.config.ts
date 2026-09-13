@@ -547,6 +547,9 @@ function diskStoragePlugin() {
           const combinedUnits: any[] = []
           const combinedPlans: any[] = []
           const combinedMechanics: any[] = []
+          const combinedPartRequirements: any[] = []
+          const combinedServiceExecutions: any[] = []
+          const combinedPendingParts: any[] = []
           const combinedMoms: any[] = []
           const combinedMomActions: any[] = []
 
@@ -555,6 +558,8 @@ function diskStoragePlugin() {
           const seenPlanIds = new Set<string>()
           const seenMechIds = new Set<string>()
           const seenMomActionIds = new Set<string>()
+          const seenPrIds = new Set<string>()
+          const seenExecIds = new Set<string>()
 
           for (const file of files) {
             const match = file.match(/^db_([A-Z0-9]+)\.json$/i)
@@ -572,6 +577,9 @@ function diskStoragePlugin() {
               const plans = Array.isArray(parsed.servicePlans) ? parsed.servicePlans : []
               const customers = Array.isArray(parsed.customers) ? parsed.customers : []
               const mechanics = Array.isArray(parsed.mechanics) ? parsed.mechanics : []
+              const partReqs = Array.isArray(parsed.partRequirements) ? parsed.partRequirements : []
+              const executions = Array.isArray(parsed.serviceExecutions) ? parsed.serviceExecutions : []
+              const pendingParts = Array.isArray(parsed.pendingParts) ? parsed.pendingParts : []
               const moms = Array.isArray(parsed.moms) ? parsed.moms : []
               const momActions = Array.isArray(parsed.momActions) ? parsed.momActions : []
 
@@ -631,6 +639,29 @@ function diskStoragePlugin() {
                 }
               })
 
+              // Part Requirements
+              partReqs.forEach((pr: any) => {
+                const prid = pr.id || `${branchCode}_pr_${Math.random()}`
+                if (!seenPrIds.has(prid)) {
+                  seenPrIds.add(prid)
+                  combinedPartRequirements.push({ ...pr, id: prid })
+                }
+              })
+
+              // Service Executions
+              executions.forEach((ex: any) => {
+                const exid = ex.id || `${branchCode}_ex_${Math.random()}`
+                if (!seenExecIds.has(exid)) {
+                  seenExecIds.add(exid)
+                  combinedServiceExecutions.push({ ...ex, id: exid })
+                }
+              })
+
+              // Pending Parts
+              pendingParts.forEach((pp: any) => {
+                combinedPendingParts.push(pp)
+              })
+
               // MOMs
               moms.forEach((mom: any) => {
                 combinedMoms.push({ ...mom, branch: branchCode })
@@ -660,10 +691,10 @@ function diskStoragePlugin() {
             units: combinedUnits,
             servicePlans: combinedPlans,
             mechanics: combinedMechanics,
-            partRequirements: [],
+            partRequirements: combinedPartRequirements,
             serviceMatrix: [],
-            serviceExecutions: [],
-            pendingParts: [],
+            serviceExecutions: combinedServiceExecutions,
+            pendingParts: combinedPendingParts,
             moms: combinedMoms,
             momActions: combinedMomActions,
             materials: [],

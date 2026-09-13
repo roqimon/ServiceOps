@@ -297,17 +297,17 @@ export function CorridorInlineMap({
       // Popup interaktif saat diklik
       const popupHtml = `
         <div style="font-family: inherit; min-width: 210px; padding: 2px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 6px;">
-            <strong style="font-size: 12px; color: #0f172a;">${stop.name}</strong>
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 5px; margin-bottom: 6px;">
+            <strong style="font-size: 12px; color: var(--text, #0f172a);">${stop.name}</strong>
             <span style="font-size: 9px; font-weight: 800; padding: 1.5px 5px; border-radius: 6px; background: ${hasOverdue ? '#fee2e2' : '#e0f2fe'}; color: ${hasOverdue ? '#b91c1c' : '#0369a1'};">
               ${isHub ? 'START' : `${stop.kmFromHub} km`}
             </span>
           </div>
-          <div style="font-size: 11px; color: #475569; margin-bottom: 6px; line-height: 1.4;">
+          <div style="font-size: 11px; color: var(--muted, #475569); margin-bottom: 6px; line-height: 1.4;">
             ${isHub ? 'Pangkalan awal keberangkatan teknisi' : customers.length > 0 ? `Customer: <strong>${customers.join(', ')}</strong>` : 'Titik singgah rute koridor'}
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 4px 8px; border-radius: 6px; margin-bottom: 8px;">
-            <span style="font-size: 11px; font-weight: 600; color: #334155;">Pekerjaan Aktif:</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; background: var(--panel-2, #f8fafc); padding: 4px 8px; border-radius: 6px; margin-bottom: 8px;">
+            <span style="font-size: 11px; font-weight: 600; color: var(--text, #334155);">Pekerjaan Aktif:</span>
             <span style="font-size: 11.5px; font-weight: 800; color: ${hasOverdue ? '#dc2626' : '#0284c7'};">
               ${active} Unit ${hasOverdue ? `(${overdue} Overdue)` : ''}
             </span>
@@ -486,7 +486,7 @@ export function CorridorInlineMap({
             position: 'relative',
             width: '100%',
             height: isTall ? '480px' : '360px',
-            background: '#f8fafc',
+            background: 'var(--panel-2)',
             transition: 'height 0.2s ease',
           }}
         >

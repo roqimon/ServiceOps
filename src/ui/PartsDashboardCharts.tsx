@@ -53,9 +53,37 @@ export function PartsDashboardCharts({
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('customer')
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null)
 
-  // 1. STATISTIK KESIAPAN GLOBAL
+  // Filter plans khusus untuk Donut Chart & Kartu KPI metrik utama
+  // Mengikuti pilihan aktif di Breakdown (Customer, Periode, Job)
+  const plansForDonutAndKpi = useMemo(() => {
+    let res = plans
+
+    if (customerFilter.length > 0) {
+      res = res.filter((p) => customerFilter.includes(p.customerDisplayName || 'Customer Umum'))
+    }
+
+    if (periodFilter.length > 0) {
+      res = res.filter((p) => {
+        return periodFilter.some((pf) => {
+          if (pf === 'thisWeek') return p.periodBucket === 'thisWeek' || (p.periodBucket as string) === 'beli'
+          return p.periodBucket === pf
+        })
+      })
+    }
+
+    if (jobFilter.length > 0) {
+      res = res.filter((p) => {
+        const j = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
+        return jobFilter.some((jf) => jf.trim().toUpperCase() === j)
+      })
+    }
+
+    return res
+  }, [plans, customerFilter, periodFilter, jobFilter])
+
+  // 1. STATISTIK KESIAPAN (TERSINKRONISASI DENGAN FILTER BREAKDOWN)
   const stats = useMemo(() => {
-    const totalPlans = plans.length
+    const totalPlans = plansForDonutAndKpi.length
     let totalPartQty = 0
     let readyPlans = 0
     let partialPlans = 0
@@ -67,7 +95,7 @@ export function PartsDashboardCharts({
 
     const uniqueSkus = new Set<string>()
 
-    for (const p of plans) {
+    for (const p of plansForDonutAndKpi) {
       totalPartQty += p.totalQty
       for (const pt of p.parts) {
         if (pt.material && pt.material !== '—') {
@@ -114,7 +142,7 @@ export function PartsDashboardCharts({
       qtyReadyPct,
       qtyPendingPct,
     }
-  }, [plans])
+  }, [plansForDonutAndKpi])
 
   // Nilai aktif sesuai pilihan basis: Units vs Qty
   const activeReadyPct = basis === 'units' ? stats.planReadyPct : stats.qtyReadyPct
@@ -211,8 +239,8 @@ export function PartsDashboardCharts({
 
     return Array.from(map.values())
       .sort((a, b) => b.totalPlans - a.totalPlans || b.totalQty - a.totalQty)
-      .slice(0, isCompact ? 5 : 8)
-  }, [plans, isCompact])
+      .slice(0, 50)
+  }, [plans])
 
   // 4. BREAKDOWN PER PERIODE WAKTU
   const periodBreakdown = useMemo(() => {
@@ -300,8 +328,8 @@ export function PartsDashboardCharts({
 
     return Array.from(map.values())
       .sort((a, b) => b.totalPlans - a.totalPlans)
-      .slice(0, isCompact ? 5 : 8)
-  }, [plans, isCompact])
+      .slice(0, 30)
+  }, [plans])
 
   // Click Handler for Readiness (Support in-page filter or navigation to /parts)
   const handleReadinessClick = (key: string) => {
@@ -311,13 +339,13 @@ export function PartsDashboardCharts({
     }
     if (!onReadinessFilterChange) return
     if (readinessFilter.includes(key)) {
-      onReadinessFilterChange(readinessFilter.filter((k) => k !== key))
+      onReadinessFilterChange([])
     } else {
-      onReadinessFilterChange([...readinessFilter, key])
+      onReadinessFilterChange([key])
     }
   }
 
-  // Click Handler for Customer
+  // Click Handler for Customer (Dukungan multi-choice toggle)
   const handleCustomerClick = (name: string) => {
     if (onNavigate) {
       onNavigate({ customer: name })
@@ -331,7 +359,7 @@ export function PartsDashboardCharts({
     }
   }
 
-  // Click Handler for Period
+  // Click Handler for Period (Dukungan multi-choice toggle)
   const handlePeriodClick = (key: string) => {
     if (onNavigate) {
       onNavigate({ period: key })
@@ -345,7 +373,7 @@ export function PartsDashboardCharts({
     }
   }
 
-  // Click Handler for Job
+  // Click Handler for Job (Dukungan multi-choice toggle)
   const handleJobClick = (job: string) => {
     if (onNavigate) {
       onNavigate({ job })
@@ -372,13 +400,19 @@ export function PartsDashboardCharts({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isCompact ? 'repeat(auto-fit, minmax(130px, 1fr))' : 'repeat(4, 1fr)',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           gap: isCompact ? '6px' : '10px',
         }}
       >
         {/* KPI 1: TOTAL SERVICE PLAN */}
         <div
-          onClick={() => onNavigate && onNavigate({})}
+          onClick={() => {
+            if (onNavigate) {
+              onNavigate({})
+            } else if (hasActiveFilters && onResetFilters) {
+              onResetFilters()
+            }
+          }}
           style={{
             background: 'var(--panel)',
             border: '1px solid var(--border)',
@@ -389,10 +423,16 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '4px',
-            cursor: onNavigate ? 'pointer' : 'default',
+            cursor: onNavigate || (hasActiveFilters && onResetFilters) ? 'pointer' : 'default',
             transition: 'transform 0.15s ease, box-shadow 0.15s ease',
           }}
-          title={onNavigate ? 'Klik untuk melihat seluruh kebutuhan part plan service' : undefined}
+          title={
+            onNavigate
+              ? 'Klik untuk melihat seluruh kebutuhan part plan service di menu spare part'
+              : hasActiveFilters
+              ? 'Klik untuk mereset filter diagram'
+              : undefined
+          }
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: isCompact ? '10px' : '10.5px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -618,7 +658,23 @@ export function PartsDashboardCharts({
                 <span>🎯</span> Kesiapan Spare Part Plan Service
               </h3>
               <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                {onNavigate ? 'Klik diagram / legenda untuk buka menu spare part terfilter' : 'Rasio ketersediaan suku cadang dari plan service'}
+                {customerFilter.length > 0 ? (
+                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
+                    ⚡ Filter: {customerFilter.length === 1 ? customerFilter[0] : `${customerFilter.length} Customer terpilih`}
+                  </span>
+                ) : periodFilter.length > 0 ? (
+                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
+                    ⚡ Filter Periode: {periodFilter.length} terpilih
+                  </span>
+                ) : jobFilter.length > 0 ? (
+                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
+                    ⚡ Filter Pekerjaan: {jobFilter.length} terpilih
+                  </span>
+                ) : onNavigate ? (
+                  'Klik diagram / legenda untuk buka menu spare part terfilter'
+                ) : (
+                  'Rasio ketersediaan suku cadang dari plan service'
+                )}
               </span>
             </div>
 
@@ -840,76 +896,137 @@ export function PartsDashboardCharts({
                 <span>📊</span> Breakdown Kesiapan Part
               </h3>
               <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                {onNavigate ? 'Klik baris untuk buka daftar terfilter di menu Spare Part' : 'Distribusi kesiapan suku cadang per kategori'}
+                {customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 ? (
+                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                    ⚡ {customerFilter.length + periodFilter.length + jobFilter.length} kategori dipilih (Multi-pilihan)
+                  </span>
+                ) : onNavigate ? (
+                  'Klik baris untuk buka daftar terfilter di menu Spare Part'
+                ) : (
+                  'Klik baris untuk multi-pilihan filter sinkron'
+                )}
               </span>
             </div>
 
-            {/* Tab Selector: Per Customer, Per Periode, Per Job */}
-            <div
-              style={{
-                display: 'inline-flex',
-                background: 'var(--bg-soft)',
-                border: '1px solid var(--border)',
-                borderRadius: '6px',
-                padding: '2px',
-                gap: '2px',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setBreakdownTab('customer')}
+            {/* Tab Selector & Reset: Per Customer, Per Periode, Per Job */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div
                 style={{
-                  padding: '2px 7px',
-                  fontSize: '10.5px',
-                  fontWeight: breakdownTab === 'customer' ? 800 : 600,
-                  borderRadius: '4px',
-                  border: 'none',
-                  background: breakdownTab === 'customer' ? 'var(--panel)' : 'transparent',
-                  color: breakdownTab === 'customer' ? 'var(--accent)' : 'var(--muted)',
-                  boxShadow: breakdownTab === 'customer' ? 'var(--shadow-xs)' : 'none',
-                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  background: 'var(--bg-soft)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '6px',
+                  padding: '2px',
+                  gap: '2px',
                 }}
               >
-                🏢 Cust
-              </button>
-              <button
-                type="button"
-                onClick={() => setBreakdownTab('period')}
-                style={{
-                  padding: '2px 7px',
-                  fontSize: '10.5px',
-                  fontWeight: breakdownTab === 'period' ? 800 : 600,
-                  borderRadius: '4px',
-                  border: 'none',
-                  background: breakdownTab === 'period' ? 'var(--panel)' : 'transparent',
-                  color: breakdownTab === 'period' ? 'var(--accent)' : 'var(--muted)',
-                  boxShadow: breakdownTab === 'period' ? 'var(--shadow-xs)' : 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                📅 Periode
-              </button>
-              <button
-                type="button"
-                onClick={() => setBreakdownTab('job')}
-                style={{
-                  padding: '2px 7px',
-                  fontSize: '10.5px',
-                  fontWeight: breakdownTab === 'job' ? 800 : 600,
-                  borderRadius: '4px',
-                  border: 'none',
-                  background: breakdownTab === 'job' ? 'var(--panel)' : 'transparent',
-                  color: breakdownTab === 'job' ? 'var(--accent)' : 'var(--muted)',
-                  boxShadow: breakdownTab === 'job' ? 'var(--shadow-xs)' : 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                🛠️ Job
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setBreakdownTab('customer')}
+                  style={{
+                    padding: '2px 7px',
+                    fontSize: '10.5px',
+                    fontWeight: breakdownTab === 'customer' ? 800 : 600,
+                    borderRadius: '4px',
+                    border: 'none',
+                    background: breakdownTab === 'customer' ? 'var(--panel)' : 'transparent',
+                    color: breakdownTab === 'customer' ? 'var(--accent)' : 'var(--muted)',
+                    boxShadow: breakdownTab === 'customer' ? 'var(--shadow-xs)' : 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                  title="Breakdown per Pelanggan (Multi-pilihan)"
+                >
+                  <span>🏢 Cust</span>
+                  {customerFilter.length > 0 && (
+                    <span style={{ fontSize: '9px', padding: '0 4px', borderRadius: '10px', background: 'var(--accent)', color: '#fff', fontWeight: 800 }}>
+                      {customerFilter.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBreakdownTab('period')}
+                  style={{
+                    padding: '2px 7px',
+                    fontSize: '10.5px',
+                    fontWeight: breakdownTab === 'period' ? 800 : 600,
+                    borderRadius: '4px',
+                    border: 'none',
+                    background: breakdownTab === 'period' ? 'var(--panel)' : 'transparent',
+                    color: breakdownTab === 'period' ? 'var(--accent)' : 'var(--muted)',
+                    boxShadow: breakdownTab === 'period' ? 'var(--shadow-xs)' : 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                  title="Breakdown per Periode Waktu (Multi-pilihan)"
+                >
+                  <span>📅 Periode</span>
+                  {periodFilter.length > 0 && (
+                    <span style={{ fontSize: '9px', padding: '0 4px', borderRadius: '10px', background: 'var(--accent)', color: '#fff', fontWeight: 800 }}>
+                      {periodFilter.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBreakdownTab('job')}
+                  style={{
+                    padding: '2px 7px',
+                    fontSize: '10.5px',
+                    fontWeight: breakdownTab === 'job' ? 800 : 600,
+                    borderRadius: '4px',
+                    border: 'none',
+                    background: breakdownTab === 'job' ? 'var(--panel)' : 'transparent',
+                    color: breakdownTab === 'job' ? 'var(--accent)' : 'var(--muted)',
+                    boxShadow: breakdownTab === 'job' ? 'var(--shadow-xs)' : 'none',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                  title="Breakdown per Jenis Pekerjaan (Multi-pilihan)"
+                >
+                  <span>🛠️ Job</span>
+                  {jobFilter.length > 0 && (
+                    <span style={{ fontSize: '9px', padding: '0 4px', borderRadius: '10px', background: 'var(--accent)', color: '#fff', fontWeight: 800 }}>
+                      {jobFilter.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {(customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCustomerFilterChange?.([])
+                    onPeriodFilterChange?.([])
+                    onJobFilterChange?.([])
+                  }}
+                  style={{
+                    fontSize: '9.5px',
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                    background: 'rgba(239, 68, 68, 0.08)',
+                    color: 'var(--danger)',
+                    cursor: 'pointer',
+                    fontWeight: 750,
+                  }}
+                  title="Reset seluruh filter breakdown (Customer, Periode, Job)"
+                >
+                  ✕ Reset
+                </button>
+              )}
             </div>
           </div>
 
-          {/* LIST DIAGRAM BATANG TUMPUK (STACKED PROGRESS BARS) */}
+          {/* LIST DIAGRAM BATANG TUMPUK (STACKED PROGRESS BARS) DENGAN MULTI-CHOICE CHECKBOX */}
           <div
             style={{
               display: 'flex',
@@ -934,19 +1051,25 @@ export function PartsDashboardCharts({
                     key={row.name}
                     onClick={() => handleCustomerClick(row.name)}
                     style={{
-                      padding: '3px 5px',
+                      padding: '4px 6px',
                       borderRadius: '5px',
                       background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                      border: isSelected ? '1px solid var(--accent)' : '1px solid transparent',
                       cursor: 'pointer',
-                      transition: 'background 0.15s ease',
+                      transition: 'all 0.15s ease',
                     }}
-                    title={onNavigate ? `Klik untuk buka kebutuhan part customer ${row.name} di menu Spare Part` : `Klik untuk filter customer ${row.name}`}
+                    title={`Klik untuk toggle pilih customer ${row.name} (Multi-pilihan)`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px' }}>
-                        {row.name}
-                      </span>
-                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flex: 1, paddingRight: 6 }}>
+                        <span style={{ fontSize: '11.5px', color: isSelected ? 'var(--accent)' : 'var(--muted)', fontWeight: 800, flexShrink: 0 }}>
+                          {isSelected ? '☑' : '☐'}
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {row.name}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444', flexShrink: 0 }}>
                         {rPct}% Ready <span style={{ fontSize: '9.5px', color: 'var(--muted)', fontWeight: 500 }}>({row.ready}/{total} unit)</span>
                       </span>
                     </div>
@@ -984,19 +1107,25 @@ export function PartsDashboardCharts({
                     key={row.key}
                     onClick={() => handlePeriodClick(row.key)}
                     style={{
-                      padding: '3px 5px',
+                      padding: '4px 6px',
                       borderRadius: '5px',
                       background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                      border: isSelected ? '1px solid var(--accent)' : '1px solid transparent',
                       cursor: 'pointer',
-                      transition: 'background 0.15s ease',
+                      transition: 'all 0.15s ease',
                     }}
-                    title={onNavigate ? `Klik untuk buka kebutuhan part periode ${row.label} di menu Spare Part` : `Klik untuk filter periode ${row.label}`}
+                    title={`Klik untuk toggle pilih periode ${row.label} (Multi-pilihan)`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)' }}>
-                        {row.label}
-                      </span>
-                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flex: 1 }}>
+                        <span style={{ fontSize: '11.5px', color: isSelected ? 'var(--accent)' : 'var(--muted)', fontWeight: 800, flexShrink: 0 }}>
+                          {isSelected ? '☑' : '☐'}
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)' }}>
+                          {row.label}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444', flexShrink: 0 }}>
                         {rPct}% Ready <span style={{ fontSize: '9.5px', color: 'var(--muted)', fontWeight: 500 }}>({row.ready}/{total} unit · {row.totalQty} pcs)</span>
                       </span>
                     </div>
@@ -1034,19 +1163,25 @@ export function PartsDashboardCharts({
                     key={row.job}
                     onClick={() => handleJobClick(row.job)}
                     style={{
-                      padding: '3px 5px',
+                      padding: '4px 6px',
                       borderRadius: '5px',
                       background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                      border: isSelected ? '1px solid var(--accent)' : '1px solid transparent',
                       cursor: 'pointer',
-                      transition: 'background 0.15s ease',
+                      transition: 'all 0.15s ease',
                     }}
-                    title={onNavigate ? `Klik untuk buka kebutuhan part tipe ${row.job} di menu Spare Part` : `Klik untuk filter pekerjaan ${row.job}`}
+                    title={`Klik untuk toggle pilih pekerjaan ${row.job} (Multi-pilihan)`}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)' }}>
-                        {row.job}
-                      </span>
-                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flex: 1 }}>
+                        <span style={{ fontSize: '11.5px', color: isSelected ? 'var(--accent)' : 'var(--muted)', fontWeight: 800, flexShrink: 0 }}>
+                          {isSelected ? '☑' : '☐'}
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: isSelected ? 800 : 650, color: isSelected ? 'var(--accent)' : 'var(--text)' }}>
+                          {row.job}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, color: rPct >= 75 ? '#10b981' : rPct >= 40 ? '#f59e0b' : '#ef4444', flexShrink: 0 }}>
                         {rPct}% Ready <span style={{ fontSize: '9.5px', color: 'var(--muted)', fontWeight: 500 }}>({row.ready}/{total} unit · {row.totalQty} pcs)</span>
                       </span>
                     </div>

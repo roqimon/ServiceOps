@@ -48,14 +48,15 @@ export default function Dashboard() {
   const { db } = useApp()
   const nav = useNavigate()
   const { isSuperAdmin, currentBranch } = useAuth()
+  const isAllBranchesView = isSuperAdmin || currentBranch === 'HO'
   const [syncingAll, setSyncingAll] = useState(false)
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('ALL')
 
   useEffect(() => {
-    if (isSuperAdmin) {
+    if (isAllBranchesView) {
       refreshSUAggregatedData().catch(() => {})
     }
-  }, [isSuperAdmin])
+  }, [isAllBranchesView])
 
   const handleSyncAllBranches = async () => {
     setSyncingAll(true)
@@ -69,7 +70,7 @@ export default function Dashboard() {
   const suSummaries = getSUBranchSummaries()
 
   const activeDb = useMemo(() => {
-    if (!isSuperAdmin || selectedBranchFilter === 'ALL') return db
+    if (!isAllBranchesView || selectedBranchFilter === 'ALL') return db
     const code = selectedBranchFilter.toUpperCase()
     return {
       ...db,
@@ -78,7 +79,7 @@ export default function Dashboard() {
       customers: db.customers.filter((c) => !c.branch || (c.branch || '').toUpperCase() === code),
       mechanics: db.mechanics.filter((m) => !m.branch || (m.branch || '').toUpperCase() === code),
     }
-  }, [db, isSuperAdmin, selectedBranchFilter])
+  }, [db, isAllBranchesView, selectedBranchFilter])
 
   const s = serviceStats(activeDb)
   const today = todayISO()
@@ -120,11 +121,18 @@ export default function Dashboard() {
     <div className="dash">
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <h1>Dashboard {isSuperAdmin ? <span className="sub">/ Monitoring Nasional (Super User: roqimon)</span> : null}</h1>
+          <h1>
+            Dashboard{' '}
+            {isSuperAdmin ? (
+              <span className="sub">/ Monitoring Nasional (Super User: roqimon)</span>
+            ) : currentBranch === 'HO' ? (
+              <span className="sub">/ Monitoring Nasional (Kantor Pusat)</span>
+            ) : null}
+          </h1>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {isSuperAdmin && (
+          {isAllBranchesView && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Filter Cabang:</span>
@@ -165,8 +173,8 @@ export default function Dashboard() {
       </header>
 
       <div className="content">
-        {/* ============ SUPER USER NATIONAL MONITORING PANEL ============ */}
-        {isSuperAdmin && suSummaries.length > 0 && (
+        {/* ============ NATIONAL MONITORING PANEL (HO & SUPER USER) ============ */}
+        {isAllBranchesView && suSummaries.length > 0 && (
           <section
             style={{
               background: 'var(--panel)',

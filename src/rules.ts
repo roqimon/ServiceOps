@@ -733,6 +733,8 @@ export const BRANCH_HUB_MAP: Record<string, { city: string; zone: string; provin
   PAL: { city: 'Palu', zone: 'Zona Palu', province: 'Sulawesi Tengah' },
   SOQ: { city: 'Sorong', zone: 'Zona Sorong', province: 'Papua Barat' },
   JYP: { city: 'Jayapura', zone: 'Zona Jayapura', province: 'Papua' },
+  SMG: { city: 'Semarang', zone: 'Zona Semarang', province: 'Jawa Tengah' },
+  BDG: { city: 'Bandung', zone: 'Zona Bandung', province: 'Jawa Barat' },
 }
 
 export function cleanLocationTitleCase(name: string): string {
@@ -997,7 +999,7 @@ export function simplifyLocation(raw?: string | null, fallbackBranch?: string | 
  */
 export function normalizeAreaZone(raw: string | undefined | null, branch?: string | null): string {
   const branchNorm = branch ? (normalizeBranchCode(branch) || branch.toUpperCase().trim()) : ''
-  const fallbackZone = (branchNorm && BRANCH_HUB_MAP[branchNorm]?.zone) || 'Zona Palembang'
+  const fallbackZone = (branchNorm && BRANCH_HUB_MAP[branchNorm]?.zone) || (branchNorm && branchNorm !== 'HO' ? `Zona ${branchNorm}` : 'Zona Palembang')
   if (!raw) return fallbackZone
   const trimmed = raw.trim()
   if (!trimmed || trimmed === '—' || trimmed === '-') return fallbackZone
@@ -1373,6 +1375,9 @@ export function detectActualSiteLocation(
     const hub = BRANCH_HUB_MAP[branchUpper]
     return { loc: hub.city, zone: hub.zone }
   }
+  if (branchUpper && branchUpper !== 'HO' && branchUpper !== 'PLB') {
+    return { loc: cleanLocationTitleCase(branchUpper), zone: `Zona ${cleanLocationTitleCase(branchUpper)}` }
+  }
 
   // 5. Default jika tanpa informasi cabang
   return { loc: 'Palembang', zone: 'Zona Palembang' }
@@ -1380,13 +1385,13 @@ export function detectActualSiteLocation(
 
 /**
  * Normalisasi kode cabang atau input nama cabang menjadi kode standar 3 huruf
- * (PLB, BLP, BJM, SMD, SDP, SPT, TBT, PKB, FRP, SBY, JKT, SMG, HO)
+ * (PLB, BLP, BJM, SMD, SDP, SPT, TBT, PKB, FRP, SBY, JKT, SMG, BDG, HO)
  */
 export function normalizeBranchCode(val?: string): string | undefined {
   if (!val) return undefined
   const v = val.trim().toUpperCase()
   if (!v) return undefined
-  if (['PLB', 'BLP', 'BJM', 'SMD', 'SDP', 'SPT', 'TBT', 'PKB', 'FRP', 'SBY', 'JKT', 'SMG', 'HO'].includes(v)) {
+  if (['PLB', 'BLP', 'BJM', 'SMD', 'SDP', 'SPT', 'TBT', 'PKB', 'FRP', 'SBY', 'JKT', 'SMG', 'BDG', 'HO'].includes(v)) {
     return v
   }
   if (v.includes('BALIKPAPAN')) return 'BLP'
@@ -1399,10 +1404,15 @@ export function normalizeBranchCode(val?: string): string | undefined {
   if (v.includes('FREEPORT') || v.includes('TIMIKA')) return 'FRP'
   if (v.includes('SURABAYA')) return 'SBY'
   if (v.includes('SEMARANG')) return 'SMG'
+  if (v.includes('BANDUNG')) return 'BDG'
   if (v.includes('ADARO') || v === 'ADR') return 'BJM'
   if (v.includes('JAKARTA') || v.includes('JKT')) return 'JKT'
   if (v.includes('HEAD OFFICE') || v.includes('KANTOR PUSAT') || v.includes('SUPER ADMIN')) return 'HO'
   if (v.includes('PALEMBANG')) return 'PLB'
+  // Jika sudah berupa kode 2-5 huruf alfanumerik tanpa spasi (misal kode cabang kustom baru)
+  if (/^[A-Z0-9]{2,5}$/.test(v)) {
+    return v
+  }
   return undefined
 }
 
@@ -1410,7 +1420,11 @@ export function normalizeBranchCode(val?: string): string | undefined {
  * Dapatkan kode cabang (PLB, BLP, BJM, SMD, SDP, SPT, TBT, PKB, FRP, SBY, JKT, SMG, dll) dari sebuah customer
  * berdasarkan properti branch, unit yang dimiliki, atau lokasi geografisnya.
  */
-export function getCustomerBranch(customer: Partial<Customer> | { name?: string; location?: string; areaZone?: string; branch?: string }, customerUnits?: Unit[]): string {
+export function getCustomerBranch(
+  customer: Partial<Customer> | { name?: string; location?: string; areaZone?: string; branch?: string },
+  customerUnits?: Unit[],
+  fallbackBranch: string = 'PLB'
+): string {
   if (customer.branch && customer.branch.trim()) {
     const norm = normalizeBranchCode(customer.branch)
     if (norm) return norm
@@ -1464,8 +1478,14 @@ export function getCustomerBranch(customer: Partial<Customer> | { name?: string;
     loc.includes('KARAWANG') || loc.includes('PURWAKARTA') || loc.includes('SUBANG') ||
     loc.includes('CIREBON') || loc.includes('BANDUNG') || loc.includes('JAWA BARAT')
   ) return 'JKT'
+  if (
+    loc.includes('PALEMBANG') || loc.includes('MUARA ENIM') || loc.includes('LAHAT') ||
+    loc.includes('BANYUASIN') || loc.includes('SEKAYU') || loc.includes('PRABUMULIH') ||
+    loc.includes('BANGKA') || loc.includes('BELITUNG') || loc.includes('LAMPUNG') ||
+    loc.includes('SUMATERA SELATAN')
+  ) return 'PLB'
 
-  return 'PLB'
+  return fallbackBranch
 }
 
 /** Ambil zona/area dari sebuah plan (mewarisi dari unit atau customer jika tidak dispesifikasikan di plan) */

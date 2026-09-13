@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import type { Unit, ServicePlan, Customer } from '../types'
 import { upsert, remove, newId } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
-import { cleanModel, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode } from '../rules'
+import { cleanModel, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
@@ -118,7 +118,7 @@ export function getActualSiteLocation(unit: Unit, customer?: Customer, currentBr
   }
 
   if (isJktBranch) return 'Jakarta'
-  if (ub && ub !== 'PLB') return ub
+  if (ub && ub !== 'PLB') return BRANCH_HUB_MAP[ub]?.city || ub
   return 'Palembang'
 }
 
@@ -534,6 +534,7 @@ export default function Units() {
       areaZone: modalEditForm.areaZone.trim(),
       status: modalEditForm.status || 'active',
       notes: modalEditForm.notes.trim(),
+      branch: selectedUnit.branch || (currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'),
     }
 
     upsert('units', updated)
@@ -576,6 +577,8 @@ export default function Units() {
 
   // Open Add New Unit (Modal 2)
   const handleStartNew = () => {
+    const defaultLoc = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : ''
+    const defaultZone = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.zone || `Zona ${currentBranch}`) : ''
     setUnitForm({
       customerId: db.customers[0]?.id || '',
       model: '',
@@ -586,8 +589,8 @@ export default function Units() {
       warrantyEndDate: addMonths(today, 12),
       hm: 0,
       hmUpdatedAt: today,
-      location: '',
-      areaZone: '',
+      location: defaultLoc,
+      areaZone: defaultZone,
       status: 'active',
       notes: '',
     })
@@ -604,6 +607,8 @@ export default function Units() {
       notify('Mohon isi Serial Number Unit', 'err')
       return
     }
+
+    const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
 
     if (editingUnit === 'new') {
       const newUnit: Unit = {
@@ -622,6 +627,7 @@ export default function Units() {
         status: unitForm.status || 'active',
         notes: unitForm.notes.trim(),
         importedFrom: 'manual',
+        branch: activeBranch,
       }
       upsert('units', newUnit)
       notify(`✅ Unit baru ${newUnit.model} (${newUnit.serial}) berhasil ditambahkan!`)
@@ -641,6 +647,7 @@ export default function Units() {
         areaZone: unitForm.areaZone.trim(),
         status: unitForm.status || 'active',
         notes: unitForm.notes.trim(),
+        branch: editingUnit.branch || activeBranch,
       }
       upsert('units', updated)
       if (selectedUnit && selectedUnit.id === updated.id) {

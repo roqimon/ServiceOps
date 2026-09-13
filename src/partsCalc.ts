@@ -21,11 +21,45 @@ export function periodBucketOf(d: string, today: string, status?: string): Exclu
 /** Evaluasi apakah suatu tanggal/plan memenuhi filter periode aktif (mendukung preset & rentang tanggal A - B) */
 export function matchPeriodFilter(d: string, filterValues: string[], today: string, status?: string): boolean {
   if (!filterValues || filterValues.length === 0 || filterValues.includes('all')) return true
-  if (status === 'done' && filterValues.includes('done')) return true
 
+  const isDone = status === 'done'
+  const hasDoneFilter = filterValues.includes('done')
+
+  // 1. Plan yang sudah selesai (done) HANYA boleh keluar jika opsi 'done' dipilih (diklik).
+  //    Jika 'done' tidak dipilih (misal user hanya pilih 'overdue' atau multi-pilih 'overdue' + 'w1'),
+  //    maka plan 'done' WAJIB disembunyikan.
+  if (isDone && !hasDoneFilter) {
+    return false
+  }
+
+  // 2. Jika filter yang dipilih HANYA 'done' (tanpa preset lain),
+  //    maka plan yang BUKAN 'done' WAJIB disembunyikan.
+  if (!isDone && hasDoneFilter && filterValues.length === 1) {
+    return false
+  }
+
+  // 3. Jika plan 'done' dan filter 'done' dipilih:
+  //    Jika user juga memilih rentang tanggal kustom (range:..), pastikan tanggal plan masuk dalam rentang tersebut.
+  if (isDone && hasDoneFilter) {
+    const rangeFilters = filterValues.filter((f) => f.includes('..') || f.startsWith('range:'))
+    if (rangeFilters.length > 0) {
+      return rangeFilters.some((f) => {
+        const cleanRange = f.replace(/^range:/, '')
+        const [start, end] = cleanRange.split('..')
+        if (start && end) return d >= start && d <= end
+        if (start) return d >= start
+        if (end) return d <= end
+        return false
+      })
+    }
+    return true
+  }
+
+  // 4. Untuk plan aktif (BUKAN 'done'), evaluasi kecocokan dengan filterValues (selain 'done')
   const b = periodBucketOf(d, today, status)
   for (const f of filterValues) {
-    if (f === 'overdue' && (b === 'overdue' || d < today)) return true
+    if (f === 'done') continue // sudah dievaluasi di atas
+    if (f === 'overdue' && b === 'overdue') return true
     if ((f === 'w1' || f === 'thisWeek' || f === 'beli') && (b === 'w1' || b === 'thisWeek' || b === 'beli')) return true
     if (f === 'w2' && b === 'w2') return true
     if (f === 'w3' && b === 'w3') return true

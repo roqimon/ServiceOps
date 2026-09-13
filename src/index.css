@@ -2553,6 +2553,17 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
   color: #ffffff;
 }
 
+.date-picker-preset-pill.pill-done {
+  color: var(--good, #10b981);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+.date-picker-preset-pill.pill-done:hover,
+.date-picker-preset-pill.pill-done.active {
+  background: var(--good, #10b981);
+  border-color: var(--good, #10b981);
+  color: #ffffff;
+}
+
 /* Range selection in calendar */
 .date-picker-cell.in-range {
   background: var(--accent-soft, rgba(59, 130, 246, 0.18));
@@ -4744,15 +4755,16 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
     flex: 1;
     min-height: 0;
     overflow-y: auto !important;
-    padding-bottom: 74px !important;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+    -webkit-overflow-scrolling: touch;
   }
 
   .content {
-    padding: 14px 12px !important;
+    padding: 12px 10px !important;
   }
 
   .topbar {
-    padding: 10px 14px !important;
+    padding: 10px 12px !important;
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
@@ -4766,13 +4778,13 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
     bottom: 0;
     left: 0;
     right: 0;
-    height: 60px;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
     background: color-mix(in srgb, var(--panel) 94%, transparent);
     backdrop-filter: blur(20px) saturate(1.8);
     border-top: 1px solid var(--border);
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
     z-index: 100;
-    padding-bottom: env(safe-area-inset-bottom, 0);
+    padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-nav-item {
@@ -4986,6 +4998,159 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
     flex: 1 1 130px !important;
     min-width: 0 !important;
     justify-content: center !important;
+  }
+
+  /* ------------------------------------------------------------------
+     MOBILE MODAL (BOTTOM-SHEET & FULL RESPONSIVENESS)
+  ------------------------------------------------------------------ */
+  .overlay {
+    padding: 10px !important;
+    align-items: flex-end !important;
+  }
+  .modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 16px 16px 8px 8px !important;
+    margin: 0 !important;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.35) !important;
+  }
+  .modal-body {
+    padding: 14px 12px !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .modal-foot {
+    padding: 10px 12px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .modal-foot .btn {
+    flex: 1 1 110px !important;
+    min-height: 36px !important;
+    justify-content: center !important;
+    font-size: 12px !important;
+  }
+
+  /* ------------------------------------------------------------------
+     MOBILE COLLAPSIBLE FILTER DRAWER
+  ------------------------------------------------------------------ */
+  .mobile-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    margin-bottom: 10px;
+  }
+  .mobile-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    flex-shrink: 0;
+    user-select: none;
+    transition: all 0.12s ease;
+  }
+  .mobile-filter-toggle.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .mobile-filter-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow-sm);
+    animation: fadeIn 0.15s ease;
+  }
+  .mobile-filter-drawer .filter-col {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+    min-width: 100% !important;
+  }
+
+  /* ------------------------------------------------------------------
+     MOBILE UNIT CARD SYSTEM
+  ------------------------------------------------------------------ */
+  .mobile-unit-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-xs);
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .mobile-unit-card:active {
+    background: var(--panel-2);
+    border-color: var(--accent-border);
+  }
+
+  /* ------------------------------------------------------------------
+     MOBILE PART CARD SYSTEM
+  ------------------------------------------------------------------ */
+  .mobile-part-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-xs);
+    margin-bottom: 8px;
+    transition: background 0.12s ease;
+  }
+  .mobile-part-card:active {
+    background: var(--panel-2);
+  }
+
+  /* ------------------------------------------------------------------
+     MOBILE MOM (ACTION ITEM) CARD SYSTEM
+  ------------------------------------------------------------------ */
+  .mobile-mom-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-xs);
+    margin-bottom: 8px;
+    transition: background 0.12s ease;
+  }
+  .mobile-mom-card.is-done {
+    opacity: 0.72;
+    background: var(--panel-2);
+  }
+  .mobile-mom-card.is-overdue {
+    border-color: rgba(239, 68, 68, 0.4);
+  }
+
+  /* General Touch Target Boost */
+  button, select, input {
+    touch-action: manipulation;
+  }
+  .btn.small {
+    min-height: 32px;
   }
 }
 

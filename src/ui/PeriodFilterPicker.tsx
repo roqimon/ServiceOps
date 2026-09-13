@@ -84,7 +84,7 @@ export function PeriodFilterPicker({
   const updateCoords = () => {
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const popoverHeight = 440
+    const popoverHeight = 460
     const popoverWidth = 340
     const spaceBelow = window.innerHeight - rect.bottom
     const top =
@@ -134,7 +134,7 @@ export function PeriodFilterPicker({
   }, [isOpen])
 
   // Presets definition with live counts
-  const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean }[] = [
+  const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean; isDone?: boolean }[] = [
     { key: 'overdue', label: '🔴 Overdue', sub: 'Lewat jadwal', isOverdue: true },
     { key: 'w1', label: 'W1', sub: 'Minggu ini' },
     { key: 'w2', label: 'W2', sub: 'Minggu 2' },
@@ -143,6 +143,7 @@ export function PeriodFilterPicker({
     { key: 'm1', label: 'M1', sub: 'Bulan ini (W1-W4)' },
     { key: 'm2', label: 'M2', sub: 'Bulan 2' },
     { key: 'm3', label: 'M3', sub: 'Bulan 3' },
+    { key: 'done', label: '✅ Done', sub: 'Servis selesai', isDone: true },
   ]
 
   const isPresetActive = (key: string) => {
@@ -278,7 +279,8 @@ export function PeriodFilterPicker({
     }
 
     const hasOverdue = cleanVals.includes('overdue')
-    const prefix = hasOverdue ? '🔴 ' : '📅 '
+    const hasDone = cleanVals.includes('done')
+    const prefix = hasOverdue ? '🔴 ' : hasDone ? '✅ ' : '📅 '
 
     if (cleanVals.length === 1) {
       const v = cleanVals[0]
@@ -497,8 +499,8 @@ export function PeriodFilterPicker({
                       key={p.key}
                       type="button"
                       className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${
-                        active ? 'active' : ''
-                      }`}
+                        p.isDone ? 'pill-done' : ''
+                      } ${active ? 'active' : ''}`}
                       onClick={() => handleTogglePreset(p.key)}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
                       title={`${p.label} · ${p.sub}`}

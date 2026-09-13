@@ -3549,7 +3549,7 @@
       "specialty": "OFFICE BOY"
     }
   ],
-  "updatedAt": "2026-09-13T05:14:09.140Z",
+  "updatedAt": "2026-09-13T11:29:06.227Z",
   "momActions": [
     {
       "id": "ma3",
@@ -7029,10 +7029,11 @@
       "baseDate": "2026-03-31",
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
-      "updatedAt": "2026-09-13T05:13:59.686Z",
+      "partReady": false,
+      "updatedAt": "2026-09-13T11:29:06.227Z",
       "basisLabel": "WO CRTD",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
-      "partStatus": "not-ready",
+      "partStatus": "partial",
       "mechanicIds": [
         "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
       ],

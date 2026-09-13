@@ -3459,12 +3459,12 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             </div>
           </div>
 
-          <div style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 2px', flexShrink: 0 }} />
+          <div className="desktop-only" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 2px', flexShrink: 0 }} />
 
           {/* TOMBOL TOGGLE MODE PRESENTASI / TV */}
           <button
             type="button"
-            className="btn small has-tip"
+            className="btn small has-tip desktop-only"
             data-tip="Mode Presentasi Kiosk Layar Penuh per Section (Laptop & Smart TV 42&quot;)"
             onClick={() => {
               setIsTvMode(true)

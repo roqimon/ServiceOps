@@ -90,29 +90,49 @@ function ensureFullChain(d: DB): boolean {
     if (arr) arr.push(p)
     else plansByUnit.set(p.unitId, [p])
   }
+  const custMap = new Map<string, Customer>()
+  for (const c of (d.customers || [])) custMap.set(c.id, c)
+
   for (const unit of d.units) {
+    // Cek status garansi aktif unit
+    const startWarranty = unit.warrantyStartDate || getEquipmentWarrantyStart(unit.serial) || unit.deliveryDate || ''
+    const effectiveWarrantyEnd = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (startWarranty ? addMonths(startWarranty, 12) : '')
+    const isWarrantyActive = Boolean(effectiveWarrantyEnd && effectiveWarrantyEnd >= today)
+
     // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
-    if (unit.warrantyEndDate && unit.warrantyEndDate < cutoff) continue
+    if (!isWarrantyActive && effectiveWarrantyEnd && effectiveWarrantyEnd < cutoff) continue
 
     const unitPlans = plansByUnit.get(unit.id) || []
-    const jobs = new Set(unitPlans.map((p) => (p.job || '').trim().toUpperCase()))
+    const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
+    const cust = unit.customerId ? custMap.get(unit.customerId) : undefined
+
     // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
     for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
       const nextJob = JOB_SEQUENCE[idx]
       if (jobs.has(nextJob)) continue
       if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
       const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
-      // baseDate: dari plan terakhir yang ada (atau deliveryDate)
-      const lastPlan = unitPlans[unitPlans.length - 1]
-      const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today
-      const plannedDate = addMonths(baseDate, months)
 
-      // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu)
-      if (plannedDate < cutoff) continue
+      // Cari plan acuan sebelumnya yang logis
+      const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
+      const prevPlan = unitPlans.find((p) => standardJobKey(p.job) === prevJob)
+      const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today)
+      let plannedDate = addMonths(baseDate, months)
 
-      d.servicePlans.push({
+      // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
+      if (effectiveWarrantyEnd && plannedDate > effectiveWarrantyEnd) {
+        plannedDate = effectiveWarrantyEnd
+      }
+
+      // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu),
+      // KECUALI jika unit masih dalam masa garansi aktif!
+      if (!isWarrantyActive && plannedDate < cutoff) continue
+
+      const newPlan: ServicePlan = {
         id: newId(),
         unitId: unit.id,
+        serial: unit.serial,
+        customerName: cust?.name || '',
         job: nextJob,
         basis: 'time',
         basisLabel: `${nextJob} Plan`,
@@ -127,8 +147,9 @@ function ensureFullChain(d: DB): boolean {
         autoFilled: true,
         createdAt: nowISO(),
         updatedAt: nowISO(),
-      })
-      unitPlans.push(d.servicePlans[d.servicePlans.length - 1])
+      }
+      d.servicePlans.push(newPlan)
+      unitPlans.push(newPlan)
       jobs.add(nextJob)
       changed = true
     }
@@ -141,9 +162,19 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
   const today = demoToday()
   const cutoff = addMonths(today, -6)
   const initialCount = d.servicePlans.length
+  const unitMap = new Map<string, Unit>()
+  for (const u of d.units) unitMap.set(u.id, u)
+
   d.servicePlans = d.servicePlans.filter((p) => {
     if (!p.autoFilled) return true
     if (p.status === 'done') return true
+    // PROTEKSI: Jangan hapus plan jika unit masih dalam masa garansi aktif!
+    const u = p.unitId ? unitMap.get(p.unitId) : undefined
+    if (u) {
+      const startWarranty = u.warrantyStartDate || getEquipmentWarrantyStart(u.serial) || u.deliveryDate || ''
+      const effectiveWarrantyEnd = u.warrantyEndDate || getEquipmentWarrantyEnd(u.serial) || (startWarranty ? addMonths(startWarranty, 12) : '')
+      if (effectiveWarrantyEnd && effectiveWarrantyEnd >= today) return true
+    }
     if (p.plannedDate && p.plannedDate < cutoff) return false
     return true
   })
@@ -2702,7 +2733,10 @@ export function importBulkData(
       }
 
       // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis
-      if (unit.warrantyEndDate && unit.warrantyEndDate < today2) continue
+      const startWarranty2 = unit.warrantyStartDate || getEquipmentWarrantyStart(unit.serial) || unit.deliveryDate || ''
+      const effectiveWarrantyEnd2 = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (startWarranty2 ? addMonths(startWarranty2, 12) : '')
+      const isWarrantyActive2 = Boolean(effectiveWarrantyEnd2 && effectiveWarrantyEnd2 >= today2)
+      if (!isWarrantyActive2) continue
 
       const unitPlans = db.servicePlans.filter((p) => p.unitId === unit.id)
       const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
@@ -2738,17 +2772,18 @@ export function importBulkData(
           continue
         }
         const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
-        const lastPlan = unitPlans[unitPlans.length - 1]
-        const baseDate = lastPlan ? lastPlan.plannedDate : unit.deliveryDate || today2
+        const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
+        const prevPlan = unitPlans.find((p) => standardJobKey(p.job) === prevJob)
+        const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today2)
         let plannedDate = addMonths(baseDate, months)
 
         // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
-        if (unit.warrantyEndDate && plannedDate > unit.warrantyEndDate) {
-          plannedDate = unit.warrantyEndDate
+        if (effectiveWarrantyEnd2 && plannedDate > effectiveWarrantyEnd2) {
+          plannedDate = effectiveWarrantyEnd2
         }
 
-        // PROTEKSI: Jangan generate jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu)
-        if (plannedDate < cutoff2) continue
+        // PROTEKSI: Jangan generate jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu) kecuali garansi aktif
+        if (!isWarrantyActive2 && plannedDate < cutoff2) continue
 
         const plan: ServicePlan = {
           id: newId(),

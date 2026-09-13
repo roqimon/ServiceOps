@@ -19,6 +19,7 @@ import { IconCopy } from '../ui/Icons'
 import { getPlansWithCalculatedParts, type PlanWithParts, matchPeriodFilter } from '../partsCalc'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
+import { useIsMobile } from '../utils/useIsMobile'
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
 type SortDir = 'asc' | 'desc'
@@ -408,6 +409,8 @@ function SearchableDropdown({
 export type { PlanWithParts } from '../partsCalc'
 
 export default function Parts() {
+  const isMobile = useIsMobile(768)
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const { db } = useApp()
   const today = todayISO()
 
@@ -667,8 +670,10 @@ export default function Parts() {
       m1: 0,
       m2: 0,
       m3: 0,
+      done: 0,
     }
     for (const p of base) {
+      if (p.plan.status === 'done') counts.done++
       const b = p.periodBucket === 'beli' ? 'w1' : p.periodBucket
       if (b === 'overdue') counts.overdue++
       else if (b === 'w1' || b === 'thisWeek') counts.w1++
@@ -1353,17 +1358,19 @@ export default function Parts() {
           </button>
         </div>
 
-        <div className="flex desktop-only" style={{ gap: '8px' }}>
-          <PartsCopyDropdown
-            plans={filteredPlans}
-            label="Salin"
-            buttonClassName="btn"
-            align="right"
-          />
+        <div className="flex" style={{ gap: '8px', alignItems: 'center' }}>
+          <div className="desktop-only">
+            <PartsCopyDropdown
+              plans={filteredPlans}
+              label="Salin"
+              buttonClassName="btn"
+              align="right"
+            />
+          </div>
           <PartsDownloadDropdown
             plans={filteredPlans}
             today={today}
-            label="Download"
+            label={isMobile ? 'Excel' : 'Download'}
             getFilename={getDownloadFilename}
             disabled={filteredPlans.length === 0}
             buttonClassName="btn primary"
@@ -1374,201 +1381,378 @@ export default function Parts() {
 
       <div className="content">
         {/* 2. SATU BARIS FILTER & SEARCH DENGAN MULTI-PARAMETER */}
-        <div className="panel" style={{ padding: '8px 12px', marginBottom: '14px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              flexWrap: 'wrap',
-            }}
-          >
-            {/* Quick Text Search Bar */}
-            <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
-              <input
-                type="text"
-                placeholder="🔍 Cari PN, Deskripsi, Cust, Unit..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '4px 24px 4px 26px',
-                  fontSize: '11.5px',
-                  borderRadius: '6px',
-                  border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  background: searchQuery ? 'var(--accent-soft)' : 'var(--bg-soft)',
-                  color: 'var(--text)',
-                  height: '29px',
-                  outline: 'none',
-                }}
-              />
-              <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--muted)' }}>
-                🔍
-              </span>
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
+        {isMobile ? (
+          <div style={{ marginBottom: '12px' }}>
+            <div className="mobile-filter-bar" style={{ gap: 6 }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                <input
+                  type="text"
+                  placeholder="🔍 Cari PN, Deskripsi..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '4px 22px 4px 24px',
+                    fontSize: '11.5px',
+                    borderRadius: '8px',
+                    border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    background: searchQuery ? 'var(--accent-soft)' : 'var(--panel)',
+                    color: 'var(--text)',
+                    height: '34px',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <span
                   style={{
                     position: 'absolute',
-                    right: '6px',
+                    left: '7px',
                     top: '50%',
                     transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--muted)',
-                    cursor: 'pointer',
                     fontSize: '11px',
-                    padding: '2px',
+                    color: 'var(--muted)',
                   }}
-                  title="Hapus pencarian"
                 >
-                  ✕
+                  🔍
+                </span>
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    style={{
+                      position: 'absolute',
+                      right: '6px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--muted)',
+                      cursor: 'pointer',
+                      fontSize: '11px',
+                      padding: '2px',
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className={`mobile-filter-toggle ${mobileFilterOpen || activeFiltersCount > 0 ? 'active' : ''}`}
+                onClick={() => setMobileFilterOpen((o) => !o)}
+                style={{ height: '34px' }}
+              >
+                <span>🌪️ Filter</span>
+                {activeFiltersCount > 0 && (
+                  <span
+                    style={{
+                      background: 'var(--accent)',
+                      color: '#fff',
+                      padding: '1px 5px',
+                      borderRadius: 10,
+                      fontSize: 10,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {activeFiltersCount}
+                  </span>
+                )}
+              </button>
+
+              {activeFiltersCount > 0 && (
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  style={{
+                    color: 'var(--danger)',
+                    borderColor: 'var(--danger-border)',
+                    fontSize: '11px',
+                    height: '34px',
+                    padding: '0 6px',
+                    flexShrink: 0,
+                  }}
+                  onClick={resetAllFilters}
+                  title="Reset semua filter"
+                >
+                  ↺
                 </button>
               )}
             </div>
 
-            {/* Filter: 📅 Periode Waktu */}
-            <PeriodFilterPicker
-              label="📅 Periode"
-              placeholder="📅 Periode Waktu"
-              value={periodFilter}
-              onChange={(vals) => setPeriodFilter(vals)}
-              counts={periodCounts}
-              style={{ flex: '1 1 135px', minWidth: '135px' }}
-            />
-
-            {/* Filter: 🏢 Customer */}
-            <SearchableDropdown
-              label="🏢 Customer"
-              value={customerFilter}
-              onChange={(vals) => setCustomerFilter(vals as string[])}
-              options={customerOptions}
-              placeholder="🏢 Customer"
-              minWidth="150px"
-            />
-
-            {/* Filter: 🚜 Model Unit */}
-            <SearchableDropdown
-              label="🚜 Unit"
-              value={unitModelFilter}
-              onChange={(vals) => setUnitModelFilter(vals as string[])}
-              options={modelOptions}
-              placeholder="🚜 Model Unit"
-              minWidth="130px"
-            />
-
-            {/* Filter: 🛠️ Jenis Pekerjaan (Job) */}
-            <SearchableDropdown
-              label="🛠️ Pekerjaan"
-              value={jobFilter}
-              onChange={(vals) => setJobFilter(vals as string[])}
-              options={jobOptions}
-              placeholder="🛠️ Jenis Pekerjaan"
-              minWidth="130px"
-            />
-
-            {/* Filter: 🚦 Part Readiness */}
-            <SearchableDropdown
-              label="🚦 Readiness"
-              value={readinessFilter}
-              onChange={(vals) => setReadinessFilter(vals as string[])}
-              options={readinessOptions}
-              placeholder="🚦 Part Readiness"
-              minWidth="135px"
-            />
-
-            {/* Filter: 🎯 Status Pengerjaan (Hanya di mode Struktur) */}
-            {viewMode === 'struktur' && (
-              <SearchableDropdown
-                label="🎯 Status"
-                value={statusFilter}
-                onChange={(vals) => setStatusFilter(vals as string[])}
-                options={statusOptions}
-                placeholder="🎯 Status Pengerjaan"
-                minWidth="130px"
-              />
-            )}
-
-            {/* Quick Copy Button if in list per Cust or per PN */}
-            {viewMode !== 'struktur' && (
-              <button
-                type="button"
-                className="btn small"
-                onClick={handleQuickCopyFormat}
-                disabled={filteredPlans.length === 0}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  height: '29px',
-                  padding: '0 10px',
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                }}
-                title={`Salin data ke clipboard (${viewMode === 'pn' ? 'By Part Number' : 'By Customer'})`}
-              >
-                <IconCopy size={13} />
-                <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
-              </button>
-            )}
-
-            {/* Filter Waktu Aktif dari Dashboard */}
-            {(monthFilter || yearFilter) && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  background: 'var(--accent-soft)',
-                  border: '1px solid var(--accent)',
-                  borderRadius: '6px',
-                  padding: '2px 8px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  color: 'var(--accent)',
-                  height: '29px',
-                }}
-              >
-                <span>📅 {monthFilter ? `Bulan ${monthFilter}` : `Tahun ${yearFilter}`}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMonthFilter('')
-                    setYearFilter('')
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--accent)',
-                    cursor: 'pointer',
-                    fontSize: '11px',
-                    padding: 0,
-                    lineHeight: 1,
-                  }}
-                  title="Hapus filter waktu"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-
-            {/* Reset Filter Button */}
-            {activeFiltersCount > 0 && (
-              <div>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)', fontSize: '11px', height: '29px', padding: '0 8px' }}
-                  onClick={resetAllFilters}
-                  title="Kembalikan semua filter ke awal"
-                >
-                  ↺ Reset ({activeFiltersCount})
-                </button>
+            {mobileFilterOpen && (
+              <div className="mobile-filter-drawer">
+                <PeriodFilterPicker
+                  label="📅 Periode"
+                  placeholder="📅 Periode Waktu"
+                  value={periodFilter}
+                  onChange={(vals) => setPeriodFilter(vals)}
+                  counts={periodCounts}
+                  style={{ width: '100%' }}
+                />
+                <SearchableDropdown
+                  label="🏢 Customer"
+                  value={customerFilter}
+                  onChange={(vals) => setCustomerFilter(vals as string[])}
+                  options={customerOptions}
+                  placeholder="🏢 Customer"
+                  minWidth="100%"
+                />
+                <SearchableDropdown
+                  label="🚜 Unit"
+                  value={unitModelFilter}
+                  onChange={(vals) => setUnitModelFilter(vals as string[])}
+                  options={modelOptions}
+                  placeholder="🚜 Model Unit"
+                  minWidth="100%"
+                />
+                <SearchableDropdown
+                  label="🛠️ Pekerjaan"
+                  value={jobFilter}
+                  onChange={(vals) => setJobFilter(vals as string[])}
+                  options={jobOptions}
+                  placeholder="🛠️ Jenis Pekerjaan"
+                  minWidth="100%"
+                />
+                <SearchableDropdown
+                  label="🚦 Readiness"
+                  value={readinessFilter}
+                  onChange={(vals) => setReadinessFilter(vals as string[])}
+                  options={readinessOptions}
+                  placeholder="🚦 Part Readiness"
+                  minWidth="100%"
+                />
+                {viewMode === 'struktur' && (
+                  <SearchableDropdown
+                    label="🎯 Status"
+                    value={statusFilter}
+                    onChange={(vals) => setStatusFilter(vals as string[])}
+                    options={statusOptions}
+                    placeholder="🎯 Status Pengerjaan"
+                    minWidth="100%"
+                  />
+                )}
+                {viewMode !== 'struktur' && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={handleQuickCopyFormat}
+                    disabled={filteredPlans.length === 0}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      height: '34px',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      width: '100%',
+                    }}
+                  >
+                    <IconCopy size={13} />
+                    <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
-        </div>
+        ) : (
+          <div className="panel" style={{ padding: '8px 12px', marginBottom: '14px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              {/* Quick Text Search Bar */}
+              <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
+                <input
+                  type="text"
+                  placeholder="🔍 Cari PN, Deskripsi, Cust, Unit..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '4px 24px 4px 26px',
+                    fontSize: '11.5px',
+                    borderRadius: '6px',
+                    border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    background: searchQuery ? 'var(--accent-soft)' : 'var(--bg-soft)',
+                    color: 'var(--text)',
+                    height: '29px',
+                    outline: 'none',
+                  }}
+                />
+                <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--muted)' }}>
+                  🔍
+                </span>
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    style={{
+                      position: 'absolute',
+                      right: '6px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--muted)',
+                      cursor: 'pointer',
+                      fontSize: '11px',
+                      padding: '2px',
+                    }}
+                    title="Hapus pencarian"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {/* Filter: 📅 Periode Waktu */}
+              <PeriodFilterPicker
+                label="📅 Periode"
+                placeholder="📅 Periode Waktu"
+                value={periodFilter}
+                onChange={(vals) => setPeriodFilter(vals)}
+                counts={periodCounts}
+                style={{ flex: '1 1 135px', minWidth: '135px' }}
+              />
+
+              {/* Filter: 🏢 Customer */}
+              <SearchableDropdown
+                label="🏢 Customer"
+                value={customerFilter}
+                onChange={(vals) => setCustomerFilter(vals as string[])}
+                options={customerOptions}
+                placeholder="🏢 Customer"
+                minWidth="150px"
+              />
+
+              {/* Filter: 🚜 Model Unit */}
+              <SearchableDropdown
+                label="🚜 Unit"
+                value={unitModelFilter}
+                onChange={(vals) => setUnitModelFilter(vals as string[])}
+                options={modelOptions}
+                placeholder="🚜 Model Unit"
+                minWidth="130px"
+              />
+
+              {/* Filter: 🛠️ Jenis Pekerjaan (Job) */}
+              <SearchableDropdown
+                label="🛠️ Pekerjaan"
+                value={jobFilter}
+                onChange={(vals) => setJobFilter(vals as string[])}
+                options={jobOptions}
+                placeholder="🛠️ Jenis Pekerjaan"
+                minWidth="130px"
+              />
+
+              {/* Filter: 🚦 Part Readiness */}
+              <SearchableDropdown
+                label="🚦 Readiness"
+                value={readinessFilter}
+                onChange={(vals) => setReadinessFilter(vals as string[])}
+                options={readinessOptions}
+                placeholder="🚦 Part Readiness"
+                minWidth="135px"
+              />
+
+              {/* Filter: 🎯 Status Pengerjaan (Hanya di mode Struktur) */}
+              {viewMode === 'struktur' && (
+                <SearchableDropdown
+                  label="🎯 Status"
+                  value={statusFilter}
+                  onChange={(vals) => setStatusFilter(vals as string[])}
+                  options={statusOptions}
+                  placeholder="🎯 Status Pengerjaan"
+                  minWidth="130px"
+                />
+              )}
+
+              {/* Quick Copy Button if in list per Cust or per PN */}
+              {viewMode !== 'struktur' && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={handleQuickCopyFormat}
+                  disabled={filteredPlans.length === 0}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    height: '29px',
+                    padding: '0 10px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                  }}
+                  title={`Salin data ke clipboard (${viewMode === 'pn' ? 'By Part Number' : 'By Customer'})`}
+                >
+                  <IconCopy size={13} />
+                  <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
+                </button>
+              )}
+
+              {/* Filter Waktu Aktif dari Dashboard */}
+              {(monthFilter || yearFilter) && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--accent)',
+                    borderRadius: '6px',
+                    padding: '2px 8px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    color: 'var(--accent)',
+                    height: '29px',
+                  }}
+                >
+                  <span>📅 {monthFilter ? `Bulan ${monthFilter}` : `Tahun ${yearFilter}`}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonthFilter('')
+                      setYearFilter('')
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--accent)',
+                      cursor: 'pointer',
+                      fontSize: '11px',
+                      padding: 0,
+                      lineHeight: 1,
+                    }}
+                    title="Hapus filter waktu"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* Reset Filter Button */}
+              {activeFiltersCount > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)', fontSize: '11px', height: '29px', padding: '0 8px' }}
+                    onClick={resetAllFilters}
+                    title="Kembalikan semua filter ke awal"
+                  >
+                    ↺ Reset ({activeFiltersCount})
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* 3. DASHBOARD DIAGRAMS (KESIAPAN PART & BREAKDOWN) */}
         {showDashboard && (

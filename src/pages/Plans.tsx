@@ -323,6 +323,7 @@ export default function Plans() {
   const [pageSize, setPageSize] = useState<number | 'all'>(25)
   const [searchParams, setSearchParams] = useSearchParams()
   const [isCopied, setIsCopied] = useState(false)
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const [expandedCustPlanIds, setExpandedCustPlanIds] = useState<Record<string, boolean>>({})
   const [periodFilter, setPeriodFilter] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
@@ -1598,6 +1599,22 @@ export default function Plans() {
         planIdsFilter.length > 0 ||
         scheduledFilter
 
+  const activeFilterCount =
+    periodFilter.length +
+    customerFilter.length +
+    unitFilter.length +
+    snFilter.length +
+    jobFilter.length +
+    areaFilter.length +
+    readinessFilter.length +
+    mechanicFilter.length +
+    statusFilter.length +
+    (yearFilter ? 1 : 0) +
+    (quarterFilter ? 1 : 0) +
+    (monthFilter ? 1 : 0) +
+    planIdsFilter.length +
+    (scheduledFilter ? 1 : 0)
+
   const resetFilters = () => {
     setPeriodFilter([])
     setCustomerFilter([])
@@ -1810,9 +1827,10 @@ export default function Plans() {
             </button>
           </div>
         </div>
-        <div className="flex desktop-only" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="flex" style={{ gap: 8, alignItems: 'center' }}>
           {viewMode === 'area' && (
             <div
+              className="desktop-only"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -1875,7 +1893,7 @@ export default function Plans() {
           )}
           <button
             type="button"
-            className="btn ghost"
+            className="btn ghost desktop-only"
             onClick={() => {
               exportPlanSummary()
               setIsCopied(true)
@@ -1925,8 +1943,15 @@ export default function Plans() {
             <span>{isCopied ? 'Tersalin!' : 'Copy'}</span>
           </button>
           {canEdit && (
-            <button className="btn primary" onClick={() => setModal('new')}>
-              <IconCalPlus /> Buat Plan
+            <button
+              className="btn primary"
+              onClick={() => setModal('new')}
+              style={{
+                padding: isMobile ? '6px 10px' : undefined,
+                fontSize: isMobile ? 12 : undefined,
+              }}
+            >
+              <IconCalPlus /> <span>{isMobile ? 'Plan' : 'Buat Plan'}</span>
             </button>
           )}
         </div>
@@ -1936,71 +1961,112 @@ export default function Plans() {
         <div className="panel">
           {/* Filter Row: Hanya muncul pada By Timeline dan By Area, disembunyikan pada Calendar */}
           {viewMode !== 'calendar' && (
-            <div className="part-filter-row">
-              <PeriodFilterPicker
-                label="📅 Periode"
-                placeholder="📅 Periode"
-                value={periodFilter}
-                onChange={setPeriodFilter}
-                counts={periodCounts}
-              />
-              <SearchableSelect
-                label="🏢 Customer"
-                placeholder="🏢 Customer"
-                value={customerFilter}
-                onChange={setCustomerFilter}
-                options={customerOptions}
-              />
-              <SearchableSelect
-                label="🚜 Model"
-                placeholder="🚜 Model Unit"
-                value={unitFilter}
-                onChange={setUnitFilter}
-                options={unitOptions}
-              />
-              <SearchableSelect
-                label="🔢 SN"
-                placeholder="🔢 Serial Number"
-                value={snFilter}
-                onChange={setSnFilter}
-                options={snOptions}
-              />
-              <SearchableSelect
-                label="🔧 Job"
-                placeholder="🔧 Job / PS"
-                value={jobFilter}
-                onChange={setJobFilter}
-                options={jobOptions}
-              />
-              <SearchableSelect
-                label="📍 Lokasi"
-                placeholder="📍 Lokasi"
-                value={areaFilter}
-                onChange={setAreaFilter}
-                options={areaOptions}
-              />
-              <SearchableSelect
-                label="🚦 Readiness"
-                placeholder="🚦 Part Readiness"
-                value={readinessFilter}
-                onChange={setReadinessFilter}
-                options={readinessOptions}
-              />
-              <SearchableSelect
-                label="👨‍🔧 Mekanik"
-                placeholder="👨‍🔧 Mekanik"
-                value={mechanicFilter}
-                onChange={setMechanicFilter}
-                options={mechanicOptions}
-              />
-              {hasActiveFilters && (
-                <div className="filter-col filter-col-action">
-                  <button className="btn small ghost" onClick={resetFilters} title="Reset semua filter">
-                    ↺ Reset
+            <>
+              {isMobile && (
+                <div className="mobile-filter-bar">
+                  <button
+                    type="button"
+                    className={`mobile-filter-toggle ${mobileFilterOpen || activeFilterCount > 0 ? 'active' : ''}`}
+                    onClick={() => setMobileFilterOpen((o) => !o)}
+                  >
+                    <span>🌪️ Filter</span>
+                    {activeFilterCount > 0 && (
+                      <span
+                        style={{
+                          background: 'var(--accent)',
+                          color: '#fff',
+                          padding: '1px 6px',
+                          borderRadius: 10,
+                          fontSize: 10,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {activeFilterCount}
+                      </span>
+                    )}
+                    <span>{mobileFilterOpen ? '▲ Sembunyikan' : '▼ Tampilkan'}</span>
                   </button>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      onClick={resetFilters}
+                      style={{ fontSize: 11, padding: '4px 8px' }}
+                    >
+                      ↺ Reset ({activeFilterCount})
+                    </button>
+                  )}
                 </div>
               )}
-            </div>
+
+              {(!isMobile || mobileFilterOpen) && (
+                <div className={isMobile ? 'mobile-filter-drawer' : 'part-filter-row'}>
+                  <PeriodFilterPicker
+                    label="📅 Periode"
+                    placeholder="📅 Periode"
+                    value={periodFilter}
+                    onChange={setPeriodFilter}
+                    counts={periodCounts}
+                  />
+                  <SearchableSelect
+                    label="🏢 Customer"
+                    placeholder="🏢 Customer"
+                    value={customerFilter}
+                    onChange={setCustomerFilter}
+                    options={customerOptions}
+                  />
+                  <SearchableSelect
+                    label="🚜 Model"
+                    placeholder="🚜 Model Unit"
+                    value={unitFilter}
+                    onChange={setUnitFilter}
+                    options={unitOptions}
+                  />
+                  <SearchableSelect
+                    label="🔢 SN"
+                    placeholder="🔢 Serial Number"
+                    value={snFilter}
+                    onChange={setSnFilter}
+                    options={snOptions}
+                  />
+                  <SearchableSelect
+                    label="🔧 Job"
+                    placeholder="🔧 Job / PS"
+                    value={jobFilter}
+                    onChange={setJobFilter}
+                    options={jobOptions}
+                  />
+                  <SearchableSelect
+                    label="📍 Lokasi"
+                    placeholder="📍 Lokasi"
+                    value={areaFilter}
+                    onChange={setAreaFilter}
+                    options={areaOptions}
+                  />
+                  <SearchableSelect
+                    label="🚦 Readiness"
+                    placeholder="🚦 Part Readiness"
+                    value={readinessFilter}
+                    onChange={setReadinessFilter}
+                    options={readinessOptions}
+                  />
+                  <SearchableSelect
+                    label="👨‍🔧 Mekanik"
+                    placeholder="👨‍🔧 Mekanik"
+                    value={mechanicFilter}
+                    onChange={setMechanicFilter}
+                    options={mechanicOptions}
+                  />
+                  {hasActiveFilters && !isMobile && (
+                    <div className="filter-col filter-col-action">
+                      <button className="btn small ghost" onClick={resetFilters} title="Reset semua filter">
+                        ↺ Reset
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           {/* Active Filter Notification Banner */}

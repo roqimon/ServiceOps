@@ -17,6 +17,7 @@ import {
   getPicDisplayName,
 } from '../reminders'
 import { formatSafeWhatsAppText } from '../waTemplates'
+import { useIsMobile } from '../utils/useIsMobile'
 import XLSX from 'xlsx-js-style'
 
 // Tema selang-seling (alternating) yang bersih, rapi, dan profesional antar customer
@@ -40,6 +41,8 @@ const ALT_THEME = {
 }
 
 export default function Mom() {
+  const isMobile = useIsMobile(768)
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const { db } = useApp()
   const { canEdit } = useAuth()
   const today = todayISO()
@@ -486,190 +489,335 @@ export default function Mom() {
       </div>
 
       {/* ----------------- BARIS FILTER & PENCARIAN ----------------- */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: 8,
-          background: 'var(--panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 8,
-          padding: '8px 12px',
-          marginBottom: 10,
-        }}
-      >
-        {/* Search Box */}
-        <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 180 }}>
-          <input
-            type="text"
-            className="input small"
-            placeholder="🔍 Cari task, customer, PIC, topik..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ width: '100%', height: 30, paddingLeft: 26, fontSize: 11.5 }}
-          />
-          <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 11, opacity: 0.5 }}>
-            🔍
-          </span>
-          {searchQuery && (
+      {isMobile ? (
+        <div style={{ width: '100%', marginBottom: 10 }}>
+          <div className="mobile-filter-bar" style={{ gap: 6 }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <input
+                type="text"
+                className="input small"
+                placeholder="🔍 Cari task, customer, PIC..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{ width: '100%', height: 34, paddingLeft: 26, fontSize: 12 }}
+              />
+              <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 11, opacity: 0.5 }}>
+                🔍
+              </span>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  style={{
+                    position: 'absolute',
+                    right: 6,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--muted)',
+                    fontSize: 11,
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              className={`mobile-filter-toggle ${mobileFilterOpen || (filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') ? 'active' : ''}`}
+              onClick={() => setMobileFilterOpen((o) => !o)}
+              style={{ height: 34 }}
+            >
+              <span>🌪️ Filter</span>
+              {(filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') && (
+                <span style={{ background: 'var(--accent)', color: '#fff', padding: '1px 5px', borderRadius: 10, fontSize: 10, fontWeight: 800 }}>
+                  !
+                </span>
+              )}
+            </button>
+
+            <label
               style={{
-                position: 'absolute',
-                right: 6,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
                 fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+                padding: '0 8px',
+                height: 34,
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: showDone ? 'var(--good-soft)' : 'var(--panel)',
+                flexShrink: 0,
               }}
             >
-              ✕
-            </button>
+              <input
+                type="checkbox"
+                checked={showDone}
+                onChange={(e) => setShowDone(e.target.checked)}
+                style={{ width: 14, height: 14, accentColor: 'var(--good)' }}
+              />
+              <span>Done</span>
+            </label>
+          </div>
+
+          {mobileFilterOpen && (
+            <div className="mobile-filter-drawer">
+              <select
+                className="select small mom-dropdown-blue"
+                style={{ width: '100%', height: 34 }}
+                value={filterCustomer}
+                onChange={(e) => setFilterCustomer(e.target.value)}
+              >
+                <option value="all">🏢 Semua Customer</option>
+                {db.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+                <option value="general">🏢 Umum / Internal (Non-Customer)</option>
+              </select>
+
+              <select
+                className="select small mom-dropdown-blue"
+                style={{ width: '100%', height: 34 }}
+                value={filterMomId}
+                onChange={(e) => setFilterMomId(e.target.value)}
+              >
+                <option value="all">📑 Semua Sesi Rapat</option>
+                {db.moms.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {fmt(m.date)} · {m.title}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="select small mom-dropdown-blue"
+                style={{ width: '100%', height: 34 }}
+                value={filterPic}
+                onChange={(e) => setFilterPic(e.target.value)}
+              >
+                <option value="all">👤 Semua PIC</option>
+                {allPics.map((p) => {
+                  const emp = findEmployeeByPicName(p, db.mechanics)
+                  const label = emp ? emp.name : p
+                  return (
+                    <option key={p} value={p}>
+                      👤 {label}
+                    </option>
+                  )
+                })}
+              </select>
+
+              {(searchQuery.trim().length > 0 || filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') && (
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  style={{ color: 'var(--danger)', height: 34 }}
+                  onClick={() => {
+                    setSearchQuery('')
+                    setFilterCustomer('all')
+                    setFilterMomId('all')
+                    setFilterPic('all')
+                  }}
+                >
+                  ↺ Reset Filter
+                </button>
+              )}
+            </div>
           )}
         </div>
-
-        {/* Filter Customer */}
-        <select
-          className="select small mom-dropdown-blue"
-          style={{ maxWidth: 205, height: 32, fontSize: 11.5, fontWeight: 650 }}
-          value={filterCustomer}
-          onChange={(e) => setFilterCustomer(e.target.value)}
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            padding: '8px 12px',
+            marginBottom: 10,
+          }}
         >
-          <option value="all">🏢 Semua Customer</option>
-          {db.customers.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-          <option value="general">🏢 Umum / Internal (Non-Customer)</option>
-        </select>
+          {/* Search Box */}
+          <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 180 }}>
+            <input
+              type="text"
+              className="input small"
+              placeholder="🔍 Cari task, customer, PIC, topik..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ width: '100%', height: 30, paddingLeft: 26, fontSize: 11.5 }}
+            />
+            <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 11, opacity: 0.5 }}>
+              🔍
+            </span>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                  fontSize: 11,
+                }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
 
-        {/* Filter Sesi Rapat */}
-        <select
-          className="select small mom-dropdown-blue"
-          style={{ maxWidth: 225, height: 32, fontSize: 11.5, fontWeight: 650 }}
-          value={filterMomId}
-          onChange={(e) => setFilterMomId(e.target.value)}
-        >
-          <option value="all">📑 Semua Sesi Rapat</option>
-          {db.moms.map((m) => (
-            <option key={m.id} value={m.id}>
-              {fmt(m.date)} · {m.title}
-            </option>
-          ))}
-        </select>
-
-        {/* Filter PIC Karyawan */}
-        <select
-          className="select small mom-dropdown-blue"
-          style={{ maxWidth: 175, height: 32, fontSize: 11.5, fontWeight: 650 }}
-          value={filterPic}
-          onChange={(e) => setFilterPic(e.target.value)}
-        >
-          <option value="all">👤 Semua PIC</option>
-          {allPics.map((p) => {
-            const emp = findEmployeeByPicName(p, db.mechanics)
-            const label = emp ? emp.name : p
-            return (
-              <option key={p} value={p}>
-                👤 {label}
-              </option>
-            )
-          })}
-        </select>
-
-        {/* Tambah Task untuk Customer Baru Dropdown */}
-        {canEdit && (
+          {/* Filter Customer */}
           <select
             className="select small mom-dropdown-blue"
-            style={{ maxWidth: 215, height: 32, fontSize: 11.5, fontWeight: 750 }}
-            value=""
-            onChange={(e) => {
-              if (e.target.value) {
-                setQuickAddCustId(e.target.value)
-                setCollapsedCusts((prev) => {
-                  const next = new Set(prev)
-                  next.delete(e.target.value)
-                  return next
-                })
-              }
-            }}
+            style={{ maxWidth: 205, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            value={filterCustomer}
+            onChange={(e) => setFilterCustomer(e.target.value)}
           >
-            <option value="">＋ Tambah Task untuk Customer...</option>
+            <option value="all">🏢 Semua Customer</option>
             {db.customers.map((c) => (
               <option key={c.id} value={c.id}>
-                🏢 {c.name}
+                {c.name}
+              </option>
+            ))}
+            <option value="general">🏢 Umum / Internal (Non-Customer)</option>
+          </select>
+
+          {/* Filter Sesi Rapat */}
+          <select
+            className="select small mom-dropdown-blue"
+            style={{ maxWidth: 225, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            value={filterMomId}
+            onChange={(e) => setFilterMomId(e.target.value)}
+          >
+            <option value="all">📑 Semua Sesi Rapat</option>
+            {db.moms.map((m) => (
+              <option key={m.id} value={m.id}>
+                {fmt(m.date)} · {m.title}
               </option>
             ))}
           </select>
-        )}
 
-        {/* TOMBOL BUKA & TUTUP SEMUA CUSTOMER */}
-        <button
-          type="button"
-          className="btn small ghost"
-          onClick={() => {
-            const allCollapsed = customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
-            if (allCollapsed) {
-              setCollapsedCusts(new Set())
-            } else {
-              setCollapsedCusts(new Set(customerGroups.map((g) => g.id)))
+          {/* Filter PIC Karyawan */}
+          <select
+            className="select small mom-dropdown-blue"
+            style={{ maxWidth: 175, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            value={filterPic}
+            onChange={(e) => setFilterPic(e.target.value)}
+          >
+            <option value="all">👤 Semua PIC</option>
+            {allPics.map((p) => {
+              const emp = findEmployeeByPicName(p, db.mechanics)
+              const label = emp ? emp.name : p
+              return (
+                <option key={p} value={p}>
+                  👤 {label}
+                </option>
+              )
+            })}
+          </select>
+
+          {/* Tambah Task untuk Customer Baru Dropdown */}
+          {canEdit && (
+            <select
+              className="select small mom-dropdown-blue"
+              style={{ maxWidth: 215, height: 32, fontSize: 11.5, fontWeight: 750 }}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  setQuickAddCustId(e.target.value)
+                  setCollapsedCusts((prev) => {
+                    const next = new Set(prev)
+                    next.delete(e.target.value)
+                    return next
+                  })
+                }
+              }}
+            >
+              <option value="">＋ Tambah Task untuk Customer...</option>
+              {db.customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  🏢 {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* TOMBOL BUKA & TUTUP SEMUA CUSTOMER */}
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => {
+              const allCollapsed = customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
+              if (allCollapsed) {
+                setCollapsedCusts(new Set())
+              } else {
+                setCollapsedCusts(new Set(customerGroups.map((g) => g.id)))
+              }
+            }}
+            style={{
+              height: 30,
+              fontSize: 11.5,
+              padding: '2px 10px',
+              marginLeft: 'auto',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              background: 'var(--panel-2)',
+              border: '1px solid var(--border)',
+            }}
+            title={
+              customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
+                ? 'Buka seluruh tabel customer'
+                : 'Tutup seluruh tabel customer'
             }
-          }}
-          style={{
-            height: 30,
-            fontSize: 11.5,
-            padding: '2px 10px',
-            marginLeft: 'auto',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            background: 'var(--panel-2)',
-            border: '1px solid var(--border)',
-          }}
-          title={
-            customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
-              ? 'Buka seluruh tabel customer'
-              : 'Tutup seluruh tabel customer'
-          }
-        >
-          <span>
-            {customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
-              ? '📂 Buka Semua'
-              : '📁 Tutup Semua'}
-          </span>
-        </button>
+          >
+            <span>
+              {customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
+                ? '📂 Buka Semua'
+                : '📁 Tutup Semua'}
+            </span>
+          </button>
 
-        {/* TOMBOL TOGGLE AUTOHIDE / TAMPILKAN SELESAI */}
-        <button
-          type="button"
-          className={`btn small ${showDone ? 'amber' : 'ghost'}`}
-          onClick={() => setShowDone((prev) => !prev)}
-          style={{
-            height: 30,
-            fontSize: 11.5,
-            padding: '2px 10px',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-          }}
-          title={
-            showDone
-              ? 'Klik untuk menyembunyikan kembali task yang sudah selesai (Auto-Hide aktif)'
-              : 'Klik untuk memunculkan kembali task yang telah dicentang selesai'
-          }
-        >
-          <span>{showDone ? '👁️ Sembunyikan Selesai' : '👁️ Tampilkan yang Selesai'}</span>
-          <Badge tone={showDone ? 'amber' : 'green'}>{totalDoneAll}</Badge>
-        </button>
-      </div>
+          {/* TOMBOL TOGGLE AUTOHIDE / TAMPILKAN SELESAI */}
+          <button
+            type="button"
+            className={`btn small ${showDone ? 'amber' : 'ghost'}`}
+            onClick={() => setShowDone((prev) => !prev)}
+            style={{
+              height: 30,
+              fontSize: 11.5,
+              padding: '2px 10px',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+            title={
+              showDone
+                ? 'Klik untuk menyembunyikan kembali task yang sudah selesai (Auto-Hide aktif)'
+                : 'Klik untuk memunculkan kembali task yang telah dicentang selesai'
+            }
+          >
+            <span>{showDone ? '👁️ Sembunyikan Selesai' : '👁️ Tampilkan yang Selesai'}</span>
+            <Badge tone={showDone ? 'amber' : 'green'}>{totalDoneAll}</Badge>
+          </button>
+        </div>
+      )}
 
       {/* ----------------- INFORMASI RAPAT TERPILIH (JIKA DIFILTER PER RAPAT) ----------------- */}
       {activeSelectedMom && (
@@ -887,6 +1035,212 @@ export default function Mom() {
 
               {/* TABEL EXCEL ACTION ITEMS PER CUSTOMER */}
               {!isCollapsed && (
+                isMobile ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 10px' }}>
+                    {group.visibleActions.length === 0 ? (
+                      <div style={{ textAlign: 'center', padding: '16px', color: 'var(--muted)', fontSize: 11.5 }}>
+                        {group.doneCount > 0 && !showDone ? (
+                          <span>
+                            ✨ Seluruh <strong>{group.doneCount} task</strong> telah selesai (otomatis disembunyikan).{' '}
+                            <button
+                              type="button"
+                              className="btn small ghost"
+                              onClick={() => setShowDone(true)}
+                              style={{ fontSize: 11, padding: '1px 6px' }}
+                            >
+                              Tampilkan
+                            </button>
+                          </span>
+                        ) : (
+                          <span>Belum ada action item untuk customer ini.</span>
+                        )}
+                      </div>
+                    ) : (
+                      group.visibleActions.map((a, idx) => {
+                        const isDone = a.status === 'done'
+                        const isOver = isOverdue(a)
+                        const isAlert = isAlertTriggered(a)
+                        const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
+
+                        return (
+                          <div
+                            key={a.id}
+                            className={`mobile-mom-card ${isDone ? 'is-done' : ''} ${isOver ? 'is-overdue' : ''}`}
+                          >
+                            {/* Top row: Checkbox, Number, Status badges & Alert button */}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={isDone}
+                                  disabled={!canEdit}
+                                  onChange={(e) => {
+                                    const nextStatus = e.target.checked ? 'done' : 'open'
+                                    upd(a, { status: nextStatus })
+                                  }}
+                                  style={{
+                                    width: 18,
+                                    height: 18,
+                                    accentColor: 'var(--good, #10b981)',
+                                    cursor: canEdit ? 'pointer' : 'default',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{idx + 1}</span>
+                                {isOver && (
+                                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--danger)', background: 'var(--danger-soft)', padding: '1px 6px', borderRadius: 4 }}>
+                                    Overdue
+                                  </span>
+                                )}
+                                {isDone && (
+                                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--good)', background: 'var(--good-soft)', padding: '1px 6px', borderRadius: 4 }}>
+                                    Selesai
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                className={`btn small ${isAlert ? 'danger' : a.alertDate ? 'amber' : 'ghost'}`}
+                                disabled={!canEdit}
+                                onClick={() => {
+                                  if (canEdit) setAlertAction(a)
+                                }}
+                                style={{ fontSize: 10, padding: '2px 6px', height: 24 }}
+                              >
+                                <span>⏰</span>
+                                <span>{isAlert ? 'Alert!' : a.alertTime || (a.alertDate ? 'Aktif' : 'Alert')}</span>
+                              </button>
+                            </div>
+
+                            {/* Description */}
+                            <div>
+                              <input
+                                type="text"
+                                className="mom-excel-input"
+                                value={a.description}
+                                readOnly={!canEdit}
+                                onChange={(e) => upd(a, { description: e.target.value })}
+                                style={{
+                                  textDecoration: isDone ? 'line-through' : 'none',
+                                  color: isDone ? 'var(--muted)' : 'var(--text)',
+                                  fontWeight: isDone ? 400 : 650,
+                                  fontSize: 12.5,
+                                  width: '100%',
+                                }}
+                                placeholder="Tuliskan action item..."
+                              />
+                              {lastLog && (
+                                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
+                                  📜 <strong>{fmt(lastLog.date)}:</strong> {lastLog.note}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* PIC & Due Date Row */}
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 11 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
+                                <span style={{ color: 'var(--muted)' }}>PIC:</span>
+                                <MomExcelPicCell
+                                  pics={a.pic || []}
+                                  onChange={(nextPics) => upd(a, { pic: nextPics })}
+                                  employees={db.mechanics}
+                                  canEdit={canEdit}
+                                  onSendWA={(emp) => handleQuickWA(a, emp)}
+                                />
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                <span style={{ color: 'var(--muted)' }}>Due:</span>
+                                {canEdit ? (
+                                  <input
+                                    type="date"
+                                    className="mom-excel-input"
+                                    value={a.dueDate || ''}
+                                    onChange={(e) => upd(a, { dueDate: e.target.value || undefined })}
+                                    style={{
+                                      fontSize: 11,
+                                      color: isDone ? 'var(--muted)' : isOver ? '#ef4444' : 'var(--text)',
+                                      fontWeight: isOver ? 750 : 500,
+                                      width: 110,
+                                    }}
+                                  />
+                                ) : (
+                                  <span style={{ fontSize: 11, color: isOver ? '#ef4444' : 'var(--text)', fontWeight: isOver ? 700 : 500 }}>
+                                    {a.dueDate ? fmt(a.dueDate) : '—'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Actions on Mobile */}
+                            {canEdit && (
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, paddingTop: 4, borderTop: '1px dashed var(--border)' }}>
+                                <button
+                                  type="button"
+                                  className="btn small ghost"
+                                  onClick={() => setFollowUpAction(a)}
+                                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                                >
+                                  📝 Progres
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn small ghost"
+                                  onClick={() => {
+                                    const newActId = newId()
+                                    const nextDue = a.dueDate ? addDays(a.dueDate, 7) : addDays(today, 7)
+                                    upsert<MOMAction>('momActions', {
+                                      id: newActId,
+                                      momId: a.momId,
+                                      customerId: a.customerId,
+                                      description: `[Lanjutan] ${a.description}`,
+                                      pic: a.pic,
+                                      dueDate: nextDue,
+                                      createdAt: today,
+                                      alertDate: getNextWorkingDay(today),
+                                      alertTime: a.alertTime || '08:00',
+                                      status: 'open',
+                                      hidden: false,
+                                    })
+                                    upsert<MOMAction>('momActions', { ...a, status: 'done' })
+                                    notify('Task lanjutan fase berikutnya berhasil dibuat!')
+                                  }}
+                                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                                >
+                                  ➕ Lanjut
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn small ghost"
+                                  onClick={() => del(a)}
+                                  style={{ fontSize: 10.5, padding: '2px 6px', color: 'var(--danger)' }}
+                                >
+                                  🗑️
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+
+                    {/* Quick add row on Mobile */}
+                    {canEdit && (
+                      <div style={{ background: 'var(--panel-2)', padding: '8px 10px', borderRadius: 8, border: '1px dashed var(--border)' }}>
+                        <MomMobileQuickAdd
+                          customerId={group.id === 'general' ? undefined : group.id}
+                          moms={db.moms}
+                          today={today}
+                          onAdd={(newAct) => {
+                            upsert<MOMAction>('momActions', newAct)
+                            notify(`Task baru untuk ${group.name} berhasil ditambahkan!`)
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
                 <div className="mom-excel-table-container">
                   <table className="mom-excel-table">
                     <thead>
@@ -1128,6 +1482,7 @@ export default function Mom() {
                     </tbody>
                   </table>
                 </div>
+                )
               )}
             </div>
           )
@@ -1328,6 +1683,82 @@ function MomInlineAddRow({
         </button>
       </td>
     </tr>
+  )
+}
+
+function MomMobileQuickAdd({
+  customerId,
+  moms,
+  today,
+  onAdd,
+}: {
+  customerId?: string
+  moms: MOMRecord[]
+  today: string
+  onAdd: (action: MOMAction) => void
+}) {
+  const [desc, setDesc] = useState('')
+  const [dueDate, setDueDate] = useState(addDays(today, 7))
+
+  function submit() {
+    if (!desc.trim()) {
+      notify('Ketik deskripsi action item terlebih dahulu!', 'err')
+      return
+    }
+    const targetMomId = moms.length > 0 ? moms[0].id : newId()
+    onAdd({
+      id: newId(),
+      momId: targetMomId,
+      customerId,
+      description: desc.trim(),
+      dueDate: dueDate || undefined,
+      createdAt: today,
+      status: 'open',
+      hidden: false,
+    })
+    setDesc('')
+  }
+
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+      <input
+        type="text"
+        className="input small"
+        placeholder="＋ Tambah task baru..."
+        value={desc}
+        onChange={(e) => setDesc(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            submit()
+          }
+        }}
+        style={{ flex: 1, height: 32, fontSize: 12 }}
+      />
+      <input
+        type="date"
+        value={dueDate}
+        onChange={(e) => setDueDate(e.target.value)}
+        style={{
+          width: 110,
+          height: 32,
+          fontSize: 11,
+          borderRadius: 6,
+          border: '1px solid var(--border)',
+          background: 'var(--panel)',
+          color: 'var(--text)',
+        }}
+      />
+      <button
+        type="button"
+        className="btn small primary"
+        onClick={submit}
+        disabled={!desc.trim()}
+        style={{ height: 32, padding: '0 10px', fontSize: 11.5, fontWeight: 700 }}
+      >
+        Simpan
+      </button>
+    </div>
   )
 }
 

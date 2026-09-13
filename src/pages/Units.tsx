@@ -10,6 +10,8 @@ import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { IconTruck } from '../ui/Icons'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
+import { useIsMobile } from '../utils/useIsMobile'
+import { buildGoogleMapsRouteUrl } from '../corridors'
 import XLSX from 'xlsx-js-style'
 
 type UnitSortField =
@@ -123,6 +125,7 @@ export function getActualSiteLocation(unit: Unit, customer?: Customer, currentBr
 }
 
 export default function Units() {
+  const isMobile = useIsMobile(768)
   const { db } = useApp()
   const { canEdit, currentBranch, isSuperAdmin } = useAuth()
   const today = todayISO()
@@ -1008,11 +1011,11 @@ export default function Units() {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: '100%',
+        height: isMobile ? 'auto' : '100%',
         minHeight: 0,
         boxSizing: 'border-box',
-        padding: '12px 16px 10px',
-        overflow: 'hidden',
+        padding: isMobile ? '10px 8px 84px' : '12px 16px 10px',
+        overflow: isMobile ? 'visible' : 'hidden',
       }}
     >
       {/* Clean Single-Row Page Header */}
@@ -1062,12 +1065,12 @@ export default function Units() {
               onClick={handleStartNew}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              <span>＋</span> Tambah Unit Baru
+              <span>＋</span> Tambah Unit
             </button>
           )}
           <button
             type="button"
-            className="btn ghost small"
+            className="btn ghost small desktop-only"
             onClick={handleCopyTsv}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             title="Salin tabel (TSV) untuk dipaste langsung ke Microsoft Excel"
@@ -1202,9 +1205,217 @@ export default function Units() {
         </div>
       </div>
 
-      {/* Main Sortable Table with Horizontal & Vertical Scrollbar (Autofit without stacking, full height) */}
-      <div
-        className="table-wrap"
+      {/* Main Content: Mobile Cards or Desktop Sortable Table */}
+      {isMobile ? (
+        <div className="mobile-units-list" style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 auto' }}>
+          {visibleUnits.length === 0 ? (
+            <div
+              style={{
+                textAlign: 'center',
+                padding: '36px 16px',
+                color: 'var(--muted)',
+                background: 'var(--panel)',
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+              }}
+            >
+              Tidak ada data unit yang sesuai filter.
+            </div>
+          ) : (
+            visibleUnits.map((item, idx) => {
+              const u = item.unit
+              const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
+              const rowNo = pageSize === 0 ? idx + 1 : (page - 1) * pageSize + idx + 1
+              const gmapsUrl = item.location ? buildGoogleMapsRouteUrl({ destination: item.location }) : ''
+
+              return (
+                <div
+                  key={u.id}
+                  className="mobile-unit-card"
+                  onClick={() => handleOpenUnitDetail(u)}
+                >
+                  {/* Top Bar: Customer & Row No & Warranty */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{rowNo}</span>
+                      {item.custCode && (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 800,
+                            fontFamily: 'var(--mono, monospace)',
+                            padding: '2px 6px',
+                            borderRadius: 4,
+                            background: item.custTheme.bgLight,
+                            color: item.custTheme.accent,
+                            border: `1px solid ${item.custTheme.borderLight}`,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {item.custCode}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: 'var(--text)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {item.custName || '-'}
+                      </span>
+                    </div>
+
+                    {/* Warranty pill */}
+                    <div style={{ flexShrink: 0 }}>
+                      {isUnderWarranty ? (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 12,
+                            background: 'color-mix(in srgb, var(--good, #10b981) 14%, var(--panel, #ffffff))',
+                            color: 'var(--good, #10b981)',
+                            border: '1px solid color-mix(in srgb, var(--good, #10b981) 32%, transparent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                          }}
+                        >
+                          🛡️ War
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 500,
+                            padding: '2px 8px',
+                            borderRadius: 12,
+                            background: 'color-mix(in srgb, var(--muted, #64748b) 12%, var(--panel, #ffffff))',
+                            color: 'var(--muted, #64748b)',
+                            border: '1px solid color-mix(in srgb, var(--muted, #64748b) 25%, transparent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                          }}
+                        >
+                          ⚪ Non
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Unit Model & SN */}
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>
+                        {u.model || '-'}
+                      </div>
+                      <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1 }}>
+                        SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong>
+                      </div>
+                    </div>
+                    {u.deliveryDate && (
+                      <div style={{ textAlign: 'right', fontSize: 10.5, color: 'var(--muted)' }}>
+                        Deliv: {fmt(u.deliveryDate)}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Service Timeline Badges (FGC, PS1, PS2, PS3) */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(4, 1fr)',
+                      gap: 4,
+                      background: 'var(--panel-2)',
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      fontSize: 11,
+                      marginTop: 2,
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--muted)' }}>FGC</span>
+                      {renderServiceCell(item.fgcPlan)}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--muted)' }}>PS1</span>
+                      {renderServiceCell(item.ps1Plan)}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--muted)' }}>PS2</span>
+                      {renderServiceCell(item.ps2Plan)}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--muted)' }}>PS3</span>
+                      {renderServiceCell(item.ps3Plan)}
+                    </div>
+                  </div>
+
+                  {/* Location & Quick Actions */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4, paddingTop: 4, borderTop: '1px dashed var(--border)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--muted)', minWidth: 0, flex: 1 }}>
+                      <span>📍</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.location}>
+                        {item.location || 'Lokasi belum diatur'}
+                      </span>
+                      {gmapsUrl && (
+                        <a
+                          href={gmapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            fontSize: 10,
+                            padding: '1px 5px',
+                            background: 'rgba(59, 130, 246, 0.1)',
+                            color: 'var(--accent)',
+                            borderRadius: 4,
+                            textDecoration: 'none',
+                            fontWeight: 600,
+                            flexShrink: 0,
+                          }}
+                          title="Buka rute di Google Maps"
+                        >
+                          🗺️ Maps
+                        </a>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        onClick={() => handleOpenUnitDetail(u)}
+                        style={{ padding: '3px 8px', fontSize: 11 }}
+                      >
+                        🔍 Detail
+                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn small ghost"
+                          onClick={() => handleStartEdit(u)}
+                          style={{ padding: '3px 7px', fontSize: 11 }}
+                        >
+                          ✏️
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
+      ) : (
+        <div
+          className="table-wrap"
         style={{
           flex: '1 1 auto',
           minHeight: 0,
@@ -1459,6 +1670,7 @@ export default function Units() {
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Pagination Footer Toolbar */}
       {processedUnits.length > 0 && (

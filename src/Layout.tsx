@@ -117,10 +117,22 @@ export function Layout() {
             type="button"
             className="mobile-mode-chip"
             onClick={() => setShowBranchModal(true)}
-            style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            style={{
+              border: 'none',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              maxWidth: 115,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title="Klik untuk beralih cabang"
           >
-            🏢 {currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}
-            {isSuperAdmin ? <span style={{ fontSize: 9, opacity: 0.9 }}>👑</span> : (!canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>)} ▾
+            <span>🏢 {currentBranch === 'HO' ? 'Pusat' : currentBranch}</span>
+            {isSuperAdmin ? <span style={{ fontSize: 9, opacity: 0.9 }}>👑</span> : (!canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>)}
+            <span style={{ fontSize: 9 }}>▾</span>
           </button>
           <button
             type="button"

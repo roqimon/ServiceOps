@@ -23,7 +23,7 @@
           <div style="font-size: 13px; color: #fca5a5; margin-bottom: 12px; line-height: 1.5;">
             Pemuatan memakan waktu lebih lama dari biasanya (bisa disebabkan oleh cache usang atau koneksi).
           </div>
-          <button onclick="window.location.reload(true)" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
+          <button onclick="forceReloadApp()" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
             🔄 Muat Ulang Halaman
           </button>
           <div style="font-size: 11px; color: #64748b;">
@@ -38,12 +38,28 @@
       }
     </style>
     <script>
+      function forceReloadApp() {
+        try {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function(regs) {
+              for (var i = 0; i < regs.length; i++) regs[i].unregister();
+            });
+          }
+          if ('caches' in window) {
+            caches.keys().then(function(names) {
+              for (var i = 0; i < names.length; i++) caches.delete(names[i]);
+            });
+          }
+        } catch (e) {}
+        window.location.reload();
+      }
+
       setTimeout(function() {
         var timeoutEl = document.getElementById('splash-timeout');
         if (timeoutEl && document.getElementById('app-splash')) {
           timeoutEl.style.display = 'block';
         }
-      }, 4500);
+      }, 10000);
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

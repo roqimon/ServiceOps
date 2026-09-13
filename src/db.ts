@@ -1375,6 +1375,14 @@ function load(): DB {
   }
 }
 
+export const isLocalServer = typeof window !== 'undefined' && (
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1' ||
+  window.location.hostname.startsWith('192.168.') ||
+  window.location.hostname.startsWith('10.') ||
+  window.location.hostname.startsWith('172.')
+)
+
 let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
 
 export function scheduleDiskSync(currentDb: DB, immediate = false): void {
@@ -1386,29 +1394,31 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
 
   const syncFn = async () => {
     const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-    try {
-      const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-code': currentBranch,
-        },
-        body: JSON.stringify(currentDb),
-      })
-      if (res.ok) {
-        try {
-          const meta = await res.json()
-          if (meta?.lastSaved) {
-            lastSyncTimestamp = meta.lastSaved
-          } else {
+    if (isLocalServer) {
+      try {
+        const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-branch-code': currentBranch,
+          },
+          body: JSON.stringify(currentDb),
+        })
+        if (res.ok) {
+          try {
+            const meta = await res.json()
+            if (meta?.lastSaved) {
+              lastSyncTimestamp = meta.lastSaved
+            } else {
+              lastSyncTimestamp = Date.now()
+            }
+          } catch {
             lastSyncTimestamp = Date.now()
           }
-        } catch {
-          lastSyncTimestamp = Date.now()
         }
+      } catch {
+        // non-fatal
       }
-    } catch {
-      // non-fatal
     }
 
     // Sinkronisasi otomatis ke cloud database Supabase per cabang
@@ -1431,6 +1441,7 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
 // Pastikan antrian sinkronisasi disk segera ditulis sebelum tab ditutup/di-refresh
 if (typeof window !== 'undefined') {
   const flushOnExit = () => {
+    if (!isLocalServer) return
     if (diskSyncTimer) {
       clearTimeout(diskSyncTimer)
       diskSyncTimer = null
@@ -1460,7 +1471,7 @@ let lastSyncTimestamp = Date.now()
 
 /** Sinkronisasi otomatis antar-perangkat (Laptop <-> HP) via WiFi kantor */
 export function startNetworkSync(): () => void {
-  if (typeof window === 'undefined') return () => {}
+  if (typeof window === 'undefined' || !isLocalServer) return () => {}
 
   const interval = setInterval(async () => {
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
@@ -1521,6 +1532,8 @@ export async function initDiskSync(): Promise<void> {
     }
     return
   }
+
+  if (!isLocalServer) return
 
   try {
     const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
@@ -1623,7 +1636,7 @@ export function getSUBranchSummaries(): any[] {
 export async function loadAggregatedBranchesForSU(): Promise<boolean> {
   try {
     // 1. Coba lewat API backend /api/su/aggregate-all-branches (sumber disk server lokal)
-    if (typeof window !== 'undefined') {
+    if (isLocalServer) {
       try {
         const res = await fetch('/api/su/aggregate-all-branches')
         if (res.ok) {

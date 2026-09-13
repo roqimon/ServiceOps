@@ -933,7 +933,13 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   const handleDrillDownPeriod = (periodKey: string) => {
     const params = new URLSearchParams()
-    if (periodKey && periodKey !== 'all') {
+    if (periodKey === 'thisWeek') {
+      params.set('scheduled', '1')
+    } else if (periodKey === 'overdue') {
+      params.set('status', 'overdue')
+    } else if (periodKey === 'done') {
+      params.set('status', 'done')
+    } else if (periodKey && periodKey !== 'all') {
       params.set('period', periodKey)
     }
 
@@ -1032,8 +1038,8 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               <div className="kpi-icon"><IconCal size={19} /></div>
               <div className="kpi-body">
                 <div className="kpi-label">Terjadwal</div>
-                <div className="kpi-value">{kpiData.terjadwal}</div>
-                <div className="kpi-sub">menunggu hari H</div>
+                              <div className="kpi-value">{kpiData.terjadwal}</div>
+                              <div className="kpi-sub">Plan dijadwalkan {kpiData.total > 0 ? Math.round((kpiData.terjadwal / kpiData.total) * 100) : 0}%</div>
               </div>
             </div>
 
@@ -1045,16 +1051,21 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             >
               <div className="kpi-icon"><IconNote size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Terlambat (Overdue)</div>
-                <div className="kpi-value">{kpiData.overdue}</div>
-                <div className="kpi-sub">{kpiData.overdue > 0 ? 'butuh tindakan segera ⚡' : 'nihil / aman 🎉'}</div>
+                <div className="kpi-label">Terlambat</div>
+                              <div className="kpi-value">{kpiData.overdue}</div>
+                              <div className="kpi-sub">Plan urgent {kpiData.total > 0 ? Math.round((kpiData.overdue / kpiData.total) * 100) : 0}%</div>
               </div>
             </div>
 
             <div
               className="kpi-card k-tone-purple has-tip"
               data-tip="Klik untuk melihat unit yang sedang diservis"
-              onClick={() => nav('/plans?status=in-progress')}
+              onClick={() => {
+                const params = new URLSearchParams({ status: 'in-progress' })
+                if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                if (timeframe === 'year') params.set('year', targetYearPrefix)
+                nav(`/plans?${params.toString()}`)
+              }}
               style={{ cursor: 'pointer' }}
             >
               <div className="kpi-icon"><IconWrench size={19} /></div>
@@ -3276,26 +3287,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             <IconGrid size={18} />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-              Dashboard Interaktif
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: '2px 8px',
-                  borderRadius: 12,
-                  background: 'rgba(37, 99, 235, 0.1)',
-                  color: 'var(--accent)',
-                  fontWeight: 750,
-                }}
-              >
-                V2 Live
-              </span>
-            </h1>
-            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-              Monitoring operasional terintegrasi &amp; peta rute kerja
-            </span>
-          </div>
-        </div>
+                      <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        Dashboard Monitoring Service
+                      </h1>
+                    </div>
+                  </div>
 
         {/* Timeframe & Mode Selector Toolbar (Fixed Layout, No Shift) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>

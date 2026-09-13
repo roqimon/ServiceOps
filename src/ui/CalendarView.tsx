@@ -57,7 +57,11 @@ interface CustomerDayGroup {
   units: Unit[]
 }
 
-export default function CalendarView() {
+interface CalendarViewProps {
+  plans?: ServicePlan[]
+}
+
+export default function CalendarView({ plans: filteredPlans }: CalendarViewProps = {}) {
   const { db } = useApp()
   const { theme } = useTheme()
   const isDark = theme === 'dark'
@@ -86,8 +90,9 @@ export default function CalendarView() {
 
   // Active plans
   const activePlans = useMemo(() => {
-    return db.servicePlans.filter((p) => p.status !== 'done')
-  }, [db.servicePlans])
+    const source = filteredPlans ?? db.servicePlans
+    return source.filter((p) => p.status !== 'done')
+  }, [filteredPlans, db.servicePlans])
 
   // Map plans for each date grouped by customer
   const plansByDate = useMemo(() => {

@@ -547,16 +547,18 @@ export function WhatsAppTemplateView() {
 
         {/* Global Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={handleResetAll}
-            title="Kembalikan semua template ke default awal pabrik"
-            style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-          >
-            <span>🔄</span>
-            <span>Reset Semua Standar</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={handleResetAll}
+              title="Kembalikan semua template ke default awal pabrik"
+              style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <span>🔄</span>
+              <span>Reset Semua Standar</span>
+            </button>
+          )}
 
           {canEdit && (
             <button

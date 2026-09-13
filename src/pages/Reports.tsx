@@ -77,8 +77,8 @@ export default function Reports() {
       m.set(f, cur)
     }
     for (const p of db.servicePlans) {
-      const u = db.units.find((x) => x.id === p.unitId)
-      if (!u) continue
+          const u = db.units.find((x) => x.id === p.unitId) || db.units.find((x) => p.serial && x.serial === p.serial)
+          if (!u) continue
       const f = u.productFamily || 'Lainnya'
       const cur = m.get(f)!
       if (p.status === 'done') cur.done++
@@ -277,7 +277,7 @@ export default function Reports() {
               </thead>
               <tbody>
                 {db.units.map((u) => {
-                  const plans = db.servicePlans.filter((p) => p.unitId === u.id).sort((a, b) => effDate(db, a).localeCompare(effDate(db, b)))
+                  const plans = db.servicePlans.filter((p) => p.unitId === u.id || (p.serial && u.serial && p.serial === u.serial)).sort((a, b) => effDate(db, a).localeCompare(effDate(db, b)))
                   const done = plans.filter((p) => p.status === 'done').length
                   const next = plans.find((p) => p.status !== 'done')
                   return (

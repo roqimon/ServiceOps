@@ -357,13 +357,17 @@ export default function Plans() {
     return []
   })
   const [statusFilter, setStatusFilter] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      const s = new URLSearchParams(window.location.search).get('status')
-      return s ? [s] : []
-    }
-    return []
-  })
-  const [yearFilter, setYearFilter] = useState<string | null>(() => {
+      if (typeof window !== 'undefined') {
+        const s = new URLSearchParams(window.location.search).get('status')
+        return s ? [s] : []
+      }
+      return []
+    })
+    const [scheduledFilter, setScheduledFilter] = useState<boolean>(() => {
+      if (typeof window !== 'undefined') return new URLSearchParams(window.location.search).get('scheduled') === '1'
+      return false
+    })
+    const [yearFilter, setYearFilter] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       return new URLSearchParams(window.location.search).get('year')
     }
@@ -391,25 +395,30 @@ export default function Plans() {
 
   useEffect(() => {
     const mechParam = searchParams.get('mechanic')
-    if (mechParam) {
-      setMechanicFilter([mechParam])
-    }
-    const statusParam = searchParams.get('status')
-    if (statusParam) {
-      if (statusParam === 'done') {
-        setPeriodFilter(['done'])
-        setStatusFilter(['done'])
-      } else if (statusParam === 'overdue') {
-        setPeriodFilter(['overdue'])
-        setStatusFilter(['overdue'])
-      } else {
-        setStatusFilter([statusParam])
-      }
-    }
-    const periodParam = searchParams.get('period')
-    if (periodParam) {
-      setPeriodFilter([periodParam])
-    }
+        if (mechParam) {
+          setMechanicFilter([mechParam])
+        } else {
+          setMechanicFilter([])
+        }
+        setScheduledFilter(searchParams.get('scheduled') === '1')
+        const statusParam = searchParams.get('status')
+        if (statusParam) {
+          if (statusParam === 'done') {
+            setStatusFilter(['done'])
+          } else if (statusParam === 'overdue') {
+            setStatusFilter(['overdue'])
+          } else {
+            setStatusFilter([statusParam])
+          }
+        } else {
+          setStatusFilter([])
+        }
+        const periodParam = searchParams.get('period')
+        if (periodParam) {
+          setPeriodFilter(periodParam.split(',').map((x) => x.trim()).filter(Boolean))
+        } else {
+          setPeriodFilter([])
+        }
     const createParam = searchParams.get('create')
     if (createParam === '1') {
       setModal('new')
@@ -422,21 +431,31 @@ export default function Plans() {
       }
     }
     const customerParam = searchParams.get('customer')
-    if (customerParam) {
-      setCustomerFilter([customerParam])
-    }
-    const snParam = searchParams.get('sn')
-    if (snParam) {
-      setSnFilter([snParam])
-    }
-    const jobParam = searchParams.get('job')
-    if (jobParam) {
-      setJobFilter([jobParam])
-    }
-    const partStatusParam = searchParams.get('partStatus')
-    if (partStatusParam) {
-      setReadinessFilter(partStatusParam.split(','))
-    }
+        if (customerParam) {
+          setCustomerFilter([customerParam])
+        } else {
+          setCustomerFilter([])
+        }
+        const snParam = searchParams.get('sn')
+        if (snParam) {
+          setSnFilter([snParam])
+        } else {
+          setSnFilter([])
+        }
+        const jobParam = searchParams.get('job')
+        if (jobParam) {
+          setJobFilter([jobParam])
+        } else {
+          setJobFilter([])
+        }
+        const partStatusParam = searchParams.get('partStatus')
+            const readinessParam = searchParams.get('readiness')
+            const rp = partStatusParam || readinessParam
+            if (rp) {
+              setReadinessFilter(rp.split(','))
+            } else {
+              setReadinessFilter([])
+            }
     const yearParam = searchParams.get('year')
     setYearFilter(yearParam || null)
 
@@ -708,13 +727,20 @@ export default function Plans() {
           return true
         })
         .filter((p) => {
-          if (periodFilter.length === 0 || periodFilter.includes('all')) return true
-          const d = effDate(db, p, today)
-          return matchPeriodFilter(d, periodFilter, today, p.status)
-        })
+                  if (scheduledFilter) {
+                    if (p.status === 'done') return false
+                    if (effDate(db, p, today) < today) return false
+                  }
+                  return true
+                })
+                .filter((p) => {
+                  if (periodFilter.length === 0 || periodFilter.includes('all')) return true
+                  const d = effDate(db, p, today)
+                  return matchPeriodFilter(d, periodFilter, today, p.status)
+                })
       .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
-        const k = p.job.trim().toUpperCase()
+        const k = (p.job || p.serviceType || '').trim().toUpperCase()
         return jobFilter.some((jf) => k === jf.toUpperCase())
       })
       .filter((p) => {
@@ -851,12 +877,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter])
+  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
-    setPage(1)
-  }, [periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, sortBy, sortDir, yearFilter, quarterFilter, monthFilter, planIdsFilter])
+      setPage(1)
+    }, [periodFilter, customerFilter, unitFilter, snFilter, jobFilter, areaFilter, readinessFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, yearFilter, quarterFilter, monthFilter, planIdsFilter])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -1054,6 +1080,9 @@ export default function Plans() {
             if (b !== 'overdue') return false
           }
         }
+        if (exclude !== 'bucket' && scheduledFilter) {
+          if (p.status === 'done' || effDate(db, p, today) < today) return false
+        }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
           const d = effDate(db, p, today)
           if (!matchPeriodFilter(d, periodFilter, today, p.status)) return false
@@ -1078,7 +1107,7 @@ export default function Plans() {
           if (!sn || !snFilter.includes(sn)) return false
         }
         if (exclude !== 'job' && jobFilter.length > 0 && !jobFilter.includes('all')) {
-          const k = p.job.trim().toUpperCase()
+          const k = (p.job || p.serviceType || '').trim().toUpperCase()
           if (!jobFilter.some((jf) => k === jf.toUpperCase())) return false
         }
         if (exclude !== 'area' && areaFilter.length > 0 && !areaFilter.includes('all')) {
@@ -1451,7 +1480,7 @@ export default function Plans() {
         }
       }),
     ]
-  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, db.customers, periodFilter, jobFilter, unitFilter, snFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   // Opsi Model Unit — dibatasi filter periode/job/customer/sn/readiness/area
   const unitOptions: Option[] = useMemo(() => {
@@ -1470,7 +1499,7 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, customerFilter, snFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   // Opsi Serial Number (SN) — dibatasi filter periode/job/customer/unit/readiness/area
   const snOptions: Option[] = useMemo(() => {
@@ -1489,14 +1518,14 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   // Opsi Pekerjaan — dibatasi filter periode/unit/sn/customer/readiness/area
   const jobOptions: Option[] = useMemo(() => {
     const base = plansExcluding('job')
     const counts = new Map<string, number>()
     for (const p of base) {
-      const k = p.job.trim().toUpperCase()
+      const k = (p.job || p.serviceType || '').trim().toUpperCase()
       counts.set(k, (counts.get(k) ?? 0) + 1)
     }
     return [
@@ -1507,7 +1536,7 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, periodFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   // Opsi Lokasi — dibatasi filter periode/job/unit/sn/customer/readiness
   const areaOptions: Option[] = useMemo(() => {
@@ -1525,7 +1554,7 @@ export default function Plans() {
         sublabel: `${n} plan`,
       })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   // Opsi Readiness — dibatasi filter periode/job/unit/sn/customer/area
   const readinessOptions: Option[] = useMemo(() => {
@@ -1551,7 +1580,7 @@ export default function Plans() {
           sublabel: `${counts.get(s.v) ?? 0} plan`,
         })),
     ]
-  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, currentBranch, isSuperAdmin])
+  }, [db.servicePlans, db.units, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, yearFilter, quarterFilter, monthFilter, planIdsFilter, currentBranch, isSuperAdmin])
 
   const hasActiveFilters =
     periodFilter.length > 0 ||
@@ -1566,7 +1595,8 @@ export default function Plans() {
     !!yearFilter ||
     !!quarterFilter ||
     !!monthFilter ||
-    planIdsFilter.length > 0
+        planIdsFilter.length > 0 ||
+        scheduledFilter
 
   const resetFilters = () => {
     setPeriodFilter([])
@@ -1582,6 +1612,7 @@ export default function Plans() {
     setQuarterFilter(null)
     setMonthFilter(null)
     setPlanIdsFilter([])
+    setScheduledFilter(false)
     setPage(1)
     if (searchParams.toString()) {
       setSearchParams({}, { replace: true })
@@ -2075,8 +2106,8 @@ export default function Plans() {
             </div>
           )}
 
-          {/* Active Filter Notification Banner for Quarter / Year / Month / PlanIds */}
-          {(quarterFilter || yearFilter || monthFilter || planIdsFilter.length > 0) && (
+          {/* Active Filter Notification Banner for Quarter / Year / Month / PlanIds (sembunyikan saat scheduledFilter aktif — sudah tercakup di banner Terjadwal) */}
+                    {!scheduledFilter && (quarterFilter || yearFilter || monthFilter || planIdsFilter.length > 0) && (
             <div
               style={{
                 display: 'flex',
@@ -2138,7 +2169,56 @@ export default function Plans() {
             </div>
           )}
 
-          {/* VIEW 1: 3-TIER HIERARCHY BY AREA / RUTE (ZONA -> PT CUSTOMER -> UNIT SERVICE PLANS) */}
+          {scheduledFilter && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: 'rgba(217, 119, 6, 0.08)',
+                border: '1px solid rgba(217, 119, 6, 0.3)',
+                borderRadius: '8px',
+                marginBottom: '14px',
+                fontSize: '13px',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '18px' }}>📅</span>
+                <div>
+                  <span style={{ color: 'var(--warn)', fontWeight: 800 }}>
+                    Filter Aktif: Terjadwal{yearFilter ? ` · Tahun ${yearFilter}` : monthFilter ? ` · Bulan ${monthFilter}` : ''}
+                  </span>
+                  <span style={{ color: 'var(--muted)', fontSize: '12px', marginLeft: '6px' }}>
+                    Menampilkan <strong>{plans.length} plan</strong> yang belum selesai dan belum jatuh tempo.
+                  </span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn small ghost"
+                                  onClick={() => {
+                                    setScheduledFilter(false)
+                                    const nextParams = new URLSearchParams(searchParams)
+                                    nextParams.delete('scheduled')
+                                    setSearchParams(nextParams, { replace: true })
+                                  }}
+                                  style={{
+                                    color: 'var(--warn)',
+                                    borderColor: 'rgba(217, 119, 6, 0.4)',
+                                    fontWeight: 700,
+                                    fontSize: '12px',
+                                    padding: '4px 10px',
+                                  }}
+                                >
+                                  ✕ Hapus Filter (Tampilkan Semua)
+                                </button>
+                              </div>
+                            )}
+
+                            {/* VIEW 1: 3-TIER HIERARCHY BY AREA / RUTE (ZONA -> PT CUSTOMER -> UNIT SERVICE PLANS) */}
           {viewMode === 'area' && !isMobile && (
             <div className="desktop-only" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
               {displayedHierarchy.length === 0 && (
@@ -2699,10 +2779,10 @@ export default function Plans() {
 
             {/* VIEW 3: CALENDAR */}
             {viewMode === 'calendar' && (
-              <div style={{ marginTop: '0px' }}>
-                <CalendarView />
-              </div>
-            )}
+                          <div style={{ marginTop: '0px' }}>
+                            <CalendarView plans={plans} />
+                          </div>
+                        )}
 
                         {/* VIEW 2: FLAT TIMELINE TABLE */}
                         {viewMode === 'timeline' && !isMobile && (

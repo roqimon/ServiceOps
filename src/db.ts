@@ -975,14 +975,39 @@ function load(): DB {
       return seedFresh()
     }
 
-    if (!loadedDb.serviceExecutions) loadedDb.serviceExecutions = []
-    if (!loadedDb.pendingParts) loadedDb.pendingParts = []
+    if (!Array.isArray(loadedDb.mechanics)) loadedDb.mechanics = []
+    if (!Array.isArray(loadedDb.partRequirements)) loadedDb.partRequirements = []
+    if (!Array.isArray(loadedDb.materials)) loadedDb.materials = []
+    if (!Array.isArray(loadedDb.moms)) loadedDb.moms = []
+    if (!Array.isArray(loadedDb.momActions)) loadedDb.momActions = []
+    if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
+    if (!Array.isArray(loadedDb.pendingParts)) loadedDb.pendingParts = []
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
-    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+    let currentBranch = safeGetItem('serviceops:current_branch', '')
+    if (!currentBranch) {
+      // Deteksi cabang dominan dari unit pengguna agar data cabang asli tidak terhapus
+      const branchCounts = new Map<string, number>()
+      for (const u of loadedDb.units) {
+        if (u.branch) {
+          const b = normalizeBranchCode(u.branch) || u.branch.toUpperCase()
+          branchCounts.set(b, (branchCounts.get(b) || 0) + 1)
+        }
+      }
+      let topBranch = 'PLB'
+      let maxCount = 0
+      for (const [b, count] of branchCounts.entries()) {
+        if (count > maxCount) {
+          maxCount = count
+          topBranch = b
+        }
+      }
+      currentBranch = topBranch
+      safeSetItem('serviceops:current_branch', currentBranch)
+    }
     if (currentBranch && currentBranch !== 'HO') {
       sanitizeBranchDatabase(loadedDb, currentBranch)
     }

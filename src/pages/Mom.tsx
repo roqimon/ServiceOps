@@ -68,13 +68,13 @@ export default function Mom() {
   const [shareMom, setShareMom] = useState<MOMRecord | null>(null)
 
   // Lookup maps
-  const customerMap = useMemo(() => new Map(db.customers.map((c) => [c.id, c])), [db.customers])
-  const momMap = useMemo(() => new Map(db.moms.map((m) => [m.id, m])), [db.moms])
+  const customerMap = useMemo(() => new Map((db.customers || []).map((c) => [c.id, c])), [db.customers])
+  const momMap = useMemo(() => new Map((db.moms || []).map((m) => [m.id, m])), [db.moms])
 
   // Daftar PIC unik
   const allPics = useMemo(() => {
     const s = new Set<string>()
-    db.momActions.forEach((a) => {
+    ;(db.momActions || []).forEach((a) => {
       ;(a.pic || []).forEach((p) => {
         const clean = p.trim()
         if (clean) s.add(clean)
@@ -97,9 +97,9 @@ export default function Mom() {
 
   // Auto-migrasi data lama agar menggunakan nama customer riil & data karyawan riil
   useEffect(() => {
-    if (!canEdit || db.customers.length === 0 || db.mechanics.length === 0) return
+    if (!canEdit || (db.customers || []).length === 0 || (db.mechanics || []).length === 0) return
     let changed = false
-    db.momActions.forEach((a) => {
+    ;(db.momActions || []).forEach((a) => {
       const patch: Partial<MOMAction> = {}
       if (a.customerId && a.customerId.startsWith('c') && a.customerId.length <= 4) {
         const idx = parseInt(a.customerId.replace('c', ''), 10) - 1

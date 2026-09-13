@@ -158,7 +158,7 @@ export default function CalendarPage() {
   function handleDeletePlan(p: ServicePlan) {
     if (!canEdit) return
     if (confirm(`Hapus plan pekerjaan ${p.job} untuk unit ini?`)) {
-      db.partRequirements.filter((r) => r.servicePlanId === p.id).forEach((r) => remove('partRequirements', r.id))
+      ;(db.partRequirements || []).filter((r) => r.servicePlanId === p.id).forEach((r) => remove('partRequirements', r.id))
       remove('servicePlans', p.id)
     }
   }

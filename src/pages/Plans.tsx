@@ -1384,7 +1384,7 @@ export default function Plans() {
     if (!canEdit) return
     if (confirm(`Yakin ingin menghapus ${selectedPlanIds.length} plan terpilih beserta kebutuhan part-nya?`)) {
       for (const pid of selectedPlanIds) {
-        db.partRequirements.filter((r) => r.servicePlanId === pid).forEach((r) => remove('partRequirements', r.id))
+        ;(db.partRequirements || []).filter((r) => r.servicePlanId === pid).forEach((r) => remove('partRequirements', r.id))
         remove('servicePlans', pid)
       }
       setSelectedPlanIds([])

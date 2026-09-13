@@ -1516,15 +1516,15 @@ export function getAreaZoneOfPlan(db: DB, plan: ServicePlan): string {
 /** Ambil seluruh daftar zona unik yang terdaftar di database */
 export function getAllAreaZones(db: DB): string[] {
   const set = new Set<string>()
-  db.customers.forEach((c) => {
+  ;(db.customers || []).forEach((c) => {
     const z = normalizeAreaZone(c.areaZone)
     if (z) set.add(z)
   })
-  db.units.forEach((u) => {
+  ;(db.units || []).forEach((u) => {
     const z = normalizeAreaZone(u.areaZone)
     if (z) set.add(z)
   })
-  db.servicePlans.forEach((p) => {
+  ;(db.servicePlans || []).forEach((p) => {
     const z = normalizeAreaZone(p.areaZone)
     if (z) set.add(z)
   })

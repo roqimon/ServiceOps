@@ -86,10 +86,10 @@ export interface ReminderSummary {
 /** Hitung seluruh reminder aktif (Plan Service + MOM Action Items) berdasarkan tanggal acuan (today). */
 export function getReminders(db: DB, today: string = todayISO()): ReminderSummary {
   // 1. PLAN SERVICE REMINDERS
-  const plans = db.servicePlans.filter((p) => p.status !== 'done')
-  const unitsById = new Map(db.units.map((u) => [u.id, u]))
-  const custsById = new Map(db.customers.map((c) => [c.id, c]))
-  const mechsById = new Map(db.mechanics.map((m) => [m.id, m]))
+  const plans = (db.servicePlans || []).filter((p) => p && p.status !== 'done')
+  const unitsById = new Map((db.units || []).map((u) => [u.id, u]))
+  const custsById = new Map((db.customers || []).map((c) => [c.id, c]))
+  const mechsById = new Map((db.mechanics || []).map((m) => [m.id, m]))
   const momsById = new Map((db.moms || []).map((m) => [m.id, m]))
 
   const overdue: ReminderItem[] = []
@@ -109,7 +109,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     const mechanics = (plan.mechanicIds ?? [])
       .map((id) => mechsById.get(id))
       .filter((m): m is Mechanic => !!m && isMechanic(m))
-    const parts = db.partRequirements.filter((r) => r.servicePlanId === plan.id)
+    const parts = (db.partRequirements || []).filter((r) => r.servicePlanId === plan.id)
     const matrixParts = getMatrixPartsForPlan(db, plan, unit)
 
     const d = plan.plannedDate

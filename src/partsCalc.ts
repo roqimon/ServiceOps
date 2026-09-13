@@ -79,7 +79,7 @@ export interface PlanWithParts {
 export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithParts[] {
   // Pre-index explicit partRequirements by servicePlanId for O(1) instant lookup
   const partsByPlanId = new Map<string, PartRequirement[]>()
-  for (const r of db.partRequirements) {
+  for (const r of (db.partRequirements || [])) {
     const list = partsByPlanId.get(r.servicePlanId)
     if (list) {
       list.push(r)
@@ -90,8 +90,8 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
 
   // Lookup data Matrix Part global berdasarkan Material (PN) untuk fallback Support, Remarks & UoM
   const matrixLookupByMaterial = new Map<string, { support?: string; remarks?: string; uom?: string }>()
-  for (const entry of db.serviceMatrix) {
-    if (!entry.rows) continue
+  for (const entry of (db.serviceMatrix || [])) {
+    if (!entry?.rows) continue
     for (const row of entry.rows) {
       const key = (row.material || '').trim().toUpperCase()
       if (!key) continue
@@ -106,8 +106,8 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
     }
   }
 
-  return db.servicePlans
-    .filter((plan) => plan.status !== 'done')
+  return (db.servicePlans || [])
+    .filter((plan) => plan && plan.status !== 'done')
     .map((plan) => {
       const unit = resolvePlanUnit(db, plan)
       const customer = resolvePlanCustomer(db, plan)

@@ -23,10 +23,15 @@
           <div style="font-size: 13px; color: #fca5a5; margin-bottom: 12px; line-height: 1.5;">
             Pemuatan memakan waktu lebih lama dari biasanya (bisa disebabkan oleh cache usang atau koneksi).
           </div>
-          <div id="splash-err-detail" style="display: none; font-size: 11px; color: #fca5a5; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; word-break: break-word; font-family: monospace; text-align: left;"></div>
-          <button id="btn-reload" onclick="forceReloadApp()" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
-            🔄 Muat Ulang Bersih (Bypass Cache)
-          </button>
+          <div id="splash-err-detail" style="display: none; font-size: 11px; color: #fca5a5; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; word-break: break-word; font-family: monospace; text-align: left; max-height: 160px; overflow-y: auto; white-space: pre-wrap;"></div>
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;">
+            <button id="btn-reload" onclick="forceReloadApp()" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer;">
+              🔄 Muat Ulang Bersih (Bypass Cache)
+            </button>
+            <button id="btn-reset" onclick="resetAppData()" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 6px; padding: 7px 14px; font-size: 11.5px; font-weight: 600; cursor: pointer;">
+              🛠️ Pulihkan Data Awal (Reset Cache & DB Lokal)
+            </button>
+          </div>
           <div style="font-size: 11px; color: #64748b;">
             Tip: Jika menggunakan Brave Shields, pastikan Shields mengizinkan skrip situs ini.
           </div>
@@ -55,16 +60,42 @@
       }
 
       window.addEventListener('error', function(e) {
+        // Abaikan error dari ekstensi browser (Brave / Chrome extensions)
+        if (e.filename && (e.filename.includes('chrome-extension://') || e.filename.includes('moz-extension://'))) {
+          return;
+        }
         var msg = e.message || (e.error && e.error.message) || String(e);
+        var stack = (e.error && e.error.stack) ? '\n' + e.error.stack : '';
+        var src = (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + (e.lineno || 0) : '');
         if (msg && !msg.includes('ResizeObserver')) {
-          showSplashError('Kendala skrip: ' + msg);
+          showSplashError('Kendala skrip: ' + msg + src + stack);
         }
       });
 
       window.addEventListener('unhandledrejection', function(e) {
-        var reason = e.reason ? (e.reason.message || String(e.reason)) : 'Unknown rejection';
-        showSplashError('Kendala koneksi/modul: ' + reason);
+        var reason = e.reason ? ((e.reason.stack || e.reason.message) || String(e.reason)) : 'Unknown rejection';
+        showSplashError('Kendala koneksi/modul:\n' + reason);
       });
+
+      async function resetAppData() {
+        if (!confirm('Pulihkan data lokal browser ke kondisi awal default? Ini akan membersihkan cache dan data tersimpan di browser ini agar aplikasi dapat memuat dengan normal.')) return;
+        var btn = document.getElementById('btn-reset');
+        if (btn) btn.innerText = 'Memulihkan data…';
+        try {
+          if (window.localStorage) {
+            localStorage.removeItem('serviceops:data');
+            localStorage.removeItem('serviceops:current_branch');
+            localStorage.removeItem('serviceops:dashboard_mode');
+            for (var i = localStorage.length - 1; i >= 0; i--) {
+              var k = localStorage.key(i);
+              if (k && (k.startsWith('serviceops:db:') || k.startsWith('serviceops:'))) {
+                localStorage.removeItem(k);
+              }
+            }
+          }
+        } catch (e) {}
+        await forceReloadApp();
+      }
 
       async function forceReloadApp() {
         var btn = document.getElementById('btn-reload');

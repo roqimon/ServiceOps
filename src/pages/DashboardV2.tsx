@@ -515,7 +515,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       PS3: { total: 0, done: 0 },
     }
 
-    timeframePlans.forEach((p) => {
+    ;(timeframePlans || []).forEach((p) => {
       const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
       if (!counts[jobKey]) counts[jobKey] = { total: 0, done: 0 }
       counts[jobKey].total += 1
@@ -685,9 +685,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       }
     >()
 
-    filteredPlansForParts.forEach((p) => {
+    ;(filteredPlansForParts || []).forEach((p) => {
       const isPlanReady = p.readinessKey === 'ready'
-      p.parts.forEach((pt) => {
+      ;(p.parts || []).forEach((pt) => {
         if (pt.material && pt.material !== '—') {
           const sku = pt.material.trim().toUpperCase()
           const cur = map.get(sku) || {
@@ -787,18 +787,18 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const mechanicLoad = useMemo(() => {
     const map = new Map<string, number>()
     // Inisialisasi seluruh teknisi mekanik cabang (termasuk yang 0 plan aktif)
-    branchMechanics.forEach((m) => {
+    ;(branchMechanics || []).forEach((m) => {
       map.set(m.id, 0)
     })
 
     let unassignedCount = 0
 
-    timeframePlans
+    ;(timeframePlans || [])
       .filter((p) => p.status !== 'done')
       .forEach((p) => {
-        const mIds = getPlanMechanicIds(p)
+        const mIds = getPlanMechanicIds(p) || []
         const validMechIds = mIds.filter((id) => {
-          const m = activeDb.mechanics.find((x) => x.id === id)
+          const m = (activeDb.mechanics || []).find((x) => x.id === id)
           return m && isMechanic(m)
         })
 
@@ -836,7 +836,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       let total = 0
       let done = 0
       let overdue = 0
-      q.months.forEach((mIdx) => {
+      ;(q.months || []).forEach((mIdx) => {
         const mData = monthlyTrend.months[mIdx]
         if (mData) {
           total += mData.total
@@ -857,14 +857,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   // RISK PROFILE & MITIGATION RADAR (SLIDE 2)
   const riskProfile = useMemo(() => {
-    const criticalOverdue = reminders.overdue.filter((item) => item.diffDays < -14).length
-    const overdueWithPartReady = reminders.overdue.filter(
+    const criticalOverdue = (reminders?.overdue || []).filter((item) => item.diffDays < -14).length
+    const overdueWithPartReady = (reminders?.overdue || []).filter(
       (item) => item.plan.partReady === true || item.plan.partStatus === 'ready'
     ).length
-    const overdueWaitingPart = reminders.overdue.length - overdueWithPartReady
+    const overdueWaitingPart = (reminders?.overdue || []).length - overdueWithPartReady
 
     const custMap = new Map<string, { name: string; count: number }>()
-    reminders.overdue.forEach((item) => {
+    ;(reminders?.overdue || []).forEach((item) => {
       const cName = item.customer?.name || item.plan.customerName || 'Customer'
       const cur = custMap.get(cName) || { name: cName, count: 0 }
       cur.count += 1
@@ -873,8 +873,8 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     const topImpactedCustomers = Array.from(custMap.values()).sort((a, b) => b.count - a.count).slice(0, 3)
 
     const picMap = new Map<string, number>()
-    reminders.momAlerts.forEach((item) => {
-      const rawPic = item.action.pic
+    ;(reminders?.momAlerts || []).forEach((item) => {
+      const rawPic = item?.action?.pic
       const pics: string[] = Array.isArray(rawPic)
         ? rawPic
         : rawPic

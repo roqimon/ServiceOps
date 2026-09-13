@@ -160,7 +160,7 @@ export default function CalendarView({ plans: filteredPlans }: CalendarViewProps
   // Quick action: Delete plan
   function handleDeletePlan(p: ServicePlan) {
     if (confirm(`Hapus plan pekerjaan ${p.job} untuk unit ini?`)) {
-      db.partRequirements.filter((r) => r.servicePlanId === p.id).forEach((r) => remove('partRequirements', r.id))
+      ;(db.partRequirements || []).filter((r) => r.servicePlanId === p.id).forEach((r) => remove('partRequirements', r.id))
       remove('servicePlans', p.id)
     }
   }

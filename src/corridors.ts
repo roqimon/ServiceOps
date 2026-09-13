@@ -609,12 +609,12 @@ export interface CoTravelSuggestion {
 }
 
 export function detectCoTravelOpportunities(db: DB): CoTravelSuggestion[] {
-  const activePlans = db.servicePlans.filter((p) => p.status !== 'done')
+  const activePlans = (db.servicePlans || []).filter((p) => p && p.status !== 'done')
   const suggestions: CoTravelSuggestion[] = []
 
   ROUTE_CORRIDORS.forEach((corridor) => {
     const corridorPlans = activePlans.filter((p) => {
-      const u = db.units.find((x) => x.id === p.unitId)
+      const u = (db.units || []).find((x) => x.id === p.unitId)
       const cName = u ? customerName(db, u.customerId) : (p.customerName || '')
       const zone = getAreaZoneOfPlan(db, p)
       const c = getCorridorForZoneOrCustomer(zone || cName)
@@ -623,8 +623,8 @@ export function detectCoTravelOpportunities(db: DB): CoTravelSuggestion[] {
 
     if (corridorPlans.length >= 2) {
       const custNamesSet = new Set<string>()
-      corridorPlans.forEach((p) => {
-        const u = db.units.find((x) => x.id === p.unitId)
+      ;(corridorPlans || []).forEach((p) => {
+        const u = (db.units || []).find((x) => x.id === p.unitId)
         const cName = u ? customerName(db, u.customerId) : (p.customerName || 'Customer')
         custNamesSet.add(cName)
       })

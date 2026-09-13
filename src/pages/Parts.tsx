@@ -731,7 +731,7 @@ export default function Parts() {
     const list: DropdownOption[] = []
     const base = plansExcluding('customer')
     const custIds = new Set(base.map((p) => p.unit?.customerId).filter(Boolean))
-    db.customers.forEach((c) => {
+    ;(db.customers || []).forEach((c) => {
       if (custIds.size > 0 && !custIds.has(c.id)) return
       const meta = customerMetaMap.get(c.id)
       if (meta) list.push(meta)
@@ -1212,13 +1212,13 @@ export default function Parts() {
     const allPlans = new Set<string>()
     // Buka hanya plan pada halaman aktif agar browser tetap ringan dan tidak freeze
     if (sortBy === 'date') {
-      paginatedDateGroups.forEach((d) => d.plans.forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
+      ;(paginatedDateGroups || []).forEach((d) => (d.plans || []).forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
     } else if (sortBy === 'route') {
-      paginatedRouteGroups.forEach((r) => r.plans.forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
+      ;(paginatedRouteGroups || []).forEach((r) => (r.plans || []).forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
     } else if (sortBy === 'model') {
-      paginatedModelGroups.forEach((m) => m.plans.forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
+      ;(paginatedModelGroups || []).forEach((m) => (m.plans || []).forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
     } else {
-      paginatedCustomerGroups.forEach((c) => c.plans.forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
+      ;(paginatedCustomerGroups || []).forEach((c) => (c.plans || []).forEach((p) => allPlans.add(`plan_${p.plan.id}`)))
     }
     setExpandedPlanIds(allPlans)
   }

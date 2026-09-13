@@ -1221,10 +1221,10 @@ export function PlanServiceModal({
 
     upsert<ServicePlan>('servicePlans', newPlanRecord)
 
-    const existingParts = db.partRequirements.filter((r) => r.servicePlanId === planId)
+    const existingParts = (db.partRequirements || []).filter((r) => r.servicePlanId === planId)
     existingParts.forEach((r) => remove('partRequirements', r.id))
 
-    partItems.forEach((p) => {
+    ;(partItems || []).forEach((p) => {
       if (p.material.trim() || p.description.trim()) {
         upsert<PartRequirement>('partRequirements', {
           id: p.id,
@@ -1329,7 +1329,7 @@ export function PlanServiceModal({
                 className="btn danger small"
                 onClick={() => {
                   if (confirm(`Hapus jadwal plan servis "${job}" unit ${unitModel} beserta seluruh kebutuhan part-nya?`)) {
-                    db.partRequirements.filter((r) => r.servicePlanId === plan!.id).forEach((r) => remove('partRequirements', r.id))
+                    ;(db.partRequirements || []).filter((r) => r.servicePlanId === plan!.id).forEach((r) => remove('partRequirements', r.id))
                     remove('servicePlans', plan!.id)
                     notify('Plan service berhasil dihapus')
                     onClose()

@@ -4658,6 +4658,12 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
   display: block;
 }
 
+@media (pointer: coarse) and (max-width: 1024px) {
+  .desktop-only {
+    display: none !important;
+  }
+}
+
 @media (max-width: 768px) {
   /* Hide Desktop-Only Elements */
   .desktop-only {

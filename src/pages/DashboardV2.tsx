@@ -3297,27 +3297,29 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           gap: 12,
         }}
       >
-        <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              background: 'var(--accent-soft)',
-              color: 'var(--accent)',
-            }}
-          >
-            <IconGrid size={18} />
+        {!isMobile && (
+          <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }}
+            >
+              <IconGrid size={18} />
+            </div>
+            <div>
+              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                Dashboard Monitoring Service
+              </h1>
+            </div>
           </div>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-              Dashboard Monitoring Service
-            </h1>
-          </div>
-        </div>
+        )}
 
         {/* Timeframe & Mode Selector Toolbar (Fixed Layout, No Shift) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: isMobile ? 0 : 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
@@ -3489,35 +3491,39 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             </div>
           </div>
 
-          <div className="desktop-only" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 2px', flexShrink: 0 }} />
+          {!isMobile && (
+            <>
+              <div className="desktop-only" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 2px', flexShrink: 0 }} />
 
-          {/* TOMBOL TOGGLE MODE PRESENTASI / TV */}
-          <button
-            type="button"
-            className="btn small has-tip desktop-only"
-            data-tip="Mode Presentasi Kiosk Layar Penuh per Section (Laptop & Smart TV 42&quot;)"
-            onClick={() => {
-              setIsTvMode(true)
-              setCurrentSlide(0)
-            }}
-            style={{
-              fontSize: 11.5,
-              height: 32,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              flexShrink: 0,
-              background: 'linear-gradient(135deg, #1e40af, #2563eb)',
-              borderColor: '#3b82f6',
-              color: '#ffffff',
-              fontWeight: 750,
-              boxShadow: '0 2px 6px rgba(37, 99, 235, 0.35)',
-            }}
-          >
-            <span>🖥️ Mode TV / Presentasi</span>
-          </button>
+              {/* TOMBOL TOGGLE MODE PRESENTASI / TV */}
+              <button
+                type="button"
+                className="btn small has-tip desktop-only"
+                data-tip="Mode Presentasi Kiosk Layar Penuh per Section (Laptop & Smart TV 42&quot;)"
+                onClick={() => {
+                  setIsTvMode(true)
+                  setCurrentSlide(0)
+                }}
+                style={{
+                  fontSize: 11.5,
+                  height: 32,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexShrink: 0,
+                  background: 'linear-gradient(135deg, #1e40af, #2563eb)',
+                  borderColor: '#3b82f6',
+                  color: '#ffffff',
+                  fontWeight: 750,
+                  boxShadow: '0 2px 6px rgba(37, 99, 235, 0.35)',
+                }}
+              >
+                <span>🖥️ Mode TV / Presentasi</span>
+              </button>
+            </>
+          )}
 
-          {onSwitchToClassic && (
+          {onSwitchToClassic && !isMobile && (
             <button
               type="button"
               className="btn ghost small has-tip desktop-only"

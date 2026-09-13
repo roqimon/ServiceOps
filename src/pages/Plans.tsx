@@ -8,6 +8,7 @@ import { fmt, todayISO, diffDays, startOfWeek, addDays, addMonths, MONTHS } from
 import { customerName, mechanicNames, getPlanMechanicIds, resolvePlanUnit, resolvePlanCustomer, normalizeCustomerName, findCustomer, isMechanic } from '../selectors'
 import { Badge, type Tone } from '../ui/Badge'
 import { IconCalPlus, IconCopy, IconCheckCircle } from '../ui/Icons'
+import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { Modal } from '../ui/Modal'
@@ -309,14 +310,7 @@ export default function Plans() {
   const [viewMode, setViewMode] = useState<'timeline' | 'area' | 'calendar'>('timeline')
 
   // Screen size detection: unmount mobile DOM on desktop, unmount desktop DOM on mobile
-  const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false))
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const mql = window.matchMedia('(max-width: 768px)')
-    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches)
-    mql.addEventListener('change', handler)
-    return () => mql.removeEventListener('change', handler)
-  }, [])
+  const isMobile = useIsMobile(768)
 
   // Pagination states
   const [page, setPage] = useState(1)
@@ -1762,23 +1756,25 @@ export default function Plans() {
           gap: 8,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'nowrap', flexShrink: 0 }}>
-          <h1
-            className="desktop-only"
-            style={{
-              margin: 0,
-              fontSize: '18px',
-              fontWeight: 800,
-              letterSpacing: '-0.02em',
-              color: 'var(--text)',
-              whiteSpace: 'nowrap',
-              display: 'inline-flex',
-              alignItems: 'center',
-              lineHeight: 1,
-            }}
-          >
-            Plan Service
-          </h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : '14px', flexWrap: 'nowrap', flexShrink: 0 }}>
+          {!isMobile && (
+            <h1
+              className="desktop-only"
+              style={{
+                margin: 0,
+                fontSize: '18px',
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                color: 'var(--text)',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                lineHeight: 1,
+              }}
+            >
+              Plan Service
+            </h1>
+          )}
           {/* Multi-View Mode Switcher: By Timeline vs By Area/Rute */}
           <div style={{ display: 'inline-flex', alignItems: 'center', background: 'var(--bg-soft)', padding: '3px', borderRadius: '8px', border: '1px solid var(--border)', flexWrap: 'nowrap', gap: '3px', flexShrink: 0 }}>
             <button

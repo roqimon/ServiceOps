@@ -9,7 +9,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase } from './supabase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { useEffect } from 'react'
 
@@ -1480,7 +1480,10 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
     // Sinkronisasi otomatis ke cloud database Supabase per cabang
     if (isSupabaseConfigured) {
       try {
-        saveBranchDbToSupabase(currentBranch, currentDb)
+        const ok = await saveBranchDbToSupabase(currentBranch, currentDb)
+        if (ok) {
+          lastCloudSyncTimestamp = Date.now()
+        }
       } catch (err) {
         console.warn('[Supabase Sync Error]', err)
       }
@@ -1524,52 +1527,208 @@ if (typeof window !== 'undefined') {
 }
 
 let lastSyncTimestamp = Date.now()
+let lastCloudSyncTimestamp = Date.now()
+let isPullingFromCloud = false
 
-/** Sinkronisasi otomatis antar-perangkat (Laptop <-> HP) via WiFi kantor */
+/** Memuat pembaruan database cabang dari cloud Supabase secara real-time */
+export async function pullBranchFromCloud(branchCode?: string): Promise<boolean> {
+  if (isPullingFromCloud || typeof window === 'undefined') return false
+  if (diskSyncTimer !== null) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
+
+  isPullingFromCloud = true
+  try {
+    const currentBranch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).trim().toUpperCase()
+    if (currentBranch === 'HO') {
+      const ok = await loadAggregatedBranchesForSU()
+      return ok
+    }
+
+    const remoteData = await loadBranchDbFromSupabase(currentBranch)
+    if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
+      db = {
+        ...remoteData,
+        serviceExecutions: remoteData.serviceExecutions || [],
+        pendingParts: remoteData.pendingParts || [],
+      }
+      if (currentBranch !== 'HO') {
+        sanitizeBranchDatabase(db, currentBranch)
+      }
+      cleanObsoleteAutoFilledPlans(db)
+      syncPlansWithUnitsAndCustomers(db)
+      try {
+        const serialized = JSON.stringify(db)
+        safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+        safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+          timestamp: new Date().toISOString(),
+          db,
+        }))
+      } catch { /* non-fatal */ }
+
+      listeners.forEach((l) => {
+        try { l() } catch { /* ignore */ }
+      })
+      console.info(`[ServiceOps Cloud Realtime] Data cabang ${currentBranch} berhasil diperbarui dari cloud.`)
+      return true
+    }
+  } catch (err) {
+    console.warn('[ServiceOps Cloud Realtime] Gagal memuat data dari cloud:', err)
+  } finally {
+    isPullingFromCloud = false
+  }
+  return false
+}
+
+/**
+ * Sinkronisasi otomatis antar-perangkat secara real-time:
+ * 1. Mode Lokal: Melalui WiFi kantor via /api/db-meta
+ * 2. Mode Cloud: Melalui Supabase Realtime (WebSocket) & background polling di seluruh Indonesia lintas device/jaringan
+ */
 export function startNetworkSync(): () => void {
-  if (typeof window === 'undefined' || !isLocalServer) return () => {}
+  if (typeof window === 'undefined') return () => {}
 
-  const interval = setInterval(async () => {
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-    try {
-      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-      const res = await fetch('/api/db-meta')
-      if (res.ok) {
-        const meta = await res.json()
-        if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
-          lastSyncTimestamp = meta.lastSaved
-          const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
-          if (loadRes.ok) {
-            const diskData = await loadRes.json()
-            if (diskData && Array.isArray(diskData.customers)) {
-              db = {
-                ...diskData,
-                serviceExecutions: diskData.serviceExecutions || [],
-                pendingParts: diskData.pendingParts || [],
-              }
-              if (currentBranch !== 'HO') {
-                sanitizeBranchDatabase(db, currentBranch)
-              }
-              cleanObsoleteAutoFilledPlans(db)
-              syncPlansWithUnitsAndCustomers(db)
-              try {
-                const serialized = JSON.stringify(db)
-                safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-              } catch { /* non-fatal */ }
+  let localInterval: ReturnType<typeof setInterval> | null = null
+  let cloudInterval: ReturnType<typeof setInterval> | null = null
+  let realtimeChannel: any = null
 
-              listeners.forEach((l) => {
-                try { l() } catch { /* ignore */ }
-              })
+  // 1. Local Server Sync (WiFi LAN / Localhost)
+  if (isLocalServer) {
+    localInterval = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      try {
+        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+        const res = await fetch('/api/db-meta')
+        if (res.ok) {
+          const meta = await res.json()
+          if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
+            lastSyncTimestamp = meta.lastSaved
+            const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+            if (loadRes.ok) {
+              const diskData = await loadRes.json()
+              if (diskData && Array.isArray(diskData.customers)) {
+                db = {
+                  ...diskData,
+                  serviceExecutions: diskData.serviceExecutions || [],
+                  pendingParts: diskData.pendingParts || [],
+                }
+                if (currentBranch !== 'HO') {
+                  sanitizeBranchDatabase(db, currentBranch)
+                }
+                cleanObsoleteAutoFilledPlans(db)
+                syncPlansWithUnitsAndCustomers(db)
+                try {
+                  const serialized = JSON.stringify(db)
+                  safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                } catch { /* non-fatal */ }
+
+                listeners.forEach((l) => {
+                  try { l() } catch { /* ignore */ }
+                })
+              }
             }
           }
         }
+      } catch {
+        /* non-fatal jika offline */
       }
-    } catch {
-      /* non-fatal jika offline */
-    }
-  }, 3500)
+    }, 3500)
+  }
 
-  return () => clearInterval(interval)
+  // 2. Cloud Realtime & Polling Sync via Supabase (Online / Vercel / HP / Seluruh Indonesia)
+  if (isSupabaseConfigured && supabase) {
+    const checkCloudUpdate = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      if (diskSyncTimer !== null) return // Jangan timpa jika user sedang mengedit data lokal
+      if (!supabase) return
+
+      try {
+        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+        if (currentBranch === 'HO') {
+          const { data, error } = await supabase
+            .from('branch_databases')
+            .select('branch_code, updated_at')
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+
+          if (!error && data?.updated_at) {
+            const remoteTime = new Date(data.updated_at).getTime()
+            if (remoteTime > lastCloudSyncTimestamp + 1000) {
+              lastCloudSyncTimestamp = remoteTime
+              await pullBranchFromCloud('HO')
+            }
+          }
+        } else {
+          const { data, error } = await supabase
+            .from('branch_databases')
+            .select('branch_code, updated_at')
+            .eq('branch_code', currentBranch)
+            .maybeSingle()
+
+          if (!error && data?.updated_at) {
+            const remoteTime = new Date(data.updated_at).getTime()
+            if (remoteTime > lastCloudSyncTimestamp + 1000) {
+              lastCloudSyncTimestamp = remoteTime
+              await pullBranchFromCloud(currentBranch)
+            }
+          }
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    // Polling setiap 5 detik sebagai fallback tangguh saat jaringan seluler berganti
+    cloudInterval = setInterval(checkCloudUpdate, 5000)
+
+    // Supabase Realtime channel untuk pembaruan instan (< 1 detik)
+    try {
+      realtimeChannel = supabase
+        .channel('branch_db_realtime_sync')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'branch_databases' },
+          async (payload: any) => {
+            const changedBranch = ((payload?.new as any)?.branch_code || '').toUpperCase()
+            const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+            const remoteUpdatedAt = (payload?.new as any)?.updated_at
+            const remoteTime = remoteUpdatedAt ? new Date(remoteUpdatedAt).getTime() : Date.now()
+
+            if (currentBranch === 'HO' || (changedBranch && changedBranch === currentBranch)) {
+              if (remoteTime > lastCloudSyncTimestamp + 1000) {
+                lastCloudSyncTimestamp = remoteTime
+                await pullBranchFromCloud(currentBranch)
+              }
+            }
+          }
+        )
+        .subscribe()
+    } catch (e) {
+      console.warn('[Supabase Realtime Channel Error]', e)
+    }
+
+    // Cek langsung pembaruan saat user membuka kembali tab browser di HP
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        checkCloudUpdate()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      if (localInterval) clearInterval(localInterval)
+      if (cloudInterval) clearInterval(cloudInterval)
+      if (realtimeChannel && supabase) {
+        try {
+          supabase.removeChannel(realtimeChannel)
+        } catch { /* ignore */ }
+      }
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }
+
+  return () => {
+    if (localInterval) clearInterval(localInterval)
+  }
 }
 
 let isInitializedFromDisk = false
@@ -1656,6 +1815,7 @@ export async function initDiskSync(): Promise<void> {
           const serialized = JSON.stringify(db)
           safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
         } catch { /* non-fatal */ }
+        lastCloudSyncTimestamp = Date.now()
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })
@@ -1859,6 +2019,7 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
             safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
           } catch { /* ignore */ }
         }
+        lastCloudSyncTimestamp = Date.now()
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })

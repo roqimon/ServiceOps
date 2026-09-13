@@ -3739,12 +3739,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-10-31",
       "customerName": "PT ANSAF INTI RESOURCES",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a6d75b87-a1b1-4d26-88c8-15c192f9240d",
@@ -3758,12 +3758,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-15",
       "customerName": "PT ANSAF INTI RESOURCES",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "de75f03d-5b2c-4203-ae8f-1743af41dfc7",
@@ -3777,12 +3777,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-24",
       "customerName": "PT ANSAF INTI RESOURCES",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "41996f9f-4950-470c-9455-0a9168c3345c",
@@ -3796,12 +3796,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-30",
       "customerName": "PT ANSAF INTI RESOURCES",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "23b574b8-760a-44af-ba97-08d1a06d08f1",
@@ -3815,12 +3815,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-11-18",
       "customerName": "PT PRIMA LAYANAN NIAGA SUKU CADANG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9b917d99-3a60-4d1a-8e87-830330e27498",
@@ -3834,12 +3834,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-17",
       "customerName": "PT PRIMA LAYANAN NIAGA SUKU CADANG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "93666836-1296-44ed-b07e-87a44b50c775",
@@ -3853,12 +3853,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-15",
       "customerName": "PT PRIMA LAYANAN NIAGA SUKU CADANG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4924bbbf-2914-429a-8727-56c751f18ba5",
@@ -3872,12 +3872,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-17",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4bb8a227-b730-4352-957b-b4160d1ac6d9",
@@ -3891,12 +3891,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.787Z",
       "updatedAt": "2026-09-13T03:02:28.787Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-05",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2bc746ab-f5a4-4515-ad6a-b22deab07dab",
@@ -3910,12 +3910,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-29",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "770ac1fc-ccab-4148-a66c-a35e521ef091",
@@ -3929,12 +3929,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-05",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e96c8630-5af6-474f-a176-b90e547f334d",
@@ -3948,12 +3948,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-27",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "0d452d36-7a1e-47c6-a1a9-ba6115594df7",
@@ -3967,12 +3967,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-27",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "28b7d328-f5ee-4a32-bdfc-25b862ef8a4a",
@@ -3986,12 +3986,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-05",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5fea8c13-3b8f-45ed-a786-f37bc88b9589",
@@ -4005,12 +4005,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-14",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c9cf2b70-5787-4cfa-9f00-096c65b62466",
@@ -4024,12 +4024,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-27",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1ca1f578-e8f8-4ca0-94bb-ae2b7fae7ae6",
@@ -4043,12 +4043,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-27",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "df8610b4-021c-4878-a381-eee7ae57f635",
@@ -4062,12 +4062,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-04",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f8c4c710-038e-484f-b910-fc7378ae21e4",
@@ -4081,12 +4081,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-14",
       "customerName": "PT BINTANG GASING PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "351ec33a-38a5-4069-a298-dc1398f40d00",
@@ -4100,12 +4100,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-23",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9016ba14-cc72-441c-b0ca-d572bbdd3dd2",
@@ -4119,12 +4119,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-23",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9566e656-00bc-4e9b-b45e-566f75d6311c",
@@ -4138,12 +4138,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2024-12-23",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e3b544a0-179f-40bc-b92e-ae2943b2cd71",
@@ -4157,12 +4157,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7bc6df85-9177-410a-8193-04f821c4073e",
@@ -4176,12 +4176,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "24cb5183-aadf-46be-88be-97e5c54f9acd",
@@ -4195,12 +4195,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-30",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "371954e4-656d-4113-80d6-90bc47e3dd28",
@@ -4214,12 +4214,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-06",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4f3e43f7-34f7-46c3-a8f3-b29bbf51f156",
@@ -4233,12 +4233,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "65a3f9fe-0ead-4146-afde-097c6726f936",
@@ -4252,12 +4252,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2379a1a1-d071-4fd7-bd20-ad687e8ec584",
@@ -4271,12 +4271,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-15",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "866ee244-ac81-4b30-aa19-d41e0cefe928",
@@ -4290,12 +4290,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-06",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5bcd0779-62ea-4c11-895e-422833f4ae77",
@@ -4309,12 +4309,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f8f78074-449c-4c48-8901-493099c6ca39",
@@ -4328,12 +4328,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c41f8cd4-ed69-441b-813e-4cdec4aeb832",
@@ -4347,12 +4347,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-30",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5e92d9ea-c181-4991-985b-994214e6fe31",
@@ -4366,12 +4366,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f9e78c74-ef50-4545-8b5b-27a275c99802",
@@ -4385,12 +4385,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1e786420-6bf2-49a6-8e43-d725f8914cae",
@@ -4404,12 +4404,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "49b5f566-b110-44ab-847e-d7f738d29cd0",
@@ -4423,12 +4423,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-15",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ec67c333-dfc0-4769-8893-5a941b2ce99d",
@@ -4442,12 +4442,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e9212c00-c7f3-4d35-9b7a-556fb1d2c255",
@@ -4461,12 +4461,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "42a0858d-d6cd-4ade-859b-cc9b8d6618c9",
@@ -4480,12 +4480,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a89b79a4-dcef-460f-a01d-085a0c53d902",
@@ -4499,12 +4499,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-16",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7f305b84-2e13-4933-a3a5-6ea0b98c85b4",
@@ -4518,12 +4518,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9ca93a07-70b6-46f9-b505-eab2fb003754",
@@ -4537,12 +4537,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-01-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "fb5ceeea-96a0-4e2e-bdac-bde572419566",
@@ -4556,12 +4556,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8e6d380b-2f67-47d2-9fa1-74e5ec1c3cc4",
@@ -4575,12 +4575,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-15",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "de30879f-6cf3-4f0c-9c62-bebc7d38b5fb",
@@ -4594,12 +4594,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cb56bc72-ae71-4974-8548-4ea946328ebb",
@@ -4613,12 +4613,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-02-19",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1f89b1c6-5d79-4d58-9264-9255411b8af8",
@@ -4632,12 +4632,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-22",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d59fa37c-da08-44b3-b89e-74f0bf6187c4",
@@ -4651,12 +4651,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.788Z",
       "updatedAt": "2026-09-13T03:02:28.788Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-11",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "68079f85-d5b6-4e20-b2e7-1108394bce8b",
@@ -4670,12 +4670,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-12-19",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d76456ca-f147-4846-b946-8f64c878c1c6",
@@ -4689,12 +4689,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-02-26",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6d000c26-3465-49a8-a0ac-a72d3f6139d5",
@@ -4708,12 +4708,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-22",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cc58994a-c478-4f9e-81e0-e2f160ecf222",
@@ -4727,12 +4727,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-16",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ac34d5a1-2052-4c3d-a5d4-18da5d51145c",
@@ -4746,12 +4746,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-11",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ec98a982-bf72-45c6-bc60-7b39328aa1c9",
@@ -4765,12 +4765,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-02-27",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "184a4f16-aafe-4c3b-a190-d7f271e4fe9c",
@@ -4784,12 +4784,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-05",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9201ff5b-1fff-4e8c-be5d-a6d96a1ff382",
@@ -4803,12 +4803,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-12",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "346397cc-5990-4739-8db6-721a6ee1ac0f",
@@ -4822,12 +4822,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "816ee13e-1b9e-4df8-8b94-15641ec8c27d",
@@ -4841,12 +4841,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-02-27",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "52d0e2dd-72f6-481c-9535-b1fc7031b5ec",
@@ -4860,12 +4860,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-05",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d677afc1-95dc-4fc8-a4ea-c7b3a2d1e036",
@@ -4879,12 +4879,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-12",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8a98f3af-8500-4e8d-86a1-353659019498",
@@ -4898,12 +4898,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "06e99be4-8d49-47af-8eef-58c2f58abdf2",
@@ -4917,12 +4917,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-21",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b165db4c-c815-4803-bf5c-3fd3f702590b",
@@ -4936,12 +4936,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-12",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "07aebe6a-f8c9-4fd7-9b2b-0c958af557ba",
@@ -4955,12 +4955,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-19",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "76be7a84-fdf2-49a7-8a40-3efc1308b903",
@@ -4974,12 +4974,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-12-03",
       "customerName": "PT. TANIA SELATAN",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f20691ee-a9c8-41e3-93de-7451462a139f",
@@ -4993,12 +4993,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-12",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c555ad70-11ac-4f3e-978e-95669faccce2",
@@ -5012,12 +5012,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-10",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "37c1cdb6-3b57-4a6a-9683-a7f8b28940d1",
@@ -5031,12 +5031,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-11",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "44136d36-45b8-431e-8022-2521f1900a34",
@@ -5050,12 +5050,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-13",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ff2f5d64-f0c7-4537-bbdb-e16dffd5cc2c",
@@ -5069,12 +5069,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-25",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ba34384b-c511-4a5d-83c5-3298733a7a1c",
@@ -5088,12 +5088,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-02",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d1944f62-6ab2-4552-9a88-5be3779558cf",
@@ -5107,12 +5107,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-17",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ab0d75ba-54f6-460b-9bd6-8ac9966fc054",
@@ -5126,12 +5126,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-27",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6df6b546-de5d-4a18-a0de-28f94e761c90",
@@ -5145,12 +5145,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-21",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b55a95cd-588d-46de-8ae4-fc21053ceca3",
@@ -5164,12 +5164,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-23",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1b541f9e-26c5-4973-8da1-4d6ec7ef33fb",
@@ -5183,12 +5183,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-17",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "045a098c-3051-48bd-9102-ce583ffed0fd",
@@ -5202,12 +5202,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-01",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4656771c-63af-4f6e-bb4d-7c9b269a1843",
@@ -5221,12 +5221,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-09",
       "customerName": "GASIDA INDO TRADE",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cff15610-e711-44f6-938b-caf6e1508994",
@@ -5240,12 +5240,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-19",
       "customerName": "GASIDA INDO TRADE",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ad3542dc-5c4e-49d5-ba06-a3ea87d2a36e",
@@ -5259,12 +5259,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-11",
       "customerName": "GASIDA INDO TRADE",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "04e35a37-b047-4966-9b29-9010dbc97de2",
@@ -5278,12 +5278,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-30",
       "customerName": "GASIDA INDO TRADE",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a14fa4bb-4e36-4518-b4a8-511545d31dc7",
@@ -5297,12 +5297,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "390f0030-00aa-4a01-9855-b971fe841545",
@@ -5316,12 +5316,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.789Z",
       "updatedAt": "2026-09-13T03:02:28.789Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-26",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5674b05d-03b8-43fd-9a99-c597795d9528",
@@ -5335,12 +5335,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f216e164-4798-45c7-b405-45f938cb19cc",
@@ -5354,12 +5354,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "874d5e99-cf45-4ea4-9f35-c68ac612c6de",
@@ -5373,12 +5373,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c8fab75f-2f27-4102-a9fc-292563e25982",
@@ -5392,12 +5392,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6ddb18db-3df3-4006-8ec8-5ba3473f0b6c",
@@ -5411,12 +5411,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-08",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a379f4c6-15b5-41c1-b9ed-4b04cd101bdc",
@@ -5430,12 +5430,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "da4be679-93b7-4693-a2ba-41907a4790fb",
@@ -5449,12 +5449,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c6331475-247e-46ba-85a9-7855be277bb7",
@@ -5468,12 +5468,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-20",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "764255b5-ec27-42e2-a409-ba147dbc8310",
@@ -5487,12 +5487,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-02",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "afb24cb2-ce24-4ca5-92a4-9d77fd85fd9a",
@@ -5506,12 +5506,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "eedf00bb-12cd-4bce-95db-6993e4855332",
@@ -5525,12 +5525,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-10",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b5be9a38-397b-40de-8647-473e309a24b1",
@@ -5544,12 +5544,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-21",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "baa31e5c-68b5-49a9-b60f-19fc1c78d23c",
@@ -5563,12 +5563,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-04",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "272cfb32-f81e-4a15-9a3d-9808f50045e8",
@@ -5582,12 +5582,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-22",
       "customerName": "PETROSEA TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "eea0e014-0fdb-4c8b-9804-36ff1c3a7814",
@@ -5601,12 +5601,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-04-17",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "edfa97f7-be0a-404a-9828-ca4ddfbfb641",
@@ -5620,12 +5620,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-24",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4078fdf1-7ab0-43bb-b858-85d8e3acb882",
@@ -5639,12 +5639,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-17",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "45dda773-b878-4b2c-bd3a-77d16c4ca086",
@@ -5658,12 +5658,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-12-04",
       "customerName": "PT. MUSI BANYUASIN INDAH",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4c6814bd-e477-43b2-ae1a-330aef5995f1",
@@ -5677,12 +5677,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-03-25",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "941ed95b-72e1-445e-bc1e-6f191be72cbc",
@@ -5696,12 +5696,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-07-14",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "84f11625-08f0-43bd-862f-5da34508f255",
@@ -5715,12 +5715,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-13",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cbc61cb3-fa38-4dff-a367-972cbc8d9a4f",
@@ -5734,12 +5734,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-30",
       "customerName": "PT. BULUH CAWANG PLANTATIONS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7bbc0338-3b22-46d8-bf08-cfc0f16a9925",
@@ -5753,12 +5753,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-05-26",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "01b1a97a-957f-437a-9c46-195350c0b464",
@@ -5772,12 +5772,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-23",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2bec4456-60b3-4022-bd4c-e2fd6b538172",
@@ -5791,12 +5791,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-10",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d8a80294-e164-4394-aac6-fa66a643f155",
@@ -5810,12 +5810,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-18",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2a4b9295-11d9-4d3d-9262-1d7a442b2443",
@@ -5829,12 +5829,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-09",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f8c8ce1b-4f4e-4384-b6d1-de3c69b1a980",
@@ -5848,12 +5848,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-26",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1efad11a-b47b-43d6-b211-bd3ae0003589",
@@ -5867,12 +5867,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-09-11",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "48500dfa-29b1-49e5-b0b2-45d786b7c213",
@@ -5886,12 +5886,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-01",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4accc54a-ac93-466c-ac00-d72a766fb6eb",
@@ -5905,12 +5905,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-30",
       "customerName": "ABIPUTRA BINA INTER",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "36c60458-08c1-40d2-87c5-d3785208cf4c",
@@ -5924,12 +5924,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-26",
       "customerName": "ABIPUTRA BINA INTER",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "57b79ea2-871a-4d8c-b346-ab10ce249103",
@@ -5943,12 +5943,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "ABIPUTRA BINA INTER",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2bc2758b-fa0d-43c7-9661-6a0120193fdd",
@@ -5962,12 +5962,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "ABIPUTRA BINA INTER",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2b510043-c261-4156-a8c8-cc9acc1657e0",
@@ -5981,12 +5981,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-06-28",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b1c9cd6a-14b6-46c6-a5cd-317eaca96eee",
@@ -6000,12 +6000,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-01-30",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "0662c84f-ef03-4b3f-8119-bc8cc0588bdc",
@@ -6019,12 +6019,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T03:02:28.790Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-13",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8b8e9fb8-8f3d-467f-a839-0d7c2bd57bc0",
@@ -6038,6 +6038,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.790Z",
       "updatedAt": "2026-09-13T05:13:59.654Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -6046,8 +6047,7 @@
       ],
       "plannedDate": "2026-09-07",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cbccb0b3-e323-4e16-a431-487cc7cad34b",
@@ -6061,12 +6061,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-29",
       "customerName": "BANK INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7c3309cf-ca76-455d-b18b-32b949fd1a08",
@@ -6080,12 +6080,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-04",
       "customerName": "BANK INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "bd13f2a7-fde3-41ca-8363-bc8fdd94ef7b",
@@ -6099,12 +6099,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-18",
       "customerName": "BANK INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "88ce6cd1-9376-4c14-9c9c-15da226852f8",
@@ -6118,12 +6118,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-23",
       "customerName": "BANK INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4bd210c0-b3de-42c0-b74f-218e6a386895",
@@ -6137,12 +6137,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-29",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b5ea730a-2b0d-4d81-8aab-12b15dccfe3d",
@@ -6156,12 +6156,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-21",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "09a382e9-cbfa-4b54-857a-6ee4549631f0",
@@ -6175,12 +6175,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-01-20",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "97a2477d-3b57-4893-a302-cea1836a11be",
@@ -6194,12 +6194,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-08",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "34ebd2ea-f56c-4de2-ac28-2ca1b0a419e8",
@@ -6213,12 +6213,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-08-28",
       "customerName": "PT. KERETA API LOGISTIK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e6da8fb3-876d-4e0a-a474-8f0f795045a7",
@@ -6232,12 +6232,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-08",
       "customerName": "PT. KERETA API LOGISTIK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e9328441-6b5e-4edf-a1a8-3c31e0e2198b",
@@ -6251,12 +6251,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-13",
       "customerName": "PT. KERETA API LOGISTIK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "da7acc2d-fe88-4978-b5eb-3087ac331705",
@@ -6270,6 +6270,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:59.731Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -6278,8 +6279,7 @@
       ],
       "plannedDate": "2026-09-13",
       "customerName": "PT. KERETA API LOGISTIK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "436330cd-ffe5-477e-82af-722949793ee9",
@@ -6293,12 +6293,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-10-07",
       "customerName": "TARA BINTANG PERMAI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b0c1ead6-4186-43da-b16b-0bc546995586",
@@ -6312,12 +6312,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-17",
       "customerName": "TARA BINTANG PERMAI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a5807e78-c3f2-4a88-ae15-4dbbbe25a75b",
@@ -6331,12 +6331,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-13",
       "customerName": "TARA BINTANG PERMAI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b77c9a25-7949-4a15-982a-f3ec3966240b",
@@ -6350,6 +6350,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:59.740Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -6358,8 +6359,7 @@
       ],
       "plannedDate": "2026-10-13",
       "customerName": "TARA BINTANG PERMAI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d014b62d-8d25-44f8-a7ef-2a252f87d430",
@@ -6373,12 +6373,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-11-13",
       "customerName": "PT. WAHANA BARA SENTOSA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "74cd8b67-0fd6-441d-a951-78f44ce35e4a",
@@ -6392,12 +6392,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-02",
       "customerName": "PT. WAHANA BARA SENTOSA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4bd840cd-bffc-4a7f-a0b4-316549346e3e",
@@ -6411,12 +6411,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-29",
       "customerName": "PT. WAHANA BARA SENTOSA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "82f1e314-2942-46fe-ac16-9863550a7e10",
@@ -6430,12 +6430,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-13",
       "customerName": "PT. WAHANA BARA SENTOSA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "78bdd8ce-ae2c-44a3-9bf0-18a40303bcc6",
@@ -6449,12 +6449,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2025-12-19",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4707c58d-8bb9-4ad3-b8a1-3c6efdbaf8db",
@@ -6468,12 +6468,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "48331c67-8356-4526-a9b1-4a97721460d0",
@@ -6487,12 +6487,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-04",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e354324a-0956-4140-9bc3-0ddc394c45ab",
@@ -6506,6 +6506,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:53.893Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -6514,8 +6515,7 @@
       ],
       "plannedDate": "2027-01-25",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "89f0f3ab-ddfd-495e-aa09-81b21e3a8d2e",
@@ -6529,12 +6529,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-01-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "41ea8829-9481-47c1-8509-4f8eb363a39c",
@@ -6548,12 +6548,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-27",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1d3b4a81-132b-4859-ad04-87b4ff8c8b37",
@@ -6567,12 +6567,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cb4fbd8d-398d-41c1-af2a-6eba52136a3f",
@@ -6586,6 +6586,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:53.900Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -6594,8 +6595,7 @@
       ],
       "plannedDate": "2027-01-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d9d7e381-76cd-433e-911f-0f606d424b82",
@@ -6609,12 +6609,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-25",
       "customerName": "PT ALAM KARYA SEJAHTERA AKS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1e0ef9f5-d54f-4159-83f9-5935d4237411",
@@ -6628,12 +6628,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-03",
       "customerName": "PT ALAM KARYA SEJAHTERA AKS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c4c51e69-c68c-4a90-8717-cb6621b93903",
@@ -6647,6 +6647,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:51.091Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6655,8 +6656,7 @@
       ],
       "plannedDate": "2026-10-03",
       "customerName": "PT ALAM KARYA SEJAHTERA AKS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "fdb52cb3-35ec-4696-8431-49dee10989b5",
@@ -6670,6 +6670,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:51.099Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6678,8 +6679,7 @@
       ],
       "plannedDate": "2027-04-03",
       "customerName": "PT ALAM KARYA SEJAHTERA AKS",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "69bc297c-e67a-4fac-b7e6-655e649800a8",
@@ -6693,12 +6693,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-25",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "065b0dda-6905-47d5-a43b-5d456029dba5",
@@ -6712,12 +6712,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T03:02:28.791Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-18",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a870742a-8357-4be4-a8c8-f8ffcc1254b9",
@@ -6731,6 +6731,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.791Z",
       "updatedAt": "2026-09-13T05:13:51.061Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6739,8 +6740,7 @@
       ],
       "plannedDate": "2026-09-18",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8a52daab-4684-42af-a323-0cceb1e6ba50",
@@ -6754,6 +6754,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:51.076Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6762,8 +6763,7 @@
       ],
       "plannedDate": "2027-03-18",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f5b2d6bf-8536-4821-a14d-999fe63f2150",
@@ -6777,12 +6777,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-25",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b401051d-a6a2-4986-9709-c0a65cc9828c",
@@ -6796,12 +6796,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-03",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2cf908b9-74a6-4ed2-b04b-fcf6b090d697",
@@ -6815,6 +6815,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:51.068Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6823,8 +6824,7 @@
       ],
       "plannedDate": "2026-10-03",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cf4afb74-2f6e-4a4b-9c37-b26226632f2a",
@@ -6838,6 +6838,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:51.083Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -6846,8 +6847,7 @@
       ],
       "plannedDate": "2027-04-03",
       "customerName": "PT AGRO MAKMUR ABADI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "dce6ce01-7294-467d-9cea-f91ad61e30c5",
@@ -6861,12 +6861,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-18",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a0b5b3cd-d079-45a7-b5f6-e4dc96318df0",
@@ -6880,12 +6880,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-08",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "366d66d4-fe68-4df4-95d0-d2d1a0859a49",
@@ -6899,12 +6899,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-18",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9cbe30ee-21bf-48f4-847a-4636879c1a2a",
@@ -6918,6 +6918,7 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:06.770Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
@@ -6926,8 +6927,7 @@
       ],
       "plannedDate": "2026-12-18",
       "customerName": "SAWINDO KENCANA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "11bc90da-aa84-47d7-bc22-650ee38cc6b9",
@@ -6941,12 +6941,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-02-23",
       "customerName": "PT KIRANA MUSI PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f1d1d280-c76d-4178-a994-d46fa43ff26a",
@@ -6960,12 +6960,12 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-15",
       "customerName": "PT KIRANA MUSI PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "195c1b13-3ea9-46fe-9363-6cae8f3af3a7",
@@ -6979,6 +6979,7 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:05.115Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -6987,8 +6988,7 @@
       ],
       "plannedDate": "2026-08-15",
       "customerName": "PT KIRANA MUSI PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e635a9a3-8f1c-4ed4-abd0-e5cc8c54e154",
@@ -7002,6 +7002,7 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:05.122Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7010,8 +7011,7 @@
       ],
       "plannedDate": "2027-02-15",
       "customerName": "PT KIRANA MUSI PERSADA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "29e20b25-e9b4-4be8-9670-5fdb9f1c9361",
@@ -7025,12 +7025,12 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-11",
       "customerName": "CV SEJAHTERA KARYA TEBU",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "63286226-ef6a-45a5-abde-18e00db28988",
@@ -7044,12 +7044,12 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-12",
       "customerName": "CV SEJAHTERA KARYA TEBU",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "0cdbe97a-0b12-48ef-ba24-df1686f7f62a",
@@ -7063,6 +7063,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:03.700Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -7071,8 +7072,7 @@
       ],
       "plannedDate": "2026-11-12",
       "customerName": "CV SEJAHTERA KARYA TEBU",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "639f0e84-a93b-494b-9a9b-0c499c0900d9",
@@ -7086,6 +7086,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:03.708Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -7094,8 +7095,7 @@
       ],
       "plannedDate": "2027-04-08",
       "customerName": "CV SEJAHTERA KARYA TEBU",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "43cb8ba0-813c-4483-9010-d5178d638d22",
@@ -7109,12 +7109,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-12",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2b0c1661-e2e2-4403-8594-7cf737931ceb",
@@ -7128,12 +7128,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-18",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e3f836cd-6ee2-46d8-9a2f-e33baee847bd",
@@ -7147,6 +7147,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.661Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7155,8 +7156,7 @@
       ],
       "plannedDate": "2026-09-18",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "21daf394-0f95-4156-af3d-60192e57f836",
@@ -7170,6 +7170,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.678Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7178,8 +7179,7 @@
       ],
       "plannedDate": "2027-03-18",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "0f6ecd42-29b7-48fe-8a44-f5a330fcc027",
@@ -7193,12 +7193,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-31",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "464c2038-b9f4-459c-8605-ecef4b6637e0",
@@ -7213,6 +7213,7 @@
       "createdAt": "2026-09-13T03:02:28.792Z",
       "partReady": false,
       "updatedAt": "2026-09-13T11:29:06.227Z",
+      "autoFilled": true,
       "basisLabel": "WO CRTD",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "partial",
@@ -7221,8 +7222,7 @@
       ],
       "plannedDate": "2026-06-17",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d3920f46-39e4-4601-91a9-f6b2e270bae5",
@@ -7236,6 +7236,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.694Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7244,8 +7245,7 @@
       ],
       "plannedDate": "2026-09-17",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "14718e4e-fcdd-4177-b102-67e276908e96",
@@ -7259,6 +7259,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.711Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7267,8 +7268,7 @@
       ],
       "plannedDate": "2027-03-17",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3831b91e-58b1-4404-af29-248664deda6b",
@@ -7282,12 +7282,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-31",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6ddb703c-6b64-4cc7-a193-6a19494cc9dd",
@@ -7301,12 +7301,12 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-01",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5f3d3da4-c45f-4a39-b28c-62375711ff23",
@@ -7320,6 +7320,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.702Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7328,8 +7329,7 @@
       ],
       "plannedDate": "2026-10-01",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f0fe90fc-e83a-43f4-bafa-9c9962218f1f",
@@ -7343,6 +7343,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:13:59.721Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -7351,8 +7352,7 @@
       ],
       "plannedDate": "2027-04-01",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "fc214e71-e75f-401e-829f-97d26aab4f86",
@@ -7366,12 +7366,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-03-06",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f75a21af-a2c0-42f5-83f1-727b5f1cb694",
@@ -7385,12 +7385,12 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-31",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "dcd39941-b175-4713-bcae-f82a8b3a88d5",
@@ -7404,6 +7404,7 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:01.442Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
@@ -7412,8 +7413,7 @@
       ],
       "plannedDate": "2026-11-30",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "64aaf829-2eae-4b5a-bea1-f53bb81cc8a2",
@@ -7427,6 +7427,7 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T05:14:01.453Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
@@ -7435,8 +7436,7 @@
       ],
       "plannedDate": "2027-04-10",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f10a6752-76a5-4dbc-9ba9-c65a808e062d",
@@ -7450,12 +7450,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-29",
       "customerName": "PT KENCANA SAWIT INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "feeddb5f-3005-452b-b393-bf8760e71a03",
@@ -7469,12 +7469,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-09",
       "customerName": "PT KENCANA SAWIT INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f42583eb-2888-44ec-a0a2-660722c82a80",
@@ -7488,12 +7488,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-30",
       "customerName": "PT KENCANA SAWIT INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "923e727b-6f4e-4092-9e40-d423dc36eb39",
@@ -7507,12 +7507,12 @@
       "location": "Bangka",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-29",
       "customerName": "PT KENCANA SAWIT INDONESIA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "719dfc4f-2fce-4e1c-aa03-e792cebfece1",
@@ -7526,12 +7526,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ab88bcfa-1822-44e5-b760-793d26a5f311",
@@ -7545,12 +7545,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.792Z",
       "updatedAt": "2026-09-13T03:02:28.792Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "503e1ad4-332e-473a-89b6-acea7c47264b",
@@ -7564,6 +7564,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.904Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7572,8 +7573,7 @@
       ],
       "plannedDate": "2026-09-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "99de63b4-7437-4b00-b758-b286b99cb263",
@@ -7587,6 +7587,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:51.000Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7595,8 +7596,7 @@
       ],
       "plannedDate": "2027-03-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6f4dee82-9820-4db9-8534-d1d0c4333d2f",
@@ -7610,12 +7610,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b1bf15f5-0c34-4cc2-ac34-66566430f100",
@@ -7629,12 +7629,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e2bf3877-70b6-4831-b29d-2f922434201d",
@@ -7648,6 +7648,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.871Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7656,8 +7657,7 @@
       ],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "23303371-51e4-4ea7-b6aa-b6237e773073",
@@ -7671,6 +7671,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.970Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7679,8 +7680,7 @@
       ],
       "plannedDate": "2027-03-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d33c8106-a2c7-44d4-9d95-3562bdf94d9e",
@@ -7694,12 +7694,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "83f8e7fd-f086-4b0f-b58a-2f7b6326bb04",
@@ -7713,12 +7713,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5101e1bc-0e92-4490-a48b-f12964af3104",
@@ -7732,6 +7732,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.879Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7740,8 +7741,7 @@
       ],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9a4c08f7-e4cc-40b4-aa9d-03b479e97f6b",
@@ -7755,6 +7755,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.978Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7763,8 +7764,7 @@
       ],
       "plannedDate": "2027-03-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "48130104-400f-4d22-8f1b-e83f712057e4",
@@ -7778,12 +7778,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2b12e14f-8e25-4b9e-965f-e734435d66de",
@@ -7797,12 +7797,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d3977712-2647-47bf-8dc2-63d3baa179b4",
@@ -7816,6 +7816,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.886Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7824,8 +7825,7 @@
       ],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d173b2e5-0400-4c5a-a84c-8407901ab248",
@@ -7839,6 +7839,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.985Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7847,8 +7848,7 @@
       ],
       "plannedDate": "2027-03-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f46d27e6-4363-4a94-b222-ca1750c47244",
@@ -7862,12 +7862,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f465fc20-0f4e-4c16-b96d-92481283a459",
@@ -7881,12 +7881,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ff97d3a2-7822-449f-8b4b-88be2be64fd0",
@@ -7900,6 +7900,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.897Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7908,8 +7909,7 @@
       ],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "13cb84c5-e98a-4be1-bbe3-2183cb767aa4",
@@ -7923,6 +7923,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:50.992Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -7931,8 +7932,7 @@
       ],
       "plannedDate": "2027-03-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5e55fdab-8032-4857-84db-ebfdb83676f3",
@@ -7946,12 +7946,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "22d7bd9a-3652-410a-a240-9f3d6c52bc5a",
@@ -7965,12 +7965,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "cbec0c50-6ce9-46c8-8e59-f9dd3aba967b",
@@ -7984,6 +7984,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:53.780Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -7992,8 +7993,7 @@
       ],
       "plannedDate": "2026-09-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "034e9b59-5ce0-4cec-a666-f575d2fe8071",
@@ -8007,6 +8007,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:53.908Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8015,8 +8016,7 @@
       ],
       "plannedDate": "2027-03-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "551b1e2d-b9a0-463f-a07e-8cd7e1da251b",
@@ -8030,12 +8030,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-04-30",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "91792c1e-c880-459f-8f7e-58ad99e65ceb",
@@ -8049,12 +8049,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b338a20f-8a1c-49c3-9373-5a84110f3df4",
@@ -8068,6 +8068,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:53.788Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8076,8 +8077,7 @@
       ],
       "plannedDate": "2026-09-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2923b877-a672-4092-b93b-3e11c4c12dfe",
@@ -8091,6 +8091,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:53.916Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8099,8 +8100,7 @@
       ],
       "plannedDate": "2027-03-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3c3c1134-dcc3-4d2f-9602-84b2a3205c9e",
@@ -8114,12 +8114,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-21",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d7af7bc9-8323-49ff-84d2-795ae1d341b3",
@@ -8133,12 +8133,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4f33a009-4968-40ba-9007-9ec7b343e6f9",
@@ -8152,6 +8152,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.615Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8160,8 +8161,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3c9a62bf-1d2e-4b48-9b4b-0ada23c83892",
@@ -8175,6 +8175,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.653Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8183,8 +8184,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3cff0f91-97a2-42d1-87cd-e8f40de004b5",
@@ -8198,12 +8198,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-21",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5f498f9b-17fd-4231-8629-4f3dfe15b968",
@@ -8217,12 +8217,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "167f3d3c-34d8-4655-8ad0-1ab0ad2c31a5",
@@ -8236,6 +8236,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.624Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8244,8 +8245,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "bbf292ae-e13f-43ed-8be3-200afbb13026",
@@ -8259,6 +8259,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.661Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8267,8 +8268,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a15e093c-0476-4293-98ff-34c8a4a5da49",
@@ -8282,12 +8282,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-21",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "03fb5ce4-0c10-45e8-9f0c-60ec25c2a055",
@@ -8301,12 +8301,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7a46f601-457a-4ea4-9ad9-6da8b29ddcee",
@@ -8320,6 +8320,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.633Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8328,8 +8329,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3d50551f-9646-44c6-8866-cb61f7dee028",
@@ -8343,6 +8343,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T05:13:55.670Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8351,8 +8352,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6505ec87-2241-44b9-a737-00bc42296085",
@@ -8366,12 +8366,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.793Z",
       "updatedAt": "2026-09-13T03:02:28.793Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-21",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1526ba24-99bc-42e8-bbca-5cab588f893d",
@@ -8385,12 +8385,12 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6e54fb2c-a910-40de-82d6-88d0e97b3664",
@@ -8404,6 +8404,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:55.643Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8412,8 +8413,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ac60e628-dd98-4a7e-95e4-942a88d5a63e",
@@ -8427,6 +8427,7 @@
       "location": "Banyuasin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:55.680Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -8435,8 +8436,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT SUMBER TERANG AGRO LESTARI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f67aec0c-ee8f-40e2-bfb7-d096bd30cf63",
@@ -8450,12 +8450,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a27b8879-3ce9-49ae-9492-23fdb4422c10",
@@ -8469,12 +8469,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a9822bdf-9d73-47fe-bdbc-62e9b1827d1c",
@@ -8488,6 +8488,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.795Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8496,8 +8497,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "535d53db-5197-49a1-8dd6-123226af866c",
@@ -8511,6 +8511,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.923Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8519,8 +8520,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7b476046-6536-4013-9d2b-0b502f887002",
@@ -8534,12 +8534,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "71fed6a0-eb44-40da-aadc-0ec2c30d8f5e",
@@ -8553,12 +8553,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "71ca21bb-c69b-4a44-8474-58fb9cfe2e9f",
@@ -8572,6 +8572,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.802Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8580,8 +8581,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f2763283-aa6b-4fa9-b244-e5544d6bb37b",
@@ -8595,6 +8595,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.931Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8603,8 +8604,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "bd937604-38e8-4a5b-9c61-ecf4bbe1d5c1",
@@ -8618,12 +8618,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a2d0e7ec-f675-4a42-9f8f-1025b8e51457",
@@ -8637,12 +8637,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2ec57cda-e0be-4e80-8f3b-5837b8ef7657",
@@ -8656,6 +8656,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.810Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8664,8 +8665,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "74b6791b-50a7-40c7-9bc7-a48eebafe45f",
@@ -8679,6 +8679,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.938Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8687,8 +8688,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c747b96d-def3-43e1-9c5e-6277cc06059e",
@@ -8702,12 +8702,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8626f6e1-961c-4794-9b49-2a7dc876b0d9",
@@ -8721,12 +8721,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f4a1aeaf-cb06-4c72-bedb-4f00094bc871",
@@ -8740,6 +8740,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.818Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8748,8 +8749,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a8837faa-681c-49c5-88a9-c80f8497c2bd",
@@ -8763,6 +8763,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.946Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8771,8 +8772,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a8f469aa-e84a-4c4b-9ac2-092393a31176",
@@ -8786,12 +8786,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "65d9c0b8-f4e2-42eb-8f2a-b2c340ef3df5",
@@ -8805,12 +8805,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "86d8df9e-fcef-47dd-8ea0-e1aa61a5cada",
@@ -8824,6 +8824,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.826Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8832,8 +8833,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f72a51cc-47ff-4e52-a56b-bc3c94ba79ab",
@@ -8847,6 +8847,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.954Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8855,8 +8856,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "d3c1350b-f665-4b76-8479-0f98e660ce06",
@@ -8870,12 +8870,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3a20eda5-52d3-47e0-a8d6-e323ef730f09",
@@ -8889,12 +8889,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ce68ed44-d66d-49d9-b2cf-2addb92a4d69",
@@ -8908,6 +8908,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.834Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8916,8 +8917,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "eb353c42-5287-4f6f-bc9d-120f4b22bcde",
@@ -8931,6 +8931,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.963Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -8939,8 +8940,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "89556596-3729-4ec6-bae2-b091b17c31a0",
@@ -8954,12 +8954,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "84cb2d5a-c81d-40cf-b200-87bcd5e64e05",
@@ -8973,12 +8973,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1feccb9d-3bb5-4c23-a229-38784e8582c9",
@@ -8992,6 +8992,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.842Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9000,8 +9001,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "fc03f564-750f-425b-ab43-6cea1c379605",
@@ -9015,6 +9015,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.970Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9023,8 +9024,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ecad8b26-29ef-4871-acf2-380e68561cba",
@@ -9038,12 +9038,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-22",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "9a868e18-f111-46d8-b75c-46554d2ea7cf",
@@ -9057,12 +9057,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "bc44b047-a605-468e-86dd-71c1ee3fe1a4",
@@ -9076,6 +9076,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.850Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9084,8 +9085,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e4a85284-c513-41ed-b079-02ae5b60143c",
@@ -9099,6 +9099,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.979Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9107,8 +9108,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "15f13566-1ed5-476e-aa66-08bace43ec8d",
@@ -9122,12 +9122,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-25",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "783b92dc-db42-4555-be36-2cc4755dd835",
@@ -9141,12 +9141,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e4fcdb55-85c6-4e1b-b843-29c1c0b9ed18",
@@ -9160,6 +9160,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.859Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9168,8 +9169,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "60a783ef-64a8-4305-9fb2-a3fbb20c2f19",
@@ -9183,6 +9183,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.986Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9191,8 +9192,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "00fe72e4-6da9-4006-b572-4c6cee0c6695",
@@ -9206,12 +9206,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-25",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7bc63462-e51b-47d2-a0d8-e13646ef7b19",
@@ -9225,12 +9225,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "37641db8-3e25-4bba-9136-ad0ffecba570",
@@ -9244,6 +9244,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.867Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9252,8 +9253,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e69aac9a-c6d2-4585-84f8-d856f06db861",
@@ -9267,6 +9267,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.995Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9275,8 +9276,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7e0d950a-7970-42c1-b756-02ef9e0a8c62",
@@ -9290,12 +9290,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-25",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6bd5b8bd-d24f-4390-aa87-c5a8009884e9",
@@ -9309,12 +9309,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b68d3c7e-ac1d-4f60-ba97-5ecc6136685a",
@@ -9328,6 +9328,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:53.875Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9336,8 +9337,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2bd17ce7-b0bb-412b-80d0-33b492f5733a",
@@ -9351,6 +9351,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T05:13:54.004Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9359,8 +9360,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "10109cc6-8956-4a07-b0a4-94d6fc477d18",
@@ -9374,12 +9374,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-05-25",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5eac8073-8052-4391-b705-85bf2661130f",
@@ -9393,12 +9393,12 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.794Z",
       "updatedAt": "2026-09-13T03:02:28.794Z",
+      "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
       "plannedDate": "2026-08-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "1a3ece53-df0f-47d4-b6bf-5b8b23344a2c",
@@ -9412,6 +9412,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:53.884Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9420,8 +9421,7 @@
       ],
       "plannedDate": "2026-11-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "35b72075-56eb-4bf2-b166-a87509ab1340",
@@ -9435,6 +9435,7 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:54.012Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9443,8 +9444,7 @@
       ],
       "plannedDate": "2027-05-13",
       "customerName": "PT HINDOLI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "5aaf7df9-0f41-4b9e-86bc-7d31f0a43d5f",
@@ -9458,12 +9458,12 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-14",
       "customerName": "AGUNG PRATAMA LAMPUNG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "12305434-e1e8-4874-b334-06d2ec6e7a1e",
@@ -9477,6 +9477,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:03.668Z",
+      "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9485,8 +9486,7 @@
       ],
       "plannedDate": "2026-08-26",
       "customerName": "AGUNG PRATAMA LAMPUNG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "0378235d-7c81-437f-bb9f-d269c405b434",
@@ -9500,6 +9500,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:03.683Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9508,8 +9509,7 @@
       ],
       "plannedDate": "2026-11-26",
       "customerName": "AGUNG PRATAMA LAMPUNG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c8bc5e8d-b1d7-41a1-a134-8091ce87d15f",
@@ -9523,6 +9523,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:03.693Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
@@ -9531,8 +9532,7 @@
       ],
       "plannedDate": "2027-05-26",
       "customerName": "AGUNG PRATAMA LAMPUNG",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f34f6428-19ff-4205-a67d-2aab49d0c148",
@@ -9546,12 +9546,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "79fca202-c995-43b7-a22b-a032d127113f",
@@ -9565,6 +9565,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.791Z",
+      "autoFilled": true,
       "basisLabel": "WO REL",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9573,8 +9574,7 @@
       ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "dc1aa6e7-5492-46fa-841c-b97d8023e85e",
@@ -9588,6 +9588,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.911Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9596,8 +9597,7 @@
       ],
       "plannedDate": "2026-11-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "53b6af7e-1e7a-4f6f-a4a3-04eb0acf53b6",
@@ -9611,6 +9611,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.007Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9619,8 +9620,7 @@
       ],
       "plannedDate": "2027-05-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c1546290-5393-428c-9228-90b4fcb082cf",
@@ -9634,12 +9634,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "7527647f-f50f-42f0-9a6a-4b04c0c1ec02",
@@ -9653,6 +9653,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.800Z",
+      "autoFilled": true,
       "basisLabel": "WO REL",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9661,8 +9662,7 @@
       ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "58351db5-d5cc-4cda-9a24-b9205cc8c9c7",
@@ -9676,6 +9676,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.921Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9684,8 +9685,7 @@
       ],
       "plannedDate": "2026-11-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b191c9e3-094d-40f7-a2fe-f68723e31539",
@@ -9699,6 +9699,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.015Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9707,8 +9708,7 @@
       ],
       "plannedDate": "2027-05-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8b47aee0-9070-4d0c-953d-654750b64ffb",
@@ -9722,12 +9722,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a147a46b-c05a-4c5f-ae78-9904325d2055",
@@ -9741,6 +9741,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.812Z",
+      "autoFilled": true,
       "basisLabel": "WO REL",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9749,8 +9750,7 @@
       ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "29b3d70f-8282-410e-803b-d11034433b48",
@@ -9764,6 +9764,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.932Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9772,8 +9773,7 @@
       ],
       "plannedDate": "2026-11-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4dab07e9-19e3-4d23-962c-4a8031deb8f1",
@@ -9787,6 +9787,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.023Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9795,8 +9796,7 @@
       ],
       "plannedDate": "2027-05-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "32622b2c-f309-4b9e-bee5-a1c6146d5471",
@@ -9810,12 +9810,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f5d8b980-dc9f-4654-870a-f40912b329d1",
@@ -9829,6 +9829,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.836Z",
+      "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9837,8 +9838,7 @@
       ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "ba2d3676-13ec-4b49-8780-168cad264c00",
@@ -9852,6 +9852,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.947Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9860,8 +9861,7 @@
       ],
       "plannedDate": "2026-12-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "8f43f44d-a39e-49c7-bb1d-bae1700cdc36",
@@ -9875,6 +9875,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.036Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9883,8 +9884,7 @@
       ],
       "plannedDate": "2027-06-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f81ce6a0-030c-4f87-af79-d6795887928e",
@@ -9898,12 +9898,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "52c8d357-ca74-40e3-a0dd-a466ab5e5c22",
@@ -9917,6 +9917,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.844Z",
+      "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9925,8 +9926,7 @@
       ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "46ccf3d7-2964-49c2-a083-546d5ff07726",
@@ -9940,6 +9940,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.955Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9948,8 +9949,7 @@
       ],
       "plannedDate": "2026-12-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "c1700252-8a89-4c96-869e-467eee483552",
@@ -9963,6 +9963,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.046Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -9971,8 +9972,7 @@
       ],
       "plannedDate": "2027-06-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a59530ab-a9ad-435b-b358-3f4f2a001ebb",
@@ -9986,12 +9986,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "4b811048-af27-4ba4-a4ae-4dcccb8eb740",
@@ -10005,6 +10005,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.853Z",
+      "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10013,8 +10014,7 @@
       ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "81df02ba-15f8-4c32-beec-9e59f0e857cb",
@@ -10028,6 +10028,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.963Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10036,8 +10037,7 @@
       ],
       "plannedDate": "2026-12-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "97535f7e-1643-40c2-b863-b162ba98ab10",
@@ -10051,6 +10051,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.054Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10059,8 +10060,7 @@
       ],
       "plannedDate": "2027-06-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "06af1f3f-5034-4252-9f55-03110860e201",
@@ -10074,12 +10074,12 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-06-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3bac88c7-c92b-4575-a182-e4779835872b",
@@ -10093,6 +10093,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.824Z",
+      "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10101,8 +10102,7 @@
       ],
       "plannedDate": "2026-09-04",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "29490997-e831-43bb-b5fd-135c44cb298e",
@@ -10116,6 +10116,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:50.939Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10124,8 +10125,7 @@
       ],
       "plannedDate": "2026-12-04",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "a582b7f2-9d99-4deb-ad3a-9fa1db7e08b9",
@@ -10139,6 +10139,7 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:13:51.030Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
@@ -10147,8 +10148,7 @@
       ],
       "plannedDate": "2027-06-04",
       "customerName": "PT STEELINDO WAHANA PERKASA",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "41f01837-4c98-4658-9086-6624afa1aa97",
@@ -10162,12 +10162,12 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T03:02:28.795Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-07",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "b022fac0-4f5e-42ed-b867-6267585b1fb1",
@@ -10181,6 +10181,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:09.100Z",
+      "autoFilled": true,
       "basisLabel": "WO REL",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10189,8 +10190,7 @@
       ],
       "plannedDate": "2026-09-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "f69c839d-504d-43fa-bc0f-b4e545be8db5",
@@ -10204,6 +10204,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:09.115Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10212,8 +10213,7 @@
       ],
       "plannedDate": "2026-12-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "2320d255-ff4d-4f18-b0f7-b5759fc8dab0",
@@ -10227,6 +10227,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.795Z",
       "updatedAt": "2026-09-13T05:14:09.132Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10235,8 +10236,7 @@
       ],
       "plannedDate": "2027-06-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "3f103d2a-54ef-43bd-8ea4-a4814b5cbef6",
@@ -10250,12 +10250,12 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T03:02:28.796Z",
+      "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
       "plannedDate": "2026-07-07",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "60a1a765-2201-4c69-a668-6548d4a1610f",
@@ -10269,6 +10269,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:14:09.107Z",
+      "autoFilled": true,
       "basisLabel": "WO REL",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10277,8 +10278,7 @@
       ],
       "plannedDate": "2026-09-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "100793a1-7003-4f1f-8931-640f40699d11",
@@ -10292,6 +10292,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:14:09.124Z",
+      "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10300,8 +10301,7 @@
       ],
       "plannedDate": "2026-12-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "6ad9ccfe-c158-48ab-ae45-105caefe1e46",
@@ -10315,6 +10315,7 @@
       "location": "Bayung Lencir",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:14:09.140Z",
+      "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
@@ -10323,33 +10324,32 @@
       ],
       "plannedDate": "2027-06-23",
       "customerName": "PT PINANG WITMAS SEJATI",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "04ccea23-5f76-46cd-af81-40bd3673a507",
-      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
-      "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "unitModel": "FD50AYT-10",
-      "serial": "141284",
-      "currentHm": 0,
       "job": "FGC",
       "basis": "time",
-      "baseDate": "2025-12-06",
-      "plannedDate": "2025-12-06",
-      "intervalMonths": 0,
+      "branch": "PLB",
+      "serial": "141284",
+      "status": "planned",
+      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
       "areaZone": "Zona Muara Enim",
+      "baseDate": "2025-12-06",
       "location": "MUARA ENIM",
+      "createdAt": "2026-09-13T03:02:28.796Z",
+      "currentHm": 0,
+      "partReady": false,
+      "unitModel": "FD50AYT-10",
+      "updatedAt": "2026-09-13T13:38:42.873Z",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
+      "partStatus": "not-ready",
       "mechanicIds": [
         "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
       ],
-      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
-      "partStatus": "not-ready",
-      "partReady": false,
-      "status": "planned",
-      "branch": "PLB",
-      "createdAt": "2026-09-13T03:02:28.796Z",
-      "updatedAt": "2026-09-13T13:38:42.873Z"
+      "plannedDate": "2025-12-06",
+      "customerName": "PT ANTAREJA MAHADA MAKMUR",
+      "intervalMonths": 0
     },
     {
       "id": "253ca220-141b-45cc-b809-1ffb3a8aae92",
@@ -10363,6 +10363,7 @@
       "location": "Muara Enim",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:14:01.410Z",
+      "autoFilled": true,
       "basisLabel": "FGC Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
@@ -10371,8 +10372,7 @@
       ],
       "plannedDate": "2025-12-18",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "875fca31-246a-418b-b9cd-f6bd6ac46060",
@@ -10386,6 +10386,7 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:13:59.626Z",
+      "autoFilled": true,
       "basisLabel": "FGC Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
@@ -10394,8 +10395,7 @@
       ],
       "plannedDate": "2026-02-28",
       "customerName": "PT UNITED TRACTORS TBK",
-      "importedFrom": "import",
-      "autoFilled": true
+      "importedFrom": "import"
     },
     {
       "id": "e09a65df-4492-4947-bd52-0fcfc462442f",
@@ -10406,7 +10406,7 @@
       "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
       "areaZone": "Zona Muara Enim",
       "baseDate": "2026-04-06",
-      "location": "Muara Enim",
+      "location": "MUARA ENIM",
       "createdAt": "2026-09-13T03:02:28.796Z",
       "updatedAt": "2026-09-13T05:14:01.426Z",
       "autoFilled": true,
@@ -10537,63 +10537,63 @@
     },
     {
       "id": "7d1be18e-a527-4ebe-8c91-88983e7c78ce",
-      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
-      "serial": "141284",
-      "customerName": "PT ANTAREJA MAHADA MAKMUR",
       "job": "PS1",
       "basis": "time",
-      "basisLabel": "PS1 Plan",
-      "baseDate": "2025-12-06",
-      "plannedDate": "2026-01-06",
-      "areaZone": "Zona Muara Enim",
-      "location": "Muara Enim",
       "branch": "PLB",
-      "partStatus": "not-ready",
+      "serial": "141284",
       "status": "planned",
-      "importedFrom": "import",
-      "autoFilled": true,
+      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
+      "areaZone": "Zona Muara Enim",
+      "baseDate": "2025-12-06",
+      "location": "MUARA ENIM",
       "createdAt": "2026-09-13T12:52:12.718Z",
-      "updatedAt": "2026-09-13T12:52:12.718Z"
+      "updatedAt": "2026-09-13T12:52:12.718Z",
+      "autoFilled": true,
+      "basisLabel": "PS1 Plan",
+      "partStatus": "not-ready",
+      "plannedDate": "2026-01-06",
+      "customerName": "PT ANTAREJA MAHADA MAKMUR",
+      "importedFrom": "import"
     },
     {
       "id": "bc2f1925-752d-4ae1-9f2d-8611397d728d",
-      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
-      "serial": "141284",
-      "customerName": "PT ANTAREJA MAHADA MAKMUR",
       "job": "PS2",
       "basis": "time",
-      "basisLabel": "PS2 Plan",
-      "baseDate": "2026-01-06",
-      "plannedDate": "2026-04-06",
-      "areaZone": "Zona Muara Enim",
-      "location": "Muara Enim",
       "branch": "PLB",
-      "partStatus": "not-ready",
+      "serial": "141284",
       "status": "planned",
-      "importedFrom": "import",
-      "autoFilled": true,
+      "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
+      "areaZone": "Zona Muara Enim",
+      "baseDate": "2026-01-06",
+      "location": "MUARA ENIM",
       "createdAt": "2026-09-13T12:52:12.718Z",
-      "updatedAt": "2026-09-13T12:52:12.718Z"
+      "updatedAt": "2026-09-13T12:52:12.718Z",
+      "autoFilled": true,
+      "basisLabel": "PS2 Plan",
+      "partStatus": "not-ready",
+      "plannedDate": "2026-04-06",
+      "customerName": "PT ANTAREJA MAHADA MAKMUR",
+      "importedFrom": "import"
     },
     {
       "id": "d6360eb7-426d-417d-8a94-275dd626c332",
-      "unitId": "e15b4942-9e22-47f6-9efa-e49abb3d771e",
-      "serial": "141264",
-      "customerName": "PT ANTAREJA MAHADA MAKMUR",
       "job": "PS1",
       "basis": "time",
-      "basisLabel": "PS1 Plan",
-      "baseDate": "2025-12-18",
-      "plannedDate": "2026-01-18",
-      "areaZone": "Zona Muara Enim",
-      "location": "Muara Enim",
       "branch": "PLB",
-      "partStatus": "not-ready",
+      "serial": "141264",
       "status": "planned",
-      "importedFrom": "import",
-      "autoFilled": true,
+      "unitId": "e15b4942-9e22-47f6-9efa-e49abb3d771e",
+      "areaZone": "Zona Muara Enim",
+      "baseDate": "2025-12-18",
+      "location": "Muara Enim",
       "createdAt": "2026-09-13T12:52:12.718Z",
-      "updatedAt": "2026-09-13T12:52:12.718Z"
+      "updatedAt": "2026-09-13T12:52:12.718Z",
+      "autoFilled": true,
+      "basisLabel": "PS1 Plan",
+      "partStatus": "not-ready",
+      "plannedDate": "2026-01-18",
+      "customerName": "PT ANTAREJA MAHADA MAKMUR",
+      "importedFrom": "import"
     }
   ],
   "serviceMatrix": [

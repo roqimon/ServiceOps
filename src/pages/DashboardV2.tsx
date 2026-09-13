@@ -20,6 +20,7 @@ import { ReminderModal, type ReminderTab } from '../ui/ReminderModal'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PaginationBar } from '../ui/PaginationBar'
 import { getPlansWithCalculatedParts } from '../partsCalc'
+import { useIsMobile } from '../utils/useIsMobile'
 
 type TimeframeType = 'month' | 'year' | 'all'
 type AlertBoardTab = 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty' | 'mom' | 'today'
@@ -56,6 +57,7 @@ interface DashboardV2Props {
 export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const { db } = useApp()
   const nav = useNavigate()
+  const isMobile = useIsMobile(768)
   const { isSuperAdmin, currentBranch } = useAuth()
   const isAllBranchesView = isSuperAdmin || currentBranch === 'HO'
   const today = todayISO()
@@ -1675,7 +1677,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: isTvMode ? '1.15fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))',
+        gridTemplateColumns: isMobile ? '1fr' : (isTvMode ? '1.15fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))'),
         gap: 14,
         height: isTvMode ? '100%' : 'auto',
         flex: isTvMode ? 1 : 'none',
@@ -1754,24 +1756,27 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               color: alertTab === 'overdue' ? '#fff' : reminders.overdue.length > 0 ? 'var(--danger)' : undefined,
               fontWeight: 750,
             }}
+            title="Service Overdue"
           >
-            ⚡ Overdue ({reminders.overdue.length})
+            ⚡ {isMobile ? '' : 'Overdue '}({reminders.overdue.length})
           </button>
           <button
             type="button"
             className={`btn small ${alertTab === 'upcoming_7d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_7d')}
             style={{ fontSize: 11, padding: '3px 8px', fontWeight: 750 }}
+            title="Service H-7"
           >
-            📅 H-7 ({reminders.upcoming7d.length})
+            📅 {isMobile ? '' : 'H-7 '}({reminders.upcoming7d.length})
           </button>
           <button
             type="button"
             className={`btn small ${alertTab === 'upcoming_30d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_30d')}
             style={{ fontSize: 11, padding: '3px 8px', fontWeight: 750 }}
+            title="Service H-30"
           >
-            📆 H-30 ({reminders.upcoming30d.length})
+            📆 {isMobile ? '' : 'H-30 '}({reminders.upcoming30d.length})
           </button>
           <button
             type="button"
@@ -1783,8 +1788,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               fontWeight: 750,
               color: alertTab === 'end_warranty' ? '#fff' : reminders.endWarrantyCount > 0 ? 'var(--warn)' : undefined,
             }}
+            title="End Warranty"
           >
-            🛡️ End Warranty ({reminders.endWarrantyCount})
+            🛡️ {isMobile ? '' : 'End Warranty '}({reminders.endWarrantyCount})
           </button>
         </div>
 
@@ -1832,7 +1838,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     }}
                     title="Klik untuk buka data MOM lengkap di Modal Notifikasi"
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 200, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
                       <span
                         style={{
                           fontSize: 10,
@@ -1846,17 +1852,17 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                       >
                         {isLate ? '⚡ Terlewat' : '🎯 Action'}
                       </span>
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {item.action.description}
                         </strong>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           PIC: <strong>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong> · {item.customer?.name || item.mom?.title || 'Rapat Servis'}
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ textAlign: 'right', minWidth: 100, flexShrink: 0 }}>
+                    <div style={{ textAlign: 'right', minWidth: isMobile ? 70 : 100, flexShrink: 0 }}>
                       <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
                         {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
                       </div>
@@ -1893,10 +1899,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
                     gap: 8,
+                    overflow: 'hidden',
                   }}
                   title="Klik untuk buka data End Warranty di Modal Notifikasi"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 200, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
                     <span
                       style={{
                         fontSize: 10,
@@ -1910,17 +1917,17 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     >
                       🛡️ Garansi
                     </span>
-                    <div>
-                      <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.unit.model} · <span style={{ fontFamily: 'var(--font-mono)' }}>{item.unit.serial}</span>
                       </strong>
-                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                      <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.customer?.name || 'Customer'} · 📍 {item.unit.location || item.unit.areaZone || 'Site'}
                       </span>
                     </div>
                   </div>
 
-                  <div style={{ textAlign: 'right', minWidth: 100, flexShrink: 0 }}>
+                  <div style={{ textAlign: 'right', minWidth: isMobile ? 70 : 100, flexShrink: 0 }}>
                     <div style={{ fontSize: 11, fontWeight: 750, color: 'var(--warn)' }}>
                       {fmt(item.warrantyEndDate)}
                     </div>
@@ -1969,53 +1976,72 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                   onClick={() => setReminderModalTab(alertTab === 'today' ? 'overdue' : alertTab)}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    padding: '8px 10px',
+                    padding: isMobile ? '8px' : '8px 10px',
                     background: 'var(--panel-2)',
                     border: `1px solid ${isLate ? 'var(--danger)' : 'var(--border)'}`,
                     borderRadius: 6,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
-                    gap: 8,
+                    gap: isMobile ? 6 : 8,
+                    overflow: 'hidden',
                   }}
                   title="Klik untuk buka detail & aksi di Modal Alert & Notifikasi"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 190 }}>
-                    <span className={`up-badge type-${tone}`} style={{ minWidth: 38, textAlign: 'center', fontSize: 10, padding: '1px 4px' }}>
-                      {jobType}
-                    </span>
-                    <div>
-                      <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block' }}>
-                        {u ? `${u.model} · ${u.serial}` : p.unitId || 'Unit'}
-                      </strong>
-                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                        {cName} · 📍 {u?.areaZone || u?.location || 'Site'}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flex: isMobile ? 'none' : undefined }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                      <span className={`up-badge type-${tone}`} style={{ minWidth: 38, textAlign: 'center', fontSize: 10, padding: '1px 4px', flexShrink: 0 }}>
+                        {jobType}
                       </span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u ? `${u.model} · ${u.serial}` : p.unitId || 'Unit'}
+                        </strong>
+                        <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {cName} · 📍 {u?.areaZone || u?.location || 'Site'}
+                        </span>
+                      </div>
                     </div>
+
+                    {isMobile && (
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
+                          {fmt(pDate)}
+                        </div>
+                        <div style={{ fontSize: 9.5, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
+                          {item.urgencyLabel}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, justifyContent: 'center' }}>
-                    <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>Teknisi: <strong style={{ color: 'var(--text)' }}>{mName || 'Belum diassign'}</strong></span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: isMobile ? 'none' : 1, justifyContent: isMobile ? 'space-between' : 'center', minWidth: 0 }}>
+                    <span style={{ fontSize: 10, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Teknisi: <strong style={{ color: 'var(--text)' }}>{mName || 'Belum diassign'}</strong>
+                    </span>
                     {isPartReady ? (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.12)', color: 'var(--good)', fontWeight: 750 }}>
+                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.12)', color: 'var(--good)', fontWeight: 750, flexShrink: 0 }}>
                         🟢 Part Ready
                       </span>
                     ) : (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750 }}>
+                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, flexShrink: 0 }}>
                         📦 Part Pending
                       </span>
                     )}
                   </div>
 
-                  <div style={{ textAlign: 'right', minWidth: 85, flexShrink: 0 }}>
-                    <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
-                      {fmt(pDate)}
+                  {!isMobile && (
+                    <div style={{ textAlign: 'right', minWidth: 85, flexShrink: 0 }}>
+                      <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
+                        {fmt(pDate)}
+                      </div>
+                      <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
+                        {item.urgencyLabel}
+                      </div>
                     </div>
-                    <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
-                      {item.urgencyLabel}
-                    </div>
-                  </div>
+                  )}
                 </div>
               )
             })
@@ -2342,7 +2368,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isTvMode ? '1.1fr 1fr' : 'minmax(0, 1.15fr) minmax(0, 1fr)',
+          gridTemplateColumns: isMobile ? '1fr' : (isTvMode ? '1.1fr 1fr' : 'minmax(0, 1.15fr) minmax(0, 1fr)'),
           gap: 14,
           height: isTvMode ? '100%' : 'auto',
           alignItems: 'stretch',
@@ -2357,12 +2383,12 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
-            padding: isTvMode ? '14px 16px' : '16px 18px',
+            padding: isTvMode ? '14px 16px' : (isMobile ? '12px 14px' : '16px 18px'),
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg)',
-            height: '100%',
+            height: isMobile ? 'auto' : '100%',
             flex: 1,
-            minHeight: isTvMode ? 0 : '620px',
+            minHeight: isTvMode ? 0 : (isMobile ? 'auto' : '620px'),
             justifyContent: 'flex-start',
           }}
         >
@@ -2416,12 +2442,12 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
-            padding: isTvMode ? '14px 16px' : '16px 18px',
+            padding: isTvMode ? '14px 16px' : (isMobile ? '12px 14px' : '16px 18px'),
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-lg)',
-            height: '100%',
+            height: isMobile ? 'auto' : '100%',
             flex: 1,
-            minHeight: isTvMode ? 0 : '620px',
+            minHeight: isTvMode ? 0 : (isMobile ? 'auto' : '620px'),
             justifyContent: 'flex-start',
           }}
         >
@@ -3430,9 +3456,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                       </option>
                     ))}
                   </select>
-                  <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    (12 Bulan Kumulatif)
-                  </span>
+                  {!isMobile && (
+                    <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      (12 Bulan Kumulatif)
+                    </span>
+                  )}
                 </>
               )}
 

@@ -1247,14 +1247,16 @@ export default function Parts() {
       {/* 1. TOPBAR & EXPORT TOOLS */}
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-          <div>
-            <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <span>📦</span> Spare Part
-            </h1>
-            <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block', marginTop: '2px' }}>
-              Dashboard Kebutuhan Part Service Plan & Monitoring Kesiapan Material
-            </span>
-          </div>
+          {!isMobile && (
+            <div>
+              <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                <span>📦</span> Spare Part
+              </h1>
+              <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block', marginTop: '2px' }}>
+                Dashboard Kebutuhan Part Service Plan & Monitoring Kesiapan Material
+              </span>
+            </div>
+          )}
 
           {/* 3-Way View Mode Switcher: By Cust vs By PN vs Struktur */}
           <div
@@ -1272,7 +1274,7 @@ export default function Parts() {
               type="button"
               onClick={() => setViewMode('customer')}
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 12px' : '6px 14px',
                 fontSize: '12px',
                 fontWeight: viewMode === 'customer' ? 800 : 600,
                 borderRadius: '6px',
@@ -1286,16 +1288,16 @@ export default function Parts() {
                 gap: '5px',
                 transition: 'all 0.15s ease',
               }}
-              title="Tampilan daftar kebutuhan per Customer & Unit"
+              title="Tampilan daftar kebutuhan per Customer & Unit (List per Customer)"
             >
-              <span>🏢</span> List per Cust
+              <span>🏢</span> {!isMobile && 'List per Cust'}
             </button>
 
             <button
               type="button"
               onClick={() => setViewMode('pn')}
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 12px' : '6px 14px',
                 fontSize: '12px',
                 fontWeight: viewMode === 'pn' ? 800 : 600,
                 borderRadius: '6px',
@@ -1309,16 +1311,16 @@ export default function Parts() {
                 gap: '5px',
                 transition: 'all 0.15s ease',
               }}
-              title="Tampilan rekap agregat per SKU / Part Number"
+              title="Tampilan rekap agregat per SKU / Part Number (List per PN)"
             >
-              <span>📦</span> List per PN
+              <span>📦</span> {!isMobile && 'List per PN'}
             </button>
 
             <button
               type="button"
               onClick={() => setViewMode('struktur')}
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 12px' : '6px 14px',
                 fontSize: '12px',
                 fontWeight: viewMode === 'struktur' ? 800 : 600,
                 borderRadius: '6px',
@@ -1334,7 +1336,7 @@ export default function Parts() {
               }}
               title="Tampilan navigasi hierarki pohon (Customer/Tanggal/Zona/Model)"
             >
-              <span>🌳</span> Struktur
+              <span>🌳</span> {!isMobile && 'Struktur'}
             </button>
           </div>
 
@@ -1345,16 +1347,16 @@ export default function Parts() {
             onClick={() => setShowDashboard((prev) => !prev)}
             style={{
               fontSize: '11.5px',
-              padding: '5px 10px',
+              padding: isMobile ? '5px 8px' : '5px 10px',
               fontWeight: 700,
               gap: '4px',
               borderColor: showDashboard ? 'var(--accent)' : 'var(--border)',
               color: showDashboard ? 'var(--accent)' : 'var(--muted)',
               background: showDashboard ? 'var(--accent-soft)' : 'transparent',
             }}
-            title="Tampilkan atau sembunyikan diagram visual"
+            title={showDashboard ? 'Sembunyikan Diagram Visual' : 'Tampilkan Diagram Visual'}
           >
-            <span>{showDashboard ? '📊 Sembunyikan Diagram' : '📈 Tampilkan Diagram'}</span>
+            <span>{showDashboard ? (isMobile ? '📊' : '📊 Sembunyikan Diagram') : (isMobile ? '📈' : '📈 Tampilkan Diagram')}</span>
           </button>
         </div>
 

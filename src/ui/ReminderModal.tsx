@@ -22,6 +22,7 @@ import { Modal } from './Modal'
 import { Badge } from './Badge'
 import { IconSend, IconCheckCircle, IconWrench } from './Icons'
 import { PaginationBar } from './PaginationBar'
+import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from '../pages/PlansModal'
 import { MOMFollowUpModal } from './MOMFollowUpModal'
 import type { ServicePlan, MOMAction, Mechanic } from '../types'
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }: Props) {
+  const isMobile = useIsMobile(768)
   const { db } = useApp()
   const today = todayISO()
   const reminders = useMemo(() => getReminders(db, today), [db, today])
@@ -314,7 +316,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   return (
     <>
       <Modal
-        title={`🔔 Pusat Alert & Pengingat Due Date (${reminders.totalCount} Pendingan)`}
+        title={isMobile ? `🔔 Pusat Alert & Pengingat (${reminders.totalCount})` : `🔔 Pusat Alert & Pengingat Due Date (${reminders.totalCount} Pendingan)`}
         onClose={onClose}
         width="min(940px, calc(100vw - 32px))"
         height="min(880px, calc(100vh - 40px))"
@@ -326,7 +328,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               title={activeTab === 'end_warranty' ? 'Salin seluruh reminder masa garansi ke WhatsApp broadcast' : 'Salin seluruh reminder servis ke WhatsApp broadcast'}
             >
               <IconSend size={15} />
-              <span>{activeTab === 'end_warranty' ? 'Salin Reminder Garansi WA' : 'Salin Reminder Servis WA'}</span>
+              <span>{activeTab === 'end_warranty' ? (isMobile ? 'Salin Garansi' : 'Salin Reminder Garansi WA') : (isMobile ? 'Salin Servis' : 'Salin Reminder Servis WA')}</span>
             </button>
             <span className="grow" />
             <button className="btn primary" onClick={onClose}>Tutup</button>
@@ -340,9 +342,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             <button
               className={activeTab === 'overdue' ? 'on' : ''}
               onClick={() => handleTabChange('overdue')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Service Overdue"
             >
-              <span>🚨 Service Overdue</span>
+              <span>🚨</span>
+              {!isMobile && <span>Service Overdue</span>}
               <span className="count-pill" style={{ background: activeTab === 'overdue' ? 'rgba(255,255,255,0.3)' : 'var(--danger-soft)', color: activeTab === 'overdue' ? '#fff' : 'var(--danger)' }}>
                 {reminders.overdue.length}
               </span>
@@ -351,9 +355,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             <button
               className={activeTab === 'upcoming_7d' ? 'on' : ''}
               onClick={() => handleTabChange('upcoming_7d')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Service H-7"
             >
-              <span>⏰ Service H-7</span>
+              <span>⏰</span>
+              {!isMobile && <span>Service H-7</span>}
               <span className="count-pill" style={{ background: activeTab === 'upcoming_7d' ? 'rgba(255,255,255,0.3)' : 'var(--warn-soft)', color: activeTab === 'upcoming_7d' ? '#fff' : 'var(--warn)' }}>
                 {reminders.upcoming7d.length}
               </span>
@@ -362,9 +368,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             <button
               className={activeTab === 'upcoming_30d' ? 'on' : ''}
               onClick={() => handleTabChange('upcoming_30d')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Service H-30"
             >
-              <span>📅 Service H-30</span>
+              <span>📅</span>
+              {!isMobile && <span>Service H-30</span>}
               <span className="count-pill" style={{ background: activeTab === 'upcoming_30d' ? 'rgba(255,255,255,0.3)' : 'var(--info-soft, rgba(6, 182, 212, 0.15))', color: activeTab === 'upcoming_30d' ? '#fff' : 'var(--info, #0891b2)' }}>
                 {reminders.upcoming30d.length}
               </span>
@@ -373,9 +381,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             <button
               className={activeTab === 'end_warranty' ? 'on' : ''}
               onClick={() => handleTabChange('end_warranty')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="End Warranty"
             >
-              <span>🛡️ End Warranty</span>
+              <span>🛡️</span>
+              {!isMobile && <span>End Warranty</span>}
               <span
                 className="count-pill"
                 style={{
@@ -390,9 +400,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             <button
               className={activeTab === 'mom' ? 'on' : ''}
               onClick={() => handleTabChange('mom')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Follow up MOM"
             >
-              <span>📋 Follow up MOM</span>
+              <span>📋</span>
+              {!isMobile && <span>Follow up MOM</span>}
               <span className="count-pill" style={{ background: activeTab === 'mom' ? 'rgba(255,255,255,0.3)' : 'var(--accent-soft)', color: activeTab === 'mom' ? '#fff' : 'var(--accent)' }}>
                 {reminders.momCount}
               </span>

@@ -13,6 +13,7 @@ import { getCustomerTheme, getCustomerInitials, getCustomerShortName, type Custo
 import { Badge, type Tone } from '../ui/Badge'
 import { Modal } from '../ui/Modal'
 import { IconCalPlus, IconWrench } from '../ui/Icons'
+import { useIsMobile } from '../utils/useIsMobile'
 
 const WEEK_DAYS = [
   { key: 'Sen', label: 'Sen' },
@@ -59,6 +60,7 @@ interface CustomerDayGroup {
 }
 
 export default function CalendarPage() {
+  const isMobile = useIsMobile(768)
   const { db } = useApp()
   const { canEdit } = useAuth()
   const { theme } = useTheme()
@@ -257,45 +259,74 @@ export default function CalendarPage() {
                 </div>
 
                 {/* 1-Line Customer Rows (Scrolls if many customers) */}
-                <div className="cal-items-scroll-list">
-                  {groups.map((g) => {
-                    const jobsSummary = g.plans.map((p) => p.job).join(', ')
-                    const count = g.plans.length
-                    return (
-                      <div
+                {/* Mobile: Bulatan/Badge Angka Pekerjaan per Customer | Desktop: Full Row */}
+                {isMobile ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, justifyContent: 'center', alignItems: 'center', marginTop: 3 }}>
+                    {groups.map((g) => (
+                      <span
                         key={g.customerId}
-                        className="cal-cust-row-single"
                         style={{
-                          background: isDark ? g.theme.bgDark : g.theme.bgLight,
-                          borderColor: isDark ? g.theme.borderDark : g.theme.borderLight,
-                          color: isDark ? g.theme.textDark : g.theme.textLight,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 10,
+                          fontWeight: 800,
+                          borderRadius: 9999,
+                          minWidth: 17,
+                          height: 17,
+                          padding: '0 3px',
+                          background: g.theme.accent,
+                          color: '#fff',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.3)',
+                          lineHeight: 1,
                         }}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedDate(d)
-                          setSelectedCustomerId(g.customerId)
-                        }}
-                        title={`Customer: ${g.customerName}\nUnit: ${g.units.map((u) => u.model).join(', ')}\nJob: ${jobsSummary}\nKlik untuk detail, edit, atau tambah pekerjaan.`}
+                        title={`${g.customerName}: ${g.plans.length} pekerjaan (${g.plans.map((p) => p.job).join(', ')})`}
                       >
-                        <span
-                          className="cal-cust-row-dot"
-                          style={{ background: g.theme.accent }}
-                        />
-                        <span className="cal-cust-row-name">
-                          {getCustomerShortName(g.customerName)}
-                        </span>
-                        {count > 1 && (
+                        {g.plans.length}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="cal-items-scroll-list">
+                    {groups.map((g) => {
+                      const jobsSummary = g.plans.map((p) => p.job).join(', ')
+                      const count = g.plans.length
+                      return (
+                        <div
+                          key={g.customerId}
+                          className="cal-cust-row-single"
+                          style={{
+                            background: isDark ? g.theme.bgDark : g.theme.bgLight,
+                            borderColor: isDark ? g.theme.borderDark : g.theme.borderLight,
+                            color: isDark ? g.theme.textDark : g.theme.textLight,
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setSelectedDate(d)
+                            setSelectedCustomerId(g.customerId)
+                          }}
+                          title={`Customer: ${g.customerName}\nUnit: ${g.units.map((u) => u.model).join(', ')}\nJob: ${jobsSummary}\nKlik untuk detail, edit, atau tambah pekerjaan.`}
+                        >
                           <span
-                            className="cal-cust-row-count"
-                            style={{ background: isDark ? g.theme.borderDark : g.theme.borderLight, color: isDark ? g.theme.textDark : g.theme.textLight }}
-                          >
-                            {count}
+                            className="cal-cust-row-dot"
+                            style={{ background: g.theme.accent }}
+                          />
+                          <span className="cal-cust-row-name">
+                            {getCustomerShortName(g.customerName)}
                           </span>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
+                          {count > 1 && (
+                            <span
+                              className="cal-cust-row-count"
+                              style={{ background: isDark ? g.theme.borderDark : g.theme.borderLight, color: isDark ? g.theme.textDark : g.theme.textLight }}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )
           })}

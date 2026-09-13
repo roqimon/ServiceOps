@@ -420,73 +420,75 @@ export default function Mom() {
 
   return (
     <div style={{ padding: '8px 16px 40px', maxWidth: '100%', overflowX: 'hidden' }}>
-      {/* ----------------- TOPBAR ALA EXCEL ----------------- */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          background: 'var(--panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 10,
-          padding: '10px 14px',
-          marginBottom: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 22 }}>🏢</span>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>Notulen &amp; Action Items (MOM)</span>
-              <span style={{ fontSize: 11, padding: '1px 7px', background: 'var(--accent-soft)', color: 'var(--accent)', borderRadius: 4, fontWeight: 750 }}>
-                Grouped by Customer
-              </span>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-              Tabel dikelompokkan per Customer · Ceklis untuk autohide · Tambah PIC langsung dari data karyawan
+      {/* ----------------- TOPBAR ALA EXCEL (DESKTOP ONLY) ----------------- */}
+      {!isMobile && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '10px 14px',
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 22 }}>🏢</span>
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>Notulen &amp; Action Items (MOM)</span>
+                <span style={{ fontSize: 11, padding: '1px 7px', background: 'var(--accent-soft)', color: 'var(--accent)', borderRadius: 4, fontWeight: 750 }}>
+                  Grouped by Customer
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                Tabel dikelompokkan per Customer · Ceklis untuk autohide · Tambah PIC langsung dari data karyawan
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Tombol Aksi Excel & Rapat */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn small"
-            onClick={handleCopyExcelTsv}
-            title="Salin seluruh tabel agar bisa langsung di-paste (Ctrl+V) ke Microsoft Excel"
-            style={{ fontSize: 11, height: 30, background: 'var(--panel-2)' }}
-          >
-            📋 Salin ke Excel (TSV)
-          </button>
-
-          <button
-            type="button"
-            className="btn small"
-            onClick={handleDownloadXlsx}
-            title="Download file spreadsheet Excel .xlsx"
-            style={{ fontSize: 11, height: 30, background: '#10b981', color: '#fff', border: 'none', fontWeight: 700 }}
-          >
-            📊 Download .xlsx
-          </button>
-
-          {canEdit && (
+          {/* Tombol Aksi Excel & Rapat */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn small primary"
-              onClick={() => {
-                setEditMom(null)
-                setShowMomModal(true)
-              }}
-              style={{ fontSize: 11, height: 30, fontWeight: 700 }}
+              className="btn small"
+              onClick={handleCopyExcelTsv}
+              title="Salin seluruh tabel agar bisa langsung di-paste (Ctrl+V) ke Microsoft Excel"
+              style={{ fontSize: 11, height: 30, background: 'var(--panel-2)' }}
             >
-              ＋ Catat Sesi Rapat Baru
+              📋 Salin ke Excel (TSV)
             </button>
-          )}
+
+            <button
+              type="button"
+              className="btn small"
+              onClick={handleDownloadXlsx}
+              title="Download file spreadsheet Excel .xlsx"
+              style={{ fontSize: 11, height: 30, background: '#10b981', color: '#fff', border: 'none', fontWeight: 700 }}
+            >
+              📊 Download .xlsx
+            </button>
+
+            {canEdit && (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setEditMom(null)
+                  setShowMomModal(true)
+                }}
+                style={{ fontSize: 11, height: 30, fontWeight: 700 }}
+              >
+                ＋ Catat Sesi Rapat Baru
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ----------------- BARIS FILTER & PENCARIAN ----------------- */}
       {isMobile ? (
@@ -563,6 +565,21 @@ export default function Mom() {
               />
               <span>Done</span>
             </label>
+
+            {canEdit && (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setEditMom(null)
+                  setShowMomModal(true)
+                }}
+                style={{ height: 34, padding: '0 10px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}
+                title="Catat sesi rapat baru"
+              >
+                ＋ Rapat
+              </button>
+            )}
           </div>
 
           {mobileFilterOpen && (

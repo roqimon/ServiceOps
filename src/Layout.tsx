@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { sysTodayISO } from './dates'
 import { useApp } from './useApp'
 import { getReminders } from './reminders'
@@ -36,6 +36,8 @@ function Logo() {
 
 export function Layout() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const isParts = location.pathname === '/parts'
   const { db } = useApp()
   const { canEdit, currentBranch, branchName, isSuperAdmin, maintenanceMode } = useAuth()
   const sysToday = sysTodayISO()
@@ -86,12 +88,14 @@ export function Layout() {
       <header className="mobile-header">
         <div className="mobile-header-brand" onClick={() => setShowBranchModal(true)} style={{ cursor: 'pointer' }}>
           <Logo />
-          <div>
-            <div className="mobile-header-title">Plan Service</div>
-            <div className="mobile-header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              {branchName} ▾
+          {!isParts && (
+            <div>
+              <div className="mobile-header-title">Plan Service</div>
+              <div className="mobile-header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {branchName} ▾
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {isSuperAdmin && (

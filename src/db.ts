@@ -1500,7 +1500,7 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
   if (immediate) {
     syncFn()
   } else {
-    diskSyncTimer = setTimeout(syncFn, 1200)
+    diskSyncTimer = setTimeout(syncFn, 400)
   }
 }
 
@@ -1724,7 +1724,13 @@ export function startNetworkSync(): () => void {
             }
           }
         )
-        .subscribe()
+        .subscribe((status: string, err?: any) => {
+          if (status === 'SUBSCRIBED') {
+            console.info('[Supabase Realtime] Terhubung & aktif mendengarkan event instan.')
+          } else if (err || status === 'CHANNEL_ERROR') {
+            console.warn('[Supabase Realtime Status]', status, err)
+          }
+        })
     } catch (e) {
       console.warn('[Supabase Realtime Channel Error]', e)
     }

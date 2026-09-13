@@ -85,7 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshMaintenanceStatus()
-    const interval = setInterval(refreshMaintenanceStatus, 25000)
+    const interval = setInterval(refreshMaintenanceStatus, 60000)
     const onFocus = () => refreshMaintenanceStatus()
     window.addEventListener('focus', onFocus)
     return () => {

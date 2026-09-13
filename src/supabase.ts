@@ -142,20 +142,20 @@ export async function getMaintenanceStatus(): Promise<MaintenanceStatus> {
   try {
     const { data, error } = await supabase
       .from('branch_databases')
-      .select('data, updated_at')
+      .select('data->maintenanceMode, data->maintenanceMessage, updated_at')
       .eq('branch_code', 'HO')
       .maybeSingle()
 
-    if (error || !data?.data) {
+    if (error || !data) {
       return { active: false, message: DEFAULT_MAINTENANCE_MSG }
     }
 
-    const d = data.data
+    const d = data as any
     return {
       active: Boolean(d.maintenanceMode),
       message: d.maintenanceMessage || DEFAULT_MAINTENANCE_MSG,
-      updatedAt: d.updatedAt || data.updated_at,
-      updatedBy: d.updatedBy || 'Kantor Pusat',
+      updatedAt: data.updated_at,
+      updatedBy: 'Kantor Pusat',
     }
   } catch {
     return { active: false, message: DEFAULT_MAINTENANCE_MSG }

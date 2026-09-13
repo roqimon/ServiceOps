@@ -1593,7 +1593,6 @@ export function startNetworkSync(): () => void {
   // 1. Local Server Sync (WiFi LAN / Localhost)
   if (isLocalServer) {
     localInterval = setInterval(async () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       try {
         const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
         const res = await fetch('/api/db-meta')
@@ -1636,7 +1635,9 @@ export function startNetworkSync(): () => void {
   // 2. Cloud Realtime & Polling Sync via Supabase (Online / Vercel / HP / Seluruh Indonesia)
   if (isSupabaseConfigured && supabase) {
     const checkCloudUpdate = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      // Tetap izinkan polling saat tab di background. Browser dapat men-throttle
+      // timer, tetapi saat tab kembali aktif visibility handler akan menjalankan
+      // pengecekan langsung. Sinkronisasi read-only tidak boleh bergantung pada fokus tab.
       if (diskSyncTimer !== null) return // Jangan timpa jika user sedang mengedit data lokal
       if (!supabase) return
 

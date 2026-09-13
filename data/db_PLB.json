@@ -3552,7 +3552,7 @@
       "specialty": "OFFICE BOY"
     }
   ],
-  "updatedAt": "2026-09-13T13:38:42.873Z",
+  "updatedAt": "2026-09-13T14:11:53.202Z",
   "momActions": [
     {
       "id": "ma3",
@@ -10332,7 +10332,7 @@
       "basis": "time",
       "branch": "PLB",
       "serial": "141284",
-      "status": "planned",
+      "status": "done",
       "unitId": "94d657bf-9013-46d5-bf70-687823445ca1",
       "areaZone": "Zona Muara Enim",
       "baseDate": "2025-12-06",
@@ -10341,7 +10341,8 @@
       "currentHm": 0,
       "partReady": false,
       "unitModel": "FD50AYT-10",
-      "updatedAt": "2026-09-13T13:38:42.873Z",
+      "updatedAt": "2026-09-13T14:11:53.202Z",
+      "autoFilled": true,
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
       "mechanicIds": [

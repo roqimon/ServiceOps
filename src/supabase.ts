@@ -69,7 +69,7 @@ export async function loadBranchDbFromSupabase(branchCode: string): Promise<any 
   try {
     const { data, error } = await supabase
       .from('branch_databases')
-      .select('data')
+      .select('data, updated_at')
       .eq('branch_code', branchCode.toUpperCase())
       .maybeSingle()
 
@@ -77,12 +77,18 @@ export async function loadBranchDbFromSupabase(branchCode: string): Promise<any 
       console.warn('[Supabase] Error loading branch data:', error.message)
       return null
     }
-    return data?.data || null
+    const result = data?.data || null
+    if (result && typeof result === 'object' && data?.updated_at) {
+      result._cloudUpdatedAt = data.updated_at
+    }
+    return result
   } catch (err) {
     console.warn('[Supabase] Network error loading branch data:', err)
     return null
   }
 }
+
+export let lastSavedCloudTimestamp: string | null = null
 
 /**
  * Save branch database to Supabase
@@ -92,6 +98,7 @@ export async function saveBranchDbToSupabase(branchCode: string, branchDb: any):
   try {
     const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
     const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
+    const nowIso = new Date().toISOString()
 
     const { error } = await supabase
       .from('branch_databases')
@@ -100,14 +107,15 @@ export async function saveBranchDbToSupabase(branchCode: string, branchDb: any):
         data: branchDb,
         total_units: totalUnits,
         total_plans: totalPlans,
-        last_sync: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        last_sync: nowIso,
+        updated_at: nowIso,
       }, { onConflict: 'branch_code' })
 
     if (error) {
       console.error('[Supabase] Error saving branch data:', error.message)
       return false
     }
+    lastSavedCloudTimestamp = nowIso
     return true
   } catch (err) {
     console.error('[Supabase] Network error saving branch data:', err)

@@ -1533,53 +1533,53 @@ export async function initDiskSync(): Promise<void> {
     return
   }
 
-  if (!isLocalServer) return
+  if (isLocalServer) {
+    try {
+      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+      if (res.ok) {
+        const diskData = await res.json()
+        if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
+          const localRaw = safeStorage.getItem(KEY)
+          const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
 
-  try {
-    const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
-    if (res.ok) {
-      const diskData = await res.json()
-      if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
-        const localRaw = safeStorage.getItem(KEY)
-        const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
+          const diskTime = diskData.updatedAt || diskData.exportedAt || diskData.seededAt || ''
+          const localTime = localParsed?.updatedAt || localParsed?.exportedAt || localParsed?.seededAt || ''
 
-        const diskTime = diskData.updatedAt || diskData.exportedAt || diskData.seededAt || ''
-        const localTime = localParsed?.updatedAt || localParsed?.exportedAt || localParsed?.seededAt || ''
+          // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
+          if (!localParsed || !localParsed.version || (diskTime && (!localTime || diskTime > localTime))) {
+            console.info(`[ServiceOps Persistence] Memulihkan database cabang ${currentBranch} dari disk...`)
+            db = {
+              ...diskData,
+              serviceExecutions: diskData.serviceExecutions || [],
+              pendingParts: diskData.pendingParts || [],
+            }
+            if (currentBranch !== 'HO') {
+              sanitizeBranchDatabase(db, currentBranch)
+            }
+            cleanObsoleteAutoFilledPlans(db)
+            syncPlansWithUnitsAndCustomers(db)
+            try {
+              const serialized = JSON.stringify(db)
+              safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+              safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+                timestamp: new Date().toISOString(),
+                db,
+              }))
+            } catch { /* non-fatal */ }
 
-        // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
-        if (!localParsed || !localParsed.version || (diskTime && (!localTime || diskTime > localTime))) {
-          console.info(`[ServiceOps Persistence] Memulihkan database cabang ${currentBranch} dari disk...`)
-          db = {
-            ...diskData,
-            serviceExecutions: diskData.serviceExecutions || [],
-            pendingParts: diskData.pendingParts || [],
+            listeners.forEach((l) => {
+              try { l() } catch { /* ignore */ }
+            })
+            return
           }
-          if (currentBranch !== 'HO') {
-            sanitizeBranchDatabase(db, currentBranch)
-          }
-          cleanObsoleteAutoFilledPlans(db)
-          syncPlansWithUnitsAndCustomers(db)
-          try {
-            const serialized = JSON.stringify(db)
-            safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-            safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-              timestamp: new Date().toISOString(),
-              db,
-            }))
-          } catch { /* non-fatal */ }
-
-          listeners.forEach((l) => {
-            try { l() } catch { /* ignore */ }
-          })
-          return
         }
+      } else if (res.status === 404) {
+        // data disk belum ada untuk cabang ini → simpan sekarang
+        scheduleDiskSync(db, true)
       }
-    } else if (res.status === 404) {
-      // data disk belum ada untuk cabang ini → simpan sekarang
-      scheduleDiskSync(db, true)
+    } catch (err) {
+      console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
     }
-  } catch (err) {
-    console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
   }
 
   // Sinkronisasi awal dengan Supabase untuk cabang aktif

@@ -23,8 +23,9 @@
           <div style="font-size: 13px; color: #fca5a5; margin-bottom: 12px; line-height: 1.5;">
             Pemuatan memakan waktu lebih lama dari biasanya (bisa disebabkan oleh cache usang atau koneksi).
           </div>
-          <button onclick="forceReloadApp()" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
-            🔄 Muat Ulang Halaman
+          <div id="splash-err-detail" style="display: none; font-size: 11px; color: #fca5a5; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; word-break: break-word; font-family: monospace; text-align: left;"></div>
+          <button id="btn-reload" onclick="forceReloadApp()" style="background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 8px 18px; font-size: 12.5px; font-weight: 700; cursor: pointer; margin-bottom: 8px;">
+            🔄 Muat Ulang Bersih (Bypass Cache)
           </button>
           <div style="font-size: 11px; color: #64748b;">
             Tip: Jika menggunakan Brave Shields, pastikan Shields mengizinkan skrip situs ini.
@@ -38,28 +39,61 @@
       }
     </style>
     <script>
-      function forceReloadApp() {
+      window.__hasAppLoaded = false;
+      function showSplashError(msg) {
+        var splash = document.getElementById('app-splash');
+        if (!splash || window.__hasAppLoaded) return;
+        var timeoutEl = document.getElementById('splash-timeout');
+        var errDetail = document.getElementById('splash-err-detail');
+        if (errDetail) {
+          errDetail.innerText = msg;
+          errDetail.style.display = 'block';
+        }
+        if (timeoutEl) {
+          timeoutEl.style.display = 'block';
+        }
+      }
+
+      window.addEventListener('error', function(e) {
+        var msg = e.message || (e.error && e.error.message) || String(e);
+        if (msg && !msg.includes('ResizeObserver')) {
+          showSplashError('Kendala skrip: ' + msg);
+        }
+      });
+
+      window.addEventListener('unhandledrejection', function(e) {
+        var reason = e.reason ? (e.reason.message || String(e.reason)) : 'Unknown rejection';
+        showSplashError('Kendala koneksi/modul: ' + reason);
+      });
+
+      async function forceReloadApp() {
+        var btn = document.getElementById('btn-reload');
+        if (btn) btn.innerText = 'Membersihkan cache…';
         try {
           if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistrations().then(function(regs) {
-              for (var i = 0; i < regs.length; i++) regs[i].unregister();
-            });
+            var regs = await navigator.serviceWorker.getRegistrations();
+            for (var i = 0; i < regs.length; i++) await regs[i].unregister();
           }
           if ('caches' in window) {
-            caches.keys().then(function(names) {
-              for (var i = 0; i < names.length; i++) caches.delete(names[i]);
-            });
+            var keys = await caches.keys();
+            for (var j = 0; j < keys.length; j++) await caches.delete(keys[j]);
           }
         } catch (e) {}
-        window.location.reload();
+        try {
+          if (window.sessionStorage) sessionStorage.clear();
+        } catch (e) {}
+
+        var cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.set('_r', Date.now().toString());
+        window.location.replace(cleanUrl.toString());
       }
 
       setTimeout(function() {
         var timeoutEl = document.getElementById('splash-timeout');
-        if (timeoutEl && document.getElementById('app-splash')) {
+        if (timeoutEl && document.getElementById('app-splash') && !window.__hasAppLoaded) {
           timeoutEl.style.display = 'block';
         }
-      }, 10000);
+      }, 7000);
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

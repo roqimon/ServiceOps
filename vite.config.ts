@@ -741,6 +741,21 @@ export default defineConfig({
   },
   build: {
     sourcemap: false, // Nonaktifkan sourcemap agar source code asli (.tsx) tidak bisa diintip via browser DevTools (F12)
-    chunkSizeWarningLimit: 2000,
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/xlsx') || id.includes('node_modules/xlsx-js-style') || id.includes('node_modules/jszip')) {
+            return 'vendor-xlsx'
+          }
+          if (id.includes('node_modules/@supabase')) {
+            return 'vendor-supabase'
+          }
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/react-router') || id.includes('node_modules/scheduler/')) {
+            return 'vendor-react'
+          }
+        },
+      },
+    },
   },
 })

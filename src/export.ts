@@ -1,43 +1,35 @@
 // Logistik output: TSV copy (Excel/WhatsApp) + XLSX download dengan styling profesional & freeze panes.
-import XLSX from 'xlsx-js-style'
-import JSZip from 'jszip'
+// NOTA: Library XLSX dan JSZip di-load secara dinamis (lazy) agar bundle awal aplikasi ringan (<200KB)
+export { copyText, copyTsv, notify, getToasts, subscribeToasts, type Toast } from './notify'
+import { notify, copyText } from './notify'
 
-export function copyText(text: string, successMsg = 'Disalin ke clipboard'): void {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => notify(successMsg))
-      .catch(() => fallbackCopyText(text, successMsg))
-  } else {
-    fallbackCopyText(text, successMsg)
+let _xlsxModule: any = null
+let _jszipModule: any = null
+
+export async function getXlsx(): Promise<any> {
+  if (!_xlsxModule) {
+    const mod = await import('xlsx-js-style')
+    _xlsxModule = mod.default || mod
   }
+  return _xlsxModule
 }
 
-function fallbackCopyText(text: string, successMsg: string) {
-  try {
-    const textArea = document.createElement('textarea')
-    textArea.value = text
-    textArea.style.position = 'fixed'
-    textArea.style.left = '-999999px'
-    textArea.style.top = '-999999px'
-    document.body.appendChild(textArea)
-    textArea.focus()
-    textArea.select()
-    const successful = document.execCommand('copy')
-    document.body.removeChild(textArea)
-    if (successful) {
-      notify(successMsg)
-    } else {
-      notify('Gagal menyalin ke clipboard', 'err')
-    }
-  } catch {
-    notify('Gagal menyalin ke clipboard', 'err')
+export async function getJsZip(): Promise<any> {
+  if (!_jszipModule) {
+    const mod = await import('jszip')
+    _jszipModule = mod.default || mod
   }
+  return _jszipModule
 }
 
-export function copyTsv(headers: string[], rows: string[][], successMsg = 'Disalin ke clipboard (TSV)'): void {
-  const text = [headers, ...rows].map((r) => r.join('\t')).join('\n')
-  copyText(text, successMsg)
+function encodeCell(r: number, c: number): string {
+  let colStr = ''
+  let col = c
+  while (col >= 0) {
+    colStr = String.fromCharCode((col % 26) + 65) + colStr
+    col = Math.floor(col / 26) - 1
+  }
+  return `${colStr}${r + 1}`
 }
 
 /**
@@ -53,7 +45,7 @@ export async function saveWorkbook(
   freezeRow1 = true,
 ): Promise<void> {
   const safeFilename = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`
-  const lib = xlsxLib || XLSX
+  const lib = xlsxLib || (await getXlsx())
   const wbout = lib.write(wb, {
     bookType: 'xlsx',
     type: 'array',
@@ -64,6 +56,7 @@ export async function saveWorkbook(
 
   if (freezeRow1) {
     try {
+      const JSZip = await getJsZip()
       const zip = await JSZip.loadAsync(wbout)
       const sheetFiles = Object.keys(zip.files).filter((f) => f.startsWith('xl/worksheets/sheet'))
       const freezeXml =
@@ -157,7 +150,7 @@ export function formatWorksheet(ws: any, headers: string[], rows: (string | numb
   }
 
   for (let c = 0; c < headers.length; c++) {
-    const cellRef = XLSX.utils.encode_cell({ r: 0, c })
+    const cellRef = encodeCell(0, c)
     if (ws[cellRef]) {
       ws[cellRef].s = headerStyle
     }
@@ -192,7 +185,7 @@ export function formatWorksheet(ws: any, headers: string[], rows: (string | numb
   // Iterasi seluruh sel agar semua sel (termasuk merged cells) memiliki border lengkap
   for (let r = 1; r <= rows.length; r++) {
     for (let c = 0; c < headers.length; c++) {
-      const cellRef = XLSX.utils.encode_cell({ r, c })
+      const cellRef = encodeCell(r, c)
       if (!ws[cellRef]) {
         ws[cellRef] = { t: 's', v: '' }
       }
@@ -219,6 +212,7 @@ export async function downloadXlsx(
   headers: string[],
   rows: (string | number)[][],
 ): Promise<void> {
+  const XLSX = await getXlsx()
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
   formatWorksheet(ws, headers, rows)
 
@@ -246,6 +240,7 @@ export async function downloadXlsxMerged(
   rows: (string | number)[][],
   mergesOrCols: number[] | Array<{ s: { r: number; c: number }; e: { r: number; c: number } }> = [],
 ): Promise<void> {
+  const XLSX = await getXlsx()
   const ws = XLSX.utils.aoa_to_sheet([headers, ...rows])
   formatWorksheet(ws, headers, rows)
 
@@ -295,31 +290,4 @@ export async function downloadXlsxMerged(
   XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31) || 'Sheet1')
   await saveWorkbook(XLSX, wb, filename, true)
   notify(`Downloaded ${filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`}`)
-}
-
-// ---------------------------------------------------------------- toast (module-level, shown in layout)
-
-type Toast = { id: number; message: string; tone: 'ok' | 'err' }
-let toasts: Toast[] = []
-let listeners = new Set<() => void>()
-
-export function notify(message: string, tone: 'ok' | 'err' = 'ok') {
-  const id = Date.now() + Math.random()
-  toasts = [...toasts, { id, message, tone }]
-  listeners.forEach((l) => l())
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id)
-    listeners.forEach((l) => l())
-  }, 3200)
-}
-
-export function getToasts(): Toast[] {
-  return toasts
-}
-
-export function subscribeToasts(cb: () => void): () => void {
-  listeners.add(cb)
-  return () => {
-    listeners.delete(cb)
-  }
 }

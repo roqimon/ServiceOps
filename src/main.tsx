@@ -5,6 +5,10 @@ import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 
+if (typeof window !== 'undefined') {
+  ;(window as any).__hasAppLoaded = true
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getToasts, subscribeToasts } from '../export'
+import { getToasts, subscribeToasts } from '../notify'
 
 export function Toasts() {
   const [, setTick] = useState(0)

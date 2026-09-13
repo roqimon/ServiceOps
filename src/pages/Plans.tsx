@@ -1752,9 +1752,31 @@ export default function Plans() {
 
   return (
     <div>
-      <header className="topbar">
+      <header
+        className="topbar plans-topbar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: isMobile ? 'nowrap' : 'wrap',
+          gap: 8,
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'nowrap', flexShrink: 0 }}>
-          <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', lineHeight: 1 }}>
+          <h1
+            className="desktop-only"
+            style={{
+              margin: 0,
+              fontSize: '18px',
+              fontWeight: 800,
+              letterSpacing: '-0.02em',
+              color: 'var(--text)',
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              lineHeight: 1,
+            }}
+          >
             Plan Service
           </h1>
           {/* Multi-View Mode Switcher: By Timeline vs By Area/Rute */}
@@ -1762,8 +1784,9 @@ export default function Plans() {
             <button
               type="button"
               onClick={() => setViewMode('timeline')}
+              title="By Timeline"
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 10px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'timeline' ? 800 : 600,
                 borderRadius: '6px',
@@ -1779,13 +1802,15 @@ export default function Plans() {
                 transition: 'all 0.15s ease',
               }}
             >
-              <span>⏱️</span> By Timeline
+              <span>⏱️</span>
+              {!isMobile && <span>By Timeline</span>}
             </button>
             <button
               type="button"
               onClick={() => setViewMode('area')}
+              title="By Area"
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 10px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'area' ? 800 : 600,
                 borderRadius: '6px',
@@ -1801,13 +1826,15 @@ export default function Plans() {
                 transition: 'all 0.15s ease',
               }}
             >
-              <span>📍</span> By Area
+              <span>📍</span>
+              {!isMobile && <span>By Area</span>}
             </button>
             <button
               type="button"
               onClick={() => setViewMode('calendar')}
+              title="Calendar"
               style={{
-                padding: '6px 14px',
+                padding: isMobile ? '6px 10px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'calendar' ? 800 : 600,
                 borderRadius: '6px',
@@ -1823,11 +1850,12 @@ export default function Plans() {
                 transition: 'all 0.15s ease',
               }}
             >
-              <span>📅</span> Calendar
+              <span>📅</span>
+              {!isMobile && <span>Calendar</span>}
             </button>
           </div>
         </div>
-        <div className="flex" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="flex" style={{ gap: 8, alignItems: 'center', flexShrink: 0 }}>
           {viewMode === 'area' && (
             <div
               className="desktop-only"
@@ -1949,6 +1977,8 @@ export default function Plans() {
               style={{
                 padding: isMobile ? '6px 10px' : undefined,
                 fontSize: isMobile ? 12 : undefined,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
               }}
             >
               <IconCalPlus /> <span>{isMobile ? 'Plan' : 'Buat Plan'}</span>
@@ -2285,8 +2315,34 @@ export default function Plans() {
                             )}
 
                             {/* VIEW 1: 3-TIER HIERARCHY BY AREA / RUTE (ZONA -> PT CUSTOMER -> UNIT SERVICE PLANS) */}
-          {viewMode === 'area' && !isMobile && (
-            <div className="desktop-only" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
+          {viewMode === 'area' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
+              {isMobile && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 4px', width: '100%', boxSizing: 'border-box' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)' }}>
+                    📍 {displayedHierarchy.length} Zona Wilayah
+                  </span>
+                  <div style={{ display: 'inline-flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={handleExpandAll}
+                      style={{ fontSize: '11px', padding: '2px 8px', height: '26px' }}
+                    >
+                      📂 Buka
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={handleCollapseAll}
+                      style={{ fontSize: '11px', padding: '2px 8px', height: '26px' }}
+                    >
+                      📁 Tutup
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {displayedHierarchy.length === 0 && (
                 <div
                   style={{
@@ -2314,9 +2370,11 @@ export default function Plans() {
                       background: 'var(--panel)',
                       border: '1px solid var(--border)',
                       borderRadius: '8px',
-                      overflow: 'visible',
+                      overflow: 'hidden',
                       boxShadow: 'var(--shadow-xs)',
                       transition: 'all 0.25s ease',
+                      width: '100%',
+                      boxSizing: 'border-box',
                     }}
                   >
                     {/* LEVEL 1: ZONA HEADER BANNER (CLICKABLE ACCORDION) */}
@@ -2428,32 +2486,35 @@ export default function Plans() {
                           <div
                             key={cg.customerName}
                             style={{
-                              marginLeft: '20px',
+                              marginLeft: isMobile ? '4px' : '20px',
                               background: 'var(--panel)',
                               border: '1px solid var(--border)',
                               borderLeft: '3px solid var(--accent)',
                               borderRadius: '6px',
-                              overflow: 'visible',
+                              overflow: 'hidden',
                               transition: 'all 0.15s ease',
+                              boxSizing: 'border-box',
                             }}
                           >
                             {/* PT / Customer Sub-Header (CLICKABLE TO EXPAND / COLLAPSE) */}
                             <div
                               onClick={() => toggleCustExpand(custKey)}
                               style={{
-                                padding: '5px 10px',
+                                padding: isMobile ? '7px 8px' : '5px 10px',
                                 background: isExpanded ? 'rgba(0, 0, 0, 0.04)' : 'transparent',
                                 borderBottom: isExpanded ? '1px solid var(--border)' : 'none',
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                flexWrap: 'nowrap',
-                                gap: '8px',
+                                flexWrap: isMobile ? 'wrap' : 'nowrap',
+                                gap: isMobile ? '4px' : '8px',
                                 cursor: 'pointer',
                                 userSelect: 'none',
+                                boxSizing: 'border-box',
+                                width: '100%',
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap', whiteSpace: 'nowrap', minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: isMobile ? 'wrap' : 'nowrap', whiteSpace: isMobile ? 'normal' : 'nowrap', minWidth: 0, flex: 1 }}>
                                 <span style={{ fontSize: '9px', color: 'var(--muted)', userSelect: 'none', flexShrink: 0 }}>
                                   {isExpanded ? '▼' : '▶'}
                                 </span>
@@ -2483,10 +2544,10 @@ export default function Plans() {
                                     </span>
                                   )
                                 })()}
-                                <span style={{ fontWeight: 700, fontSize: '11px', color: 'var(--text)', whiteSpace: 'nowrap', flexShrink: 0, textTransform: 'uppercase' }}>
+                                <span style={{ fontWeight: 700, fontSize: '11px', color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '160px' : 'none', flexShrink: 0, textTransform: 'uppercase' }}>
                                   {cg.customerName.toUpperCase()}
                                 </span>
-                                <div style={{ fontSize: '9.5px', color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                <div style={{ fontSize: '9.5px', color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', whiteSpace: isMobile ? 'normal' : 'nowrap', flexShrink: 0 }}>
                                   <span>(Total: <strong>{totalCustomerUnits} Job</strong></span>
                                   {overdueUnits > 0 && (
                                     <>
@@ -2523,7 +2584,7 @@ export default function Plans() {
                               </div>
 
                               {/* PT Level Quick Mechanic Multi-Select Dropdown & Expand Button */}
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'nowrap', whiteSpace: 'nowrap', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', whiteSpace: 'nowrap', flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
                                 {allActiveMechs.filter((m) => cg.plans.some((p) => getPlanMechanicIds(p).includes(m.id))).map((m) => {
                                   if (!canEdit) {
                                     return (
@@ -2596,6 +2657,108 @@ export default function Plans() {
 
                             {/* LEVEL 3: UNIT SERVICE PLANS TABLE (COLLAPSIBLE DROPDOWN) */}
                             {isExpanded && (
+                              isMobile ? (
+                                <div style={{ padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--panel-2)', width: '100%', boxSizing: 'border-box' }}>
+                                  {(() => {
+                                    const custKey = cg.customerId || cg.customerName
+                                    const isCustPlansExpanded = !!expandedCustPlanIds[custKey]
+                                    const displayPlans = (cg.plans.length > 25 && !isCustPlansExpanded) ? cg.plans.slice(0, 25) : cg.plans
+                                    return (
+                                      <>
+                                        {displayPlans.map((p) => {
+                                          const u = resolvePlanUnit(db, p)
+                                          const rp = partBadge(p)
+                                          const rs = richStatus(p, today, db)
+                                          const planMechIds = getPlanMechanicIds(p)
+                                          const mechs = mechanicNames(db, planMechIds)
+                                          return (
+                                            <div
+                                              key={p.id}
+                                              onClick={() => setModal(p)}
+                                              style={{
+                                                background: 'var(--panel)',
+                                                border: '1px solid var(--border)',
+                                                borderRadius: 6,
+                                                padding: '8px 10px',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: 5,
+                                                cursor: 'pointer',
+                                                width: '100%',
+                                                boxSizing: 'border-box',
+                                              }}
+                                            >
+                                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
+                                                  <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 11, flexShrink: 0 }}>🚜</span>
+                                                  <strong style={{ fontSize: 12, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                    {cleanModel(u?.model ?? p.unitModel) || '—'}
+                                                  </strong>
+                                                  <span className="mono" style={{ fontSize: 10.5, color: 'var(--muted)', flexShrink: 0 }}>
+                                                    ({u?.serial ?? p.serial ?? '—'})
+                                                  </span>
+                                                </div>
+                                                <Badge tone={jobTone(p.job)}>{p.job}</Badge>
+                                              </div>
+
+                                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 11, flexWrap: 'wrap' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                  <span style={{ fontWeight: 700 }}>📅 {fmt(effDate(db, p, today))}</span>
+                                                  <span style={{ fontSize: 10, color: 'var(--muted)' }}>({p.basisLabel ?? BASIS_LABEL[p.basis]})</span>
+                                                </div>
+                                                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                                  <Badge tone={rs.tone} dot>{rs.label}</Badge>
+                                                  <Badge tone={rp.tone as Tone} dot>{rp.label}</Badge>
+                                                </div>
+                                              </div>
+
+                                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'var(--muted)', paddingTop: 4, borderTop: '1px dashed var(--border)' }}>
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                                                  👨‍🔧 {mechs !== '—' ? mechs : 'Belum ditugaskan'}
+                                                </span>
+                                                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                                                  <button
+                                                    type="button"
+                                                    className="btn small"
+                                                    onClick={() => setTrackingModalPlan(p)}
+                                                    style={{ fontSize: 10, padding: '1px 6px' }}
+                                                  >
+                                                    ⚡ Progres
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    className="btn small ghost"
+                                                    onClick={() => setModal(p)}
+                                                    style={{ fontSize: 10, padding: '1px 6px' }}
+                                                  >
+                                                    ✏️ Edit
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          )
+                                        })}
+                                        {cg.plans.length > 25 && (
+                                          <button
+                                            type="button"
+                                            className="btn small ghost"
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              const k = cg.customerId || cg.customerName
+                                              setExpandedCustPlanIds((prev) => ({ ...prev, [k]: !prev[k] }))
+                                            }}
+                                            style={{ fontSize: 11, padding: '4px 8px', alignSelf: 'center', marginTop: 4 }}
+                                          >
+                                            {expandedCustPlanIds[cg.customerId || cg.customerName]
+                                              ? '▲ Batasi 25 plan'
+                                              : `▼ Tampilkan semua (${cg.plans.length}) plan`}
+                                          </button>
+                                        )}
+                                      </>
+                                    )
+                                  })()}
+                                </div>
+                              ) : (
                               <div className="table-wrap" style={{ margin: 0, border: 'none', borderRadius: 0 }}>
                                 <table className="data compact" style={{ margin: 0 }}>
                                   <thead>
@@ -2831,7 +2994,8 @@ export default function Plans() {
                                   </div>
                                 )}
                               </div>
-                              )}
+                              )
+                            )}
                             </div>
                           )
                         })}
@@ -3105,7 +3269,7 @@ export default function Plans() {
             )}
 
           {/* MOBILE MONITORING CARDS (< 768px): Mode Monitoring Ringan & Bersih */}
-          {viewMode !== 'calendar' && isMobile && (
+          {viewMode === 'timeline' && isMobile && (
             <div className="mobile-only" style={{ marginTop: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)' }}>

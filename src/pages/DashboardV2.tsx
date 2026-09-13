@@ -3297,7 +3297,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div
             style={{
               display: 'flex',
@@ -3313,22 +3313,24 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             <IconGrid size={18} />
           </div>
           <div>
-                      <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        Dashboard Monitoring Service
-                      </h1>
-                    </div>
-                  </div>
+            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+              Dashboard Monitoring Service
+            </h1>
+          </div>
+        </div>
 
         {/* Timeframe & Mode Selector Toolbar (Fixed Layout, No Shift) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>
-          {/* Group: Filter Cabang + Periode Bulan/Tahun (Selalu Sejajar) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: isMobile ? 0 : 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
+          {/* Group: Filter Cabang + Periode Bulan/Tahun */}
           <div
             style={{
-              display: 'inline-flex',
+              display: isMobile ? 'flex' : 'inline-flex',
               alignItems: 'center',
               gap: 8,
-              flexWrap: 'nowrap',
+              flexWrap: isMobile ? 'wrap' : 'nowrap',
               flexShrink: 0,
+              maxWidth: '100%',
+              boxSizing: 'border-box',
             }}
           >
             {isAllBranchesView && (
@@ -3401,11 +3403,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               </button>
             </div>
 
-            {/* Dedicated Fixed Container for Sub-selectors (Fixed 225px to avoid any layout shift) */}
+            {/* Dedicated Fixed Container for Sub-selectors (Fixed 225px on desktop to avoid layout shift) */}
             <div
               style={{
-                width: 225,
-                minWidth: 225,
+                width: isMobile ? 'auto' : 225,
+                minWidth: isMobile ? 'auto' : 225,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'flex-start',
@@ -3448,11 +3450,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     className="input small"
                     value={selectedYear}
                     onChange={(e) => setSelectedYear(Number(e.target.value))}
-                    style={{ fontWeight: 700, height: 32, padding: '2px 8px', minWidth: 100, boxSizing: 'border-box' }}
+                    style={{ fontWeight: 700, height: 32, padding: '2px 8px', minWidth: isMobile ? 76 : 100, boxSizing: 'border-box' }}
                   >
                     {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((yr) => (
                       <option key={yr} value={yr}>
-                        Tahun {yr}
+                        {isMobile ? yr : `Tahun ${yr}`}
                       </option>
                     ))}
                   </select>
@@ -3518,7 +3520,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           {onSwitchToClassic && (
             <button
               type="button"
-              className="btn ghost small has-tip"
+              className="btn ghost small has-tip desktop-only"
               data-tip="Beralih ke tampilan dashboard awal (klasik)"
               onClick={onSwitchToClassic}
               style={{ fontSize: 11.5, height: 32, display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}

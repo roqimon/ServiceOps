@@ -4769,6 +4769,12 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
     gap: 8px !important;
   }
 
+  .plans-topbar {
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+  }
+
   /* Mobile Bottom Navigation Bar */
   .mobile-bottom-nav {
     display: flex;

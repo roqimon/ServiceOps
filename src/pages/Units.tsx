@@ -877,7 +877,7 @@ export default function Units() {
           }}
           title={`Sudah dikerjakan (Done)\nTanggal: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
         >
-          <span>✓</span> {fmt(plan.plannedDate)}
+          {!isMobile && <span>✓</span>} {fmt(plan.plannedDate)}
         </span>
       )
     }
@@ -899,7 +899,7 @@ export default function Units() {
           }}
           title={`Lewat / Overdue!\nTarget: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
         >
-          <span>⚠️</span> {fmt(plan.plannedDate)}
+          {!isMobile && <span>⚠️</span>} {fmt(plan.plannedDate)}
         </span>
       )
     }
@@ -921,7 +921,7 @@ export default function Units() {
         }}
         title={`Rencana (Planned)\nTanggal: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
       >
-        <span>📅</span> {fmt(plan.plannedDate)}
+        {!isMobile && <span>📅</span>} {fmt(plan.plannedDate)}
       </span>
     )
   }
@@ -1020,7 +1020,7 @@ export default function Units() {
     >
       {/* Clean Single-Row Page Header */}
       <div
-        className="page-header"
+        className="page-header desktop-only"
         style={{
           display: 'flex',
           alignItems: 'center',

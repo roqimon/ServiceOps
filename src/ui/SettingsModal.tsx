@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Modal } from './Modal'
 import { useAuth } from '../auth'
 import { useTheme } from '../theme'
-import { notify } from '../export'
+import { notify, copyText } from '../export'
 import { IconCopy, IconSun, IconMoon } from './Icons'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 
@@ -63,14 +63,9 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopy = () => {
-    try {
-      navigator.clipboard.writeText(fullUrl)
-      setCopied(true)
-      notify('Link URL berhasil disalin!')
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      notify('Gagal menyalin link', 'err')
-    }
+    copyText(fullUrl, 'Link URL berhasil disalin!')
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   const handlePinSubmit = (e?: React.FormEvent) => {

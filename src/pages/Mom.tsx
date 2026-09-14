@@ -9,7 +9,7 @@ import { Badge } from '../ui/Badge'
 import { Modal, Field, DatePicker } from '../ui'
 import { MOMFollowUpModal } from '../ui/MOMFollowUpModal'
 import { TimeInput24 } from '../ui/TimeInput24'
-import { notify, copyTsv } from '../export'
+import { notify, copyTsv, copyText } from '../export'
 import {
   findEmployeeByPicName,
   cleanWhatsAppNumber,
@@ -293,7 +293,7 @@ export default function Mom() {
         `\n\n${closing}`
     )
 
-    navigator.clipboard?.writeText(text).catch(() => {})
+    copyText(text)
     const phone = targetEmp?.phone
     const cleanPhone = cleanWhatsAppNumber(phone)
     if (cleanPhone) {
@@ -2451,11 +2451,9 @@ function MomShareModal({
   }, [mom, actions])
 
   const copy = () => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true)
-      notify('Notulen rapat berhasil disalin ke clipboard!')
-      setTimeout(() => setCopied(false), 2000)
-    })
+    copyText(text, 'Notulen rapat berhasil disalin ke clipboard!')
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   return (

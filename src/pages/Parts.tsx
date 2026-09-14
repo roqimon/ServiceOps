@@ -1361,14 +1361,16 @@ export default function Parts() {
         </div>
 
         <div className="flex" style={{ gap: '8px', alignItems: 'center' }}>
-          <div className="desktop-only">
-            <PartsCopyDropdown
-              plans={filteredPlans}
-              label="Salin"
-              buttonClassName="btn"
-              align="right"
-            />
-          </div>
+          <PartsCopyDropdown
+            plans={filteredPlans}
+            label="Salin"
+            buttonClassName="btn"
+            buttonStyle={{
+              padding: isMobile ? '5px 8px' : undefined,
+              fontSize: isMobile ? 12 : undefined,
+            }}
+            align="right"
+          />
           <PartsDownloadDropdown
             plans={filteredPlans}
             today={today}

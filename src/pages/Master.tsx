@@ -30,10 +30,11 @@ import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import { UploadDataView } from './UploadDataView'
 import { WhatsAppTemplateView } from './WhatsAppTemplateView'
-import { copyTsv, notify, saveWorkbook } from '../export'
+import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanWhatsAppNumber } from '../reminders'
 import { PaginationBar } from '../ui/PaginationBar'
+import { useIsMobile } from '../utils/useIsMobile'
 
 type Tab = 'import' | 'customers' | 'mechanics' | 'matrix' | 'whatsapp'
 type CustSortField = 'code' | 'name' | 'areaZone' | 'location' | 'contact' | 'phone'
@@ -49,8 +50,10 @@ interface MatrixGroup {
 }
 
 export default function Master() {
+  const isMobile = useIsMobile(768)
   const { db } = useApp()
   const { canEdit, currentBranch } = useAuth()
+  const isMobileReadOnly = isMobile && !canEdit
   const [tab, setTab] = useState<Tab>('matrix')
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
@@ -1051,11 +1054,7 @@ export default function Master() {
   // Copy single matrix row
   const handleCopyMatrixRow = (row: MatrixRowItem, unitModel: string) => {
     const text = `${row.material}\t${row.description}\t${row.qty}\t${row.support || ''}\t${row.remarks || ''}`
-    navigator.clipboard?.writeText(text).then(() => {
-      notify(`📋 Part "${row.material}" (${row.description}) berhasil disalin!`)
-    }).catch(() => {
-      notify('Gagal menyalin ke clipboard', 'err')
-    })
+    copyText(text, `📋 Part "${row.material}" (${row.description}) berhasil disalin!`)
   }
 
   // Copy single Model Unit Matrix table to TSV (Excel/WhatsApp ready)
@@ -1190,188 +1189,190 @@ export default function Master() {
 
       <div className="content">
               {/* Navigation Tabs */}
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
-                <div
-                  className="seg"
-                  style={{
-                    display: 'inline-flex',
-                    gap: 4,
-                    padding: 4,
-                    background: 'var(--panel-2)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 10,
-                  }}
-                >
-                  {tabs.map((t) => {
-                    const isActive = tab === t.key
-                    return (
-                      <button
-                        key={t.key}
-                        className={isActive ? 'on active' : ''}
-                        onClick={() => {
-                          setTab(t.key)
-                          setSearch('')
-                          setEditingCustId(null)
-                          setDraftCust(null)
-                          setNewlyAddedCustId(null)
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 7,
-                          padding: '7px 15px',
-                          fontSize: 13,
-                          borderRadius: 7,
-                          fontWeight: isActive ? 750 : 600,
-                          background: isActive ? 'var(--accent, #2563eb)' : 'transparent',
-                          color: isActive ? '#ffffff' : 'var(--muted)',
-                          border: 'none',
-                          boxShadow: isActive ? '0 2px 6px var(--accent-glow, rgba(37, 99, 235, 0.35))' : 'none',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        <span style={{ fontSize: 14 }}>{t.icon}</span>
-                        <span>{t.label}</span>
-                        {t.count !== undefined && (
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '1px 6px',
-                              borderRadius: 10,
-                              background: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--border)',
-                              color: isActive ? '#ffffff' : 'var(--muted)',
-                              marginLeft: 2,
-                            }}
-                          >
-                            {t.count}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-                {!canEdit && (
-                  <span
+              {!isMobileReadOnly && (
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+                  <div
+                    className="seg"
                     style={{
-                      fontSize: '11.5px',
-                      fontWeight: 600,
-                      color: 'var(--muted)',
                       display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '5px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(234, 179, 8, 0.08)',
-                      border: '1px solid rgba(234, 179, 8, 0.25)',
+                      gap: 4,
+                      padding: 4,
+                      background: 'var(--panel-2)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 10,
                     }}
                   >
-                    <span>🔒</span>
-                    <span>Mode Peninjau: Hanya Service Matrix yang ditampilkan (Data cabang dirahasiakan)</span>
-                  </span>
-                )}
-                <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    {canEdit && tab === 'customers' && (
-                      <>
+                    {tabs.map((t) => {
+                      const isActive = tab === t.key
+                      return (
                         <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={handleDownloadCustomerTemplate}
-                          title="Unduh format template Excel untuk Data Customer"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                        >
-                          <span>📄</span> Template Excel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn small"
-                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          key={t.key}
+                          className={isActive ? 'on active' : ''}
                           onClick={() => {
-                            setCustImportPreview([])
-                            setCustPasteText('')
-                            setShowCustImportModal(true)
+                            setTab(t.key)
+                            setSearch('')
+                            setEditingCustId(null)
+                            setDraftCust(null)
+                            setNewlyAddedCustId(null)
                           }}
-                          title="Import massal Data Customer dari file Excel (.xlsx, .csv)"
-                        >
-                          <span>📥</span> Import Excel Customer
-                        </button>
-                        <button
-                          className="btn small"
-                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                          onClick={handleAutoDetectCustomerSites}
-                          title="Deteksi otomatis lokasi site & zona operasional aktual untuk seluruh cabang se-Indonesia (menghilangkan alamat HO Jakarta)"
-                        >
-                          <span>⚡</span> Deteksi Lokasi Site
-                        </button>
-                        <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah Customer</button>
-                      </>
-                    )}
-                    {canEdit && tab === 'mechanics' && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={handleDownloadEmployeeTemplate}
-                          title="Unduh format template Excel untuk Data Karyawan"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                        >
-                          <span>📄</span> Template Excel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={() => {
-                            if (confirm('Kembalikan seluruh data Karyawan bawaan standar (21 karyawan)?')) {
-                              restoreDefaultEmployees()
-                            }
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            padding: '7px 15px',
+                            fontSize: 13,
+                            borderRadius: 7,
+                            fontWeight: isActive ? 750 : 600,
+                            background: isActive ? 'var(--accent, #2563eb)' : 'transparent',
+                            color: isActive ? '#ffffff' : 'var(--muted)',
+                            border: 'none',
+                            boxShadow: isActive ? '0 2px 6px var(--accent-glow, rgba(37, 99, 235, 0.35))' : 'none',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
                           }}
-                          title="Pulihkan seluruh data karyawan bawaan standar (21 karyawan)"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                         >
-                          <span>🔄</span> Pulihkan Karyawan Bawaan
+                          <span style={{ fontSize: 14 }}>{t.icon}</span>
+                          <span>{t.label}</span>
+                          {t.count !== undefined && (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: 10,
+                                background: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--border)',
+                                color: isActive ? '#ffffff' : 'var(--muted)',
+                                marginLeft: 2,
+                              }}
+                            >
+                              {t.count}
+                            </span>
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          className="btn small"
-                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                          onClick={() => {
-                            setMechImportPreview([])
-                            setMechPasteText('')
-                            setShowMechImportModal(true)
-                          }}
-                          title="Import massal Data Karyawan dari file Excel (.xlsx, .csv)"
-                        >
-                          <span>📥</span> Import Excel Karyawan
-                        </button>
-                        <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
-                      </>
-                    )}
-                    {canEdit && tab === 'matrix' && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={() => {
-                            if (confirm('Kembalikan seluruh data Matrix Part bawaan pabrik (Komatsu Forklift, Kubota, Bomag, Towerlamp)?')) {
-                              restoreDefaultServiceMatrix()
-                            }
-                          }}
-                          title="Pulihkan seluruh data matriks part bawaan standar (Komatsu, Kubota, Bomag, dll)"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                        >
-                          <span>🔄</span> Pulihkan Matrix Bawaan
-                        </button>
-                        <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
-                      </>
-                    )}
+                      )
+                    })}
                   </div>
-                </div>
+                  {!canEdit && (
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: 'var(--muted)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '5px 12px',
+                        borderRadius: 8,
+                        background: 'rgba(234, 179, 8, 0.08)',
+                        border: '1px solid rgba(234, 179, 8, 0.25)',
+                      }}
+                    >
+                      <span>🔒</span>
+                      <span>Mode Peninjau: Hanya Service Matrix yang ditampilkan (Data cabang dirahasiakan)</span>
+                    </span>
+                  )}
+                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                      {canEdit && tab === 'customers' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={handleDownloadCustomerTemplate}
+                            title="Unduh format template Excel untuk Data Customer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>📄</span> Template Excel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small"
+                            style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            onClick={() => {
+                              setCustImportPreview([])
+                              setCustPasteText('')
+                              setShowCustImportModal(true)
+                            }}
+                            title="Import massal Data Customer dari file Excel (.xlsx, .csv)"
+                          >
+                            <span>📥</span> Import Excel Customer
+                          </button>
+                          <button
+                            className="btn small"
+                            style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            onClick={handleAutoDetectCustomerSites}
+                            title="Deteksi otomatis lokasi site & zona operasional aktual untuk seluruh cabang se-Indonesia (menghilangkan alamat HO Jakarta)"
+                          >
+                            <span>⚡</span> Deteksi Lokasi Site
+                          </button>
+                          <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah Customer</button>
+                        </>
+                      )}
+                      {canEdit && tab === 'mechanics' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={handleDownloadEmployeeTemplate}
+                            title="Unduh format template Excel untuk Data Karyawan"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>📄</span> Template Excel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => {
+                              if (confirm('Kembalikan seluruh data Karyawan bawaan standar (21 karyawan)?')) {
+                                restoreDefaultEmployees()
+                              }
+                            }}
+                            title="Pulihkan seluruh data karyawan bawaan standar (21 karyawan)"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>🔄</span> Pulihkan Karyawan Bawaan
+                          </button>
+                          <button
+                            type="button"
+                            className="btn small"
+                            style={{ borderColor: 'var(--accent)', color: 'var(--accent)', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            onClick={() => {
+                              setMechImportPreview([])
+                              setMechPasteText('')
+                              setShowMechImportModal(true)
+                            }}
+                            title="Import massal Data Karyawan dari file Excel (.xlsx, .csv)"
+                          >
+                            <span>📥</span> Import Excel Karyawan
+                          </button>
+                          <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
+                        </>
+                      )}
+                      {canEdit && tab === 'matrix' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => {
+                              if (confirm('Kembalikan seluruh data Matrix Part bawaan pabrik (Komatsu Forklift, Kubota, Bomag, Towerlamp)?')) {
+                                restoreDefaultServiceMatrix()
+                              }
+                            }}
+                            title="Pulihkan seluruh data matriks part bawaan standar (Komatsu, Kubota, Bomag, dll)"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>🔄</span> Pulihkan Matrix Bawaan
+                          </button>
+                          <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+              )}
 
         {/* Search Toolbar (Hanya untuk Customers, Karyawan, Matrix) */}
         {tab !== 'import' && tab !== 'whatsapp' && (
-          <div className="toolbar" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-            <div className="search" style={{ width: 340 }}>
+          <div className="toolbar" style={{ marginBottom: isMobileReadOnly ? 8 : 14, flexWrap: 'wrap', gap: 10 }}>
+            <div className="search" style={{ width: isMobile ? '100%' : 340, maxWidth: '100%' }}>
               <span className="mag">🔍</span>
               <input
                 className="input"
@@ -1400,7 +1401,7 @@ export default function Master() {
               </div>
             )}
 
-            {tab === 'matrix' && (
+            {tab === 'matrix' && !isMobileReadOnly && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="small muted" style={{ fontWeight: 700 }}>Filter Model:</span>
                 <select
@@ -1417,7 +1418,7 @@ export default function Master() {
               </div>
             )}
 
-            {(search || (tab === 'matrix' && selectedModelFilter !== 'ALL') || (canEdit && tab === 'customers' && selectedCustBranchFilter !== 'ALL')) && (
+            {(search || (tab === 'matrix' && !isMobileReadOnly && selectedModelFilter !== 'ALL') || (canEdit && tab === 'customers' && selectedCustBranchFilter !== 'ALL')) && (
               <button
                 className="btn small ghost"
                 onClick={() => {
@@ -1435,7 +1436,7 @@ export default function Master() {
                 <span>💡</span> Klik baris customer atau tombol <strong>Edit</strong> untuk mengedit langsung di tabel.
               </div>
             )}
-            {tab === 'matrix' && (
+            {tab === 'matrix' && !isMobileReadOnly && (
               <div className="small" style={{ marginLeft: 'auto', fontWeight: 700, color: 'var(--accent)' }}>
                 Menampilkan: {totalFilteredMatrixParts} Part ({filteredMatrixGroups.length} Model Unit)
               </div>
@@ -2335,7 +2336,7 @@ export default function Master() {
             <div
               style={{
                 display: 'flex',
-                justifyContent: 'space-between',
+                justifyContent: isMobileReadOnly ? 'flex-end' : 'space-between',
                 alignItems: 'center',
                 padding: '4px 8px',
                 background: 'var(--panel-2)',
@@ -2344,13 +2345,15 @@ export default function Master() {
                 fontSize: '11.5px',
               }}
             >
-              <div style={{ fontWeight: 700, color: 'var(--text)' }}>
-                📊 Total <b>{filteredMatrixGroups.length} Model Unit</b> ·{' '}
-                <span style={{ color: 'var(--accent)' }}>
-                  {filteredMatrixGroups.reduce((s, g) => s + g.items.length, 0)} Baris Part
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 4 }}>
+              {!isMobileReadOnly && (
+                <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                  📊 Total <b>{filteredMatrixGroups.length} Model Unit</b> ·{' '}
+                  <span style={{ color: 'var(--accent)' }}>
+                    {filteredMatrixGroups.reduce((s, g) => s + g.items.length, 0)} Baris Part
+                  </span>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 4, marginLeft: isMobileReadOnly ? 'auto' : undefined, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn small ghost"

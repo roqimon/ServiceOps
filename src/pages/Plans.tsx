@@ -15,7 +15,7 @@ import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode } from '../rules'
 import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } from '../refSettings'
-import { notify } from '../export'
+import { notify, copyText } from '../export'
 import {
   getRouteSortScore,
   getTechnicianOrigin,
@@ -93,10 +93,6 @@ function partBadge(p: ServicePlan): { label: string; tone: string } {
     case 'by-customer': return { label: 'By Customer', tone: 'blue' }
     default: return { label: 'Planned', tone: 'gray' }
   }
-}
-
-function copyText(t: string) {
-  navigator.clipboard?.writeText(t)
 }
 
 const BASIS_LABEL: Record<PlanBasis, string> = {
@@ -964,9 +960,16 @@ export default function Plans() {
   // Hierarki Zonasi Wilayah -> Customer -> Unit
   const displayedHierarchy = plansHierarchy
 
+  // Auto buka semua zona di mobile saat pertama kali masuk mode By Area agar langsung tampil
+  useEffect(() => {
+    if (viewMode === 'area' && isMobile && displayedHierarchy.length > 0 && expandedZoneNames.size === 0) {
+      setExpandedZoneNames(new Set(displayedHierarchy.map((zg) => zg.zoneName)))
+    }
+  }, [viewMode, isMobile, displayedHierarchy.length])
+
   // Buka Semua bertahap pada hierarki yang sedang tampil:
-  // Tahap 1: Buka semua Zona (tampil list model/customer)
-  // Tahap 2: Buka semua Customer (tampil list SN & pekerjaan)
+  // Pada mobile: Buka semua Zona DAN semua Customer sekaligus agar data langsung tampil utuh
+  // Pada desktop: Tahap 1: Buka semua Zona. Tahap 2: Buka semua Customer
   const handleExpandAll = () => {
     const allZoneNames = displayedHierarchy.map((zg) => zg.zoneName)
     const allCustKeys: string[] = []
@@ -974,6 +977,12 @@ export default function Plans() {
       for (const cg of zg.customers) {
         allCustKeys.push(`${zg.zoneName}__${cg.customerName}`)
       }
+    }
+
+    if (isMobile) {
+      setExpandedZoneNames(new Set(allZoneNames))
+      setExpandedCustKeys(new Set(allCustKeys))
+      return
     }
 
     const allZonesOpen = allZoneNames.length > 0 && allZoneNames.every((z) => expandedZoneNames.has(z))
@@ -989,6 +998,11 @@ export default function Plans() {
   // Jika list SN (Customer) terbuka -> tutup semua customer (kembali ke Zona terbuka)
   // Jika list SN sudah tertutup -> tutup semua Zona (kembali ke default tertutup)
   const handleCollapseAll = () => {
+    if (isMobile) {
+      setExpandedCustKeys(new Set())
+      setExpandedZoneNames(new Set())
+      return
+    }
     if (expandedCustKeys.size > 0) {
       setExpandedCustKeys(new Set())
       return
@@ -1644,7 +1658,7 @@ export default function Plans() {
       const locClean = cleanZoneName(z) || z
       return `${fmt(effDate(db, p, today))} | ${cName} | ${p.job} | ${p.basisLabel ?? BASIS_LABEL[p.basis]} | ${cleanModel(u?.model ?? p.unitModel) || '—'} | ${u?.serial ?? p.serial ?? '—'} | ${mechanicNames(db, getPlanMechanicIds(p))} | ${st.label} | ${rp.label} | ${locClean}`
     }).join('\n')
-    copyText(t)
+    copyText(t, `${plans.length} ringkasan plan disalin ke clipboard`)
   }
 
   const isAllSelected = plans.length > 0 && selectedPlanIds.length === plans.length
@@ -1782,7 +1796,7 @@ export default function Plans() {
               onClick={() => setViewMode('timeline')}
               title="By Timeline"
               style={{
-                padding: isMobile ? '6px 10px' : '6px 14px',
+                padding: isMobile ? '6px 11px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'timeline' ? 800 : 600,
                 borderRadius: '6px',
@@ -1799,14 +1813,14 @@ export default function Plans() {
               }}
             >
               <span>⏱️</span>
-              {!isMobile && <span>By Timeline</span>}
+              {!isMobile && <span className="desktop-only">By Timeline</span>}
             </button>
             <button
               type="button"
               onClick={() => setViewMode('area')}
               title="By Area"
               style={{
-                padding: isMobile ? '6px 10px' : '6px 14px',
+                padding: isMobile ? '6px 11px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'area' ? 800 : 600,
                 borderRadius: '6px',
@@ -1823,14 +1837,14 @@ export default function Plans() {
               }}
             >
               <span>📍</span>
-              {!isMobile && <span>By Area</span>}
+              {!isMobile && <span className="desktop-only">By Area</span>}
             </button>
             <button
               type="button"
               onClick={() => setViewMode('calendar')}
               title="Calendar"
               style={{
-                padding: isMobile ? '6px 10px' : '6px 14px',
+                padding: isMobile ? '6px 11px' : '6px 14px',
                 fontSize: '12.5px',
                 fontWeight: viewMode === 'calendar' ? 800 : 600,
                 borderRadius: '6px',
@@ -1847,9 +1861,50 @@ export default function Plans() {
               }}
             >
               <span>📅</span>
-              {!isMobile && <span>Calendar</span>}
+              {!isMobile && <span className="desktop-only">Calendar</span>}
             </button>
           </div>
+
+          {/* Tombol Toggle Filter Mobile (sejajar dengan sub-menu switcher) */}
+          {isMobile && viewMode !== 'calendar' && (
+            <button
+              type="button"
+              className={`btn small ${mobileFilterOpen || activeFilterCount > 0 ? 'primary' : 'ghost'}`}
+              onClick={() => setMobileFilterOpen((o) => !o)}
+              style={{
+                height: 32,
+                padding: '4px 9px',
+                fontSize: 12,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                borderRadius: 8,
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+              }}
+              title="Buka / Tutup Filter"
+            >
+              <span>🌪️ Filter</span>
+              {activeFilterCount > 0 && (
+                <span
+                  style={{
+                    background: mobileFilterOpen || activeFilterCount > 0 ? '#fff' : 'var(--accent)',
+                    color: mobileFilterOpen || activeFilterCount > 0 ? 'var(--accent)' : '#fff',
+                    padding: '0 5px',
+                    borderRadius: 10,
+                    fontSize: 10,
+                    fontWeight: 800,
+                    minWidth: 16,
+                    textAlign: 'center',
+                    lineHeight: '16px',
+                  }}
+                >
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
         <div className="flex" style={{ gap: 8, alignItems: 'center', flexShrink: 0 }}>
           {viewMode === 'area' && (
@@ -1917,7 +1972,7 @@ export default function Plans() {
           )}
           <button
             type="button"
-            className="btn ghost desktop-only"
+            className="btn ghost"
             onClick={() => {
               exportPlanSummary()
               setIsCopied(true)
@@ -1927,10 +1982,10 @@ export default function Plans() {
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 7,
+              gap: isMobile ? 5 : 7,
               fontWeight: 600,
-              fontSize: '12.5px',
-              padding: '6px 13px',
+              fontSize: isMobile ? '12px' : '12.5px',
+              padding: isMobile ? '6px 10px' : '6px 13px',
               borderRadius: '8px',
               border: isCopied
                 ? '1px solid var(--good, #10b981)'
@@ -1942,6 +1997,7 @@ export default function Plans() {
               boxShadow: 'var(--shadow-xs, 0 1px 2px rgba(0,0,0,0.04))',
               transition: 'all 0.18s ease',
               cursor: 'pointer',
+              whiteSpace: 'nowrap',
             }}
           >
             {isCopied ? (
@@ -1988,45 +2044,20 @@ export default function Plans() {
           {/* Filter Row: Hanya muncul pada By Timeline dan By Area, disembunyikan pada Calendar */}
           {viewMode !== 'calendar' && (
             <>
-              {isMobile && (
-                <div className="mobile-filter-bar">
-                  <button
-                    type="button"
-                    className={`mobile-filter-toggle ${mobileFilterOpen || activeFilterCount > 0 ? 'active' : ''}`}
-                    onClick={() => setMobileFilterOpen((o) => !o)}
-                  >
-                    <span>🌪️ Filter</span>
-                    {activeFilterCount > 0 && (
-                      <span
-                        style={{
-                          background: 'var(--accent)',
-                          color: '#fff',
-                          padding: '1px 6px',
-                          borderRadius: 10,
-                          fontSize: 10,
-                          fontWeight: 800,
-                        }}
-                      >
-                        {activeFilterCount}
-                      </span>
-                    )}
-                    <span>{mobileFilterOpen ? '▲ Sembunyikan' : '▼ Tampilkan'}</span>
-                  </button>
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      onClick={resetFilters}
-                      style={{ fontSize: 11, padding: '4px 8px' }}
-                    >
-                      ↺ Reset ({activeFilterCount})
-                    </button>
-                  )}
-                </div>
-              )}
-
               {(!isMobile || mobileFilterOpen) && (
                 <div className={isMobile ? 'mobile-filter-drawer' : 'part-filter-row'}>
+                  {isMobile && hasActiveFilters && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%', paddingBottom: 4 }}>
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        onClick={resetFilters}
+                        style={{ fontSize: 11, padding: '3px 8px' }}
+                      >
+                        ↺ Reset Semua Filter ({activeFilterCount})
+                      </button>
+                    </div>
+                  )}
                   <PeriodFilterPicker
                     label="📅 Periode"
                     placeholder="📅 Periode"
@@ -2755,7 +2786,7 @@ export default function Plans() {
                                   })()}
                                 </div>
                               ) : (
-                              <div className="table-wrap" style={{ margin: 0, border: 'none', borderRadius: 0 }}>
+                              <div className="table-wrap desktop-only" style={{ margin: 0, border: 'none', borderRadius: 0 }}>
                                 <table className="data compact" style={{ margin: 0 }}>
                                   <thead>
                                     <tr>

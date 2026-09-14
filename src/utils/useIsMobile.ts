@@ -47,12 +47,20 @@ export function useIsMobile(breakpoint = 768): boolean {
     window.addEventListener('orientationchange', update)
 
     const mql = window.matchMedia(`(max-width: ${breakpoint}px)`)
-    mql.addEventListener?.('change', update)
+    if (mql.addEventListener) {
+      mql.addEventListener('change', update)
+    } else if ((mql as any).addListener) {
+      ;(mql as any).addListener(update)
+    }
 
     return () => {
       window.removeEventListener('resize', update)
       window.removeEventListener('orientationchange', update)
-      mql.removeEventListener?.('change', update)
+      if (mql.removeEventListener) {
+        mql.removeEventListener('change', update)
+      } else if ((mql as any).removeListener) {
+        ;(mql as any).removeListener(update)
+      }
     }
   }, [breakpoint])
 

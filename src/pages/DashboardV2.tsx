@@ -8,6 +8,7 @@ import { serviceStats, effDate, cleanModel } from '../rules'
 import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
+import { copyText } from '../notify'
 import {
   IconWrench,
   IconChart,
@@ -761,7 +762,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   const handleCopySku = useCallback((e: React.MouseEvent, sku: string) => {
     e.stopPropagation()
-    navigator.clipboard.writeText(sku)
+    copyText(sku, `Part Number ${sku} berhasil disalin!`)
     setCopiedSku(sku)
     setTimeout(() => setCopiedSku(null), 1500)
   }, [])
@@ -776,7 +777,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       return `${idx + 1}\t${item.sku}\t${item.desc || '—'}\t${item.qty} ${item.uom || 'PC'}\t${support}`
     })
     const text = `DAFTAR KEBUTUHAN SPARE PART SESUAI PLAN SERVICE\n\n\n${header}\n${lines.join('\n')}`
-    navigator.clipboard.writeText(text)
+    copyText(text, `📋 Data ${demandedParts.length} suku cadang berhasil disalin ke clipboard!`)
     setCopiedAll(true)
     setTimeout(() => setCopiedAll(false), 2000)
   }, [demandedParts])
@@ -1084,11 +1085,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: isTvMode ? '1.08fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))',
+            gridTemplateColumns: isMobile ? '1fr' : (isTvMode ? '1.08fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))'),
             gap: isTvMode ? 16 : 14,
             flex: isTvMode ? 1 : 'none',
             minHeight: 0,
             height: isTvMode ? '100%' : 'auto',
+            width: '100%',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
           }}
         >
           {/* Monthly Trend Panel */}
@@ -1098,11 +1102,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               display: 'flex',
               flexDirection: 'column',
               gap: isTvMode ? 14 : 10,
-              padding: isTvMode ? '16px 20px' : '14px 16px',
+              padding: isTvMode ? '16px 20px' : (isMobile ? '12px 14px' : '16px 18px'),
               height: isTvMode ? '100%' : 'auto',
               flex: isTvMode ? 1 : 'none',
               minHeight: 0,
               justifyContent: isTvMode ? 'space-between' : 'flex-start',
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
             }}
           >
             <div className="sec-head" style={{ marginBottom: isTvMode ? 6 : 4 }}>
@@ -1123,13 +1130,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               style={{
                 display: 'flex',
                 alignItems: 'flex-end',
-                gap: isTvMode ? 9 : 7,
+                gap: isTvMode ? 9 : (isMobile ? 4 : 7),
                 height: isTvMode ? 'auto' : 135,
                 flex: isTvMode ? 1 : 'none',
                 minHeight: isTvMode ? 280 : 135,
                 maxHeight: isTvMode ? 420 : 135,
                 padding: isTvMode ? '14px 4px 4px' : '8px 2px 2px',
                 borderBottom: '1px solid var(--border)',
+                overflowX: isMobile ? 'auto' : 'visible',
               }}
             >
               {monthlyTrend.months.map((m) => {
@@ -1155,7 +1163,8 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     key={m.prefix}
                     onClick={() => handleSelectMonthFromTrend(m.monthIdx)}
                     style={{
-                      flex: 1,
+                      flex: isMobile ? '0 0 auto' : 1,
+                      minWidth: isMobile ? 24 : 'auto',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -1303,7 +1312,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                   Pencapaian per 3 bulan (Klik kuartal untuk melihat list)
                 </span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: isTvMode ? 8 : 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: isTvMode ? 8 : 6 }}>
                 {quarterlyStats.map((q) => (
                   <div
                     key={q.name}
@@ -1358,11 +1367,14 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               display: 'flex',
               flexDirection: 'column',
               gap: isTvMode ? 14 : 10,
-              padding: isTvMode ? '16px 20px' : '14px 16px',
+              padding: isTvMode ? '16px 20px' : (isMobile ? '12px 14px' : '16px 18px'),
               height: isTvMode ? '100%' : 'auto',
               flex: isTvMode ? 1 : 'none',
               minHeight: 0,
               justifyContent: isTvMode ? 'space-between' : 'flex-start',
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
             }}
           >
             <div className="sec-head" style={{ marginBottom: 0 }}>
@@ -1396,7 +1408,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             </div>
 
             {/* DUAL METRIC CARDS CONTAINER */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isTvMode ? 12 : 10, flex: isTvMode ? 1.15 : 'none' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isTvMode ? 12 : 10, flex: isTvMode ? 1.15 : 'none' }}>
               {/* METRIC 1: KESEHATAN EKSEKUSI (COVERAGE) */}
               <div
                 style={{
@@ -1593,7 +1605,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               </div>
 
               {/* Legend chips */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginTop: 1, fontSize: isTvMode ? 10.5 : 9.5 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: isMobile ? 6 : 4, marginTop: 1, fontSize: isTvMode ? 10.5 : 9.5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                   <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--good)' }} />
                   <span style={{ color: 'var(--muted)' }}>Selesai:</span> <strong>{servicePipeline.done}</strong>
@@ -1682,6 +1694,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         height: isTvMode ? '100%' : 'auto',
         flex: isTvMode ? 1 : 'none',
         minHeight: 0,
+        width: '100%',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
       }}
     >
       {/* PANEL 1 (KIRI): DAFTAR ALERT & AKSI TERDEKAT */}
@@ -1691,11 +1706,16 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
-          padding: '14px 16px',
+          padding: isTvMode ? '14px 16px' : (isMobile ? '12px 14px' : '16px 18px'),
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-lg)',
           height: isTvMode ? '100%' : 'auto',
           flex: isTvMode ? 1 : 'none',
           minHeight: 0,
           justifyContent: 'flex-start',
+          width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -1734,16 +1754,18 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           </button>
         </div>
 
-        {/* Tab switcher */}
+        {/* Tab switcher: 1 Baris di semua ukuran layar (Desktop: Icon + Teks + Count; Mobile: Icon + Count) */}
         <div
           style={{
-            display: 'flex',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
             background: 'var(--panel-2)',
             border: '1px solid var(--border)',
             borderRadius: 'var(--radius-sm)',
-            padding: 2,
-            gap: 2,
-            flexWrap: 'wrap',
+            padding: 3,
+            gap: 3,
+            width: '100%',
+            boxSizing: 'border-box',
           }}
         >
           <button
@@ -1751,46 +1773,78 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             className={`btn small ${alertTab === 'overdue' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('overdue')}
             style={{
-              fontSize: 11,
-              padding: '3px 8px',
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
               color: alertTab === 'overdue' ? '#fff' : reminders.overdue.length > 0 ? 'var(--danger)' : undefined,
               fontWeight: 750,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
             }}
-            title="Service Overdue"
+            title={`⚡ Service Overdue (${reminders.overdue.length})`}
           >
-            ⚡ {isMobile ? '' : 'Overdue '}({reminders.overdue.length})
+            <span>⚡</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>Overdue</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.overdue.length})</span>
           </button>
           <button
             type="button"
             className={`btn small ${alertTab === 'upcoming_7d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_7d')}
-            style={{ fontSize: 11, padding: '3px 8px', fontWeight: 750 }}
-            title="Service H-7"
+            style={{
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
+              fontWeight: 750,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
+            }}
+            title={`📅 Service H-7 (${reminders.upcoming7d.length})`}
           >
-            📅 {isMobile ? '' : 'H-7 '}({reminders.upcoming7d.length})
+            <span>📅</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-7</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.upcoming7d.length})</span>
           </button>
           <button
             type="button"
             className={`btn small ${alertTab === 'upcoming_30d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_30d')}
-            style={{ fontSize: 11, padding: '3px 8px', fontWeight: 750 }}
-            title="Service H-30"
+            style={{
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
+              fontWeight: 750,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
+            }}
+            title={`📆 Service H-30 (${reminders.upcoming30d.length})`}
           >
-            📆 {isMobile ? '' : 'H-30 '}({reminders.upcoming30d.length})
+            <span>📆</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-30</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.upcoming30d.length})</span>
           </button>
           <button
             type="button"
             className={`btn small ${alertTab === 'end_warranty' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('end_warranty')}
             style={{
-              fontSize: 11,
-              padding: '3px 8px',
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
               fontWeight: 750,
               color: alertTab === 'end_warranty' ? '#fff' : reminders.endWarrantyCount > 0 ? 'var(--warn)' : undefined,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
             }}
-            title="End Warranty"
+            title={`🛡️ End Warranty (${reminders.endWarrantyCount})`}
           >
-            🛡️ {isMobile ? '' : 'End Warranty '}({reminders.endWarrantyCount})
+            <span>🛡️</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>Garansi</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.endWarrantyCount})</span>
           </button>
         </div>
 
@@ -1826,50 +1880,93 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     onClick={() => setReminderModalTab('mom')}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
+                      flexDirection: isMobile ? 'column' : 'row',
+                      alignItems: isMobile ? 'stretch' : 'center',
                       justifyContent: 'space-between',
-                      padding: '8px 10px',
+                      padding: isMobile ? '9px 11px' : '8px 10px',
                       background: 'var(--panel-2)',
                       border: `1px solid ${isLate ? 'var(--danger)' : 'var(--border)'}`,
-                      borderRadius: 6,
+                      borderLeft: `4px solid ${isLate ? 'var(--danger)' : 'var(--warn)'}`,
+                      borderRadius: 8,
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
-                      gap: 8,
+                      gap: isMobile ? 6 : 8,
+                      boxShadow: 'var(--shadow-xs)',
                     }}
                     title="Klik untuk buka data MOM lengkap di Modal Notifikasi"
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 800,
-                          padding: '2px 6px',
-                          borderRadius: 4,
-                          background: isLate ? 'rgba(239, 68, 68, 0.12)' : 'rgba(217, 119, 6, 0.12)',
-                          color: isLate ? 'var(--danger)' : 'var(--warn)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isLate ? '⚡ Terlewat' : '🎯 Action'}
-                      </span>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {item.action.description}
-                        </strong>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          PIC: <strong>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong> · {item.customer?.name || item.mom?.title || 'Rapat Servis'}
-                        </span>
-                      </div>
-                    </div>
+                    {isMobile ? (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 800,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: isLate ? 'rgba(239, 68, 68, 0.12)' : 'rgba(217, 119, 6, 0.12)',
+                              color: isLate ? 'var(--danger)' : 'var(--warn)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isLate ? '⚡ Terlewat' : '🎯 Action Item'}
+                          </span>
+                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                            <span style={{ fontSize: 11, fontWeight: 800, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
+                              {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
+                            </span>
+                            <span style={{ fontSize: 9.5, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: 750, marginLeft: 6 }}>
+                              {item.urgencyLabel}
+                            </span>
+                          </div>
+                        </div>
 
-                    <div style={{ textAlign: 'right', minWidth: isMobile ? 70 : 100, flexShrink: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
-                        {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
-                      </div>
-                      <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
-                        {item.urgencyLabel}
-                      </div>
-                    </div>
+                        <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 700, lineHeight: 1.35, wordBreak: 'break-word' }}>
+                          {item.action.description}
+                        </div>
+
+                        <div style={{ fontSize: 10.5, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', paddingTop: 3, borderTop: '1px dashed var(--border-subtle, rgba(148, 163, 184, 0.2))' }}>
+                          <span>PIC: <strong style={{ color: 'var(--text)' }}>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong></span>
+                          <span>·</span>
+                          <span>{item.customer?.name || item.mom?.title || 'Rapat Servis'}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 800,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: isLate ? 'rgba(239, 68, 68, 0.12)' : 'rgba(217, 119, 6, 0.12)',
+                              color: isLate ? 'var(--danger)' : 'var(--warn)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isLate ? '⚡ Terlewat' : '🎯 Action'}
+                          </span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.action.description}
+                            </strong>
+                            <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              PIC: <strong>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong> · {item.customer?.name || item.mom?.title || 'Rapat Servis'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div style={{ textAlign: 'right', minWidth: 100, flexShrink: 0 }}>
+                          <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
+                            {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
+                          </div>
+                          <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
+                            {item.urgencyLabel}
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )
               })
@@ -1890,51 +1987,96 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                   onClick={() => setReminderModalTab('end_warranty')}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    padding: '8px 10px',
+                    padding: isMobile ? '9px 11px' : '8px 10px',
                     background: 'var(--panel-2)',
                     border: '1px solid var(--border)',
-                    borderRadius: 6,
+                    borderLeft: '4px solid var(--warn)',
+                    borderRadius: 8,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
-                    gap: 8,
-                    overflow: 'hidden',
+                    gap: isMobile ? 6 : 8,
+                    boxShadow: 'var(--shadow-xs)',
                   }}
                   title="Klik untuk buka data End Warranty di Modal Notifikasi"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '2px 6px',
-                        borderRadius: 4,
-                        background: 'rgba(217, 119, 6, 0.12)',
-                        color: 'var(--warn)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      🛡️ Garansi
-                    </span>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.unit.model} · <span style={{ fontFamily: 'var(--font-mono)' }}>{item.unit.serial}</span>
-                      </strong>
-                      <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.customer?.name || 'Customer'} · 📍 {item.unit.location || item.unit.areaZone || 'Site'}
-                      </span>
-                    </div>
-                  </div>
+                  {isMobile ? (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 800,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: 'rgba(217, 119, 6, 0.12)',
+                              color: 'var(--warn)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            🛡️ Garansi
+                          </span>
+                          <strong style={{ fontSize: 12.5, color: 'var(--text)', wordBreak: 'break-word' }}>
+                            {item.unit.model} · <span style={{ fontFamily: 'var(--font-mono)' }}>{item.unit.serial}</span>
+                          </strong>
+                        </div>
 
-                  <div style={{ textAlign: 'right', minWidth: isMobile ? 70 : 100, flexShrink: 0 }}>
-                    <div style={{ fontSize: 11, fontWeight: 750, color: 'var(--warn)' }}>
-                      {fmt(item.warrantyEndDate)}
-                    </div>
-                    <div style={{ fontSize: 10, color: 'var(--warn)', fontWeight: 700 }}>
-                      {item.urgencyLabel}
-                    </div>
-                  </div>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--warn)' }}>
+                            {fmt(item.warrantyEndDate)}
+                          </div>
+                          <div style={{ fontSize: 9.5, color: 'var(--warn)', fontWeight: 750 }}>
+                            {item.urgencyLabel}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap', lineHeight: 1.35 }}>
+                        <span style={{ color: 'var(--text)', fontWeight: 650 }}>{item.customer?.name || 'Customer'}</span>
+                        {(item.unit.location || item.unit.areaZone) && (
+                          <span style={{ color: 'var(--muted)' }}>· 📍 {item.unit.location || item.unit.areaZone}</span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 800,
+                            padding: '2px 6px',
+                            borderRadius: 4,
+                            background: 'rgba(217, 119, 6, 0.12)',
+                            color: 'var(--warn)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          🛡️ Garansi
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.unit.model} · <span style={{ fontFamily: 'var(--font-mono)' }}>{item.unit.serial}</span>
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.customer?.name || 'Customer'} · 📍 {item.unit.location || item.unit.areaZone || 'Site'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ textAlign: 'right', minWidth: 100, flexShrink: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 750, color: 'var(--warn)' }}>
+                          {fmt(item.warrantyEndDate)}
+                        </div>
+                        <div style={{ fontSize: 10, color: 'var(--warn)', fontWeight: 700 }}>
+                          {item.urgencyLabel}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               ))
             }
@@ -1979,68 +2121,131 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     flexDirection: isMobile ? 'column' : 'row',
                     alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    padding: isMobile ? '8px' : '8px 10px',
+                    padding: isMobile ? '9px 11px' : '8px 12px',
                     background: 'var(--panel-2)',
                     border: `1px solid ${isLate ? 'var(--danger)' : 'var(--border)'}`,
-                    borderRadius: 6,
+                    borderRadius: 8,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
-                    gap: isMobile ? 6 : 8,
+                    gap: isMobile ? 6 : 10,
                     overflow: 'hidden',
                   }}
                   title="Klik untuk buka detail & aksi di Modal Alert & Notifikasi"
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flex: isMobile ? 'none' : undefined }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-                      <span className={`up-badge type-${tone}`} style={{ minWidth: 38, textAlign: 'center', fontSize: 10, padding: '1px 4px', flexShrink: 0 }}>
-                        {jobType}
-                      </span>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {u ? `${u.model} · ${u.serial}` : p.unitId || 'Unit'}
-                        </strong>
-                        <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {cName} · 📍 {u?.areaZone || u?.location || 'Site'}
-                        </span>
-                      </div>
-                    </div>
+                  {isMobile ? (
+                    <>
+                      {/* BARIS 1 (MOBILE): Header - Jenis Servis + Unit Model/Serial + Tanggal + Urgensi */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                          <span className={`up-badge type-${tone}`} style={{ fontSize: 10, padding: '2px 6px', fontWeight: 800, flexShrink: 0 }}>
+                            {jobType}
+                          </span>
+                          <span style={{ fontSize: 13, color: 'var(--text)', fontWeight: 800, wordBreak: 'break-word', lineHeight: 1.25 }}>
+                            {u ? `${u.model} · ${u.serial}` : p.unitId || 'Unit'}
+                          </span>
+                        </div>
 
-                    {isMobile && (
-                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
+                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 850, color: isLate ? 'var(--danger)' : 'var(--text)', lineHeight: 1.2 }}>
+                            {fmt(pDate)}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 800,
+                              color: isLate ? 'var(--danger)' : 'var(--accent)',
+                              marginTop: 2,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {item.urgencyLabel}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* BARIS 2 (MOBILE): Customer & Site Lokasi (TIDAK terpotong, wrap secara alami) */}
+                      <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap', lineHeight: 1.35 }}>
+                        <span style={{ color: 'var(--text)', fontWeight: 650 }}>🏢 {cName}</span>
+                        {(u?.areaZone || u?.location) && (
+                          <span style={{ color: 'var(--muted)' }}>· 📍 {u?.areaZone || u?.location}</span>
+                        )}
+                      </div>
+
+                      {/* BARIS 3 (MOBILE): Teknisi & Status Kesiapan Part (TIDAK terpotong) */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          paddingTop: 5,
+                          borderTop: '1px dashed var(--border-subtle, rgba(148, 163, 184, 0.25))',
+                          marginTop: 2,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ fontSize: 10.5, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
+                          <span>👨‍🔧</span>
+                          <span style={{ color: mName ? 'var(--text)' : 'var(--muted)', fontWeight: mName ? 700 : 500, wordBreak: 'break-word' }}>
+                            {mName || 'Belum ditugaskan'}
+                          </span>
+                        </div>
+                        <div style={{ flexShrink: 0 }}>
+                          {isPartReady ? (
+                            <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.12)', color: 'var(--good)', fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <span>🟢</span> <span>Part Ready</span>
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <span>📦</span> <span>Part Pending</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* DESKTOP KOLOM 1: Badge + Unit Model/Serial + Customer/Site */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1.3, minWidth: 0 }}>
+                        <span className={`up-badge type-${tone}`} style={{ minWidth: 38, textAlign: 'center', fontSize: 10, padding: '2px 5px', flexShrink: 0 }}>
+                          {jobType}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ fontSize: 12.5, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {u ? `${u.model} · ${u.serial}` : p.unitId || 'Unit'}
+                          </strong>
+                          <span style={{ fontSize: 11, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {cName} · 📍 {u?.areaZone || u?.location || 'Site'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* DESKTOP KOLOM 2: Teknisi & Part Status */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, justifyContent: 'flex-start', minWidth: 0 }}>
+                        <span style={{ fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          Teknisi: <strong style={{ color: 'var(--text)' }}>{mName || 'Belum diassign'}</strong>
+                        </span>
+                        {isPartReady ? (
+                          <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.12)', color: 'var(--good)', fontWeight: 750, flexShrink: 0 }}>
+                            🟢 Part Ready
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, flexShrink: 0 }}>
+                            📦 Part Pending
+                          </span>
+                        )}
+                      </div>
+
+                      {/* DESKTOP KOLOM 3: Tanggal (Single Date) & Urgensi */}
+                      <div style={{ textAlign: 'right', flexShrink: 0, minWidth: 100 }}>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
                           {fmt(pDate)}
                         </div>
-                        <div style={{ fontSize: 9.5, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
+                        <div style={{ fontSize: 10.5, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 600 }}>
                           {item.urgencyLabel}
                         </div>
                       </div>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: isMobile ? 'none' : 1, justifyContent: isMobile ? 'space-between' : 'center', minWidth: 0 }}>
-                    <span style={{ fontSize: 10, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      Teknisi: <strong style={{ color: 'var(--text)' }}>{mName || 'Belum diassign'}</strong>
-                    </span>
-                    {isPartReady ? (
-                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.12)', color: 'var(--good)', fontWeight: 750, flexShrink: 0 }}>
-                        🟢 Part Ready
-                      </span>
-                    ) : (
-                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, flexShrink: 0 }}>
-                        📦 Part Pending
-                      </span>
-                    )}
-                  </div>
-
-                  {!isMobile && (
-                    <div style={{ textAlign: 'right', minWidth: 85, flexShrink: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
-                        {fmt(pDate)}
-                      </div>
-                      <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
-                        {item.urgencyLabel}
-                      </div>
-                    </div>
+                    </>
                   )}
                 </div>
               )
@@ -2101,13 +2306,16 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
-          padding: isTvMode ? '16px 18px' : '16px 18px',
+          padding: isTvMode ? '16px 18px' : (isMobile ? '12px 14px' : '16px 18px'),
           border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)',
           height: isTvMode ? '100%' : 'auto',
           flex: isTvMode ? 1 : 'none',
           minHeight: 0,
           justifyContent: 'flex-start',
+          width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -2133,7 +2341,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         </div>
 
         {/* FLEET CAPACITY OVERVIEW STRIP */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: 8 }}>
           <div style={{ background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
             <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Total Teknisi</span>
             <strong style={{ fontSize: 15, color: 'var(--text)' }}>{capacityOverview.totalMechanics} Org</strong>
@@ -2374,6 +2582,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           alignItems: 'stretch',
           flex: isTvMode ? 1 : 'none',
           minHeight: 0,
+          width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
         }}
       >
         {/* PANEL 1: DASHBOARD KESIAPAN SPARE PART & DIAGRAM */}
@@ -2390,6 +2601,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             flex: 1,
             minHeight: isTvMode ? 0 : (isMobile ? 'auto' : '620px'),
             justifyContent: 'flex-start',
+            width: '100%',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -2449,6 +2663,9 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             flex: 1,
             minHeight: isTvMode ? 0 : (isMobile ? 'auto' : '620px'),
             justifyContent: 'flex-start',
+            width: '100%',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
           }}
         >
           {/* Header Panel with View Switcher */}
@@ -3282,7 +3499,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   }
 
   return (
-    <div className="dash" style={{ minHeight: '100%', height: 'auto', paddingBottom: 40 }}>
+    <div className="dash" style={{ minHeight: '100%', height: 'auto', paddingBottom: 40, width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
       {/* TOPBAR & CONTROL PANEL */}
       <header
         className="topbar"
@@ -3322,31 +3539,35 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         )}
 
         {/* Timeframe & Mode Selector Toolbar (Fixed Layout, No Shift) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: isMobile ? 0 : 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            alignItems: isMobile ? 'stretch' : 'center',
+            gap: isMobile ? 8 : 10,
+            flexWrap: isMobile ? 'nowrap' : 'wrap',
+            marginLeft: isMobile ? 0 : 'auto',
+            width: isMobile ? '100%' : 'auto',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
+          }}
+        >
           {/* Group: Filter Cabang + Periode Bulan/Tahun */}
-          <div
-            style={{
-              display: isMobile ? 'flex' : 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: isMobile ? 'wrap' : 'nowrap',
-              flexShrink: 0,
-              maxWidth: '100%',
-              boxSizing: 'border-box',
-            }}
-          >
-            {isAllBranchesView && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {isMobile ? (
+            /* TAMPILAN KHUSUS MOBILE: Bersih, Rapi & Sejajar */
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', boxSizing: 'border-box' }}>
+              {isAllBranchesView && (
                 <select
                   className="input small"
                   value={selectedBranchFilter}
                   onChange={(e) => setSelectedBranchFilter(e.target.value)}
                   style={{
                     fontWeight: 700,
-                    minWidth: 165,
-                    height: 32,
+                    width: '100%',
+                    height: 34,
                     boxSizing: 'border-box',
                     borderRadius: 8,
+                    fontSize: 12,
                   }}
                   title="Filter Cabang"
                 >
@@ -3361,69 +3582,68 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     )
                   })}
                 </select>
-              </div>
-            )}
+              )}
 
-            {/* Timeframe Filter Buttons (Anchored position) */}
-            <div
-              style={{
-                display: 'inline-flex',
-                background: 'var(--panel-2)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 2,
-                gap: 2,
-                flexShrink: 0,
-                height: 32,
-                boxSizing: 'border-box',
-                alignItems: 'center',
-              }}
-            >
-              <button
-                type="button"
-                className={`btn small ${timeframe === 'month' ? 'primary' : 'ghost'}`}
-                onClick={() => setTimeframe('month')}
-                style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
-              >
-                📅 Bulan
-              </button>
-              <button
-                type="button"
-                className={`btn small ${timeframe === 'year' ? 'primary' : 'ghost'}`}
-                onClick={() => setTimeframe('year')}
-                style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
-              >
-                📆 Tahun
-              </button>
-              <button
-                type="button"
-                className={`btn small ${timeframe === 'all' ? 'primary' : 'ghost'}`}
-                onClick={() => setTimeframe('all')}
-                style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
-              >
-                🌐 Semua
-              </button>
-            </div>
+              {/* Baris Kontrol: Tombol Periode Sejajar dengan Sub-selector */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+                {/* Timeframe Filter Buttons */}
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    padding: 2,
+                    gap: 2,
+                    flex: timeframe === 'all' ? 1 : '0 0 auto',
+                    height: 34,
+                    boxSizing: 'border-box',
+                    alignItems: 'center',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={`btn small ${timeframe === 'month' ? 'primary' : 'ghost'}`}
+                    onClick={() => setTimeframe('month')}
+                    style={{ flex: timeframe === 'all' ? 1 : undefined, padding: '4px 10px', fontSize: 12, height: 28, lineHeight: 1, fontWeight: timeframe === 'month' ? 800 : 600, justifyContent: 'center' }}
+                  >
+                    📅 Bulan
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn small ${timeframe === 'year' ? 'primary' : 'ghost'}`}
+                    onClick={() => setTimeframe('year')}
+                    style={{ flex: timeframe === 'all' ? 1 : undefined, padding: '4px 10px', fontSize: 12, height: 28, lineHeight: 1, fontWeight: timeframe === 'year' ? 800 : 600, justifyContent: 'center' }}
+                  >
+                    📆 Tahun
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn small ${timeframe === 'all' ? 'primary' : 'ghost'}`}
+                    onClick={() => setTimeframe('all')}
+                    style={{ flex: timeframe === 'all' ? 1 : undefined, padding: '4px 10px', fontSize: 12, height: 28, lineHeight: 1, fontWeight: timeframe === 'all' ? 800 : 600, justifyContent: 'center' }}
+                  >
+                    🌐 Semua
+                  </button>
+                </div>
 
-            {/* Dedicated Fixed Container for Sub-selectors (Fixed 225px on desktop to avoid layout shift) */}
-            <div
-              style={{
-                width: isMobile ? 'auto' : 225,
-                minWidth: isMobile ? 'auto' : 225,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'flex-start',
-                gap: 5,
-                flexShrink: 0,
-              }}
-            >
-              {timeframe === 'month' && (
-                <>
+                {/* Sub-selector Khusus Mobile: Hanya Bulan jika pilih bulan, Hanya Tahun jika pilih tahun */}
+                {timeframe === 'month' && (
                   <select
                     className="input small"
                     value={selectedMonth}
                     onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                    style={{ fontWeight: 700, height: 32, padding: '2px 8px', flex: 1.25, minWidth: 110, boxSizing: 'border-box' }}
+                    style={{
+                      fontWeight: 700,
+                      height: 34,
+                      padding: '2px 8px',
+                      flex: 1,
+                      minWidth: 0,
+                      borderRadius: 8,
+                      boxSizing: 'border-box',
+                      fontSize: 12,
+                    }}
+                    title="Pilih Bulan"
                   >
                     {MONTH_NAMES_ID.map((name, idx) => (
                       <option key={name} value={idx}>
@@ -3431,65 +3651,201 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                       </option>
                     ))}
                   </select>
-                  <select
-                    className="input small"
-                    value={selectedYear}
-                    onChange={(e) => setSelectedYear(Number(e.target.value))}
-                    style={{ fontWeight: 700, height: 32, padding: '2px 8px', flex: 0.75, minWidth: 80, boxSizing: 'border-box' }}
-                  >
-                    {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
+                )}
 
-              {timeframe === 'year' && (
-                <>
+                {timeframe === 'year' && (
                   <select
                     className="input small"
                     value={selectedYear}
                     onChange={(e) => setSelectedYear(Number(e.target.value))}
-                    style={{ fontWeight: 700, height: 32, padding: '2px 8px', minWidth: isMobile ? 76 : 100, boxSizing: 'border-box' }}
+                    style={{
+                      fontWeight: 700,
+                      height: 34,
+                      padding: '2px 8px',
+                      flex: 1,
+                      minWidth: 0,
+                      borderRadius: 8,
+                      boxSizing: 'border-box',
+                      fontSize: 12,
+                    }}
+                    title="Pilih Tahun"
                   >
                     {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((yr) => (
                       <option key={yr} value={yr}>
-                        {isMobile ? yr : `Tahun ${yr}`}
+                        Tahun {yr}
                       </option>
                     ))}
                   </select>
-                  {!isMobile && (
+                )}
+              </div>
+            </div>
+          ) : (
+            /* TAMPILAN DESKTOP (ASLI & KONSISTEN) */
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'nowrap',
+                flexShrink: 0,
+                maxWidth: '100%',
+                boxSizing: 'border-box',
+              }}
+            >
+              {isAllBranchesView && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <select
+                    className="input small"
+                    value={selectedBranchFilter}
+                    onChange={(e) => setSelectedBranchFilter(e.target.value)}
+                    style={{
+                      fontWeight: 700,
+                      minWidth: 165,
+                      height: 32,
+                      boxSizing: 'border-box',
+                      borderRadius: 8,
+                    }}
+                    title="Filter Cabang"
+                  >
+                    <option value="ALL">🌐 Semua Cabang ({db.units.length} Unit)</option>
+                    {KNOWN_BRANCHES.filter((b) => b.code !== 'HO').map((b) => {
+                      const matchSum = suSummaries.find((s) => s.branchCode === b.code)
+                      const countTxt = matchSum ? ` (${matchSum.totalUnits}u)` : ''
+                      return (
+                        <option key={b.code} value={b.code}>
+                          {b.code} - {b.name}{countTxt}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {/* Timeframe Filter Buttons (Anchored position) */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: 2,
+                  gap: 2,
+                  flexShrink: 0,
+                  height: 32,
+                  boxSizing: 'border-box',
+                  alignItems: 'center',
+                }}
+              >
+                <button
+                  type="button"
+                  className={`btn small ${timeframe === 'month' ? 'primary' : 'ghost'}`}
+                  onClick={() => setTimeframe('month')}
+                  style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
+                >
+                  📅 Bulan
+                </button>
+                <button
+                  type="button"
+                  className={`btn small ${timeframe === 'year' ? 'primary' : 'ghost'}`}
+                  onClick={() => setTimeframe('year')}
+                  style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
+                >
+                  📆 Tahun
+                </button>
+                <button
+                  type="button"
+                  className={`btn small ${timeframe === 'all' ? 'primary' : 'ghost'}`}
+                  onClick={() => setTimeframe('all')}
+                  style={{ padding: '4px 10px', fontSize: 12, height: 26, lineHeight: 1 }}
+                >
+                  🌐 Semua
+                </button>
+              </div>
+
+              {/* Dedicated Fixed Container for Sub-selectors (Fixed 225px on desktop to avoid layout shift) */}
+              <div
+                style={{
+                  width: 225,
+                  minWidth: 225,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  gap: 5,
+                  flexShrink: 0,
+                }}
+              >
+                {timeframe === 'month' && (
+                  <>
+                    <select
+                      className="input small"
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                      style={{ fontWeight: 700, height: 32, padding: '2px 8px', flex: 1.25, minWidth: 110, boxSizing: 'border-box' }}
+                    >
+                      {MONTH_NAMES_ID.map((name, idx) => (
+                        <option key={name} value={idx}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="input small"
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      style={{ fontWeight: 700, height: 32, padding: '2px 8px', flex: 0.75, minWidth: 80, boxSizing: 'border-box' }}
+                    >
+                      {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                {timeframe === 'year' && (
+                  <>
+                    <select
+                      className="input small"
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      style={{ fontWeight: 700, height: 32, padding: '2px 8px', minWidth: 100, boxSizing: 'border-box' }}
+                    >
+                      {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+                        <option key={yr} value={yr}>
+                          Tahun {yr}
+                        </option>
+                      ))}
+                    </select>
                     <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                       (12 Bulan Kumulatif)
                     </span>
-                  )}
-                </>
-              )}
+                  </>
+                )}
 
-              {timeframe === 'all' && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    color: 'var(--muted)',
-                    fontWeight: 650,
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    background: 'var(--panel-2)',
-                    border: '1px dashed var(--border)',
-                    whiteSpace: 'nowrap',
-                    height: 32,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  Seluruh Data Operasional
-                </span>
-              )}
+                {timeframe === 'all' && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: 'var(--muted)',
+                      fontWeight: 650,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      background: 'var(--panel-2)',
+                      border: '1px dashed var(--border)',
+                      whiteSpace: 'nowrap',
+                      height: 32,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    Seluruh Data Operasional
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {!isMobile && (
             <>
@@ -3537,7 +3893,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         </div>
       </header>
 
-      <div className="content" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="content" style={{ display: 'flex', flexDirection: 'column', gap: 18, width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
         {renderSection1()}
         {renderSection2()}
         {renderSection3()}

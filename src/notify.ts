@@ -1,6 +1,6 @@
 // Lightweight Notification & Clipboard Helper — Zero dependencies, instant startup
 export function copyText(text: string, successMsg = 'Disalin ke clipboard'): void {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
     navigator.clipboard
       .writeText(text)
       .then(() => notify(successMsg))
@@ -11,17 +11,44 @@ export function copyText(text: string, successMsg = 'Disalin ke clipboard'): voi
 }
 
 function fallbackCopyText(text: string, successMsg: string) {
+  let textArea: HTMLTextAreaElement | null = null
   try {
-    const textArea = document.createElement('textarea')
+    textArea = document.createElement('textarea')
     textArea.value = text
+    // Hindari scroll otomatis ke bawah halaman di mobile
+    textArea.style.top = '0'
+    textArea.style.left = '0'
     textArea.style.position = 'fixed'
-    textArea.style.left = '-999999px'
-    textArea.style.top = '-999999px'
+    textArea.style.width = '2em'
+    textArea.style.height = '2em'
+    textArea.style.padding = '0'
+    textArea.style.border = 'none'
+    textArea.style.outline = 'none'
+    textArea.style.boxShadow = 'none'
+    textArea.style.background = 'transparent'
+    textArea.style.opacity = '0.01'
+    textArea.style.zIndex = '-1'
+    textArea.setAttribute('readonly', '')
     document.body.appendChild(textArea)
+
     textArea.focus()
-    textArea.select()
+    textArea.setSelectionRange(0, text.length)
+
+    // Dukungan seleksi khusus iOS Safari
+    if (typeof navigator !== 'undefined' && navigator.userAgent && /ipad|iphone|ipod/i.test(navigator.userAgent)) {
+      const range = document.createRange()
+      range.selectNodeContents(textArea)
+      const sel = window.getSelection()
+      if (sel) {
+        sel.removeAllRanges()
+        sel.addRange(range)
+      }
+      textArea.setSelectionRange(0, 999999)
+    } else {
+      textArea.select()
+    }
+
     const successful = document.execCommand('copy')
-    document.body.removeChild(textArea)
     if (successful) {
       notify(successMsg)
     } else {
@@ -29,6 +56,10 @@ function fallbackCopyText(text: string, successMsg: string) {
     }
   } catch {
     notify('Gagal menyalin ke clipboard', 'err')
+  } finally {
+    if (textArea && textArea.parentNode) {
+      textArea.parentNode.removeChild(textArea)
+    }
   }
 }
 

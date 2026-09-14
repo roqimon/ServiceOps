@@ -23,7 +23,7 @@ import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, getNearbyPlans, cleanModel } from '../rules'
 import { customerName, mechanicNames, isMechanic } from '../selectors'
 import { todayISO, fmt } from '../dates'
-import { notify } from '../export'
+import { notify, copyText } from '../export'
 
 const STAGE_CONFIG: Array<{ key: ExecutionStage; label: string; icon: string; desc: string; tone: string }> = [
   { key: 'persiapan', label: '1. Persiapan', icon: '🚀', desc: 'Tooling, Part & Safety PPE Siap', tone: 'blue' },
@@ -303,8 +303,7 @@ ${notes || 'Pengerjaan sesuai prosedur standar servis.'}
 ━━━━━━━━━━━━━━━━━━━━
 _Sistem Monitoring Rute & Servis Mandor_`
 
-    navigator.clipboard.writeText(text)
-    notify('📋 Laporan progres siap kirim berhasil disalin ke clipboard!')
+    copyText(text, '📋 Laporan progres siap kirim berhasil disalin ke clipboard!')
   }
 
   return (

@@ -17,7 +17,7 @@ import {
 } from '../reminders'
 import { fmt, todayISO, addDays, diffDays } from '../dates'
 import { newId, upsert } from '../db'
-import { notify } from '../export'
+import { notify, copyText } from '../export'
 import { Modal } from './Modal'
 import { Badge } from './Badge'
 import { IconSend, IconCheckCircle, IconWrench } from './Icons'
@@ -121,10 +121,10 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   const validPage = Math.min(page, totalPages)
 
   const displayedList = useMemo(() => {
-    if (pageSize === 'all') return list
+    if (pageSize === 'all' || isMobile) return list
     const start = (validPage - 1) * pageSize
     return list.slice(start, start + pageSize)
-  }, [list, validPage, pageSize])
+  }, [list, validPage, pageSize, isMobile])
 
   const handleTabChange = (tab: ReminderTab) => {
     setActiveTab(tab)
@@ -152,7 +152,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   // Kirim WhatsApp pengingat End Warranty H-30 ke Customer
   const handleSendWarrantyWhatsApp = (item: WarrantyReminderItem) => {
     const text = formatWarrantyWhatsAppMessage(item, today)
-    navigator.clipboard?.writeText(text).catch(() => {})
+    copyText(text)
 
     const phone = item.customer?.phone
     const cleanPhone = cleanWhatsAppNumber(phone)
@@ -173,18 +173,14 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   // Salin pesan WhatsApp End Warranty
   const handleCopyWarrantyWhatsApp = (item: WarrantyReminderItem) => {
     const text = formatWarrantyWhatsAppMessage(item, today)
-    navigator.clipboard?.writeText(text).then(() => {
-      notify(`Pesan reminder End Warranty untuk ${item.unit.model} (SN: ${item.unit.serial}) berhasil disalin!`)
-    }).catch(() => {
-      notify('Gagal menyalin pesan WhatsApp', 'err')
-    })
+    copyText(text, `Pesan reminder End Warranty untuk ${item.unit.model} (SN: ${item.unit.serial}) berhasil disalin!`)
   }
 
   // Kirim WhatsApp langsung ke nomor Customer dari Master Data
   const handleSendWhatsApp = (item: ReminderItem) => {
     const text = formatWhatsAppMessage(item, today)
     // Selalu salin ke clipboard sebagai backup
-    navigator.clipboard?.writeText(text).catch(() => {})
+    copyText(text)
 
     const phone = item.customer?.phone
     const cleanPhone = cleanWhatsAppNumber(phone)
@@ -214,7 +210,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
     }
 
     const text = formatMOMWhatsAppMessage(item, emp)
-    navigator.clipboard?.writeText(text).catch(() => {})
+    copyText(text)
 
     const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
     window.open(waUrl, '_blank')
@@ -224,7 +220,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   // Kirim WhatsApp briefing penugasan servis ke Mekanik / Karyawan
   const handleSendMechanicWhatsApp = (item: ReminderItem, mechanic: Mechanic) => {
     const text = formatMechanicDispatchWhatsAppMessage(item, mechanic, today)
-    navigator.clipboard?.writeText(text).catch(() => {})
+    copyText(text)
 
     const cleanPhone = cleanWhatsAppNumber(mechanic.phone)
 
@@ -242,11 +238,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   // Single item WhatsApp copy only
   const handleCopyWhatsApp = (item: ReminderItem) => {
     const text = formatWhatsAppMessage(item, today)
-    navigator.clipboard?.writeText(text).then(() => {
-      notify(`Pesan reminder WhatsApp untuk ${item.unit?.model ?? 'unit'} berhasil disalin!`)
-    }).catch(() => {
-      notify('Gagal menyalin pesan WhatsApp', 'err')
-    })
+    copyText(text, `Pesan reminder WhatsApp untuk ${item.unit?.model ?? 'unit'} berhasil disalin!`)
   }
 
   // Broadcast all filtered plan items
@@ -257,11 +249,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       return
     }
     const fullText = planItems.map((item, idx) => `=== REMINDER #${idx + 1} ===\n` + formatWhatsAppMessage(item, today)).join('\n\n' + '─'.repeat(30) + '\n\n')
-    navigator.clipboard?.writeText(fullText).then(() => {
-      notify(`Semua ${planItems.length} pesan reminder WhatsApp berhasil disalin!`)
-    }).catch(() => {
-      notify('Gagal menyalin broadcast', 'err')
-    })
+    copyText(fullText, `Semua ${planItems.length} pesan reminder WhatsApp berhasil disalin!`)
   }
 
   // Mark plan done directly with checkmark (otomatis hilang dari alert)
@@ -322,16 +310,24 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         height="min(880px, calc(100vh - 40px))"
         footer={
           <>
-            <button
-              className="btn small ghost"
-              onClick={handleBroadcastAll}
-              title={activeTab === 'end_warranty' ? 'Salin seluruh reminder masa garansi ke WhatsApp broadcast' : 'Salin seluruh reminder servis ke WhatsApp broadcast'}
-            >
-              <IconSend size={15} />
-              <span>{activeTab === 'end_warranty' ? (isMobile ? 'Salin Garansi' : 'Salin Reminder Garansi WA') : (isMobile ? 'Salin Servis' : 'Salin Reminder Servis WA')}</span>
-            </button>
+            {!isMobile && (
+              <button
+                className="btn small ghost desktop-only"
+                onClick={handleBroadcastAll}
+                title={activeTab === 'end_warranty' ? 'Salin seluruh reminder masa garansi ke WhatsApp broadcast' : 'Salin seluruh reminder servis ke WhatsApp broadcast'}
+              >
+                <IconSend size={15} />
+                <span>{activeTab === 'end_warranty' ? 'Salin Reminder Garansi WA' : 'Salin Reminder Servis WA'}</span>
+              </button>
+            )}
             <span className="grow" />
-            <button className="btn primary" onClick={onClose}>Tutup</button>
+            <button
+              className={`btn primary ${isMobile ? 'small' : ''}`}
+              onClick={onClose}
+              style={isMobile ? { padding: '4px 14px', fontSize: 12, height: 30 } : undefined}
+            >
+              Tutup
+            </button>
           </>
         }
       >
@@ -1220,9 +1216,9 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             )}
           </div>
 
-          {/* Pagination bar to limit display and prevent UI freeze */}
-          {list.length > 0 && (
-            <div style={{ flexShrink: 0 }}>
+          {/* Pagination bar to limit display on desktop, hidden on mobile */}
+          {list.length > 0 && !isMobile && (
+            <div className="desktop-only" style={{ flexShrink: 0 }}>
               <PaginationBar
                 page={validPage}
                 pageSize={pageSize}

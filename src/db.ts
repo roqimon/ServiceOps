@@ -2312,6 +2312,24 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   persist()
 }
 
+/** Perbarui atau tambahkan banyak data sekaligus (bulk upsert) dengan satu kali persist */
+export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void {
+  if (!items || items.length === 0) return
+  const itemMap = new Map(items.map((it) => [it.id, it]))
+  const arr = [...(db[table] as unknown as T[])]
+  for (let i = 0; i < arr.length; i++) {
+    if (itemMap.has(arr[i].id)) {
+      arr[i] = itemMap.get(arr[i].id)!
+      itemMap.delete(arr[i].id)
+    }
+  }
+  for (const remaining of itemMap.values()) {
+    arr.push(remaining)
+  }
+  ;(db as unknown as Record<string, unknown>)[table] = arr
+  persist()
+}
+
 export function insert<T>(table: Table, item: T): void {
   const arr = [...(db[table] as unknown as T[]), item]
   ;(db as unknown as Record<string, unknown>)[table] = arr

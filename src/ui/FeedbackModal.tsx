@@ -150,8 +150,8 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
     e.preventDefault()
     const cleanTitle = title.trim()
     const cleanMsg = message.trim()
-    if (!cleanTitle || !cleanMsg) {
-      notify('Mohon lengkapi judul dan isi masukan Anda.', 'err')
+    if (!cleanMsg) {
+      notify('Mohon lengkapi isi detail deskripsi masukan Anda.', 'err')
       return
     }
 
@@ -163,10 +163,14 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
       timeStyle: 'medium',
     })
 
+    // Jika judul tidak diisi, gunakan potongan baris pertama deskripsi atau label kategori
+    const firstLine = cleanMsg.split('\n')[0].trim()
+    const displayTitle = cleanTitle || (firstLine.length > 50 ? firstLine.slice(0, 50) + '...' : firstLine) || catObj.label
+
     const newRecord: FeedbackRecord = {
       id: String(Date.now()),
       category,
-      title: cleanTitle,
+      title: displayTitle,
       message: cleanMsg,
       date: new Date().toISOString(),
       pageUrl: window.location.pathname + window.location.search,
@@ -176,11 +180,11 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
     try {
       const endpoint = getDevEndpoint()
       const payload = {
-        _subject: `[ServiceOps - ${catObj.label}] ${cleanTitle}`,
+        _subject: `[ServiceOps - ${catObj.label}] ${displayTitle}`,
         _template: 'table',
         _captcha: 'false',
         'Tipe Masukan': catObj.label,
-        'Judul': cleanTitle,
+        'Judul': cleanTitle || `(${catObj.label} - Tanpa Judul)`,
         'Deskripsi Lengkap': cleanMsg,
         'Halaman Terkait': window.location.href,
         'Waktu Pengiriman': nowStr,
@@ -445,12 +449,11 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
                       color: 'var(--text)',
                     }}
                   >
-                    Judul Singkat <span style={{ color: 'var(--danger)' }}>*</span>
+                    Judul Singkat <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>(Opsional)</span>
                   </label>
                   <input
                     id={`${uniqueId}-title`}
                     type="text"
-                    required
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder={currentPlaceholder.title}
@@ -549,7 +552,7 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
                   <button
                     type="submit"
                     className="btn primary"
-                    disabled={isSubmitting || !title.trim() || !message.trim()}
+                    disabled={isSubmitting || !message.trim()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',

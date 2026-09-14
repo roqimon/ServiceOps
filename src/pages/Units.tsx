@@ -1,8 +1,8 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { Unit, ServicePlan, Customer } from '../types'
-import { upsert, remove, newId } from '../db'
+import { upsert, upsertMany, remove, newId } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
 import { cleanModel, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
@@ -144,6 +144,23 @@ export default function Units() {
   const [sortField, setSortField] = useState<UnitSortField>('customer')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
 
+  // Multiple Choice / Selection State
+  const [selectedUnitIds, setSelectedUnitIds] = useState<Set<string>>(new Set())
+
+  // Bulk / Multi-Unit Edit Modal State (Hanya: Delivery, Start Warranty, End Warranty, Lokasi)
+  const [showBulkEditModal, setShowBulkEditModal] = useState(false)
+  const [bulkEditForm, setBulkEditForm] = useState<{
+    deliveryDate: string
+    warrantyStartDate: string
+    warrantyEndDate: string
+    location: string
+  }>({
+    deliveryDate: '',
+    warrantyStartDate: '',
+    warrantyEndDate: '',
+    location: '',
+  })
+
   // Detail Modal State
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('plans')
@@ -244,6 +261,37 @@ export default function Units() {
     }
     return map
   }, [db.servicePlans])
+
+  // Unique location suggestions for autocomplete
+  const locationSuggestions = useMemo(() => {
+    const set = new Set<string>()
+    for (const u of db.units) {
+      if (u.location && u.location.trim()) set.add(u.location.trim())
+    }
+    for (const c of db.customers) {
+      if (c.location && c.location.trim()) set.add(c.location.trim())
+    }
+    const COMMON_SITES = [
+      'Muara Enim',
+      'Tanjung Enim',
+      'Sekayu',
+      'Sungai Lilin',
+      'Lahat',
+      'Palembang',
+      'Banyuasin',
+      'Prabumulih',
+      'Bayung Lencir',
+      'Lubuk Linggau',
+      'Batu Kajang',
+      'Banjarmasin',
+      'Sidrap',
+      'Jambi',
+      'Lampung',
+      'Honiara, Solomon Islands',
+    ]
+    for (const s of COMMON_SITES) set.add(s)
+    return Array.from(set).sort()
+  }, [db.units, db.customers])
 
   // Helper to retrieve plans for a unit
   const getPlansForUnit = (unit: Unit): ServicePlan[] => {
@@ -443,6 +491,46 @@ export default function Units() {
     return processedUnits.slice(start, start + pageSize)
   }, [processedUnits, page, pageSize])
 
+  // Multiple Choice / Selection Helpers
+  const isAllVisibleSelected =
+    visibleUnits.length > 0 && visibleUnits.every((item) => selectedUnitIds.has(item.unit.id))
+  const isSomeVisibleSelected =
+    visibleUnits.some((item) => selectedUnitIds.has(item.unit.id))
+
+  const toggleSelectOne = (id: string, e?: React.MouseEvent | React.ChangeEvent) => {
+    if (e) e.stopPropagation()
+    setSelectedUnitIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectAllVisible = () => {
+    if (isAllVisibleSelected) {
+      setSelectedUnitIds((prev) => {
+        const next = new Set(prev)
+        for (const item of visibleUnits) next.delete(item.unit.id)
+        return next
+      })
+    } else {
+      setSelectedUnitIds((prev) => {
+        const next = new Set(prev)
+        for (const item of visibleUnits) next.add(item.unit.id)
+        return next
+      })
+    }
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedUnitIds(new Set(processedUnits.map((item) => item.unit.id)))
+  }
+
+  const clearSelection = () => {
+    setSelectedUnitIds(new Set())
+  }
+
   // Open Unit Detail Modal (Modal 1)
   const handleOpenUnitDetail = (unit: Unit) => {
     const cust = customersById.get(unit.customerId)
@@ -602,18 +690,18 @@ export default function Units() {
 
   // Save Unit (Modal 2)
   const handleSaveUnit = () => {
-    if (!unitForm.model.trim()) {
-      notify('Mohon isi Model Unit', 'err')
-      return
-    }
-    if (!unitForm.serial.trim()) {
-      notify('Mohon isi Serial Number Unit', 'err')
-      return
-    }
-
     const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
 
     if (editingUnit === 'new') {
+      if (!unitForm.model.trim()) {
+        notify('Mohon isi Model Unit', 'err')
+        return
+      }
+      if (!unitForm.serial.trim()) {
+        notify('Mohon isi Serial Number Unit', 'err')
+        return
+      }
+
       const newUnit: Unit = {
         id: newId(),
         customerId: unitForm.customerId,
@@ -637,20 +725,10 @@ export default function Units() {
     } else if (editingUnit) {
       const updated: Unit = {
         ...editingUnit,
-        customerId: unitForm.customerId,
-        model: cleanModel(unitForm.model),
-        serial: unitForm.serial.trim().toUpperCase(),
-        productFamily: unitForm.productFamily.trim(),
         deliveryDate: unitForm.deliveryDate,
         warrantyStartDate: unitForm.warrantyStartDate || undefined,
         warrantyEndDate: unitForm.warrantyEndDate || undefined,
-        hm: Number(unitForm.hm) || 0,
-        hmUpdatedAt: unitForm.hmUpdatedAt,
         location: unitForm.location.trim(),
-        areaZone: unitForm.areaZone.trim(),
-        status: unitForm.status || 'active',
-        notes: unitForm.notes.trim(),
-        branch: editingUnit.branch || activeBranch,
       }
       upsert('units', updated)
       if (selectedUnit && selectedUnit.id === updated.id) {
@@ -668,8 +746,105 @@ export default function Units() {
       if (selectedUnit && selectedUnit.id === unit.id) {
         setSelectedUnit(null)
       }
+      setSelectedUnitIds((prev) => {
+        if (!prev.has(unit.id)) return prev
+        const next = new Set(prev)
+        next.delete(unit.id)
+        return next
+      })
       notify(`🗑️ Unit ${unit.model} (${unit.serial}) berhasil dihapus`)
     }
+  }
+
+  // List of selected units for bulk operations
+  const selectedUnits = useMemo(() => {
+    return db.units.filter((u) => selectedUnitIds.has(u.id))
+  }, [db.units, selectedUnitIds])
+
+  // Open Bulk Edit Modal for Selected Units (Hanya 4 kolom: Delivery, Start Warranty, End Warranty, Lokasi)
+  const handleOpenBulkEdit = () => {
+    if (selectedUnitIds.size === 0) {
+      notify('Pilih minimal 1 unit untuk diedit', 'err')
+      return
+    }
+    if (selectedUnits.length === 1) {
+      const u = selectedUnits[0]
+      setBulkEditForm({
+        deliveryDate: u.deliveryDate || '',
+        warrantyStartDate: u.warrantyStartDate || '',
+        warrantyEndDate: u.warrantyEndDate || '',
+        location: u.location || '',
+      })
+    } else {
+      setBulkEditForm({
+        deliveryDate: '',
+        warrantyStartDate: '',
+        warrantyEndDate: '',
+        location: '',
+      })
+    }
+    setShowBulkEditModal(true)
+  }
+
+  // Submit Edit for Selected Units
+  const handleBulkEditSubmit = () => {
+    if (selectedUnits.length === 0) {
+      notify('Tidak ada unit yang dipilih', 'err')
+      return
+    }
+
+    if (selectedUnits.length === 1) {
+      const target = selectedUnits[0]
+      const updated: Unit = {
+        ...target,
+        deliveryDate: bulkEditForm.deliveryDate || target.deliveryDate,
+        warrantyStartDate: bulkEditForm.warrantyStartDate || undefined,
+        warrantyEndDate: bulkEditForm.warrantyEndDate || undefined,
+        location: bulkEditForm.location.trim(),
+      }
+      upsert('units', updated)
+      if (selectedUnit && selectedUnit.id === updated.id) {
+        setSelectedUnit(updated)
+      }
+      notify(`✅ Data unit ${updated.model} (${updated.serial}) berhasil disimpan!`)
+      setShowBulkEditModal(false)
+      clearSelection()
+      return
+    }
+
+    // Multi-unit edit: only update fields that were filled
+    const hasAnyValue =
+      Boolean(bulkEditForm.deliveryDate) ||
+      Boolean(bulkEditForm.warrantyStartDate) ||
+      Boolean(bulkEditForm.warrantyEndDate) ||
+      Boolean(bulkEditForm.location.trim())
+
+    if (!hasAnyValue) {
+      notify('Mohon isi minimal satu kolom (Delivery, Warranty, atau Lokasi) untuk diterapkan', 'err')
+      return
+    }
+
+    const updatedUnits: Unit[] = selectedUnits.map((u) => {
+      const updated: Unit = { ...u }
+      if (bulkEditForm.deliveryDate) {
+        updated.deliveryDate = bulkEditForm.deliveryDate
+      }
+      if (bulkEditForm.warrantyStartDate) {
+        updated.warrantyStartDate = bulkEditForm.warrantyStartDate
+      }
+      if (bulkEditForm.warrantyEndDate) {
+        updated.warrantyEndDate = bulkEditForm.warrantyEndDate
+      }
+      if (bulkEditForm.location.trim()) {
+        updated.location = bulkEditForm.location.trim()
+      }
+      return updated
+    })
+
+    upsertMany('units', updatedUnits)
+    notify(`✅ Berhasil memperbarui ${updatedUnits.length} unit terpilih!`)
+    setShowBulkEditModal(false)
+    clearSelection()
   }
 
   // Add Plan for Unit from Detail Modal
@@ -877,7 +1052,7 @@ export default function Units() {
           }}
           title={`Sudah dikerjakan (Done)\nTanggal: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
         >
-          {!isMobile && <span>✓</span>} {fmt(plan.plannedDate)}
+          {!isMobile && <span className="desktop-only">✓</span>} {fmt(plan.plannedDate)}
         </span>
       )
     }
@@ -899,7 +1074,7 @@ export default function Units() {
           }}
           title={`Lewat / Overdue!\nTarget: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
         >
-          {!isMobile && <span>⚠️</span>} {fmt(plan.plannedDate)}
+          {!isMobile && <span className="desktop-only">⚠️</span>} {fmt(plan.plannedDate)}
         </span>
       )
     }
@@ -921,7 +1096,7 @@ export default function Units() {
         }}
         title={`Rencana (Planned)\nTanggal: ${fmt(plan.plannedDate)}${plan.workOrderNo ? `\nWO: ${plan.workOrderNo}` : ''}`}
       >
-        {!isMobile && <span>📅</span>} {fmt(plan.plannedDate)}
+        {!isMobile && <span className="desktop-only">📅</span>} {fmt(plan.plannedDate)}
       </span>
     )
   }
@@ -1005,6 +1180,1154 @@ export default function Units() {
     )
   }
 
+  // =========================================================================
+  // SUBKOMPONEN: SMART LOCATION AUTOCOMPLETE PICKER
+  // =========================================================================
+  const SmartLocationPicker = ({
+    value,
+    onChange,
+    customerLocation,
+    geoSiteLocation,
+    allSuggestions,
+    placeholder = 'Pilih atau ketik lokasi operasional...',
+  }: {
+    value: string
+    onChange: (val: string) => void
+    customerLocation?: string
+    geoSiteLocation?: string
+    allSuggestions: string[]
+    placeholder?: string
+  }) => {
+    const [open, setOpen] = useState(false)
+    const [search, setSearch] = useState(value || '')
+    const containerRef = useRef<HTMLDivElement>(null)
+    const inputRef = useRef<HTMLInputElement>(null)
+
+    useEffect(() => {
+      if (!open) setSearch(value || '')
+    }, [value, open])
+
+    useEffect(() => {
+      function handleClickOutside(e: MouseEvent) {
+        if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+          setOpen(false)
+          setSearch(value || '')
+        }
+      }
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => document.removeEventListener('mousedown', handleClickOutside)
+    }, [value])
+
+    const MINING_SITES = useMemo(
+      () => [
+        'Muara Enim',
+        'Tanjung Enim',
+        'Sekayu',
+        'Sungai Lilin',
+        'Lahat',
+        'Baturaja',
+        'Tanjung Api-Api',
+        'Palembang',
+        'Lubuklinggau',
+        'Prabumulih',
+        'Pendopo / Talang Ubi',
+      ],
+      [],
+    )
+
+    const WORKSHOP_SITES = useMemo(
+      () => [
+        'Workshop Palembang',
+        'Pool Kertapati',
+        'Pool Tanjung Enim',
+        'Pool Muara Enim',
+        'Palembang Head Office',
+      ],
+      [],
+    )
+
+    const query = search.trim().toLowerCase()
+
+    // 1. Unit Specific
+    const unitSpecific = useMemo(() => {
+      const list: Array<{ label: string; tag: string; type: 'cust' | 'geo' }> = []
+      if (customerLocation && customerLocation.trim()) {
+        list.push({ label: customerLocation.trim(), tag: 'Site Customer', type: 'cust' })
+      }
+      if (geoSiteLocation && geoSiteLocation.trim() && geoSiteLocation.trim().toLowerCase() !== customerLocation?.trim().toLowerCase()) {
+        list.push({ label: geoSiteLocation.trim(), tag: 'Zona Geo Site', type: 'geo' })
+      }
+      return list.filter((i) => !query || i.label.toLowerCase().includes(query))
+    }, [customerLocation, geoSiteLocation, query])
+
+    // 2. Mining Sites
+    const filteredMining = useMemo(() => {
+      return MINING_SITES.filter(
+        (s) =>
+          (!query || s.toLowerCase().includes(query)) &&
+          !unitSpecific.some((u) => u.label.toLowerCase() === s.toLowerCase()),
+      )
+    }, [MINING_SITES, query, unitSpecific])
+
+    // 3. Workshops
+    const filteredWorkshops = useMemo(() => {
+      return WORKSHOP_SITES.filter(
+        (w) =>
+          (!query || w.toLowerCase().includes(query)) &&
+          !unitSpecific.some((u) => u.label.toLowerCase() === w.toLowerCase()) &&
+          !filteredMining.some((m) => m.toLowerCase() === w.toLowerCase()),
+      )
+    }, [WORKSHOP_SITES, query, unitSpecific, filteredMining])
+
+    // 4. Other Suggestions from DB
+    const filteredOther = useMemo(() => {
+      const excluded = new Set([
+        ...unitSpecific.map((u) => u.label.toLowerCase()),
+        ...filteredMining.map((m) => m.toLowerCase()),
+        ...filteredWorkshops.map((w) => w.toLowerCase()),
+      ])
+      return allSuggestions
+        .filter((s) => s.trim() && !excluded.has(s.toLowerCase()) && (!query || s.toLowerCase().includes(query)))
+        .slice(0, 12)
+    }, [allSuggestions, query, unitSpecific, filteredMining, filteredWorkshops])
+
+    const selectSite = (site: string) => {
+      onChange(site)
+      setSearch(site)
+      setOpen(false)
+    }
+
+    const highlightMatch = (text: string) => {
+      if (!query) return text
+      const idx = text.toLowerCase().indexOf(query)
+      if (idx === -1) return text
+      return (
+        <>
+          {text.slice(0, idx)}
+          <mark
+            style={{
+              background: 'var(--accent-soft, rgba(37, 99, 235, 0.2))',
+              color: 'var(--accent, #2563eb)',
+              borderRadius: 2,
+              padding: '0 2px',
+              fontWeight: 800,
+            }}
+          >
+            {text.slice(idx, idx + query.length)}
+          </mark>
+          {text.slice(idx + query.length)}
+        </>
+      )
+    }
+
+    return (
+      <div
+        style={{
+          padding: '12px 14px',
+          borderRadius: 10,
+          border: '1px solid var(--border)',
+          background: 'var(--panel)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        {/* Field Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>📍</span>
+            <span>Lokasi Site Operasional</span>
+          </label>
+          {value && (
+            <button
+              type="button"
+              className="btn ghost small"
+              style={{
+                fontSize: 10.5,
+                padding: '2px 7px',
+                height: 22,
+                color: 'var(--danger, #ef4444)',
+                background: 'var(--danger-soft, rgba(239, 68, 68, 0.08))',
+                border: '1px solid var(--danger-border, rgba(239, 68, 68, 0.2))',
+                borderRadius: 4,
+              }}
+              onClick={() => {
+                onChange('')
+                setSearch('')
+              }}
+              title="Kosongkan lokasi"
+            >
+              ✕ Kosongkan
+            </button>
+          )}
+        </div>
+
+        {/* Input Combobox Wrapper */}
+        <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              borderRadius: 7,
+              border: open ? '1.5px solid var(--accent, #2563eb)' : '1px solid var(--border)',
+              background: 'var(--panel-2)',
+              boxShadow: open ? '0 0 0 3px var(--accent-soft, rgba(37, 99, 235, 0.15))' : 'none',
+              transition: 'all 0.15s ease',
+              height: 38,
+            }}
+          >
+            <span style={{ paddingLeft: 10, fontSize: 13, color: 'var(--muted)', userSelect: 'none' }}>
+              🔍
+            </span>
+            <input
+              ref={inputRef}
+              type="text"
+              value={search}
+              placeholder={placeholder}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                onChange(e.target.value)
+                if (!open) setOpen(true)
+              }}
+              onFocus={() => setOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setOpen(false)
+                  setSearch(value || '')
+                } else if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (search.trim()) selectSite(search.trim())
+                }
+              }}
+              style={{
+                width: '100%',
+                padding: '7px 10px',
+                fontSize: 13,
+                fontWeight: 600,
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text)',
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange('')
+                  setSearch('')
+                  inputRef.current?.focus()
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 8px',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                  fontSize: 12,
+                }}
+                title="Hapus pencarian"
+              >
+                ✕
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setOpen((p) => !p)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: '4px 10px 4px 4px',
+                cursor: 'pointer',
+                color: 'var(--muted)',
+                fontSize: 11,
+              }}
+              title="Buka daftar pilihan"
+            >
+              {open ? '▲' : '▼'}
+            </button>
+          </div>
+
+          {/* Autocomplete Dropdown Popover */}
+          {open && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 5px)',
+                left: 0,
+                right: 0,
+                zIndex: 150,
+                background: 'var(--panel)',
+                border: '1px solid var(--border-strong, var(--border))',
+                borderRadius: 10,
+                boxShadow: '0 12px 28px -4px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.1)',
+                maxHeight: 260,
+                overflowY: 'auto',
+                padding: '6px 0',
+              }}
+            >
+              {/* Custom Typed Option */}
+              {query && !allSuggestions.some((s) => s.toLowerCase() === query) && (
+                <div
+                  onClick={() => selectSite(search.trim())}
+                  style={{
+                    padding: '8px 12px',
+                    cursor: 'pointer',
+                    background: 'var(--panel-2)',
+                    borderBottom: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>➕</span>
+                    <span>Gunakan lokasi baru: <strong>"{search.trim()}"</strong></span>
+                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'var(--accent-soft, rgba(37,99,235,0.12))', color: 'var(--accent, #2563eb)' }}>
+                    Custom
+                  </span>
+                </div>
+              )}
+
+              {/* 1. Unit Specific Options */}
+              {unitSpecific.length > 0 && (
+                <div>
+                  <div style={{ padding: '6px 12px 3px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: 0.5 }}>
+                    ⭐ Rekomendasi Unit Ini
+                  </div>
+                  {unitSpecific.map((opt) => {
+                    const isSelected = value.toLowerCase() === opt.label.toLowerCase()
+                    return (
+                      <div
+                        key={opt.label}
+                        onClick={() => selectSite(opt.label)}
+                        style={{
+                          padding: '7px 12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : undefined,
+                          fontWeight: isSelected ? 700 : 500,
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'transparent')}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span>{opt.type === 'cust' ? '🏢' : '📍'}</span>
+                          <span style={{ color: 'var(--text)' }}>{highlightMatch(opt.label)}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              background: opt.type === 'cust' ? 'rgba(37, 99, 235, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                              color: opt.type === 'cust' ? 'var(--accent, #2563eb)' : 'var(--good, #10b981)',
+                            }}
+                          >
+                            {opt.tag}
+                          </span>
+                          {isSelected && <span style={{ color: 'var(--accent, #2563eb)', fontWeight: 800 }}>✓</span>}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 2. Mining Sites */}
+              {filteredMining.length > 0 && (
+                <div>
+                  <div style={{ padding: '8px 12px 3px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: 0.5 }}>
+                    ⛏️ Site Operasional Tambang & Kebun
+                  </div>
+                  {filteredMining.map((site) => {
+                    const isSelected = value.toLowerCase() === site.toLowerCase()
+                    return (
+                      <div
+                        key={site}
+                        onClick={() => selectSite(site)}
+                        style={{
+                          padding: '7px 12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : undefined,
+                          fontWeight: isSelected ? 700 : 500,
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'transparent')}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ opacity: 0.8 }}>📍</span>
+                          <span style={{ color: 'var(--text)' }}>{highlightMatch(site)}</span>
+                        </div>
+                        {isSelected && <span style={{ color: 'var(--accent, #2563eb)', fontWeight: 800 }}>✓</span>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 3. Workshops */}
+              {filteredWorkshops.length > 0 && (
+                <div>
+                  <div style={{ padding: '8px 12px 3px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: 0.5 }}>
+                    🏭 Workshop & Pool
+                  </div>
+                  {filteredWorkshops.map((ws) => {
+                    const isSelected = value.toLowerCase() === ws.toLowerCase()
+                    return (
+                      <div
+                        key={ws}
+                        onClick={() => selectSite(ws)}
+                        style={{
+                          padding: '7px 12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : undefined,
+                          fontWeight: isSelected ? 700 : 500,
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'transparent')}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ opacity: 0.8 }}>🔧</span>
+                          <span style={{ color: 'var(--text)' }}>{highlightMatch(ws)}</span>
+                        </div>
+                        {isSelected && <span style={{ color: 'var(--accent, #2563eb)', fontWeight: 800 }}>✓</span>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* 4. Other Database Sites */}
+              {filteredOther.length > 0 && (
+                <div>
+                  <div style={{ padding: '8px 12px 3px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)', letterSpacing: 0.5 }}>
+                    📂 Lokasi Lainnya dari Database
+                  </div>
+                  {filteredOther.map((site) => {
+                    const isSelected = value.toLowerCase() === site.toLowerCase()
+                    return (
+                      <div
+                        key={site}
+                        onClick={() => selectSite(site)}
+                        style={{
+                          padding: '7px 12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : undefined,
+                          fontWeight: isSelected ? 700 : 500,
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'transparent')}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ opacity: 0.6 }}>📌</span>
+                          <span style={{ color: 'var(--text)' }}>{highlightMatch(site)}</span>
+                        </div>
+                        {isSelected && <span style={{ color: 'var(--accent, #2563eb)', fontWeight: 800 }}>✓</span>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Quick Select Chips */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
+          <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>Akses Cepat:</span>
+          {['Muara Enim', 'Tanjung Enim', 'Sekayu', 'Lahat', 'Palembang'].map((site) => {
+            const isActive = value.toLowerCase() === site.toLowerCase()
+            return (
+              <button
+                key={site}
+                type="button"
+                onClick={() => selectSite(site)}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 9px',
+                  borderRadius: 14,
+                  border: isActive ? '1.5px solid var(--accent, #2563eb)' : '1px solid var(--border)',
+                  background: isActive ? 'var(--accent, #2563eb)' : 'var(--panel-2)',
+                  color: isActive ? '#ffffff' : 'var(--text)',
+                  fontWeight: isActive ? 700 : 500,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <span>📍</span> {site}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // SUBKOMPONEN: SMART DATE FIELD WITH RECOMMENDATION CARDS
+  // =========================================================================
+  interface DateRecCardItem {
+    id: string
+    title: string
+    date: string
+    badge: string
+    icon: string
+    subtext?: string
+  }
+
+  const SmartDateEditor = ({
+    label,
+    icon,
+    value,
+    onChange,
+    recommendations,
+    statusBadge,
+    helpText,
+  }: {
+    label: string
+    icon: string
+    value: string
+    onChange: (val: string) => void
+    recommendations: DateRecCardItem[]
+    statusBadge?: React.ReactNode
+    helpText?: string
+  }) => {
+    return (
+      <div
+        style={{
+          padding: '12px 14px',
+          borderRadius: 10,
+          border: '1px solid var(--border)',
+          background: 'var(--panel)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          transition: 'all 0.15s ease',
+        }}
+      >
+        {/* Header with Label and Clear button */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <label style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>{icon}</span>
+            <span>{label}</span>
+          </label>
+          {value && (
+            <button
+              type="button"
+              className="btn ghost small"
+              style={{
+                fontSize: 10.5,
+                padding: '2px 7px',
+                height: 22,
+                color: 'var(--danger, #ef4444)',
+                background: 'var(--danger-soft, rgba(239, 68, 68, 0.08))',
+                border: '1px solid var(--danger-border, rgba(239, 68, 68, 0.2))',
+                borderRadius: 4,
+              }}
+              onClick={() => onChange('')}
+              title="Kosongkan tanggal"
+            >
+              ✕ Kosongkan
+            </button>
+          )}
+        </div>
+
+        {/* Input row */}
+        <div style={{ position: 'relative' }}>
+          <input
+            type="date"
+            className="input small"
+            style={{
+              width: '100%',
+              height: 38,
+              fontSize: 13,
+              fontWeight: 600,
+              padding: '7px 10px',
+              background: 'var(--panel-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 7,
+            }}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </div>
+
+        {/* Status widget / Help text */}
+        {statusBadge && <div>{statusBadge}</div>}
+        {helpText && <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: -2 }}>{helpText}</div>}
+
+        {/* Smart Recommendation Cards */}
+        {recommendations.length > 0 && (
+          <div style={{ marginTop: 2 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }}>
+              💡 Rekomendasi Cerdas:
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                gap: 6,
+              }}
+            >
+              {recommendations.map((rec) => {
+                const isSelected = value === rec.date
+                return (
+                  <button
+                    key={rec.id}
+                    type="button"
+                    onClick={() => onChange(rec.date)}
+                    style={{
+                      padding: '6px 9px',
+                      borderRadius: 8,
+                      border: isSelected ? '1.5px solid var(--accent, #2563eb)' : '1px solid var(--border)',
+                      background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'var(--panel-2)',
+                      color: isSelected ? 'var(--accent, #2563eb)' : 'var(--text)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      transition: 'all 0.15s ease',
+                    }}
+                    title={`Gunakan ${rec.title}`}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 800,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          background: isSelected ? 'var(--accent, #2563eb)' : 'var(--panel)',
+                          color: isSelected ? '#ffffff' : 'var(--muted)',
+                        }}
+                      >
+                        {rec.icon} {rec.badge}
+                      </span>
+                      {isSelected && (
+                        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent, #2563eb)' }}>
+                          ✓
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--mono, monospace)' }}>
+                      {fmt(rec.date)}
+                    </div>
+                    {rec.subtext && (
+                      <div
+                        style={{
+                          fontSize: 10,
+                          color: 'var(--muted)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        {rec.subtext}
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // RENDER FORM EDIT BERSIH, SIMPLE & REKOMENDASI TINGKAT TINGGI (4 KOLOM)
+  // =========================================================================
+  const renderCleanUnitEditForm = (
+    formValues: {
+      deliveryDate: string
+      warrantyStartDate: string
+      warrantyEndDate: string
+      location: string
+    },
+    setFormValue: (field: string, val: string) => void,
+    unitModel: string,
+    unitSerial: string,
+    customerId?: string,
+    originalUnit?: Unit,
+  ) => {
+    const cust = customerId ? customersById.get(customerId) : undefined
+    const custTheme = cust ? getCustomerTheme(cust.name) : { accent: '#2563eb', bgLight: 'var(--panel-2)', borderLight: 'var(--border)' }
+    const custCode = cust ? getCustomerCode(cust.name, cust.code) : ''
+    const custLocation = cust?.location?.trim()
+    const siteGeoLoc = getCustomerSiteGeo(cust?.name)?.loc
+    const sapDelivery = getEquipmentDeliveryDate(unitSerial)
+    const sapStartWarranty = getEquipmentWarrantyStart(unitSerial)
+    const sapEndWarranty = getEquipmentWarrantyEnd(unitSerial)
+
+    const baseForEnd = formValues.warrantyStartDate || formValues.deliveryDate
+    const calc1YrEnd = baseForEnd ? addMonths(baseForEnd, 12) : ''
+    const calc2YrEnd = baseForEnd ? addMonths(baseForEnd, 24) : ''
+
+    const isWarrantyActive = Boolean(formValues.warrantyEndDate && formValues.warrantyEndDate >= today)
+
+    // 1. Delivery recommendations
+    const deliveryRecs: DateRecCardItem[] = []
+    if (sapDelivery) {
+      deliveryRecs.push({
+        id: 'sap-del',
+        title: 'SAP Master Delivery',
+        date: sapDelivery,
+        badge: 'Resmi SAP',
+        icon: '🔄',
+        subtext: 'Data serah terima SAP',
+      })
+    }
+    deliveryRecs.push({
+      id: 'today-del',
+      title: 'Hari Ini',
+      date: today,
+      badge: 'Hari Ini',
+      icon: '📅',
+      subtext: 'Tanggal sistem saat ini',
+    })
+
+    // 2. Start Warranty recommendations
+    const startWarrantyRecs: DateRecCardItem[] = []
+    if (formValues.deliveryDate) {
+      startWarrantyRecs.push({
+        id: 'sync-del',
+        title: 'Ikuti Delivery',
+        date: formValues.deliveryDate,
+        badge: 'Ikuti Delivery',
+        icon: '🚚',
+        subtext: 'Mulai saat serah terima',
+      })
+    }
+    if (sapStartWarranty) {
+      startWarrantyRecs.push({
+        id: 'sap-start',
+        title: 'SAP Start Warranty',
+        date: sapStartWarranty,
+        badge: 'Resmi SAP',
+        icon: '🔄',
+        subtext: 'Start warranty SAP',
+      })
+    }
+    startWarrantyRecs.push({
+      id: 'today-start',
+      title: 'Hari Ini',
+      date: today,
+      badge: 'Hari Ini',
+      icon: '📅',
+      subtext: 'Mulai per hari ini',
+    })
+
+    // 3. End Warranty recommendations
+    const endWarrantyRecs: DateRecCardItem[] = []
+    if (calc1YrEnd) {
+      endWarrantyRecs.push({
+        id: 'calc-1yr',
+        title: '+1 Tahun (Standar 12 Bulan)',
+        date: calc1YrEnd,
+        badge: '+1 Thn (Standar)',
+        icon: '⏱️',
+        subtext: '12 Bulan garansi pabrik',
+      })
+    }
+    if (calc2YrEnd) {
+      endWarrantyRecs.push({
+        id: 'calc-2yr',
+        title: '+2 Tahun (Extended 24 Bulan)',
+        date: calc2YrEnd,
+        badge: '+2 Thn (Extended)',
+        icon: '⏱️',
+        subtext: '24 Bulan garansi extended',
+      })
+    }
+    if (sapEndWarranty) {
+      endWarrantyRecs.push({
+        id: 'sap-end',
+        title: 'SAP End Warranty',
+        date: sapEndWarranty,
+        badge: 'Resmi SAP',
+        icon: '🔄',
+        subtext: 'Batas garansi dari SAP',
+      })
+    }
+
+    // End Warranty live status badge
+    const endWarrantyStatusBadge = (() => {
+      if (!formValues.warrantyEndDate) {
+        return (
+          <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+            <span>⚪</span> <em>Tanggal garansi belum ditentukan</em>
+          </div>
+        )
+      }
+      const days = diffDays(today, formValues.warrantyEndDate)
+      const isCovered = days >= 0
+      const durationMonths = formValues.warrantyStartDate
+        ? Math.round(diffDays(formValues.warrantyStartDate, formValues.warrantyEndDate) / 30.4)
+        : null
+
+      return (
+        <div
+          style={{
+            marginTop: 2,
+            padding: '6px 10px',
+            borderRadius: 6,
+            background: isCovered ? 'rgba(16, 185, 129, 0.08)' : 'rgba(100, 116, 139, 0.08)',
+            border: `1px solid ${isCovered ? 'rgba(16, 185, 129, 0.28)' : 'rgba(100, 116, 139, 0.2)'}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>{isCovered ? '🟢' : '⚪'}</span>
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: isCovered ? 'var(--good, #10b981)' : 'var(--muted)' }}>
+              {isCovered ? `Garansi Aktif (Tersisa ${days} hari lagi)` : `Garansi Berakhir (${Math.abs(days)} hari lalu)`}
+            </span>
+          </div>
+          {durationMonths && (
+            <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
+              ⏱️ Periode: ~{durationMonths} Bln
+            </span>
+          )}
+        </div>
+      )
+    })()
+
+    // Delivery Help Text
+    const deliveryHelpText = formValues.deliveryDate
+      ? `📅 Usia unit sejak delivery: ${(() => {
+          const days = diffDays(formValues.deliveryDate, today)
+          if (days < 0) return 'Belum dikirim'
+          const yrs = Math.floor(days / 365)
+          const remDays = days % 365
+          const mos = Math.floor(remDays / 30.4)
+          if (yrs === 0) return `${mos} bulan (${days} hari)`
+          return `${yrs} tahun ${mos} bulan (${days} hari)`
+        })()}`
+      : undefined
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Read-Only Context Header */}
+        <div
+          style={{
+            padding: '12px 14px',
+            background: 'var(--panel-2)',
+            borderRadius: 10,
+            border: '1px solid var(--border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 8,
+                background: 'var(--panel)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 22,
+              }}
+            >
+              🚜
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>
+                  {unitModel || '-'}
+                </span>
+                <span
+                  style={{
+                    fontFamily: 'var(--mono, monospace)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 5,
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  SN: {unitSerial || '-'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    copyText(unitSerial)
+                    notify(`SN ${unitSerial} disalin ke clipboard!`)
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 12,
+                    padding: 0,
+                    color: 'var(--muted)',
+                  }}
+                  title="Salin Serial Number"
+                >
+                  📋
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                {cust && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '1px 7px',
+                      borderRadius: 4,
+                      background: custTheme.accent,
+                      color: '#ffffff',
+                    }}
+                  >
+                    {custCode}
+                  </span>
+                )}
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
+                  {cust?.name || 'Tanpa Customer'}
+                </span>
+                {originalUnit?.location && (
+                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    • 📍 Lokasi Saat Ini: <strong style={{ color: 'var(--text)' }}>{originalUnit.location}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            {isWarrantyActive ? (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  padding: '4px 10px',
+                  borderRadius: 16,
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  color: 'var(--good, #10b981)',
+                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <span>🛡️</span> Garansi Aktif
+              </span>
+            ) : (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  borderRadius: 16,
+                  background: 'rgba(100, 116, 139, 0.12)',
+                  color: 'var(--muted)',
+                  border: '1px solid rgba(100, 116, 139, 0.25)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <span>⚪</span> Tidak Warranty
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* 4 Clean Editable Fields in 2x2 Grid */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
+            gap: 12,
+          }}
+        >
+          {/* 1. Tanggal Delivery */}
+          <SmartDateEditor
+            label="Tanggal Delivery"
+            icon="🚚"
+            value={formValues.deliveryDate}
+            onChange={(val) => setFormValue('deliveryDate', val)}
+            recommendations={deliveryRecs}
+            helpText={deliveryHelpText}
+          />
+
+          {/* 2. Start Warranty */}
+          <SmartDateEditor
+            label="Start Warranty"
+            icon="🛡️"
+            value={formValues.warrantyStartDate}
+            onChange={(val) => setFormValue('warrantyStartDate', val)}
+            recommendations={startWarrantyRecs}
+            helpText="Tanggal awal dimulainya perlindungan garansi resmi"
+          />
+
+          {/* 3. End Warranty */}
+          <SmartDateEditor
+            label="End Warranty"
+            icon="🛡️"
+            value={formValues.warrantyEndDate}
+            onChange={(val) => setFormValue('warrantyEndDate', val)}
+            recommendations={endWarrantyRecs}
+            statusBadge={endWarrantyStatusBadge}
+          />
+
+          {/* 4. Lokasi Site Operasional */}
+          <SmartLocationPicker
+            value={formValues.location}
+            onChange={(val) => setFormValue('location', val)}
+            customerLocation={custLocation}
+            geoSiteLocation={siteGeoLoc}
+            allSuggestions={locationSuggestions}
+            placeholder="Cari atau ketik site operasional..."
+          />
+        </div>
+
+        {/* Live Comparison & Change Summary Bar */}
+        {(() => {
+          if (!originalUnit) return null
+          const changes: Array<{ label: string; oldVal: string; newVal: string; icon: string }> = []
+          if ((formValues.deliveryDate || '') !== (originalUnit.deliveryDate || '')) {
+            changes.push({
+              label: 'Tanggal Delivery',
+              oldVal: originalUnit.deliveryDate ? fmt(originalUnit.deliveryDate) : '(Kosong)',
+              newVal: formValues.deliveryDate ? fmt(formValues.deliveryDate) : '(Dikosongkan)',
+              icon: '🚚',
+            })
+          }
+          if ((formValues.warrantyStartDate || '') !== (originalUnit.warrantyStartDate || '')) {
+            changes.push({
+              label: 'Start Warranty',
+              oldVal: originalUnit.warrantyStartDate ? fmt(originalUnit.warrantyStartDate) : '(Kosong)',
+              newVal: formValues.warrantyStartDate ? fmt(formValues.warrantyStartDate) : '(Dikosongkan)',
+              icon: '🛡️',
+            })
+          }
+          if ((formValues.warrantyEndDate || '') !== (originalUnit.warrantyEndDate || '')) {
+            changes.push({
+              label: 'End Warranty',
+              oldVal: originalUnit.warrantyEndDate ? fmt(originalUnit.warrantyEndDate) : '(Kosong)',
+              newVal: formValues.warrantyEndDate ? fmt(formValues.warrantyEndDate) : '(Dikosongkan)',
+              icon: '🛡️',
+            })
+          }
+          if ((formValues.location || '').trim() !== (originalUnit.location || '').trim()) {
+            changes.push({
+              label: 'Lokasi Site',
+              oldVal: originalUnit.location?.trim() || '(Kosong)',
+              newVal: formValues.location.trim() || '(Dikosongkan)',
+              icon: '📍',
+            })
+          }
+
+          if (changes.length === 0) {
+            return (
+              <div
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--border)',
+                  fontSize: 11.5,
+                  color: 'var(--muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span>💡</span>
+                <span>Belum ada data yang diubah. Klik salah satu kartu rekomendasi atau ketik di atas untuk memperbarui data unit.</span>
+              </div>
+            )
+          }
+
+          return (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'rgba(37, 99, 235, 0.05)',
+                border: '1px solid rgba(37, 99, 235, 0.2)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent, #2563eb)', textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>📋</span>
+                <span>Pratinjau Perubahan ({changes.length} Kolom Diubah):</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 6 }}>
+                {changes.map((c) => (
+                  <div
+                    key={c.label}
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      background: 'var(--panel)',
+                      border: '1px solid var(--border)',
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <div style={{ color: 'var(--muted)', fontSize: 10.5, fontWeight: 600 }}>
+                      {c.icon} {c.label}:
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                      <span style={{ textDecoration: 'line-through', color: 'var(--muted)', fontSize: 11 }}>
+                        {c.oldVal}
+                      </span>
+                      <span>➔</span>
+                      <strong style={{ color: 'var(--good, #10b981)', fontSize: 11.5 }}>
+                        {c.newVal}
+                      </strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        })()}
+      </div>
+    )
+  }
+
   return (
     <div
       className="content"
@@ -1062,7 +2385,7 @@ export default function Units() {
             {canEdit && (
               <button
                 type="button"
-                className="btn primary small"
+                className="btn primary small desktop-only"
                 onClick={handleStartNew}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
@@ -1080,7 +2403,7 @@ export default function Units() {
             </button>
             <button
               type="button"
-              className="btn ghost small"
+              className="btn ghost small desktop-only"
               onClick={handleExportExcel}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               title="Download file Excel .xlsx"
@@ -1151,6 +2474,48 @@ export default function Units() {
           )}
         </div>
 
+        {/* Mobile Action Buttons: Copy TSV & Export */}
+        {isMobile && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={handleCopyTsv}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                height: 32,
+                padding: '0 8px',
+                fontSize: 11,
+                fontWeight: 700,
+              }}
+              title="Salin tabel data unit ke clipboard"
+            >
+              <span>📋</span>
+              <span>Salin</span>
+            </button>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={handleExportExcel}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                height: 32,
+                padding: '0 8px',
+                fontSize: 11,
+                fontWeight: 700,
+              }}
+              title="Download file Excel .xlsx"
+            >
+              <span>📥</span>
+              <span>Excel</span>
+            </button>
+          </div>
+        )}
+
         {/* Visual Color Status Legend */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 11.5, flexWrap: 'wrap' }}>
           {/* Status Servis */}
@@ -1205,6 +2570,43 @@ export default function Units() {
             <option value={0}>Semua ({processedUnits.length})</option>
           </select>
         </div>
+
+        {/* Selected Units Summary & Quick Action */}
+        {selectedUnitIds.size > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                color: 'var(--accent, #2563eb)',
+                background: 'var(--accent-soft, rgba(37, 99, 235, 0.12))',
+                padding: '3px 8px',
+                borderRadius: 12,
+              }}
+            >
+              📌 {selectedUnitIds.size} dipilih
+            </span>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={handleOpenBulkEdit}
+                style={{ padding: '3px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                <span>✏️</span> Edit Unit Terpilih
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={clearSelection}
+              style={{ padding: '3px 7px', fontSize: 11 }}
+              title="Batal pilih semua unit"
+            >
+              ✕ Batal
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Content: Mobile Cards or Desktop Sortable Table */}
@@ -1229,16 +2631,41 @@ export default function Units() {
               const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
               const rowNo = pageSize === 0 ? idx + 1 : (page - 1) * pageSize + idx + 1
               const gmapsUrl = item.location ? buildGoogleMapsRouteUrl({ destination: item.location }) : ''
+              const isSelected = selectedUnitIds.has(u.id)
 
               return (
                 <div
                   key={u.id}
                   className="mobile-unit-card"
                   onClick={() => handleOpenUnitDetail(u)}
+                  style={{
+                    border: isSelected ? '1.5px solid var(--accent, #2563eb)' : undefined,
+                    background: isSelected ? 'color-mix(in srgb, var(--accent, #2563eb) 6%, var(--panel))' : undefined,
+                    boxShadow: isSelected ? '0 0 0 1px var(--accent, #2563eb)' : undefined,
+                  }}
                 >
                   {/* Top Bar: Customer & Row No & Warranty */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      {/* Selection Checkbox */}
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', paddingRight: 2 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => toggleSelectOne(u.id, e)}
+                          style={{
+                            width: 17,
+                            height: 17,
+                            cursor: 'pointer',
+                            accentColor: 'var(--accent, #2563eb)',
+                            margin: 0,
+                          }}
+                          title={isSelected ? 'Batal pilih unit ini' : 'Pilih unit ini'}
+                        />
+                      </div>
                       <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{rowNo}</span>
                       {item.custCode && (
                         <span
@@ -1317,8 +2744,34 @@ export default function Units() {
                       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>
                         {u.model || '-'}
                       </div>
-                      <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1 }}>
-                        SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong>
+                      <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong></span>
+                        {u.serial && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              copyText(u.serial, `SN ${u.serial} disalin ke clipboard`)
+                            }}
+                            title="Salin Serial Number"
+                            style={{
+                              border: 'none',
+                              background: 'color-mix(in srgb, var(--accent, #2563eb) 12%, transparent)',
+                              color: 'var(--accent, #2563eb)',
+                              borderRadius: 4,
+                              padding: '1px 6px',
+                              fontSize: 10,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 2,
+                              fontWeight: 600,
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            📋 Salin
+                          </button>
+                        )}
                       </div>
                     </div>
                     {u.deliveryDate && (
@@ -1441,6 +2894,37 @@ export default function Units() {
         >
           <thead style={{ position: 'sticky', top: 0, zIndex: 3 }}>
             <tr>
+              {/* Checkbox Header */}
+              <th
+                style={{
+                  width: 38,
+                  textAlign: 'center',
+                  padding: '8px 8px',
+                  background: 'color-mix(in srgb, var(--accent, #2563eb) 14%, var(--panel))',
+                  borderBottom: '2px solid color-mix(in srgb, var(--accent, #2563eb) 35%, var(--border))',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={isAllVisibleSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !isAllVisibleSelected && isSomeVisibleSelected
+                  }}
+                  onChange={toggleSelectAllVisible}
+                  style={{
+                    cursor: 'pointer',
+                    width: 16,
+                    height: 16,
+                    verticalAlign: 'middle',
+                    accentColor: 'var(--accent, #2563eb)',
+                  }}
+                  title={
+                    isAllVisibleSelected
+                      ? 'Batal pilih semua unit di halaman ini'
+                      : 'Pilih semua unit di halaman ini'
+                  }
+                />
+              </th>
               {renderSortTh('no', '#', 'center')}
               {renderSortTh('customer', 'Customer')}
               {renderSortTh('model', 'Model')}
@@ -1472,7 +2956,7 @@ export default function Units() {
           <tbody>
             {visibleUnits.length === 0 ? (
               <tr>
-                <td colSpan={14} style={{ textAlign: 'center', padding: '36px 12px', color: 'var(--muted)' }}>
+                <td colSpan={15} style={{ textAlign: 'center', padding: '36px 12px', color: 'var(--muted)' }}>
                   Tidak ada data unit yang sesuai dengan pencarian.
                 </td>
               </tr>
@@ -1481,6 +2965,7 @@ export default function Units() {
                 const u = item.unit
                 const isWarrantyExpired = item.endWarranty && item.endWarranty < today
                 const rowNo = pageSize === 0 ? idx + 1 : (page - 1) * pageSize + idx + 1
+                const isSelected = selectedUnitIds.has(u.id)
 
                 return (
                   <tr
@@ -1490,10 +2975,33 @@ export default function Units() {
                       cursor: 'pointer',
                       transition: 'background 0.12s ease',
                       borderBottom: '1px solid var(--border)',
+                      background: isSelected
+                        ? 'var(--accent-soft, rgba(37, 99, 235, 0.09))'
+                        : undefined,
                     }}
                     className="hover-row"
                     title="Klik baris untuk membuka Detail Data Unit"
                   >
+                    {/* Checkbox Row */}
+                    <td
+                      style={{ textAlign: 'center', padding: '7px 8px' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={(e) => toggleSelectOne(u.id, e)}
+                        style={{
+                          cursor: 'pointer',
+                          width: 16,
+                          height: 16,
+                          verticalAlign: 'middle',
+                          accentColor: 'var(--accent, #2563eb)',
+                        }}
+                        title={isSelected ? 'Batal pilih unit ini' : 'Pilih unit ini'}
+                      />
+                    </td>
+
                     {/* # No */}
                     <td style={{ textAlign: 'center', color: 'var(--muted)', whiteSpace: 'nowrap', padding: '7px 10px' }}>
                       {rowNo}
@@ -1983,11 +3491,8 @@ export default function Units() {
                     paddingBottom: 10,
                   }}
                 >
-                  <div style={{ fontWeight: 600, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>✏️ Form Edit Data Unit:</span>
-                    <span style={{ color: 'var(--accent, #2563eb)' }}>
-                      {selectedUnit.model} ({selectedUnit.serial})
-                    </span>
+                  <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>✏️ Edit Manual Data Unit</span>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button
@@ -2007,235 +3512,14 @@ export default function Units() {
                   </div>
                 </div>
 
-                {/* Edit Form Fields Grid */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                    gap: 12,
-                  }}
-                >
-                  {/* Customer */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Customer Pemilik *
-                    </label>
-                    <select
-                      className="select small"
-                      style={{ width: '100%' }}
-                      value={modalEditForm.customerId}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, customerId: e.target.value })}
-                    >
-                      {db.customers.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({getCustomerCode(c.name, c.code)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Model Unit */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Model Unit *
-                    </label>
-                    <input
-                      type="text"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      placeholder="e.g. M8540, L4018, U50"
-                      value={modalEditForm.model}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, model: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Serial Number */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Serial Number (SN) *
-                    </label>
-                    <input
-                      type="text"
-                      className="input small"
-                      style={{ width: '100%', fontFamily: 'var(--mono, monospace)' }}
-                      placeholder="e.g. 52189"
-                      value={modalEditForm.serial}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, serial: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Product Family */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Product Family / Kategori
-                    </label>
-                    <input
-                      type="text"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      placeholder="e.g. TRAKTOR, EXCAVATOR, COMBINE"
-                      value={modalEditForm.productFamily}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, productFamily: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Hour Meter (HM) */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Hour Meter (HM Aktual)
-                    </label>
-                    <input
-                      type="number"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      placeholder="0"
-                      value={modalEditForm.hm}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, hm: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-
-                  {/* Tanggal Update HM */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Tanggal Update HM
-                    </label>
-                    <input
-                      type="date"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      value={modalEditForm.hmUpdatedAt}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, hmUpdatedAt: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Tanggal Delivery */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal Delivery (Kirim)</label>
-                      {getEquipmentDeliveryDate(modalEditForm.serial) && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
-                          onClick={() => {
-                            const d = getEquipmentDeliveryDate(modalEditForm.serial)
-                            if (d) setModalEditForm({ ...modalEditForm, deliveryDate: d })
-                          }}
-                          title="Isi otomatis dari data Excel SAP Delivery"
-                        >
-                          🔄 Ambil dari SAP
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="date"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      value={modalEditForm.deliveryDate}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, deliveryDate: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Tanggal Start Warranty */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal Start Warranty</label>
-                      {getEquipmentWarrantyStart(modalEditForm.serial) && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
-                          onClick={() => {
-                            const ws = getEquipmentWarrantyStart(modalEditForm.serial)
-                            if (ws) setModalEditForm({ ...modalEditForm, warrantyStartDate: ws })
-                          }}
-                          title="Isi otomatis dari data Excel SAP Warranty Start"
-                        >
-                          🔄 Ambil dari SAP
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="date"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      value={modalEditForm.warrantyStartDate}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, warrantyStartDate: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Tanggal End Warranty */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <label style={{ fontSize: 12, fontWeight: 600 }}>Tanggal End Warranty</label>
-                      {getEquipmentWarrantyEnd(modalEditForm.serial) && (
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
-                          onClick={() => {
-                            const we = getEquipmentWarrantyEnd(modalEditForm.serial)
-                            if (we) setModalEditForm({ ...modalEditForm, warrantyEndDate: we })
-                          }}
-                          title="Isi otomatis dari data Excel SAP Warranty"
-                        >
-                          🔄 Ambil dari SAP
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="date"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      value={modalEditForm.warrantyEndDate}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, warrantyEndDate: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Lokasi Site */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Lokasi Site Operasional
-                    </label>
-                    <input
-                      type="text"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      placeholder="e.g. Muara Enim, Sekayu, Lahat"
-                      value={modalEditForm.location}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, location: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Zona Wilayah */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Zona Wilayah / Cluster Rute
-                    </label>
-                    <input
-                      type="text"
-                      className="input small"
-                      style={{ width: '100%' }}
-                      placeholder="e.g. Zona Muara Enim, Zona Palembang"
-                      value={modalEditForm.areaZone}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, areaZone: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Catatan */}
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                      Catatan Tambahan Unit
-                    </label>
-                    <textarea
-                      className="input small"
-                      style={{ width: '100%', minHeight: 54, fontFamily: 'inherit' }}
-                      placeholder="Catatan kondisi unit, histori khusus, dsb."
-                      value={modalEditForm.notes}
-                      onChange={(e) => setModalEditForm({ ...modalEditForm, notes: e.target.value })}
-                    />
-                  </div>
-                </div>
+                {renderCleanUnitEditForm(
+                  modalEditForm,
+                  (field, val) => setModalEditForm((prev) => ({ ...prev, [field]: val })),
+                  selectedUnit.model,
+                  selectedUnit.serial,
+                  selectedUnit.customerId,
+                  selectedUnit,
+                )}
               </div>
             ) : (
               <div
@@ -2800,11 +4084,41 @@ export default function Units() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: TAMBAH / EDIT DATA UNIT                                          */}
+      {/* MODAL 2A: EDIT DATA UNIT (MANUAL EDIT - CLEAN & SIMPLE)                     */}
       {/* ========================================================================= */}
-      {editingUnit && (
+      {editingUnit && editingUnit !== 'new' && (
         <Modal
-          title={editingUnit === 'new' ? '＋ Tambah Unit Baru' : `✏️ Edit Unit ${unitForm.model}`}
+          title={`✏️ Edit Unit ${unitForm.model} (${unitForm.serial})`}
+          width={640}
+          onClose={() => setEditingUnit(null)}
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn ghost small" onClick={() => setEditingUnit(null)}>
+                Batal
+              </button>
+              <button type="button" className="btn primary small" onClick={handleSaveUnit}>
+                💾 Simpan Perubahan
+              </button>
+            </div>
+          }
+        >
+          {renderCleanUnitEditForm(
+            unitForm,
+            (field, val) => setUnitForm((prev) => ({ ...prev, [field]: val })),
+            unitForm.model,
+            unitForm.serial,
+            unitForm.customerId,
+            typeof editingUnit === 'object' && editingUnit !== null ? editingUnit : undefined,
+          )}
+        </Modal>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 2B: TAMBAH UNIT BARU                                                */}
+      {/* ========================================================================= */}
+      {editingUnit === 'new' && (
+        <Modal
+          title="＋ Tambah Unit Baru"
           width={620}
           onClose={() => setEditingUnit(null)}
           footer={
@@ -3142,6 +4456,351 @@ export default function Units() {
               />
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* ========================================================================= */}
+      {/* FLOATING BULK ACTION BAR (Muncul saat ada unit yang dicentang)             */}
+      {/* ========================================================================= */}
+      {selectedUnitIds.size > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: isMobile ? 68 : 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 99,
+            display: 'flex',
+            alignItems: 'center',
+            gap: isMobile ? 8 : 12,
+            padding: isMobile ? '8px 12px' : '10px 18px',
+            background: 'color-mix(in srgb, var(--panel) 94%, black)',
+            border: '1px solid var(--border)',
+            borderRadius: 30,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.25)',
+            backdropFilter: 'blur(8px)',
+            maxWidth: 'calc(100vw - 24px)',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: isMobile ? 12 : 13 }}>
+            <span style={{ fontWeight: 700, color: 'var(--text)' }}>
+              📌 <strong>{selectedUnitIds.size}</strong> unit dipilih
+            </span>
+          </div>
+
+          {selectedUnitIds.size < processedUnits.length && (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={selectAllFiltered}
+              style={{ padding: '3px 9px', fontSize: 11.5, borderRadius: 16 }}
+              title={`Pilih semua ${processedUnits.length} unit yang ada pada hasil filter`}
+            >
+              Pilih Semua ({processedUnits.length})
+            </button>
+          )}
+
+          {canEdit && (
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={handleOpenBulkEdit}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 20,
+                padding: isMobile ? '4px 10px' : '5px 14px',
+                fontSize: isMobile ? 12 : 12.5,
+              }}
+            >
+              <span>✏️</span> Edit Unit Terpilih
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={clearSelection}
+            style={{ borderRadius: 20, fontSize: 11.5, padding: '3px 8px' }}
+            title="Batalkan semua pilihan"
+          >
+            ✕ Batal
+          </button>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 4: EDIT DATA UNIT TERPILIH (Delivery, Start/End Warranty, Lokasi)    */}
+      {/* ========================================================================= */}
+      {showBulkEditModal && (
+        <Modal
+          title={`✏️ Edit Unit Terpilih (${selectedUnits.length} Unit)`}
+          width={selectedUnits.length === 1 ? 640 : 680}
+          onClose={() => setShowBulkEditModal(false)}
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => setShowBulkEditModal(false)}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={handleBulkEditSubmit}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <span>💾</span> {selectedUnits.length === 1 ? 'Simpan Perubahan' : `Terapkan ke ${selectedUnits.length} Unit`}
+              </button>
+            </div>
+          }
+        >
+          {selectedUnits.length === 1 ? (
+            // Single Unit Edit Form
+            renderCleanUnitEditForm(
+              bulkEditForm,
+              (field, val) => setBulkEditForm((prev) => ({ ...prev, [field]: val })),
+              selectedUnits[0].model,
+              selectedUnits[0].serial,
+              selectedUnits[0].customerId,
+              selectedUnits[0],
+            )
+          ) : (
+            // Multi-Unit Edit Form (Hanya 4 kolom: Delivery, Start Warranty, End Warranty, Lokasi)
+            (() => {
+              const multiDeliveryRecs: DateRecCardItem[] = [
+                {
+                  id: 'bulk-today-del',
+                  title: 'Hari Ini',
+                  date: today,
+                  badge: 'Today',
+                  icon: '📅',
+                  subtext: 'Tanggal sistem saat ini',
+                },
+              ]
+
+              const multiStartWarrantyRecs: DateRecCardItem[] = []
+              if (bulkEditForm.deliveryDate) {
+                multiStartWarrantyRecs.push({
+                  id: 'bulk-sync-del',
+                  title: 'Ikuti Delivery',
+                  date: bulkEditForm.deliveryDate,
+                  badge: 'Ikuti Delivery',
+                  icon: '🚚',
+                  subtext: 'Mulai saat serah terima',
+                })
+              }
+              multiStartWarrantyRecs.push({
+                id: 'bulk-today-start',
+                title: 'Hari Ini',
+                date: today,
+                badge: 'Today',
+                icon: '📅',
+                subtext: 'Mulai per hari ini',
+              })
+
+              const baseDate = bulkEditForm.warrantyStartDate || bulkEditForm.deliveryDate
+              const end1Yr = baseDate ? addMonths(baseDate, 12) : ''
+              const end2Yr = baseDate ? addMonths(baseDate, 24) : ''
+
+              const multiEndWarrantyRecs: DateRecCardItem[] = []
+              if (end1Yr) {
+                multiEndWarrantyRecs.push({
+                  id: 'bulk-calc-1yr',
+                  title: '+1 Tahun (Standar 12 Bulan)',
+                  date: end1Yr,
+                  badge: '+1 Thn (Standar)',
+                  icon: '⏱️',
+                  subtext: '12 Bulan garansi standar',
+                })
+              }
+              if (end2Yr) {
+                multiEndWarrantyRecs.push({
+                  id: 'bulk-calc-2yr',
+                  title: '+2 Tahun (Extended 24 Bulan)',
+                  date: end2Yr,
+                  badge: '+2 Thn (Extended)',
+                  icon: '⏱️',
+                  subtext: '24 Bulan garansi extended',
+                })
+              }
+
+              // Model counts
+              const modelCounts = new Map<string, number>()
+              for (const u of selectedUnits) {
+                modelCounts.set(u.model, (modelCounts.get(u.model) || 0) + 1)
+              }
+              const modelSummary = Array.from(modelCounts.entries())
+                .map(([m, cnt]) => `${cnt}x ${m}`)
+                .join(', ')
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {/* Multi-Unit Overview Banner */}
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      background: 'var(--panel-2)',
+                      borderRadius: 10,
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 20 }}>📦</span>
+                        <div>
+                          <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>
+                            Mengedit {selectedUnits.length} Unit Terpilih Secara Massal
+                          </strong>
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                            Armada: {modelSummary}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '3px 9px',
+                          borderRadius: 12,
+                          background: 'var(--accent-soft, rgba(37, 99, 235, 0.12))',
+                          color: 'var(--accent, #2563eb)',
+                          border: '1px solid var(--accent-border, rgba(37, 99, 235, 0.3))',
+                        }}
+                      >
+                        {selectedUnits.length} Unit
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.5, background: 'var(--panel)', padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)' }}>
+                      💡 <strong>Petunjuk:</strong> Cukup isi kolom yang ingin diperbarui (Delivery, Warranty, atau Lokasi). Kolom yang dibiarkan kosong akan tetap mempertahankan nilai asli pada masing-masing unit.
+                    </div>
+                  </div>
+
+                  {/* 2x2 Grid Form with SmartDateEditor & SmartLocationPicker */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
+                      gap: 12,
+                    }}
+                  >
+                    {/* 1. Tanggal Delivery */}
+                    <SmartDateEditor
+                      label="Tanggal Delivery"
+                      icon="🚚"
+                      value={bulkEditForm.deliveryDate}
+                      onChange={(val) => setBulkEditForm((p) => ({ ...p, deliveryDate: val }))}
+                      recommendations={multiDeliveryRecs}
+                      helpText="Terapkan tanggal delivery serentak ke unit terpilih"
+                    />
+
+                    {/* 2. Start Warranty */}
+                    <SmartDateEditor
+                      label="Start Warranty"
+                      icon="🛡️"
+                      value={bulkEditForm.warrantyStartDate}
+                      onChange={(val) => setBulkEditForm((p) => ({ ...p, warrantyStartDate: val }))}
+                      recommendations={multiStartWarrantyRecs}
+                      helpText="Terapkan awal periode garansi resmi"
+                    />
+
+                    {/* 3. End Warranty */}
+                    <SmartDateEditor
+                      label="End Warranty"
+                      icon="🛡️"
+                      value={bulkEditForm.warrantyEndDate}
+                      onChange={(val) => setBulkEditForm((p) => ({ ...p, warrantyEndDate: val }))}
+                      recommendations={multiEndWarrantyRecs}
+                      helpText="Terapkan batas akhir garansi resmi"
+                    />
+
+                    {/* 4. Lokasi Site Operasional */}
+                    <SmartLocationPicker
+                      value={bulkEditForm.location}
+                      onChange={(val) => setBulkEditForm((p) => ({ ...p, location: val }))}
+                      allSuggestions={locationSuggestions}
+                      placeholder="Cari atau ketik site operasional..."
+                    />
+                  </div>
+
+                  {/* Preview of selected units */}
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
+                        Daftar Unit Terpilih ({selectedUnits.length}):
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        Model (Serial Number) • Lokasi Saat Ini
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        maxHeight: 120,
+                        overflowY: 'auto',
+                        background: 'var(--panel)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '8px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                      }}
+                    >
+                      {selectedUnits.map((u) => {
+                        const currentCust = customersById.get(u.customerId)
+                        return (
+                          <span
+                            key={u.id}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              fontSize: 11,
+                              padding: '4px 9px',
+                              borderRadius: 6,
+                              background: 'var(--panel-2)',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            <strong style={{ color: 'var(--text)' }}>{u.model}</strong>
+                            <span style={{ fontFamily: 'var(--mono, monospace)', color: 'var(--muted)' }}>
+                              ({u.serial})
+                            </span>
+                            {currentCust && (
+                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>
+                                • {getCustomerCode(currentCust.name, currentCust.code)}
+                              </span>
+                            )}
+                            {u.location && (
+                              <span style={{ fontSize: 10, color: 'var(--accent, #2563eb)', fontWeight: 600 }}>
+                                • 📍 {u.location}
+                              </span>
+                            )}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )
+            })()
+          )}
         </Modal>
       )}
     </div>

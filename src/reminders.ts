@@ -129,7 +129,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         matrixParts,
         category: 'overdue',
         diffDays: diff,
-        urgencyLabel: `Terlambat ${daysLate} hari (${fmt(d)})`,
+        urgencyLabel: `Terlambat ${daysLate} hari`,
         urgencyTone: 'red',
       })
     } else if (d <= maxUpcoming7d) {
@@ -146,7 +146,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         matrixParts,
         category: isHariIni ? 'today' : 'upcoming_7d',
         diffDays: diff,
-        urgencyLabel: isHariIni ? `Hari Ini (${fmt(d)})` : `${diff} hari lagi (${fmt(d)})`,
+        urgencyLabel: isHariIni ? 'Hari Ini' : `${diff} hari lagi`,
         urgencyTone: isHariIni ? 'blue' : 'amber',
       }
       if (isHariIni) {
@@ -166,7 +166,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         matrixParts,
         category: 'upcoming_30d',
         diffDays: diff,
-        urgencyLabel: `${diff} hari lagi (${fmt(d)})`,
+        urgencyLabel: `${diff} hari lagi`,
         urgencyTone: 'blue',
       })
     }
@@ -224,16 +224,16 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
       const alertDateTimeLabel = rawAlertDate ? fmtDateTime(rawAlertDate, alertTime) : ''
 
       if (isDuePassed && diffDue < 0) {
-        urgencyLabel = `Lewat Due Date ${Math.abs(diffDue)} hari (${fmt(act.dueDate!)})`
+        urgencyLabel = `Lewat Due Date ${Math.abs(diffDue)} hari`
         urgencyTone = 'red'
       } else if (isDuePassed && diffDue === 0) {
-        urgencyLabel = `Jatuh Tempo Hari Ini (${fmt(act.dueDate!)})`
+        urgencyLabel = `Jatuh Tempo Hari Ini`
         urgencyTone = 'red'
       } else if (isAlertDatePassed) {
-        urgencyLabel = `Alert Terpicu (${alertDateTimeLabel})${act.dueDate ? ` · Due: ${fmt(act.dueDate)}` : ''}`
+        urgencyLabel = `Alert Terpicu (${alertDateTimeLabel})`
         urgencyTone = 'amber'
       } else {
-        urgencyLabel = `Due Besok (${fmt(act.dueDate!)})`
+        urgencyLabel = `Due Besok`
         urgencyTone = 'blue'
       }
 
@@ -333,24 +333,24 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
       if (hasExceeded) {
         urgencyTone = 'red'
         if (exceededPlans.length === 1) {
-          urgencyLabel = `⚠️ ${exceededPlans[0].job} Lewat Batas Garansi (${fmt(exceededPlans[0].plannedDate)} > ${fmt(wEnd)})`
+          urgencyLabel = `⚠️ ${exceededPlans[0].job} Lewat Batas Garansi`
         } else {
-          urgencyLabel = `⚠️ ${exceededPlans.length} Plan Lewat Batas Garansi (${fmt(wEnd)})`
+          urgencyLabel = `⚠️ ${exceededPlans.length} Plan Lewat Batas Garansi`
         }
       } else if (isExpired) {
         urgencyTone = 'red'
-        urgencyLabel = `🚨 Garansi Habis (${Math.abs(diff)} hari lalu) - Servis Belum Selesai`
+        urgencyLabel = `🚨 Garansi Habis (${Math.abs(diff)} hari lalu)`
       } else if (diff === 0) {
-        urgencyLabel = `Hari Ini Berakhir! (${fmt(wEnd)})`
+        urgencyLabel = `Hari Ini Berakhir!`
         urgencyTone = 'red'
       } else if (diff <= 7) {
-        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyLabel = `H-${diff} Garansi Habis`
         urgencyTone = 'red'
       } else if (diff <= 14) {
-        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyLabel = `H-${diff} Garansi Habis`
         urgencyTone = 'amber'
       } else {
-        urgencyLabel = `H-${diff} Garansi Habis (${fmt(wEnd)})`
+        urgencyLabel = `H-${diff} Garansi Habis`
         urgencyTone = 'blue'
       }
 

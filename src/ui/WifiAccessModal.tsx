@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Modal } from './Modal'
-import { notify } from '../export'
+import { notify, copyText } from '../export'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 
 interface Props {
@@ -45,14 +45,9 @@ export function WifiAccessModal({ onClose }: Props) {
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopy = () => {
-    try {
-      navigator.clipboard.writeText(fullUrl)
-      setCopied(true)
-      notify(serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor berhasil disalin!')
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      notify('Gagal menyalin link', 'err')
-    }
+    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor berhasil disalin!')
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   return (

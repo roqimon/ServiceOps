@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import type { PlanWithParts } from '../partsCalc'
+import { useIsMobile } from '../utils/useIsMobile'
 
 interface PartsDashboardChartsProps {
   plans: PlanWithParts[]
@@ -49,6 +50,7 @@ export function PartsDashboardCharts({
   onNavigate,
   isCompact = false,
 }: PartsDashboardChartsProps) {
+  const isMobile = useIsMobile(768)
   const [basis, setBasis] = useState<CalculationBasis>('units')
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('customer')
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null)
@@ -400,8 +402,8 @@ export function PartsDashboardCharts({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          gap: isCompact ? '6px' : '10px',
+          gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, minmax(0, 1fr))',
+          gap: isCompact ? '6px' : (isMobile ? '8px' : '10px'),
         }}
       >
         {/* KPI 1: TOTAL SERVICE PLAN */}
@@ -633,7 +635,7 @@ export function PartsDashboardCharts({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isCompact ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
+          gridTemplateColumns: isCompact || isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
           gap: isCompact ? '8px' : '10px',
         }}
       >
@@ -730,10 +732,10 @@ export function PartsDashboardCharts({
           <div
             style={{
               display: 'flex',
+              flexDirection: isMobile ? 'column' : 'row',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '20px',
-              flexWrap: 'wrap',
+              gap: isMobile ? '14px' : '20px',
               padding: '6px 0',
             }}
           >
@@ -742,8 +744,8 @@ export function PartsDashboardCharts({
               onClick={() => handleReadinessClick('ready')}
               style={{
                 position: 'relative',
-                width: isCompact ? '185px' : '210px',
-                height: isCompact ? '185px' : '210px',
+                width: isMobile ? '160px' : (isCompact ? '185px' : '210px'),
+                height: isMobile ? '160px' : (isCompact ? '185px' : '210px'),
                 flexShrink: 0,
                 cursor: onNavigate ? 'pointer' : 'default',
               }}
@@ -801,7 +803,7 @@ export function PartsDashboardCharts({
               >
                 <span
                   style={{
-                    fontSize: isCompact ? '30px' : '34px',
+                    fontSize: isMobile ? '28px' : (isCompact ? '30px' : '34px'),
                     fontWeight: 900,
                     lineHeight: 1,
                     color: activeReadyPct >= 75 ? '#10b981' : activeReadyPct >= 40 ? '#f59e0b' : '#ef4444',
@@ -819,7 +821,7 @@ export function PartsDashboardCharts({
             </div>
 
             {/* Legenda Kesiapan Interaktif */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1, minWidth: '150px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: isMobile ? 'none' : 1, width: isMobile ? '100%' : 'auto', minWidth: isMobile ? '100%' : '150px' }}>
               {donutData.map((item) => {
                 const isSelected = readinessFilter.includes(item.key)
                 const isHovered = hoveredSegment === item.key
@@ -834,7 +836,7 @@ export function PartsDashboardCharts({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '5px 8px',
+                      padding: isMobile ? '7px 10px' : '5px 8px',
                       borderRadius: '6px',
                       background: isSelected ? 'var(--accent-soft)' : isHovered ? 'var(--bg-soft)' : 'transparent',
                       cursor: 'pointer',
@@ -890,14 +892,14 @@ export function PartsDashboardCharts({
           }}
         >
           {/* Header Panel Breakdown + Tab Navigasi */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', flexWrap: 'wrap', gap: '8px' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: isCompact ? '12.5px' : '13px', fontWeight: 800, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                 <span>📊</span> Breakdown Kesiapan Part
               </h3>
               <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
                 {customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 ? (
-                  <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
                     ⚡ {customerFilter.length + periodFilter.length + jobFilter.length} kategori dipilih (Multi-pilihan)
                   </span>
                 ) : onNavigate ? (
@@ -909,7 +911,7 @@ export function PartsDashboardCharts({
             </div>
 
             {/* Tab Selector & Reset: Per Customer, Per Periode, Per Job */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: isMobile ? '100%' : 'auto', justifyContent: isMobile ? 'space-between' : 'flex-end', marginTop: isMobile ? '2px' : '0' }}>
               <div
                 style={{
                   display: 'inline-flex',
@@ -918,6 +920,7 @@ export function PartsDashboardCharts({
                   borderRadius: '6px',
                   padding: '2px',
                   gap: '2px',
+                  flex: isMobile ? 1 : 'none',
                 }}
               >
                 <button
@@ -935,6 +938,8 @@ export function PartsDashboardCharts({
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
+                    flex: isMobile ? 1 : 'none',
                     gap: '4px',
                   }}
                   title="Breakdown per Pelanggan (Multi-pilihan)"
@@ -961,6 +966,8 @@ export function PartsDashboardCharts({
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
+                    flex: isMobile ? 1 : 'none',
                     gap: '4px',
                   }}
                   title="Breakdown per Periode Waktu (Multi-pilihan)"
@@ -987,6 +994,8 @@ export function PartsDashboardCharts({
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
+                    flex: isMobile ? 1 : 'none',
                     gap: '4px',
                   }}
                   title="Breakdown per Jenis Pekerjaan (Multi-pilihan)"

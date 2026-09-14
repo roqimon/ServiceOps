@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react'
 import Dashboard from './Dashboard'
 import DashboardV2 from './DashboardV2'
 import { safeGetItem, safeSetItem } from '../utils/storage'
+import { useIsMobile } from '../utils/useIsMobile'
 
 export default function DashboardWrapper() {
+  const isMobile = useIsMobile(768)
   const [mode, setMode] = useState<'v2' | 'classic'>(() => {
     const saved = safeGetItem('serviceops:dashboard_mode', 'v2')
     return saved === 'classic' ? 'classic' : 'v2'
@@ -12,6 +14,11 @@ export default function DashboardWrapper() {
   useEffect(() => {
     safeSetItem('serviceops:dashboard_mode', mode)
   }, [mode])
+
+  // Pada tampilan mobile, selalu tampilkan Dashboard V2 tanpa opsi beralih ke mode klasik
+  if (isMobile) {
+    return <DashboardV2 />
+  }
 
   if (mode === 'classic') {
     return (

@@ -380,6 +380,10 @@ export function Layout() {
           </div>
           <span>MOM</span>
         </NavLink>
+        <NavLink to="/master" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
+          <div className="mobile-nav-icon-wrap"><IconBook size={17} /></div>
+          <span>Raw Data</span>
+        </NavLink>
         <NavLink to="/settings" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
           <div className="mobile-nav-icon-wrap"><IconSettings size={17} /></div>
           <span>Setting</span>

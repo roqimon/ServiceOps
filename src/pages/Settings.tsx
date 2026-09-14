@@ -19,7 +19,7 @@ import {
 } from '../db'
 import { Modal } from '../ui/Modal'
 import { PaginationBar } from '../ui/PaginationBar'
-import { notify, saveWorkbook } from '../export'
+import { notify, copyText, saveWorkbook } from '../export'
 import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '../ui/Icons'
 import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
@@ -654,14 +654,9 @@ export default function Settings() {
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopyUrl = () => {
-    try {
-      navigator.clipboard.writeText(fullUrl)
-      setCopiedUrl(true)
-      notify(serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor (Localhost) berhasil disalin ke clipboard!')
-      setTimeout(() => setCopiedUrl(false), 2200)
-    } catch {
-      notify('Gagal menyalin link', 'err')
-    }
+    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor (Localhost) berhasil disalin ke clipboard!')
+    setCopiedUrl(true)
+    setTimeout(() => setCopiedUrl(false), 2200)
   }
 
   // Branch & Access Rights Management State (Khusus Super User roqimon/HO)
@@ -1904,8 +1899,7 @@ export default function Settings() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      navigator.clipboard.writeText(b.pin)
-                                      notify(`PIN ${b.code} berhasil disalin ke clipboard!`)
+                                      copyText(b.pin, `PIN ${b.code} berhasil disalin ke clipboard!`)
                                     }}
                                     title="Salin PIN"
                                     style={{

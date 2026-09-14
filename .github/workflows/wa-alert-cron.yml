@@ -1,9 +1,10 @@
-name: WA Auto-Alert Cloud Cron (24 Jam)
+name: WA Auto-Alert Cloud Cron (24 Jam Otomatis)
 
 on:
   schedule:
-    # 23:00 UTC = 06:00 WIB (Asia/Jakarta)
-    - cron: '0 23 * * *'
+    # Memeriksa setiap 15 menit 24/7/365 di cloud GitHub
+    # Akan otomatis mencocokkan jam kirim yang dipilih pengguna di UI Settings
+    - cron: '*/15 * * * *'
   workflow_dispatch: # Memungkinkan tombol 'Run workflow' manual kapan pun dari GitHub
 
 jobs:

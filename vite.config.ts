@@ -118,6 +118,9 @@ function diskStoragePlugin() {
       mechanics: Array.isArray(data.mechanics) ? data.mechanics.length : 0,
       partRequirements: Array.isArray(data.partRequirements) ? data.partRequirements.length : 0,
       matrix: Array.isArray(data.serviceMatrix) ? data.serviceMatrix.length : 0,
+      moms: Array.isArray(data.moms) ? data.moms.length : 0,
+      momActions: Array.isArray(data.momActions) ? data.momActions.length : 0,
+      hasWaSettings: Boolean(data.waAlertSettings),
     }
   }
 
@@ -363,6 +366,15 @@ function diskStoragePlugin() {
           if (fs.existsSync(fileToRead)) {
             const content = fs.readFileSync(fileToRead, 'utf8')
             const parsed = JSON.parse(content)
+
+            // Sertakan juga settingan WA cabang jika ada
+            const waFile = path.join(dataDir, `wa_alert_settings_${targetBranch}.json`)
+            if (fs.existsSync(waFile)) {
+              try {
+                parsed.waAlertSettings = JSON.parse(fs.readFileSync(waFile, 'utf8'))
+              } catch {}
+            }
+
             performAutoBackup(parsed, targetBranch, true)
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ ok: true, message: 'Checkpoint berhasil dibuat' }))
@@ -432,6 +444,14 @@ function diskStoragePlugin() {
             fs.writeFileSync(targetTmpFile, content, 'utf8')
             fs.renameSync(targetTmpFile, targetDbFile)
             lastSaved = Date.now()
+
+            // Jika file backup menyertakan settingan WA, sinkronkan ke file wa_alert_settings
+            if (parsed.waAlertSettings) {
+              const waFile = path.join(dataDir, `wa_alert_settings_${branchCode}.json`)
+              try {
+                fs.writeFileSync(waFile, JSON.stringify(parsed.waAlertSettings, null, 2), 'utf8')
+              } catch {}
+            }
 
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ ok: true, data: parsed, message: `Berhasil memulihkan database dari ${filename}` }))

@@ -280,6 +280,18 @@ export interface DB {
   moms: MOMRecord[]
   momActions: MOMAction[]
   serviceExecutions: ServiceExecution[]
+
+  // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
+  waAlertSettings?: any
+  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
+  waTemplates?: any
+  fonnteToken?: string
+  corridorSettings?: any
+  systemSettings?: {
+    branch?: string
+    wifiServerTarget?: string
+    theme?: string
+  }
 }
 
 export const DB_VERSION = 22

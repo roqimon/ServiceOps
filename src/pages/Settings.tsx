@@ -1625,9 +1625,9 @@ export default function Settings() {
                       <IconShield size={22} />
                     </div>
                     <div>
-                      <h2 className="settings-hero-title">Perlindungan Data Otomatis &amp; Anti-Bloat Aktif</h2>
+                      <h2 className="settings-hero-title">Perlindungan Data &amp; Konfigurasi Menyeluruh</h2>
                       <p className="settings-hero-subtitle">
-                        Maksimal 50 hari arsip riwayat harian dan 10 checkpoint rolling (mulai 08:00, tiap 1 jam) tersimpan secara lossless.
+                        Mencakup 100% data operasional: Customer, Karyawan, Unit, Plan Service, Service Matrix, Kebutuhan Part, MOM Action Items, serta seluruh Pengaturan WhatsApp (Template, Jam Kirim, Nomor Alih, Pelacakan Status).
                       </p>
                     </div>
                   </div>
@@ -1644,7 +1644,7 @@ export default function Settings() {
                         border: '1px solid rgba(16, 185, 129, 0.3)',
                       }}
                     >
-                      Lossless JSON Snapshot
+                      Lossless Full Snapshot (Data + Setting)
                     </span>
                   </div>
                 </div>
@@ -1669,14 +1669,14 @@ export default function Settings() {
                     <span className="settings-kpi-num">
                       {db.servicePlans.length} <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>Plan</span>
                     </span>
-                    <span className="settings-kpi-label">📊 Database Aktif ({db.units.length} Unit)</span>
+                    <span className="settings-kpi-label">📊 {db.units.length} Unit • {db.customers.length} Cust • {db.mechanics.length} Karyawan</span>
                   </div>
 
                   <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: '#6366f1' }}>
-                      Otomatis
+                      Lengkap
                     </span>
-                    <span className="settings-kpi-label">🛡️ Rotasi &amp; Purge Aman</span>
+                    <span className="settings-kpi-label">🛡️ Setting WA, Matrix &amp; MOM Termasuk</span>
                   </div>
                 </div>
               </section>
@@ -4589,30 +4589,38 @@ export default function Settings() {
               </div>
 
               {serverRestoreModal.entry.summary && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, textAlign: 'center' }}>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{serverRestoreModal.entry.summary.plans ?? 0}</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--accent)' }}>{serverRestoreModal.entry.summary.plans ?? 0}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Plan Service</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.units ?? 0}</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.units ?? 0}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Unit</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.customers ?? 0}</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.customers ?? 0}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Customer</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.mechanics ?? 0}</div>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Mekanik</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.mechanics ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Karyawan</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.partRequirements ?? 0}</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.matrix ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.partRequirements ?? 0}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{serverRestoreModal.entry.summary.matrix ?? 0}</div>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix Family</div>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{(serverRestoreModal.entry.summary as any).momActions ?? (serverRestoreModal.entry.summary as any).moms ?? 0}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>MOM Items</div>
+                  </div>
+                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', paddingTop: 2 }}>{(serverRestoreModal.entry.summary as any).hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>Setting WA</div>
                   </div>
                 </div>
               )}
@@ -4654,30 +4662,38 @@ export default function Settings() {
                 📁 File Backup: <strong style={{ color: 'var(--text)' }}>{pendingFileRestore.fileName}</strong>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, textAlign: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, textAlign: 'center' }}>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>{pendingFileRestore.summary.plans}</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--accent)' }}>{pendingFileRestore.summary.plans}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>Plan Service</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.units}</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.units}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>Unit</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.customers}</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.customers}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>Customer</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.mechanics}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Mekanik</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.mechanics}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Karyawan</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.partRequirements}</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.matrix}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.partRequirements}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.matrix}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Matrix Family</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.momActions ?? pendingFileRestore.summary.moms ?? 0}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>MOM Items</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', paddingTop: 2 }}>{pendingFileRestore.summary.hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>Setting WA</div>
                 </div>
               </div>
             </div>

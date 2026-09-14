@@ -3300,30 +3300,38 @@ export default function Master() {
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', textAlign: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center' }}>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--accent)' }}>{pendingRestore.summary.plans}</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--accent)' }}>{pendingRestore.summary.plans}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Plan Service</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.units}</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.units}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Unit</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.customers}</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.customers}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Customer</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.mechanics}</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.mechanics}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Karyawan</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.partRequirements}</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.matrix}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Matrix</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.partRequirements}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Part Req</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.matrix}</div>
-                  <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Matrix Family</div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.momActions ?? pendingRestore.summary.moms ?? 0}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--muted)' }}>MOM Items</div>
+                </div>
+                <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#10b981', paddingTop: '2px' }}>{pendingRestore.summary.hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Setting WA</div>
                 </div>
               </div>
             </div>

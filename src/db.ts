@@ -3448,6 +3448,11 @@ export interface BackupPreviewSummary {
   mechanics: number
   matrix: number
   partRequirements: number
+  moms?: number
+  momActions?: number
+  hasWaSettings?: boolean
+  hasWaTemplates?: boolean
+  hasWaSentMap?: boolean
   date?: string
 }
 
@@ -3472,6 +3477,11 @@ export function parseBackupFile(json: string): {
         mechanics: parsed.mechanics?.length || 0,
         matrix: parsed.serviceMatrix?.length || 0,
         partRequirements: parsed.partRequirements?.length || 0,
+        moms: parsed.moms?.length || 0,
+        momActions: parsed.momActions?.length || 0,
+        hasWaSettings: Boolean(parsed.waAlertSettings),
+        hasWaTemplates: Boolean(parsed.waTemplates),
+        hasWaSentMap: Boolean(parsed.waSentMap && Object.keys(parsed.waSentMap).length > 0),
         date: parsed.seededAt || parsed.exportedAt,
       },
     }
@@ -3492,16 +3502,140 @@ export function rollbackEmergencySnapshot(): { ok: boolean; error?: string } {
   return { ok: true }
 }
 
-/** Export seluruh DB sebagai JSON string (round-trip: import ulang menghasilkan data identik). */
+/** Kumpulkan seluruh konfigurasi WhatsApp & pengaturan sistem untuk disertakan dalam backup penuh */
+export function bundleCurrentSettingsAndExtras(branchCode?: string): {
+  waAlertSettings?: any
+  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
+  waTemplates?: any
+  fonnteToken?: string
+  corridorSettings?: any
+  systemSettings?: {
+    branch?: string
+    wifiServerTarget?: string
+    theme?: string
+  }
+} {
+  const branch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).toUpperCase()
+
+  let waAlertSettings: any = null
+  try {
+    const raw = localStorage.getItem(`serviceops_wa_alert_settings_${branch}`)
+    if (raw) waAlertSettings = JSON.parse(raw)
+  } catch {}
+
+  const isAlertLocked = localStorage.getItem(`serviceops_alert_locked_${branch}`) === 'true'
+  if (waAlertSettings && isAlertLocked !== undefined) {
+    waAlertSettings.isLocked = isAlertLocked
+  }
+
+  let waSentMap: any = null
+  try {
+    const raw = localStorage.getItem(`serviceops_wa_sent_${branch}`)
+    if (raw) waSentMap = JSON.parse(raw)
+  } catch {}
+
+  let waTemplates: any = null
+  try {
+    const raw = localStorage.getItem('serviceops_wa_templates')
+    if (raw) waTemplates = JSON.parse(raw)
+  } catch {}
+
+  const fonnteToken = localStorage.getItem('serviceops_fonnte_token') || undefined
+
+  let corridorSettings: any = null
+  try {
+    const raw = localStorage.getItem(`serviceops:corridors:${branch}`)
+    if (raw) corridorSettings = JSON.parse(raw)
+  } catch {}
+
+  return {
+    waAlertSettings: waAlertSettings || undefined,
+    waSentMap: waSentMap || undefined,
+    waTemplates: waTemplates || undefined,
+    fonnteToken,
+    corridorSettings: corridorSettings || undefined,
+    systemSettings: {
+      branch,
+      wifiServerTarget: safeGetItem('serviceops:wifi_server_target', 'local'),
+      theme: localStorage.getItem('serviceops:theme') || 'system',
+    },
+  }
+}
+
+/** Pulihkan seluruh konfigurasi WhatsApp & pengaturan sistem dari file/snapshot backup */
+export function restoreSettingsAndExtrasFromBackup(data: any, branchCode?: string): void {
+  if (!data || typeof data !== 'object') return
+  const branch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).toUpperCase()
+
+  // 1. WhatsApp Alert Settings (5 Kategori, Jam Kirim, Delay, Mode, Routing)
+  if (data.waAlertSettings) {
+    try {
+      localStorage.setItem(`serviceops_wa_alert_settings_${branch}`, JSON.stringify(data.waAlertSettings))
+      if (data.waAlertSettings.isLocked !== undefined) {
+        localStorage.setItem(`serviceops_alert_locked_${branch}`, String(data.waAlertSettings.isLocked))
+      }
+      fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(branch)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: data.waAlertSettings }),
+      }).catch(() => {})
+    } catch {}
+  }
+
+  // 2. Pelacakan Status WhatsApp (Sudah di-WA vs Belum)
+  if (data.waSentMap) {
+    try {
+      localStorage.setItem(`serviceops_wa_sent_${branch}`, JSON.stringify(data.waSentMap))
+    } catch {}
+  }
+
+  // 3. WhatsApp Message Templates
+  if (data.waTemplates) {
+    try {
+      localStorage.setItem('serviceops_wa_templates', JSON.stringify(data.waTemplates))
+    } catch {}
+  }
+
+  // 4. Token Fonnte
+  if (data.fonnteToken) {
+    try {
+      localStorage.setItem('serviceops_fonnte_token', String(data.fonnteToken).trim())
+    } catch {}
+  }
+
+  // 5. Penugasan Koridor Mekanik
+  if (data.corridorSettings) {
+    try {
+      localStorage.setItem(`serviceops:corridors:${branch}`, JSON.stringify(data.corridorSettings))
+    } catch {}
+  }
+
+  // 6. Pengaturan Sistem
+  if (data.systemSettings) {
+    try {
+      if (data.systemSettings.wifiServerTarget) {
+        safeSetItem('serviceops:wifi_server_target', data.systemSettings.wifiServerTarget)
+      }
+      if (data.systemSettings.theme) {
+        localStorage.setItem('serviceops:theme', data.systemSettings.theme)
+      }
+    } catch {}
+  }
+}
+
+/** Export seluruh DB & Pengaturan sebagai JSON string (Full Backup Lengkap). */
 export function exportDBJson(): string {
-  const payload = {
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+  const extras = bundleCurrentSettingsAndExtras(currentBranch)
+  const payload: DB = {
     ...db,
+    ...extras,
     exportedAt: new Date().toISOString(),
   }
   return JSON.stringify(payload, null, 2)
 }
 
-/** Import JSON hasil export — mengganti seluruh DB (restore penuh, data identik). */
+/** Import JSON hasil export — mengganti seluruh DB & Pengaturan (restore penuh, data identik). */
 export function importDBJson(json: string): { ok: boolean; error?: string } {
   try {
     const parsed = JSON.parse(json)
@@ -3511,12 +3645,10 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
 
     // Buat emergency snapshot dari DB saat ini sebelum ditimpa
     try {
-      if (true) {
-        safeStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-          timestamp: new Date().toISOString(),
-          db,
-        }))
-      }
+      safeStorage.setItem(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+        timestamp: new Date().toISOString(),
+        db,
+      }))
     } catch (err) {
       console.warn('Gagal menyimpan emergency snapshot:', err)
     }
@@ -3537,10 +3669,18 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
       moms: parsed.moms || [],
       momActions: parsed.momActions || [],
       serviceExecutions: parsed.serviceExecutions || [],
+      waAlertSettings: parsed.waAlertSettings || db.waAlertSettings,
+      waSentMap: parsed.waSentMap || db.waSentMap,
+      waTemplates: parsed.waTemplates || db.waTemplates,
+      fonnteToken: parsed.fonnteToken || db.fonnteToken,
     }
     db = fresh
     persist()
-    notify('Database berhasil dipulihkan (Restore Full Backup)')
+
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+    restoreSettingsAndExtrasFromBackup(parsed, currentBranch)
+
+    notify('Database & seluruh konfigurasi berhasil dipulihkan (Restore Full Backup)')
     return { ok: true }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -3681,6 +3821,11 @@ interface CloudCheckpointItem {
     units: number
     customers?: number
     mechanics?: number
+    matrix?: number
+    partRequirements?: number
+    moms?: number
+    momActions?: number
+    hasWaSettings?: boolean
   }
   snapshot: DB
 }
@@ -3705,7 +3850,13 @@ export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: bo
     const ss = String(now.getSeconds()).padStart(2, '0')
     const dateStr = now.toISOString().slice(0, 10)
     const name = `checkpoint_${branchCode.toLowerCase()}_${dateStr}_${hh}${mm}${ss}.json`
-    const str = JSON.stringify(currentDb)
+
+    const extras = bundleCurrentSettingsAndExtras(branchCode)
+    const snapshotPayload: DB = {
+      ...currentDb,
+      ...extras,
+    }
+    const str = JSON.stringify(snapshotPayload)
 
     const item: CloudCheckpointItem = {
       name,
@@ -3717,6 +3868,11 @@ export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: bo
         units: currentDb.units?.length || 0,
         customers: currentDb.customers?.length || 0,
         mechanics: currentDb.mechanics?.length || 0,
+        matrix: currentDb.serviceMatrix?.length || 0,
+        partRequirements: currentDb.partRequirements?.length || 0,
+        moms: currentDb.moms?.length || 0,
+        momActions: currentDb.momActions?.length || 0,
+        hasWaSettings: Boolean(extras.waAlertSettings),
       },
       snapshot: JSON.parse(str),
     }
@@ -3827,7 +3983,8 @@ export async function restoreFromServerBackup(
       if (matchCloud?.snapshot) {
         db = { ...matchCloud.snapshot }
         persist()
-        notify(`Database berhasil dipulihkan dari Checkpoint Cloud (${filename})`)
+        restoreSettingsAndExtrasFromBackup(matchCloud.snapshot, currentBranch)
+        notify(`Database & seluruh pengaturan berhasil dipulihkan dari Checkpoint Cloud (${filename})`)
         return { ok: true, data: db }
       }
     }
@@ -3843,7 +4000,8 @@ export async function restoreFromServerBackup(
       if (matchCloud?.snapshot) {
         db = { ...matchCloud.snapshot }
         persist()
-        notify(`Database berhasil dipulihkan dari Checkpoint (${filename})`)
+        restoreSettingsAndExtrasFromBackup(matchCloud.snapshot, currentBranch)
+        notify(`Database & seluruh pengaturan berhasil dipulihkan dari Checkpoint (${filename})`)
         return { ok: true, data: db }
       }
       return { ok: false, error: 'Gagal memulihkan data dari server' }
@@ -3866,10 +4024,15 @@ export async function restoreFromServerBackup(
         moms: result.data.moms || [],
         momActions: result.data.momActions || [],
         serviceExecutions: result.data.serviceExecutions || [],
+        waAlertSettings: result.data.waAlertSettings || db.waAlertSettings,
+        waSentMap: result.data.waSentMap || db.waSentMap,
+        waTemplates: result.data.waTemplates || db.waTemplates,
+        fonnteToken: result.data.fonnteToken || db.fonnteToken,
       }
       db = fresh
       persist()
-      notify(`Database berhasil dipulihkan dari ${type === 'daily' ? 'Backup Harian' : 'Checkpoint'} (${filename})`)
+      restoreSettingsAndExtrasFromBackup(result.data, currentBranch)
+      notify(`Database & seluruh pengaturan berhasil dipulihkan dari ${type === 'daily' ? 'Backup Harian' : 'Checkpoint'} (${filename})`)
       return { ok: true, data: db }
     }
   } catch (e) {

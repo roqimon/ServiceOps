@@ -180,6 +180,19 @@ export async function initWaBot(
   sess.isConnecting = true
   sess.connectionStatus = 'connecting'
 
+  if (fs.existsSync(sess.sessionDir)) {
+    const credsFile = path.join(sess.sessionDir, 'creds.json')
+    if (fs.existsSync(credsFile)) {
+      try {
+        const stat = fs.statSync(credsFile)
+        if (stat.size < 10) {
+          console.warn(`[WA-BOT-${code}] File creds.json korup (${stat.size} bytes), mereset session untuk QR baru...`)
+          fs.rmSync(sess.sessionDir, { recursive: true, force: true })
+        }
+      } catch {}
+    }
+  }
+
   if (!fs.existsSync(sess.sessionDir)) {
     fs.mkdirSync(sess.sessionDir, { recursive: true })
   }

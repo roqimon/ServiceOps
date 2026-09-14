@@ -3,6 +3,21 @@ import { Modal } from './Modal'
 import { KNOWN_BRANCHES, getBranchByCode, getAllBranches, fetchBranchRecords } from '../supabase'
 import { useAuth } from '../auth'
 
+/** Terima kode cabang (PLB), alias, maupun nama cabang (Palembang) -> kode cabang. */
+function resolveBranchCode(input: string): string {
+  const raw = input.trim()
+  if (!raw) return ''
+  const key = raw.toLowerCase().replace(/^cabang\s+/, '')
+  if (key === 'roqimon') return 'roqimon'
+  if (key === 'ho') return 'HO'
+  if (getBranchByCode(key.toUpperCase())) return key.toUpperCase()
+  const hit = getAllBranches().filter((b) => {
+    const name = b.name.toLowerCase().replace(/^cabang\s+/, '')
+    return name.startsWith(key) || name.includes(key)
+  })
+  return hit.length > 0 ? hit[0].code : raw.toUpperCase()
+}
+
 interface Props {
   open: boolean
   onClose: () => void
@@ -26,13 +41,11 @@ export function BranchSwitchModal({ open, onClose }: Props) {
 
   const branchSuggestions = useMemo(() => {
     const query = username.trim().toLowerCase()
-    const list: Array<{ code: string; name: string; region: string; isSU?: boolean }> = getAllBranches().filter(
-      (b) => b.code !== 'HO'
-    )
-    if (!query) return list
-    return list.filter(
-      (b) => `${b.code} ${b.name} ${b.region}`.toLowerCase().includes(query)
-    )
+    if (!query) return []
+    return getAllBranches()
+      .filter((b) => b.code !== 'HO')
+      .filter((b) => b.code.toLowerCase().includes(query) || b.name.toLowerCase().includes(query))
+      .slice(0, 6)
   }, [username])
 
   const isTargetSU = username.trim().toLowerCase() === 'roqimon'
@@ -92,7 +105,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
   // Mode 1: Masuk sebagai Peninjau (Read-Only) tanpa password
   const handleSwitchViewer = async () => {
     setError('')
-    const u = (username.trim() || currentBranch).toUpperCase()
+    const u = resolveBranchCode(username.trim() || currentBranch).toUpperCase()
     if (u === 'HO' || u === 'ROQIMON') {
       setError('Akses akun ini memerlukan otentikasi login password.')
       return
@@ -125,7 +138,7 @@ export function BranchSwitchModal({ open, onClose }: Props) {
     if (e) e.preventDefault()
     setError('')
 
-    const u = username.trim() || currentBranch
+    const u = resolveBranchCode(username.trim() || currentBranch)
     const p = password.trim()
 
     if (!u) {
@@ -175,192 +188,162 @@ export function BranchSwitchModal({ open, onClose }: Props) {
           >
             ⇄
           </span>
-          <span>
-            <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Cabang</span>
-            <span style={{ display: 'block', marginTop: 3, fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>
-              Pilih lokasi dan hak akses Anda
-            </span>
-          </span>
+          <span style={{ display: 'block', fontSize: 16, lineHeight: 1.15 }}>Beralih Cabang</span>
         </div>
       }
-      width={480}
+      width={420}
       style={{ borderRadius: 18, overflow: 'hidden', boxShadow: '0 24px 70px rgba(15, 23, 42, .22)' }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Form: 1. Pilih Cabang & 2. Password */}
-        <form
-          onSubmit={handleSwitchEditor}
-          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-        >
-          {/* 1. Pilih Cabang */}
-          <div style={{ position: 'relative' }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
-              Pilih Cabang
-            </label>
-            <input
-              ref={branchInputRef}
-              type="text"
-              className="input"
-              placeholder="Cari nama atau kode cabang (Palembang/PLB, Balikpapan/BLP...)"
-              value={username}
-              onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setActiveSuggestion(0); setError('') }}
-              onFocus={() => setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
-              onKeyDown={handleBranchKeyDown}
-              autoFocus
-              style={{ width: '100%', padding: '10px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
-            />
-            {showSuggestions && branchSuggestions.length > 0 && (
-              <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, marginTop: 0, background: 'var(--panel-elevated)', border: '1px solid var(--border-strong)', borderRadius: 10, boxShadow: 'var(--shadow-xl)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
-                {branchSuggestions.map((b, idx) => {
-                  const isSelected = targetCode === b.code
-                  const isActive = idx === activeSuggestion
-                  return (
-                    <button
-                      key={b.code}
-                      type="button"
-                      onMouseDown={() => selectBranch(b.code)}
-                      onMouseEnter={() => setActiveSuggestion(idx)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        width: '100%',
-                        padding: '10px 14px',
-                        border: 'none',
-                        borderBottom: '1px solid var(--border)',
-                        background: isSelected ? 'var(--accent)' : isActive ? 'var(--accent-soft)' : 'transparent',
-                        color: isSelected ? '#ffffff' : 'var(--text)',
-                        cursor: 'pointer',
-                        fontSize: 13,
-                        textAlign: 'left',
-                        transition: 'background 0.1s ease',
-                      }}
-                    >
-                      <span style={{ fontWeight: 700, minWidth: 36, color: isSelected ? '#ffffff' : 'var(--text)' }}>
-                        {b.code}
-                      </span>
-                      <span style={{ flex: 1, color: isSelected ? '#ffffff' : 'var(--text)' }}>{b.name}</span>
-                      <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.75)' : 'var(--muted)' }}>{b.region}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 2. Password */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
-              Password {targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? `Cabang ${targetCode}` : ''}
-            </label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                ref={passwordInputRef}
-                type={showPassword ? 'text' : 'password'}
-                className="input"
-                placeholder={
-                  targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON'
-                    ? `Password cabang ${targetCode}...`
-                    : 'Masukkan password...'
-                }
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); setError('') }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    if (!loading) {
-                      void handleSwitchEditor()
-                    }
-                  }
-                }}
-                style={{ width: '100%', padding: '10px 42px 10px 12px', borderRadius: 8, fontSize: 13 }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }}
-                title={showPassword ? 'Sembunyikan' : 'Lihat'}
-              >
-                {showPassword ? '🙈' : '👁️'}
-              </button>
+      <form
+        onSubmit={handleSwitchEditor}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+          padding: '16px 16px 18px',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 14,
+          background: 'var(--panel-elevated)',
+        }}
+      >
+        <div style={{ position: 'relative' }}>
+          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
+            User (Cabang)
+          </label>
+          <input
+            ref={branchInputRef}
+            type="text"
+            className="input"
+            placeholder="mis. PLB atau Palembang"
+            value={username}
+            onChange={(e) => { setUsername(e.target.value); setShowSuggestions(true); setActiveSuggestion(0); setError('') }}
+            onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+            onKeyDown={handleBranchKeyDown}
+            autoFocus
+            style={{ width: '100%', padding: '10px 12px', borderRadius: 8, fontSize: 13.5, fontWeight: 600 }}
+          />
+          {showSuggestions && branchSuggestions.length > 0 && (
+            <div style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, right: 0, zIndex: 1000, background: 'var(--panel-elevated)', border: '1px solid var(--border-strong)', borderRadius: 10, boxShadow: 'var(--shadow-xl)', maxHeight: 220, overflowY: 'auto', overflowX: 'hidden', isolation: 'isolate' }}>
+              {branchSuggestions.map((b, idx) => {
+                const isSelected = targetCode === b.code
+                const isActive = idx === activeSuggestion
+                return (
+                  <button
+                    key={b.code}
+                    type="button"
+                    onMouseDown={() => selectBranch(b.code)}
+                    onMouseEnter={() => setActiveSuggestion(idx)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      width: '100%',
+                      padding: '10px 14px',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border)',
+                      background: isSelected ? 'var(--accent)' : isActive ? 'var(--accent-soft)' : 'transparent',
+                      color: isSelected ? '#ffffff' : 'var(--text)',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      textAlign: 'left',
+                      transition: 'background 0.1s ease',
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, minWidth: 36, color: isSelected ? '#ffffff' : 'var(--text)' }}>
+                      {b.code}
+                    </span>
+                    <span style={{ flex: 1, color: isSelected ? '#ffffff' : 'var(--text)' }}>{b.name}</span>
+                    <span style={{ fontSize: 11, color: isSelected ? 'rgba(255,255,255,.75)' : 'var(--muted)' }}>{b.region}</span>
+                  </button>
+                )
+              })}
             </div>
-            <button
-              type="submit"
-              className="btn"
-              disabled={loading || !password.trim()}
-              style={{
-                width: '100%',
-                marginTop: 10,
-                padding: '9px 14px',
-                borderRadius: 9,
-                fontWeight: 700,
-                background: 'var(--accent, #3b82f6)',
-                color: '#fff',
-                border: 'none',
-                cursor: loading || !password.trim() ? 'not-allowed' : 'pointer',
-                opacity: loading || !password.trim() ? 0.6 : 1,
+          )}
+        </div>
+
+        <div>
+          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text)' }}>
+            Pass
+          </label>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <input
+              ref={passwordInputRef}
+              type={showPassword ? 'text' : 'password'}
+              className="input"
+              placeholder={
+                targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON'
+                  ? `Password cabang ${targetCode}`
+                  : 'Password'
+              }
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setError('') }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (!loading) {
+                    void handleSwitchEditor()
+                  }
+                }
               }}
+              style={{ width: '100%', padding: '10px 42px 10px 12px', borderRadius: 8, fontSize: 13 }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              style={{ position: 'absolute', right: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 6, color: 'var(--muted)' }}
+              title={showPassword ? 'Sembunyikan' : 'Lihat'}
             >
-              {loading
-                ? 'Memverifikasi...'
-                : targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON'
-                ? `Login Editor Cabang ${targetCode}`
-                : 'Masuk sebagai Editor'}
+              {showPassword ? '🙈' : '👁️'}
             </button>
           </div>
-        </form>
+        </div>
 
-        {/* 3. Read Only */}
-        <section
-          style={{
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            borderRadius: 12,
-            padding: '14px 16px',
-            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(124, 58, 237, 0.04))',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-            <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--accent)' }}>Read Only</div>
-            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>Tanpa password</span>
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 10, lineHeight: 1.4 }}>
-            Akses baca saja — lihat jadwal servis, unit, dan kebutuhan part {targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? `cabang ${targetCode}` : 'cabang'}.
-          </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
+          <button
+            type="submit"
+            className="btn"
+            disabled={loading || !password.trim()}
+            style={{
+              flex: 1,
+              padding: '10px 14px',
+              borderRadius: 9,
+              fontWeight: 700,
+              background: 'var(--accent, #3b82f6)',
+              color: '#fff',
+              border: 'none',
+              cursor: loading || !password.trim() ? 'not-allowed' : 'pointer',
+              opacity: loading || !password.trim() ? 0.6 : 1,
+            }}
+          >
+            {loading ? 'Memverifikasi...' : 'Masuk'}
+          </button>
           <button
             type="button"
             className="btn"
             disabled={loading}
             onClick={handleSwitchViewer}
             style={{
-              width: '100%',
-              padding: '9px 14px',
+              flex: 1,
+              padding: '10px 14px',
               borderRadius: 9,
               fontWeight: 700,
-              background: '#8b5cf6',
+              background: '#f97316',
               color: '#fff',
               border: 'none',
               cursor: loading ? 'not-allowed' : 'pointer',
               opacity: loading ? 0.6 : 1,
             }}
           >
-            {loading ? 'Membuka...' : `Buka ${targetCode && targetCode !== 'HO' && targetCode !== 'ROQIMON' ? targetCode : 'Cabang'} sebagai Peninjau`}
+            Read Only
           </button>
-        </section>
+        </div>
 
-        {/* Error Alert */}
         {error && (
           <div style={{ color: 'var(--danger, #ef4444)', fontSize: 12.5, background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '10px 14px', borderRadius: 10, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>⚠️</span><span>{error}</span>
           </div>
         )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 0 }}>
-          <button type="button" className="btn ghost" onClick={onClose} disabled={loading} style={{ borderRadius: 9, padding: '7px 16px', fontSize: 12.5 }}>
-            Tutup
-          </button>
-        </div>
-      </div>
+      </form>
     </Modal>
   )
 }

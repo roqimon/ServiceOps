@@ -58,7 +58,7 @@ export function normalizeBranch(code?: string): string {
   return c || 'PLB'
 }
 
-function getBranchSession(branchCodeInput?: string): BranchSession {
+export function getBranchSession(branchCodeInput?: string): BranchSession {
   const code = normalizeBranch(branchCodeInput)
   let sess = sessions.get(code)
   if (sess) return sess
@@ -353,13 +353,13 @@ export async function sendTextMessage(
   }
 }
 
-/** Evaluasi berkala untuk pengiriman alert MOM otomatis pada jam kerja (Senin-Jumat, 08:00-17:00) per cabang */
-export async function checkAndDispatchMomAlerts(branchCodeInput?: string) {
+/** Evaluasi berkala untuk pengiriman alert MOM + Service otomatis per cabang */
+export async function checkAndDispatchAlerts(branchCodeInput?: string) {
   const sess = getBranchSession(branchCodeInput)
   if (sess.connectionStatus !== 'connected' || !sess.sock) return
 
   const now = new Date()
-  const day = now.getDay() // 0 = Minggu, 6 = Sabtu
+  const day = now.getDay()
   if (day === 0 || day === 6) return
 
   const hours = now.getHours()
@@ -372,7 +372,6 @@ export async function checkAndDispatchMomAlerts(branchCodeInput?: string) {
   const todayYMD = `${year}-${month}-${date}`
   const currentHM = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
 
-  // Cek database cabang
   const targetDbFile = fs.existsSync(sess.dbFile)
     ? sess.dbFile
     : path.resolve(dataDir, 'db.json')
@@ -387,6 +386,20 @@ export async function checkAndDispatchMomAlerts(branchCodeInput?: string) {
     return
   }
 
+  if (!dbData) return
+
+  // 1. Service alerts (overdue, h7, h30, warranty30)
+  try {
+    const { checkAndDispatchServiceAlerts } = await import('./waAlertService.js')
+    const result = await checkAndDispatchServiceAlerts(sess.branchCode, sess, dbData, now, currentHM)
+    if (result.sent > 0) {
+      console.log(`[WA-BOT-${sess.branchCode}] Service alerts: ${result.sent} sent, ${result.skipped} skipped`)
+    }
+  } catch (err) {
+    console.error(`[WA-BOT-${sess.branchCode}] Error checking service alerts:`, err)
+  }
+
+  // 2. MOM alerts
   if (!dbData || !Array.isArray(dbData.momActions)) return
 
   const openMoms = dbData.momActions.filter((a: any) => !a.hidden && a.status === 'open')
@@ -445,7 +458,7 @@ function startAlertScheduler() {
   schedulerTimer = setInterval(() => {
     for (const [code, sess] of sessions.entries()) {
       if (sess.connectionStatus === 'connected' && sess.sock) {
-        checkAndDispatchMomAlerts(code).catch((err) => {
+        checkAndDispatchAlerts(code).catch((err) => {
           console.error(`[WA-BOT-${code}] Error checking MOM alerts:`, err)
         })
       }

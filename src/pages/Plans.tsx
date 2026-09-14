@@ -30,7 +30,7 @@ import CalendarView from '../ui/CalendarView'
 import { PaginationBar } from '../ui/PaginationBar'
 
 /* Filter buckets — bayangan dari codex (weekBucket) diperluas dengan status selesai 'done', w1-w4, m1-m3. */
-type Bucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
+type Bucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'm4' | 'nextmonth' | 'done'
 
 /* Filter status plan — hanya 5 status: Planned, Overdue, In progress, Done, Pending */
 type StatusKey = 'planned' | 'overdue' | 'in-progress' | 'done'
@@ -53,6 +53,7 @@ function bucketOf(p: ServicePlan, today: string, db?: DB): Exclude<Bucket, 'all'
   if (d < addDays(ws, 28)) return 'w4'
   if (d < addDays(ws, 56)) return 'm2'
   if (d < addDays(ws, 84)) return 'm3'
+  if (d < addDays(ws, 112)) return 'm4'
   return 'nextmonth'
 }
 
@@ -67,7 +68,8 @@ const BUCKET_LABEL: Record<Exclude<Bucket, 'all'>, string> = {
   m1: 'Bulan Ini (M1: W1-W4)',
   m2: 'Bulan 2 (M2)',
   m3: 'Bulan 3 (M3)',
-  nextmonth: 'Bulan depan+',
+    m4: 'Bulan 4 (M4)',
+    nextmonth: 'Bulan depan+',
   done: 'Sudah Selesai',
 }
 
@@ -1435,6 +1437,7 @@ export default function Plans() {
       m1: 0,
       m2: 0,
       m3: 0,
+      m4: 0,
       done: 0,
     }
     for (const p of base) {
@@ -1447,6 +1450,7 @@ export default function Plans() {
       else if (b === 'w4') counts.w4++
       else if (b === 'm2') counts.m2++
       else if (b === 'm3') counts.m3++
+      else if (b === 'm4') counts.m4++
     }
     // M1 = Bulan ini = jumlah dari W1 sampai W4
     counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
@@ -1457,6 +1461,7 @@ export default function Plans() {
   const periodOptions: Option[] = useMemo(() => {
     const base = plansExcluding('bucket')
     const orderedBuckets: { key: string; label: string }[] = [
+      { key: 'done', label: 'Done' },
       { key: 'overdue', label: 'Overdue' },
       { key: 'w1', label: 'W1 (Minggu 1)' },
       { key: 'w2', label: 'W2 (Minggu 2)' },
@@ -1465,7 +1470,7 @@ export default function Plans() {
       { key: 'm1', label: 'M1 (Bulan ini: W1-W4)' },
       { key: 'm2', label: 'M2 (Bulan 2)' },
       { key: 'm3', label: 'M3 (Bulan 3)' },
-      { key: 'done', label: 'Done' },
+      { key: 'm4', label: 'M4 (Bulan 4)' },
     ]
     return [
       { value: 'all', label: `Semua (${base.length} Plan)` },

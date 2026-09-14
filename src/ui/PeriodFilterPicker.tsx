@@ -135,6 +135,7 @@ export function PeriodFilterPicker({
 
   // Presets definition with live counts
   const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean; isDone?: boolean }[] = [
+    { key: 'done', label: '✅ Done', sub: 'Servis selesai', isDone: true },
     { key: 'overdue', label: '🔴 Overdue', sub: 'Lewat jadwal', isOverdue: true },
     { key: 'w1', label: 'W1', sub: 'Minggu ini' },
     { key: 'w2', label: 'W2', sub: 'Minggu 2' },
@@ -143,7 +144,7 @@ export function PeriodFilterPicker({
     { key: 'm1', label: 'M1', sub: 'Bulan ini (W1-W4)' },
     { key: 'm2', label: 'M2', sub: 'Bulan 2' },
     { key: 'm3', label: 'M3', sub: 'Bulan 3' },
-    { key: 'done', label: '✅ Done', sub: 'Servis selesai', isDone: true },
+    { key: 'm4', label: 'M4', sub: 'Bulan 4' },
   ]
 
   const isPresetActive = (key: string) => {
@@ -153,9 +154,13 @@ export function PeriodFilterPicker({
     return value.includes(key)
   }
 
-  // Grup eksklusif: W1-W4 saling menggantikan, dan M1-M3 adalah level bulanan yang menaungi W1-W4.
+  // Aturan grup periode:
+  // - Done & Overdue: bebas dikombinasikan.
+  // - W1-W4: bebas multi-pilih.
+  // - M1: menaungi W1-W4 (bulan ini). M1 + minggu mana pun = M1.
+  // - M2-M4: bebas multi-pilih.
   const WEEK_KEYS = ['w1', 'w2', 'w3', 'w4']
-  const MONTH_KEYS = ['m1', 'm2', 'm3']
+  const MONTH_KEYS = ['m1', 'm2', 'm3', 'm4']
 
   const normalizeWeekKey = (v: string) => (v === 'thisWeek' || v === 'beli' ? 'w1' : v)
 
@@ -179,23 +184,25 @@ export function PeriodFilterPicker({
 
     let next: string[]
 
-    if (WEEK_KEYS.includes(key)) {
-      // W1-W4: pilih tunggal, eksklusif satu sama lain.
-      // Jika salah satu minggu sudah aktif, klik minggu lain menggantikannya;
-      // klik minggu yang sama membatalkan filter minggu.
-      const withoutWeeks = cleanCurrent.filter((v) => !WEEK_KEYS.includes(v))
-      next = isActive ? withoutWeeks : [...withoutWeeks, key]
-    } else if (MONTH_KEYS.includes(key)) {
-      // M1-M3: pilih tunggal. M1 dan sejenisnya tidak boleh tercampur dengan W1-W4,
-      // karena M1 sudah mencakup rentang minggu penuh.
-      const withoutMonths = cleanCurrent.filter((v) => !MONTH_KEYS.includes(v))
-      if (isActive) {
-        next = withoutMonths
+    if (key === 'm1') {
+      // M1 mencakup W1-W4. Aktifkan M1 dan buang semua minggu.
+      next = isActive
+        ? cleanCurrent.filter((v) => v !== 'm1')
+        : [...cleanCurrent.filter((v) => !WEEK_KEYS.includes(v)), 'm1']
+    } else if (WEEK_KEYS.includes(key)) {
+      const hasM1 = cleanCurrent.includes('m1')
+      if (hasM1 && !isActive) {
+        // M1 + W1 = M1: minggu sudah tercakup, pertahankan M1 saja.
+        next = cleanCurrent
       } else {
-        next = [...withoutMonths.filter((v) => !WEEK_KEYS.includes(v)), key]
+        // W1-W4 bebas multi-pilih.
+        next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
       }
+    } else if (MONTH_KEYS.includes(key)) {
+      // M2-M4: bebas multi-pilih.
+      next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
     } else {
-      // Overdue / Done: tetap dapat dikombinasikan bebas.
+      // Done / Overdue: bebas dikombinasikan.
       next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
     }
 
@@ -450,12 +457,9 @@ export function PeriodFilterPicker({
           >
             {/* Header Title */}
             <div style={{ paddingBottom: 8, borderBottom: '1px solid var(--border)', marginBottom: 8 }}>
-              <div style={{ fontWeight: 800, fontSize: 13, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>📅</span>
-                <span>Filter Periode &amp; Rentang Tanggal</span>
-              </div>
-              <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>
-                Pilih opsi cepat (Overdue, W1-W4, M1-M3) atau rentang kustom (A - B)
+                <span>Periode</span>
               </div>
             </div>
 
@@ -472,10 +476,10 @@ export function PeriodFilterPicker({
                   justifyContent: 'space-between',
                 }}
               >
-                <span>⚡ Cepat (Bisa Multi-Pilihan):</span>
+                <span style={{ fontSize: 11, fontWeight: 750, color: 'var(--accent)' }}>Pintasan Periode</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {value.length > 0 && !value.includes('all') && !activeRangeStr && (
-                    <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 700 }}>
+                    <span style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 600 }}>
                       {value.length} dipilih
                     </span>
                   )}
@@ -502,43 +506,79 @@ export function PeriodFilterPicker({
                   </button>
                 </div>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                {PRESETS.map((p) => {
-                  const active = isPresetActive(p.key)
-                  const cnt =
-                    p.key === 'w1'
-                      ? counts.w1 ?? counts.thisWeek
-                      : counts[p.key]
-
-                  return (
-                    <button
-                      key={p.key}
-                      type="button"
-                      className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${
-                        p.isDone ? 'pill-done' : ''
-                      } ${active ? 'active' : ''}`}
-                      onClick={() => handleTogglePreset(p.key)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                      title={`${p.label} · ${p.sub}`}
-                    >
-                      <span>{p.label}</span>
-                      {cnt !== undefined && (
-                        <span
-                          style={{
-                            fontSize: 9.5,
-                            opacity: active ? 0.95 : 0.75,
-                            fontWeight: 700,
-                            padding: '0 3px',
-                            background: active ? 'rgba(0,0,0,0.2)' : 'var(--panel)',
-                            borderRadius: 10,
-                          }}
-                        >
-                          {cnt}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {/* Baris 1: Done + Overdue */}
+                <div style={{ display: 'flex', gap: 5 }}>
+                  {PRESETS.filter((p) => p.isDone || p.isOverdue).map((p) => {
+                    const active = isPresetActive(p.key)
+                    const cnt = p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key]
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${p.isDone ? 'pill-done' : ''} ${active ? 'active' : ''}`}
+                        onClick={() => handleTogglePreset(p.key)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        title={`${p.label} · ${p.sub}`}
+                      >
+                        <span>{p.label}</span>
+                        {cnt !== undefined && (
+                          <span style={{ fontSize: 9.5, opacity: active ? 0.95 : 0.75, fontWeight: 700, padding: '0 3px', background: active ? 'rgba(0,0,0,0.2)' : 'var(--panel)', borderRadius: 10 }}>
+                            {cnt}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* Baris 2: W1-W4 */}
+                <div style={{ display: 'flex', gap: 5 }}>
+                  {PRESETS.filter((p) => p.key.startsWith('w')).map((p) => {
+                    const active = isPresetActive(p.key)
+                    const cnt = p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key]
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        className={`date-picker-preset-pill ${active ? 'active' : ''}`}
+                        onClick={() => handleTogglePreset(p.key)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        title={`${p.label} · ${p.sub}`}
+                      >
+                        <span>{p.label}</span>
+                        {cnt !== undefined && (
+                          <span style={{ fontSize: 9.5, opacity: active ? 0.95 : 0.75, fontWeight: 700, padding: '0 3px', background: active ? 'rgba(0,0,0,0.2)' : 'var(--panel)', borderRadius: 10 }}>
+                            {cnt}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* Baris 3: M1-M4 */}
+                <div style={{ display: 'flex', gap: 5 }}>
+                  {PRESETS.filter((p) => p.key.startsWith('m')).map((p) => {
+                    const active = isPresetActive(p.key)
+                    const cnt = p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key]
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        className={`date-picker-preset-pill ${active ? 'active' : ''}`}
+                        onClick={() => handleTogglePreset(p.key)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        title={`${p.label} · ${p.sub}`}
+                      >
+                        <span>{p.label}</span>
+                        {cnt !== undefined && (
+                          <span style={{ fontSize: 9.5, opacity: active ? 0.95 : 0.75, fontWeight: 700, padding: '0 3px', background: active ? 'rgba(0,0,0,0.2)' : 'var(--panel)', borderRadius: 10 }}>
+                            {cnt}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
 
@@ -555,7 +595,7 @@ export function PeriodFilterPicker({
                   justifyContent: 'space-between',
                 }}
               >
-                <span>📆 Rentang Tanggal (Tanggal A - Tanggal B):</span>
+                <span style={{ fontSize: 11, fontWeight: 750, color: 'var(--text)' }}>Rentang Tanggal</span>
                 {rangeStart && (
                   <button
                     type="button"
@@ -664,14 +704,14 @@ export function PeriodFilterPicker({
                 <span>
                   {rangeStart && rangeEnd ? (
                     <>
-                      Rentang: <b>{fmt(rangeStart)}</b> s/d <b>{fmt(rangeEnd)}</b>
+                      <b>{fmt(rangeStart)}</b> — <b>{fmt(rangeEnd)}</b>
                     </>
                   ) : rangeStart ? (
                     <>
-                      Mulai (A): <b>{fmt(rangeStart)}</b> · <em>Klik tanggal akhir (B)</em>
+                      <b>{fmt(rangeStart)}</b> — <em>pilih tanggal akhir</em>
                     </>
                   ) : (
-                    <em>Klik tanggal mulai (A) lalu selesai (B)</em>
+                    <em>pilih tanggal mulai</em>
                   )}
                 </span>
               </div>
@@ -697,7 +737,7 @@ export function PeriodFilterPicker({
                     onClick={handleApplyCustomRange}
                     style={{ fontSize: 10.5, height: 24, padding: '2px 10px' }}
                   >
-                    ✓ Terapkan Rentang
+                    ✓ Terapkan
                   </button>
                 )}
                 {value.length > 0 && !value.includes('all') && !rangeStart ? (

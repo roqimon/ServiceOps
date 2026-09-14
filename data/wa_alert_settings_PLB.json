@@ -1,0 +1,32 @@
+{
+  "overdue": {
+    "enabled": true,
+    "sendTime": "00:00",
+    "testMode": true,
+    "testPhone": "0821-8968-2825"
+  },
+  "h7": {
+    "enabled": true,
+    "sendTime": "00:00",
+    "testMode": true,
+    "testPhone": "0821-8968-2825"
+  },
+  "h30": {
+    "enabled": true,
+    "sendTime": "00:00",
+    "testMode": true,
+    "testPhone": "0821-8968-2825"
+  },
+  "warranty30": {
+    "enabled": true,
+    "sendTime": "00:00",
+    "testMode": true,
+    "testPhone": "0821-8968-2825"
+  },
+  "mom": {
+    "enabled": true,
+    "sendTime": "08:00",
+    "testMode": false,
+    "testPhone": ""
+  }
+}

@@ -32,7 +32,7 @@ interface DropdownOption {
 }
 
 /* Filter buckets — konsisten dengan halaman Plans (weekBucket) diperluas status 'done', w1-w4, m1-m3. */
-type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
+type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'm4' | 'nextmonth' | 'done'
 
 function periodBucketOf(d: string, today: string, status?: string): Exclude<PeriodBucket, 'all'> {
   if (status === 'done') return 'done'
@@ -44,6 +44,7 @@ function periodBucketOf(d: string, today: string, status?: string): Exclude<Peri
   if (d < addDays(ws, 28)) return 'w4'
   if (d < addDays(ws, 56)) return 'm2'
   if (d < addDays(ws, 84)) return 'm3'
+  if (d < addDays(ws, 112)) return 'm4'
   return 'nextmonth'
 }
 
@@ -58,6 +59,7 @@ const PERIOD_BUCKET_LABEL: Record<Exclude<PeriodBucket, 'all'>, string> = {
   m1: 'Bulan Ini (M1: W1-W4)',
   m2: 'Bulan 2 (M2)',
   m3: 'Bulan 3 (M3)',
+  m4: 'Bulan 4 (M4)',
   nextmonth: 'Bulan Depan+',
   done: 'Sudah Selesai',
 }
@@ -458,8 +460,8 @@ export default function Parts() {
   const [monthFilter, setMonthFilter] = useState<string>(() => searchParams.get('month') || '')
   const [yearFilter, setYearFilter] = useState<string>(() => searchParams.get('year') || '')
 
-  // Toggle Tampilan Dashboard Visual (default di-hide sesuai preferensi user)
-  const [showDashboard, setShowDashboard] = useState<boolean>(false)
+  // Toggle Tampilan Dashboard Visual (default tampil, bisa ditutup manual)
+  const [showDashboard, setShowDashboard] = useState<boolean>(true)
 
   // Sync state if URL query params change dynamically
   useEffect(() => {
@@ -670,6 +672,7 @@ export default function Parts() {
       m1: 0,
       m2: 0,
       m3: 0,
+      m4: 0,
       done: 0,
     }
     for (const p of base) {
@@ -682,6 +685,7 @@ export default function Parts() {
       else if (b === 'w4') counts.w4++
       else if (b === 'm2') counts.m2++
       else if (b === 'm3') counts.m3++
+      else if (b === 'm4') counts.m4++
     }
     // M1 = Bulan ini = jumlah dari W1 sampai W4
     counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
@@ -690,7 +694,7 @@ export default function Parts() {
 
   // Opsi Periode Waktu — Overdue, W1, W2, W3, W4, M1, M2, M3
   const periodOptions = useMemo<DropdownOption[]>(() => {
-    const buckets: Exclude<PeriodBucket, 'all' | 'beli' | 'done'>[] = ['overdue', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'nextmonth']
+    const buckets: Exclude<PeriodBucket, 'all' | 'beli'>[] = ['done', 'overdue', 'w1', 'w2', 'w3', 'w4', 'm1', 'm2', 'm3', 'm4', 'nextmonth']
     const keywordsMap: Record<string, string> = {
       overdue: 'overdue lewat terlambat past',
       w1: 'minggu 1 m1 minggu ini this week w1',
@@ -1773,6 +1777,7 @@ export default function Parts() {
             onJobFilterChange={setJobFilter}
             onResetFilters={resetAllFilters}
             hasActiveFilters={activeFiltersCount > 0}
+            today={today}
           />
         )}
 

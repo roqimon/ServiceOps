@@ -3,7 +3,7 @@ import { resolvePlanUnit, resolvePlanCustomer, customerName } from './selectors'
 import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate } from './rules'
 import { addDays, startOfWeek } from './dates'
 
-export type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'nextmonth' | 'done'
+export type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'm4' | 'nextmonth' | 'done'
 
 export function periodBucketOf(d: string, today: string, status?: string): Exclude<PeriodBucket, 'all'> {
   if (status === 'done') return 'done'
@@ -15,6 +15,7 @@ export function periodBucketOf(d: string, today: string, status?: string): Exclu
   if (d < addDays(ws, 28)) return 'w4'
   if (d < addDays(ws, 56)) return 'm2'
   if (d < addDays(ws, 84)) return 'm3'
+  if (d < addDays(ws, 112)) return 'm4'
   return 'nextmonth'
 }
 
@@ -68,7 +69,8 @@ export function matchPeriodFilter(d: string, filterValues: string[], today: stri
     if (f === 'm1' && (b === 'w1' || b === 'w2' || b === 'w3' || b === 'w4' || b === 'm1' || b === 'thisWeek' || b === 'beli')) return true
     if (f === 'm2' && b === 'm2') return true
     if (f === 'm3' && b === 'm3') return true
-    if (f === 'nextmonth' && (b === 'nextmonth' || b === 'm2' || b === 'm3')) return true
+    if (f === 'm4' && (b === 'm3' || b === 'm4' || b === 'nextmonth')) return true
+    if (f === 'nextmonth' && (b === 'nextmonth' || b === 'm2' || b === 'm3' || b === 'm4')) return true
 
     // Format rentang tanggal: 'range:YYYY-MM-DD..YYYY-MM-DD' atau 'YYYY-MM-DD..YYYY-MM-DD'
     if (f.includes('..') || f.startsWith('range:')) {

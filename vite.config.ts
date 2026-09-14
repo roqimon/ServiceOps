@@ -11,7 +11,13 @@ import {
   disconnectWa,
   sendTextMessage,
   getBranchesWithSavedSessions,
+  getBranchSession,
 } from './server/waBotService.ts'
+import {
+  getAlertSettings,
+  saveAlertSettings,
+  checkAndDispatchServiceAlerts,
+} from './server/waAlertService.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -533,6 +539,117 @@ function diskStoragePlugin() {
         return
       }
       next()
+    })
+
+    // -------------------------------------------------------------
+    // ALERT SETTINGS & TEST DISPATCH
+    // -------------------------------------------------------------
+    server.middlewares.use('/api/wa/alert-settings', (req: any, res: any, next: any) => {
+      const url = new URL(req.url, 'http://localhost')
+      const branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
+
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, branch, settings: getAlertSettings(branch) }))
+        return
+      }
+
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', () => {
+          try {
+            const parsed = JSON.parse(body || '{}')
+            const settings = parsed.settings || parsed
+            saveAlertSettings(branch, settings)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, branch, settings: getAlertSettings(branch) }))
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          }
+        })
+        return
+      }
+
+      next()
+    })
+
+    // Test dispatch: kirim alert berdasarkan jenis, abaikan jam kerja, semua nomor ke testPhone
+    server.middlewares.use('/api/wa/alert-test', (req: any, res: any, next: any) => {
+      if (req.method !== 'POST') return next()
+
+      let body = ''
+      req.on('data', (chunk: any) => { body += chunk })
+      req.on('end', async () => {
+        try {
+          const url = new URL(req.url, 'http://localhost')
+          const parsed = JSON.parse(body || '{}')
+          const branch = parsed.branch || url.searchParams.get('branch') || 'PLB'
+          const testPhone: string = parsed.testPhone || '0821-8968-2825'
+          const types: string[] = Array.isArray(parsed.types) && parsed.types.length > 0
+            ? parsed.types
+            : ['overdue', 'h7', 'h30', 'warranty30']
+
+          const settings = getAlertSettings(branch)
+          // Force test mode untuk semua tipe yang diminta
+          for (const t of types) {
+            if (settings[t as keyof typeof settings]) {
+              settings[t as keyof typeof settings].testMode = true
+              settings[t as keyof typeof settings].testPhone = testPhone
+              settings[t as keyof typeof settings].enabled = true
+              settings[t as keyof typeof settings].sendTime = '00:00'
+            }
+          }
+          saveAlertSettings(branch, settings)
+
+          const sess: any = getBranchSession(branch)
+          if (sess.connectionStatus !== 'connected' || !sess.sock) {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({
+              ok: false,
+              error: `Bot WhatsApp ${branch} belum terhubung. Scan QR terlebih dahulu.`,
+              status: sess.connectionStatus,
+            }))
+            return
+          }
+
+          const dbFile = path.resolve(dataDir, `db_${branch}.json`)
+          const fallback = path.resolve(dataDir, 'db.json')
+          const target = fs.existsSync(dbFile) ? dbFile : fallback
+          let dbData: any = null
+          try {
+            dbData = JSON.parse(fs.readFileSync(target, 'utf8'))
+          } catch {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: 'Gagal membaca database' }))
+            return
+          }
+
+          const now = new Date()
+          const currentHM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+
+          // Bersihkan dedupe untuk tipe yang ditest agar tidak diblokir history hari ini
+          const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+          sess.history = sess.history.filter((h: any) => !(h.timestamp.startsWith(todayYMD) && String(h.taskId || '').startsWith('test:')))
+
+          const result = await checkAndDispatchServiceAlerts(branch, sess, dbData, now, currentHM, 'test:')
+
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({
+            ok: true,
+            branch,
+            testPhone,
+            types,
+            sent: result.sent,
+            skipped: result.skipped,
+          }))
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+        }
+      })
+      return
     })
 
     // -------------------------------------------------------------

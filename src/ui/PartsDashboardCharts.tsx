@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import type { PlanWithParts } from '../partsCalc'
+import { matchPeriodFilter } from '../partsCalc'
 import { useIsMobile } from '../utils/useIsMobile'
 
 interface PartsDashboardChartsProps {
@@ -17,6 +18,7 @@ interface PartsDashboardChartsProps {
   hasActiveFilters?: boolean
   onNavigate?: (filter: { readiness?: string; customer?: string; period?: string; job?: string }) => void
   isCompact?: boolean
+  today?: string
 }
 
 type CalculationBasis = 'units' | 'qty'
@@ -49,6 +51,7 @@ export function PartsDashboardCharts({
   hasActiveFilters = false,
   onNavigate,
   isCompact = false,
+  today = new Date().toISOString().slice(0, 10),
 }: PartsDashboardChartsProps) {
   const isMobile = useIsMobile(768)
   const [basis, setBasis] = useState<CalculationBasis>('units')
@@ -65,12 +68,7 @@ export function PartsDashboardCharts({
     }
 
     if (periodFilter.length > 0) {
-      res = res.filter((p) => {
-        return periodFilter.some((pf) => {
-          if (pf === 'thisWeek') return p.periodBucket === 'thisWeek' || (p.periodBucket as string) === 'beli'
-          return p.periodBucket === pf
-        })
-      })
+      res = res.filter((p) => matchPeriodFilter(p.effectiveDate, periodFilter, today, p.plan.status))
     }
 
     if (jobFilter.length > 0) {

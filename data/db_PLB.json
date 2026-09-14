@@ -3811,7 +3811,7 @@
       "specialty": "OFFICE BOY"
     }
   ],
-  "updatedAt": "2026-09-14T14:13:07.843Z",
+  "updatedAt": "2026-09-14T16:31:27.063Z",
   "momActions": [
     {
       "id": "ma3",
@@ -6402,14 +6402,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.661Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-07",
       "customerName": "PT UNITED TRACTORS TBK",
       "importedFrom": "import"
@@ -6642,14 +6639,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.719Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-13",
       "customerName": "PT. KERETA API LOGISTIK",
       "importedFrom": "import"
@@ -6665,7 +6659,7 @@
       "baseDate": "2025-10-07",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
-      "updatedAt": "2026-09-14T10:50:04.672Z",
+      "updatedAt": "2026-09-14T16:31:27.030Z",
       "autoFilled": true,
       "basisLabel": "WO DONE",
       "partStatus": "not-ready",
@@ -6685,7 +6679,7 @@
       "baseDate": "2025-10-07",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
-      "updatedAt": "2026-09-14T10:50:04.684Z",
+      "updatedAt": "2026-09-14T16:31:27.048Z",
       "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
@@ -6705,7 +6699,7 @@
       "baseDate": "2026-03-17",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
-      "updatedAt": "2026-09-14T10:50:04.695Z",
+      "updatedAt": "2026-09-14T16:31:27.063Z",
       "autoFilled": true,
       "basisLabel": "WO TECO",
       "partStatus": "not-ready",
@@ -6725,14 +6719,11 @@
       "baseDate": "2026-04-13",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.527Z",
-      "updatedAt": "2026-09-14T13:05:37.141Z",
+      "updatedAt": "2026-09-14T16:31:27.002Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-10-13",
       "customerName": "TARA BINTANG PERMAI",
       "importedFrom": "import"
@@ -7028,14 +7019,11 @@
       "baseDate": "2026-07-03",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-14T13:05:32.365Z",
+      "updatedAt": "2026-09-14T16:02:32.691Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-10-03",
       "customerName": "PT ALAM KARYA SEJAHTERA AKS",
       "importedFrom": "import"
@@ -7112,14 +7100,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.528Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.667Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-18",
       "customerName": "PT AGRO MAKMUR ABADI",
       "importedFrom": "import"
@@ -7195,14 +7180,11 @@
       "baseDate": "2026-07-03",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-14T13:05:32.352Z",
+      "updatedAt": "2026-09-14T16:02:32.679Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-10-03",
       "customerName": "PT AGRO MAKMUR ABADI",
       "importedFrom": "import"
@@ -7295,10 +7277,14 @@
       "baseDate": "2026-06-18",
       "location": "Bangka",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-13T15:56:45.528Z",
+      "updatedAt": "2026-09-14T16:19:14.737Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
+      ],
       "plannedDate": "2026-12-18",
       "customerName": "SAWINDO KENCANA",
       "importedFrom": "import"
@@ -7395,10 +7381,14 @@
       "baseDate": "2026-03-11",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-13T15:56:45.528Z",
+      "updatedAt": "2026-09-14T16:13:30.937Z",
       "autoFilled": true,
       "basisLabel": "WO DONE",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-03-11",
       "customerName": "CV SEJAHTERA KARYA TEBU",
       "importedFrom": "import"
@@ -7414,10 +7404,14 @@
       "baseDate": "2026-03-11",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-13T15:56:45.528Z",
+      "updatedAt": "2026-09-14T16:13:30.957Z",
       "autoFilled": true,
       "basisLabel": "WO TECO",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-08-12",
       "customerName": "CV SEJAHTERA KARYA TEBU",
       "importedFrom": "import"
@@ -7433,10 +7427,14 @@
       "baseDate": "2026-08-12",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-13T15:56:45.528Z",
+      "updatedAt": "2026-09-14T16:13:30.890Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-11-12",
       "customerName": "CV SEJAHTERA KARYA TEBU",
       "importedFrom": "import"
@@ -7452,10 +7450,14 @@
       "baseDate": "2026-11-12",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-13T15:56:45.528Z",
+      "updatedAt": "2026-09-14T16:13:30.919Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-04-08",
       "customerName": "CV SEJAHTERA KARYA TEBU",
       "importedFrom": "import"
@@ -7511,14 +7513,11 @@
       "baseDate": "2026-06-18",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-14T13:05:37.062Z",
+      "updatedAt": "2026-09-14T16:02:37.672Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-18",
       "customerName": "PT UNITED TRACTORS TBK",
       "importedFrom": "import"
@@ -7575,14 +7574,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.528Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.683Z",
       "autoFilled": true,
       "basisLabel": "WO CRTD",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-06-17",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
       "importedFrom": "import"
@@ -7599,14 +7595,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.528Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.696Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-17",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
       "importedFrom": "import"
@@ -7682,14 +7675,11 @@
       "baseDate": "2026-07-01",
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.528Z",
-      "updatedAt": "2026-09-14T13:05:37.111Z",
+      "updatedAt": "2026-09-14T16:02:37.708Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-10-01",
       "customerName": "PT. SINERGI PROPERTI PRATAMA",
       "importedFrom": "import"
@@ -7924,14 +7914,11 @@
       "baseDate": "2026-06-30",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.529Z",
-      "updatedAt": "2026-09-14T13:05:32.242Z",
+      "updatedAt": "2026-09-14T16:02:32.655Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -8007,14 +7994,11 @@
       "baseDate": "2026-06-29",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.529Z",
-      "updatedAt": "2026-09-14T13:05:32.195Z",
+      "updatedAt": "2026-09-14T16:02:32.607Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -8090,14 +8074,11 @@
       "baseDate": "2026-06-29",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.529Z",
-      "updatedAt": "2026-09-14T13:05:32.208Z",
+      "updatedAt": "2026-09-14T16:02:32.621Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -8173,14 +8154,11 @@
       "baseDate": "2026-06-29",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.529Z",
-      "updatedAt": "2026-09-14T13:05:32.219Z",
+      "updatedAt": "2026-09-14T16:02:32.633Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -8256,14 +8234,11 @@
       "baseDate": "2026-06-29",
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.529Z",
-      "updatedAt": "2026-09-14T13:05:32.231Z",
+      "updatedAt": "2026-09-14T16:02:32.645Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-29",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -8340,14 +8315,11 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T15:56:45.529Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:47.392Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-13",
       "customerName": "PT HINDOLI",
       "importedFrom": "import"
@@ -8424,14 +8396,11 @@
       "location": "Sungai Lilin",
       "createdAt": "2026-09-13T15:56:45.529Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:47.402Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-13",
       "customerName": "PT HINDOLI",
       "importedFrom": "import"
@@ -9759,10 +9728,14 @@
       "baseDate": "2026-07-14",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.531Z",
-      "updatedAt": "2026-09-13T15:56:45.531Z",
+      "updatedAt": "2026-09-14T16:13:30.872Z",
       "autoFilled": true,
       "basisLabel": "WO DONE",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-07-14",
       "customerName": "AGUNG PRATAMA LAMPUNG",
       "importedFrom": "import"
@@ -9779,7 +9752,7 @@
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:13:30.811Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
@@ -9802,10 +9775,14 @@
       "baseDate": "2026-08-26",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.531Z",
-      "updatedAt": "2026-09-13T15:56:45.531Z",
+      "updatedAt": "2026-09-14T16:13:30.830Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-11-26",
       "customerName": "AGUNG PRATAMA LAMPUNG",
       "importedFrom": "import"
@@ -9821,10 +9798,14 @@
       "baseDate": "2026-11-26",
       "location": "Lampung",
       "createdAt": "2026-09-13T15:56:45.531Z",
-      "updatedAt": "2026-09-13T15:56:45.531Z",
+      "updatedAt": "2026-09-14T16:13:30.850Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-05-26",
       "customerName": "AGUNG PRATAMA LAMPUNG",
       "importedFrom": "import"
@@ -9861,14 +9842,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.501Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -9948,14 +9926,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.515Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10035,14 +10010,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.531Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10122,14 +10094,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.559Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10209,14 +10178,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.581Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10296,14 +10262,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.595Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10383,14 +10346,11 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:32.546Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-04",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10627,7 +10587,7 @@
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:40.316Z",
       "autoFilled": true,
       "basisLabel": "FGC Plan",
       "partStatus": "not-ready",
@@ -10648,14 +10608,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.627Z",
       "autoFilled": true,
       "basisLabel": "FGC Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-02-28",
       "customerName": "PT UNITED TRACTORS TBK",
       "importedFrom": "import"
@@ -10672,13 +10629,13 @@
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:19:18.810Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
+      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
       "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
+        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
       ],
       "plannedDate": "2026-01-06",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
@@ -10696,13 +10653,13 @@
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:19:18.840Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
+      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
       "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
+        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
       ],
       "plannedDate": "2026-04-06",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
@@ -10719,13 +10676,13 @@
       "baseDate": "2026-04-06",
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.532Z",
-      "updatedAt": "2026-09-14T13:05:39.839Z",
+      "updatedAt": "2026-09-14T16:19:18.870Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
+      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
       "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
+        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
       ],
       "plannedDate": "2026-10-06",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
@@ -10743,13 +10700,13 @@
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.533Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:19:18.821Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
+      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
       "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
+        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
       ],
       "plannedDate": "2026-01-18",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
@@ -10767,13 +10724,13 @@
       "location": "MUARA ENIM",
       "createdAt": "2026-09-13T15:56:45.533Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:19:18.856Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
+      "mechanicId": "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34",
       "partStatus": "not-ready",
       "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
+        "8fdcf8b5-2c1d-4f48-b3f7-ca23c55fbc34"
       ],
       "plannedDate": "2026-04-18",
       "customerName": "PT ANTAREJA MAHADA MAKMUR",
@@ -10814,14 +10771,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.533Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.638Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-03-28",
       "customerName": "PT UNITED TRACTORS TBK",
       "importedFrom": "import"
@@ -10838,14 +10792,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-13T15:56:45.533Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:02:37.650Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-06-28",
       "customerName": "PT UNITED TRACTORS TBK",
       "importedFrom": "import"
@@ -10886,11 +10837,14 @@
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-14T16:18:26.321Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-09-15",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -10908,10 +10862,14 @@
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.674Z",
+      "updatedAt": "2026-09-14T16:18:26.352Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-12-15",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -10928,10 +10886,14 @@
       "baseDate": "2026-09-15",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:26.377Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-03-15",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -10949,11 +10911,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.531Z",
+      "updatedAt": "2026-09-14T16:18:33.861Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -10971,10 +10936,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.712Z",
+      "updatedAt": "2026-09-14T16:18:33.907Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-12-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -10991,10 +10960,14 @@
       "baseDate": "2026-09-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:33.965Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11012,11 +10985,14 @@
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.608Z",
+      "updatedAt": "2026-09-14T16:18:26.337Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11034,10 +11010,14 @@
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.783Z",
+      "updatedAt": "2026-09-14T16:18:26.363Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2026-12-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11054,10 +11034,14 @@
       "baseDate": "2026-09-26",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:26.403Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11075,11 +11059,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.576Z",
+      "updatedAt": "2026-09-14T16:18:33.871Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11097,10 +11084,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.754Z",
+      "updatedAt": "2026-09-14T16:18:33.921Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-12-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11117,10 +11108,14 @@
       "baseDate": "2026-09-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:33.979Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11138,14 +11133,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.557Z",
+      "updatedAt": "2026-09-14T16:02:35.430Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11208,14 +11200,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.519Z",
+      "updatedAt": "2026-09-14T16:02:35.442Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11278,14 +11267,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.595Z",
+      "updatedAt": "2026-09-14T16:02:35.457Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11348,14 +11334,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.646Z",
+      "updatedAt": "2026-09-14T16:02:35.470Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11418,14 +11401,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.633Z",
+      "updatedAt": "2026-09-14T16:02:35.480Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11488,14 +11468,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.660Z",
+      "updatedAt": "2026-09-14T16:02:35.491Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11557,11 +11534,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.621Z",
+      "updatedAt": "2026-09-14T16:18:33.884Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11579,10 +11559,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.797Z",
+      "updatedAt": "2026-09-14T16:18:33.936Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-12-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11599,10 +11583,14 @@
       "baseDate": "2026-09-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:33.992Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11620,14 +11608,11 @@
       "location": "Palembang",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.506Z",
+      "updatedAt": "2026-09-14T16:02:35.504Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
-      "mechanicId": "31cea7a4-9d62-4c5c-b352-318a1a6bee55",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "31cea7a4-9d62-4c5c-b352-318a1a6bee55"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11690,11 +11675,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.544Z",
+      "updatedAt": "2026-09-14T16:18:33.896Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11712,10 +11700,14 @@
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T13:22:18.726Z",
+      "updatedAt": "2026-09-14T16:18:33.950Z",
       "autoFilled": true,
       "basisLabel": "PM Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-12-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11732,10 +11724,14 @@
       "baseDate": "2026-09-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.555Z",
-      "updatedAt": "2026-09-14T06:13:26.555Z",
+      "updatedAt": "2026-09-14T16:18:34.006Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan (HM/3 Bulan)",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11752,10 +11748,14 @@
       "baseDate": "2026-12-15",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.590Z",
-      "updatedAt": "2026-09-14T06:13:26.590Z",
+      "updatedAt": "2026-09-14T16:18:26.390Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-03-15",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11772,10 +11772,14 @@
       "baseDate": "2027-03-15",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:26.432Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-09-15",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11792,10 +11796,14 @@
       "baseDate": "2026-12-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.020Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11812,10 +11820,14 @@
       "baseDate": "2027-03-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.079Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11832,10 +11844,14 @@
       "baseDate": "2026-12-26",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:26.416Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11852,10 +11868,14 @@
       "baseDate": "2027-03-26",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:26.447Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
+      ],
       "plannedDate": "2027-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11872,10 +11892,14 @@
       "baseDate": "2026-12-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.033Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-03-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -11892,10 +11916,14 @@
       "baseDate": "2027-03-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.093Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-09-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -12152,10 +12180,14 @@
       "baseDate": "2027-03-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.049Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-04-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -12212,10 +12244,14 @@
       "baseDate": "2027-03-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T06:13:26.591Z",
+      "updatedAt": "2026-09-14T16:18:34.065Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2027-04-26",
       "customerName": "RENTAL",
       "importedFrom": "import"
@@ -19352,7 +19388,7 @@
       "productFamily": "Rental Fleet"
     }
   ],
-  "_cloudUpdatedAt": "2026-09-14T15:23:41.736+00:00",
+  "_cloudUpdatedAt": "2026-09-14T22:42:22.832+00:00",
   "partRequirements": [
     {
       "id": "c7e41d4d-8d08-4427-8349-2fa5657a0834",

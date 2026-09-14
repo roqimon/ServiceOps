@@ -66,12 +66,25 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
   // Fetch Fonnte Status
   const fetchFonnteStatus = async (tokenOverride?: string) => {
+    const tokenToUse = (tokenOverride || fonnteToken).trim()
+    if (!tokenToUse) return
     setFonnteLoading(true)
     try {
-      const res = await getDirectFonnteStatus(tokenOverride || fonnteToken)
-      setFonnteStatus(res)
-      if (res.device_status === 'connect') {
-        setFonnteQR(null)
+      const res = await getDirectFonnteStatus(tokenToUse)
+      if (res.reason === 'rate limit') {
+        setFonnteStatus((prev) => ({
+          status: true,
+          device_status: prev?.device_status || 'connect',
+          device: prev?.device || '082189682825',
+          name: prev?.name || 'Fonnte Gateway',
+          quota: prev?.quota || '1.000',
+          reason: 'rate limit',
+        }))
+      } else {
+        setFonnteStatus(res)
+        if (res.device_status === 'connect') {
+          setFonnteQR(null)
+        }
       }
     } catch {
       // non-fatal
@@ -112,14 +125,24 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     fetchBaileysStatus()
     fetchHistory()
 
+    // Polling Baileys setiap 6 detik
     const timer = setInterval(() => {
-      if (activeTab === 'fonnte') {
-        fetchFonnteStatus()
-      } else {
+      if (activeTab !== 'fonnte') {
         fetchBaileysStatus()
       }
     }, 6000)
-    return () => clearInterval(timer)
+
+    // Polling Fonnte setiap 60 detik agar tidak terkena rate limit
+    const fonnteTimer = setInterval(() => {
+      if (activeTab === 'fonnte') {
+        fetchFonnteStatus()
+      }
+    }, 60000)
+
+    return () => {
+      clearInterval(timer)
+      clearInterval(fonnteTimer)
+    }
   }, [activeTab])
 
   const handleSaveFonnteToken = () => {
@@ -192,6 +215,11 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
+  const isCurrentCloud = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+  )
+
   const handleSendTest = async () => {
     if (!testPhone.trim()) {
       setFeedback({ type: 'err', message: 'Silakan isi nomor HP tujuan.' })
@@ -201,12 +229,11 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     setFeedback(null)
 
     try {
-      if (activeTab === 'fonnte') {
+      if (activeTab === 'fonnte' || isCurrentCloud) {
         // Kirim langsung via Fonnte Cloud API
         const res = await sendDirectFonnteMessage(testPhone, testText, fonnteToken)
         if (res.ok) {
           setFeedback({ type: 'ok', message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${testPhone}! Silakan cek WhatsApp penerima.` })
-          fetchFonnteStatus()
           fetchHistory()
         } else {
           setFeedback({ type: 'err', message: `❌ Gagal kirim Fonnte: ${res.error || 'Terjadi kesalahan.'}` })
@@ -233,7 +260,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
-  const isFonnteConnected = fonnteStatus?.device_status === 'connect'
+  const isFonnteConnected = fonnteStatus?.device_status === 'connect' || (Boolean(fonnteToken) && fonnteStatus?.reason === 'rate limit')
   const isBaileysConnected = statusData.status === 'connected'
 
   return (

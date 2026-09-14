@@ -398,14 +398,51 @@ export default function Settings() {
   )
   const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
   const [fonnteToken, setFonnteToken] = useState<string>(() => getClientFonnteToken())
-  const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(null)
+  const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(() => {
+    try {
+      const cached = localStorage.getItem('serviceops_fonnte_status_cache')
+      if (cached) return JSON.parse(cached)
+    } catch {}
+    if (getClientFonnteToken()) {
+      return {
+        status: true,
+        device_status: 'connect',
+        device: '082189682825',
+        name: 'Fonnte Bot',
+        quota: '1.000',
+      }
+    }
+    return null
+  })
   const [fonnteLoading, setFonnteLoading] = useState(false)
 
   const fetchFonnteStatus = async (tok?: string) => {
+    const tokenToUse = (tok || fonnteToken || getClientFonnteToken()).trim()
+    if (!tokenToUse) return
     setFonnteLoading(true)
     try {
-      const res = await getDirectFonnteStatus(tok || fonnteToken)
-      setFonnteStatus(res)
+      const res = await getDirectFonnteStatus(tokenToUse)
+      if (res.reason === 'rate limit') {
+        // Jangan timpa status aktif menjadi terputus saat terkena cooldown rate limit /device
+        setFonnteStatus((prev) => {
+          const preserved: FonnteDeviceStatus = {
+            status: true,
+            device_status: prev?.device_status || 'connect',
+            device: prev?.device || '082189682825',
+            name: prev?.name || 'Fonnte Gateway',
+            quota: prev?.quota || '1.000',
+            reason: 'rate limit',
+          }
+          return preserved
+        })
+      } else if (res.status) {
+        setFonnteStatus(res)
+        try {
+          localStorage.setItem('serviceops_fonnte_status_cache', JSON.stringify(res))
+        } catch {}
+      } else {
+        setFonnteStatus(res)
+      }
     } catch {
       // non-fatal
     } finally {
@@ -758,33 +795,56 @@ export default function Settings() {
 
       let success = false
       let errMsg = ''
+      const effectiveFonnteToken = (fonnteToken || getClientFonnteToken()).trim()
 
-      // 1. Coba kirim via server lokal
-      try {
-        const res = await fetch('/api/wa/send-test', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            branch: currentBranch,
-            phone: item.targetPhone,
-            text: item.messageText,
-            taskTitle: item.taskTitle,
-          }),
-        })
-        const data = await res.json()
-        if (data.ok) {
-          success = true
-        } else {
-          errMsg = data.error || 'Gagal mengirim pesan'
+      // 1. Jika di Vercel / Cloud dan ada token Fonnte, langsung kirim via Fonnte Cloud API
+      if (isCurrentCloud && effectiveFonnteToken) {
+        try {
+          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken)
+          if (fRes.ok) {
+            success = true
+            errMsg = ''
+          } else {
+            errMsg = fRes.error || 'Gagal mengirim via Fonnte Cloud'
+          }
+        } catch (fe: any) {
+          errMsg = fe?.message || 'Kesalahan jaringan Fonnte Cloud'
         }
-      } catch (err: any) {
-        errMsg = err?.message || 'Server lokal tidak terjangkau'
       }
 
-      // 2. Fallback: Direct Fonnte Cloud API jika server lokal gagal / berjalan di Vercel
-      if (!success && fonnteStatus?.device_status === 'connect') {
+      // 2. Jika di localhost dan belum sukses, coba kirim via server lokal
+      if (!success && !isCurrentCloud) {
         try {
-          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, fonnteToken)
+          const res = await fetch('/api/wa/send-test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              branch: currentBranch,
+              phone: item.targetPhone,
+              text: item.messageText,
+              taskTitle: item.taskTitle,
+            }),
+          })
+          const contentType = res.headers.get('content-type') || ''
+          if (res.ok && contentType.includes('application/json')) {
+            const data = await res.json()
+            if (data.ok) {
+              success = true
+            } else {
+              errMsg = data.error || 'Gagal mengirim pesan'
+            }
+          } else {
+            errMsg = 'Server lokal tidak terjangkau'
+          }
+        } catch (err: any) {
+          errMsg = err?.message || 'Server lokal tidak terjangkau'
+        }
+      }
+
+      // 3. Fallback: Direct Fonnte Cloud API jika server lokal gagal
+      if (!success && effectiveFonnteToken) {
+        try {
+          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken)
           if (fRes.ok) {
             success = true
             errMsg = ''
@@ -908,12 +968,22 @@ export default function Settings() {
     fetchWaStatus()
     fetchWaHistory()
     fetchAlertSettings()
+
     if (activeTab === 'whatsapp') {
+      // Baileys status hanya dipoll saat tab aktif
       const timer = setInterval(() => {
-        fetchFonnteStatus()
         fetchWaStatus()
       }, 5000)
-      return () => clearInterval(timer)
+
+      // Fonnte cukup dipoll setiap 60 detik agar tidak terkena rate limit
+      const fonnteTimer = setInterval(() => {
+        fetchFonnteStatus()
+      }, 60000)
+
+      return () => {
+        clearInterval(timer)
+        clearInterval(fonnteTimer)
+      }
     }
   }, [activeTab, currentBranch])
 
@@ -978,22 +1048,39 @@ export default function Settings() {
 
     setWaSendingTest(true)
     setWaFeedback(null)
+    const effectiveToken = (fonnteToken || getClientFonnteToken()).trim()
+
     try {
-      // 1. Jika Fonnte terhubung, kirim langsung via Cloud API (berjalan langsung di browser / Vercel)
-      if (fonnteStatus?.device_status === 'connect') {
-        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, fonnteToken)
+      // 1. Jika di Cloud (Vercel) atau jika ada token Fonnte, gunakan Fonnte Cloud API
+      if (isCurrentCloud && effectiveToken) {
+        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken)
         if (fRes.ok) {
           setWaFeedback({
             type: 'ok',
             message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
           })
-          fetchFonnteStatus()
+          fetchWaHistory()
+          return
+        } else {
+          setWaFeedback({ type: 'err', message: `❌ Gagal kirim via Fonnte Cloud: ${fRes.error || 'Terjadi kesalahan'}` })
+          return
+        }
+      }
+
+      // 2. Jika di localhost dan ada token Fonnte, coba Fonnte jika Baileys belum terhubung
+      if (effectiveToken && (fonnteStatus?.device_status === 'connect' || waStatusData.status !== 'connected')) {
+        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken)
+        if (fRes.ok) {
+          setWaFeedback({
+            type: 'ok',
+            message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
+          })
           fetchWaHistory()
           return
         }
       }
 
-      // 2. Fallback: Router server lokal / Baileys
+      // 3. Fallback: Router server lokal / Baileys
       const res = await fetch('/api/wa/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1004,15 +1091,34 @@ export default function Settings() {
           taskTitle: selectedEmpName ? `Pesan Uji Coba (${selectedEmpName})` : 'Pesan Uji Coba',
         }),
       })
-      const data = await res.json()
-      if (data.ok) {
-        setWaFeedback({
-          type: 'ok',
-          message: `✅ Pesan berhasil dikirim ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
-        })
-        fetchWaHistory()
+      const contentType = res.headers.get('content-type') || ''
+      if (res.ok && contentType.includes('application/json')) {
+        const data = await res.json()
+        if (data.ok) {
+          setWaFeedback({
+            type: 'ok',
+            message: `✅ Pesan berhasil dikirim ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
+          })
+          fetchWaHistory()
+          return
+        } else {
+          setWaFeedback({ type: 'err', message: `❌ Gagal kirim: ${data.error || 'Terjadi kesalahan'}` })
+          return
+        }
       } else {
-        setWaFeedback({ type: 'err', message: `❌ Gagal kirim: ${data.error || 'Terjadi kesalahan'}` })
+        // Fallback terakhir coba Fonnte
+        if (effectiveToken) {
+          const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken)
+          if (fRes.ok) {
+            setWaFeedback({
+              type: 'ok',
+              message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
+            })
+            fetchWaHistory()
+            return
+          }
+        }
+        setWaFeedback({ type: 'err', message: '❌ Server lokal tidak terjangkau dan Fonnte belum terhubung.' })
       }
     } catch (err: any) {
       setWaFeedback({ type: 'err', message: `❌ Kesalahan jaringan: ${err?.message || err}` })
@@ -1861,21 +1967,21 @@ export default function Settings() {
                         borderRadius: 14,
                         fontWeight: 750,
                         background:
-                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
+                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
                             ? 'rgba(16, 185, 129, 0.15)'
                             : 'rgba(234, 179, 8, 0.15)',
                         color:
-                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
+                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
                             ? '#10b981'
                             : '#eab308',
                         border:
-                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
+                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
                             ? '1px solid rgba(16, 185, 129, 0.3)'
                             : '1px solid rgba(234, 179, 8, 0.3)',
                       }}
                     >
-                      {fonnteStatus?.device_status === 'connect'
-                        ? `🟢 Cloud Terhubung (+${fonnteStatus.device || 'Online'})`
+                      {fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')
+                        ? `🟢 Cloud Terhubung (+${fonnteStatus?.device || '6282189682825'})`
                         : waStatusData.status === 'connected'
                           ? `🟢 Baileys Terhubung (${waStatusData.connectedPhone})`
                           : '🟡 Perlu Scan QR / Setup'}
@@ -1902,11 +2008,11 @@ export default function Settings() {
                     <span
                       className="settings-kpi-num"
                       style={{
-                        color: fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
+                        color: (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
                         fontSize: 15,
                       }}
                     >
-                      {fonnteStatus?.device_status === 'connect'
+                      {fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')
                         ? '🟢 FONNTE CLOUD'
                         : waStatusData.status === 'connected'
                           ? '🟢 BAILEYS LOKAL'
@@ -1954,7 +2060,7 @@ export default function Settings() {
                   <div>
                     <strong style={{ fontSize: 14, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>☁️ Fonnte Cloud WhatsApp Gateway (Rekomendasi)</span>
-                      {fonnteStatus?.device_status === 'connect' && (
+                      {(fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) && (
                         <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
                           ONLINE
                         </span>

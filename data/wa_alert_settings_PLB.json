@@ -1,32 +1,34 @@
 {
   "overdue": {
     "enabled": true,
-    "sendTime": "08:15",
+    "sendTime": "05:45",
     "testMode": true,
-    "testPhone": "082189682825"
+    "testPhone": "0821-8968-2825"
   },
   "h7": {
     "enabled": true,
-    "sendTime": "08:15",
+    "sendTime": "05:45",
     "testMode": true,
-    "testPhone": "082189682825"
+    "testPhone": "0821-8968-2825"
   },
   "h30": {
     "enabled": true,
-    "sendTime": "08:15",
+    "sendTime": "05:45",
     "testMode": true,
-    "testPhone": "082189682825"
+    "testPhone": "0821-8968-2825"
   },
   "warranty30": {
     "enabled": true,
-    "sendTime": "08:15",
+    "sendTime": "05:45",
     "testMode": true,
-    "testPhone": "082189682825"
+    "testPhone": "0821-8968-2825"
   },
   "mom": {
     "enabled": true,
-    "sendTime": "08:15",
+    "sendTime": "05:45",
     "testMode": true,
-    "testPhone": "082189682825"
-  }
+    "testPhone": "0821-8968-2825"
+  },
+  "dispatchDelaySecs": 30,
+  "waSentMap": {}
 }

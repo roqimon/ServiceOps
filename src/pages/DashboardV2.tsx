@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { getSUBranchSummaries, refreshSUAggregatedData } from '../db'
@@ -136,6 +136,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     () => [slideRef0, slideRef1, slideRef2],
     [slideRef0, slideRef1, slideRef2]
   )
+
+  /* Daftar alert (Plan Service Terdekat) — dihitung berapa item yang benar-benar muat
+     supaya tidak ada baris terpotong di mode TV. */
+  const alertListRef = useRef<HTMLDivElement | null>(null)
+  const [tvAlertFit, setTvAlertFit] = useState<number | null>(null)
 
   const TV_SLIDES = useMemo(
     () => [
@@ -296,6 +301,39 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   }, [db, isAllBranchesView, selectedBranchFilter])
 
   const reminders = useMemo(() => getReminders(activeDb, today), [activeDb, today])
+
+  /* Hitung jumlah item daftar alert yang muat di mode TV (tinggi area / tinggi baris),
+     supaya tidak ada baris terpotong separuh di bagian bawah. */
+  useLayoutEffect(() => {
+    if (!isTvMode) {
+      setTvAlertFit(null)
+      return
+    }
+    const el = alertListRef.current
+    if (!el) return
+    const measure = () => {
+      const items = el.children
+      if (items.length === 0) return
+      let maxH = 0
+      for (let i = 0; i < Math.min(items.length, 4); i++) {
+        const h = (items[i] as HTMLElement).getBoundingClientRect().height
+        if (h > maxH) maxH = h
+      }
+      if (maxH <= 0) return
+      const gap = 6
+      const avail = el.clientHeight
+      if (avail <= 0) return
+      const n = Math.max(1, Math.floor((avail + gap) / (maxH + gap)))
+      setTvAlertFit((prev) => (prev === n ? prev : n))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isTvMode, alertTab, reminders])
+
+  /* Batas item daftar alert: 6 di mode normal, dinamis mengikuti ruang di mode TV. */
+  const alertLimit = isTvMode ? (tvAlertFit ?? 16) : 6
 
   const targetMonthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`
   const targetYearPrefix = `${selectedYear}`
@@ -1861,6 +1899,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         {/* Alert Preview List */}
         <div
           className="alert-preview-list"
+          ref={alertListRef}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -1872,7 +1911,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           }}
         >
           {(() => {
-            const listLimit = isTvMode ? 16 : 5
+            const listLimit = alertLimit
 
             if (alertTab === 'mom') {
               const list = reminders.momAlerts.slice(0, listLimit)
@@ -2279,7 +2318,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
         >
           <span>
             {(() => {
-              const listLimit = isTvMode ? 16 : 5
+              const listLimit = alertLimit
               const total =
                 alertTab === 'mom'
                   ? reminders.momAlerts.length

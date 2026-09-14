@@ -127,7 +127,7 @@ function MechanicMultiSelectDropdown({
   triggerLabel?: string
 }) {
   const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxH: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
 
@@ -150,15 +150,43 @@ function MechanicMultiSelectDropdown({
   }, [open])
 
   useLayoutEffect(() => {
-    if (!open || !btnRef.current) return
-    const r = btnRef.current.getBoundingClientRect()
-    const menuW = 220
-    const viewportW = window.innerWidth
-    let left = align === 'right' ? r.right - menuW : r.left
-    if (left + menuW > viewportW - 8) left = Math.max(8, viewportW - menuW - 8)
-    if (left < 8) left = 8
-    setPos({ top: r.bottom + 4, left })
-  }, [open, align])
+    if (!open) return
+    /* Posisi menu: default di bawah trigger. Kalau tinggi menu (perkiraan dari jumlah
+       mekanik) TIDAK MUAT ke bawah, baru flip ke atas — dan ditempel rapat ke trigger
+       (anchor 'bottom'), bukan diangkat sejauh tinggi maksimum. */
+    const compute = () => {
+      const btn = btnRef.current
+      if (!btn) return
+      const r = btn.getBoundingClientRect()
+      const menuW = 220
+      const viewportW = window.innerWidth
+      const viewportH = window.innerHeight
+      let left = align === 'right' ? r.right - menuW : r.left
+      if (left + menuW > viewportW - 8) left = Math.max(8, viewportW - menuW - 8)
+      if (left < 8) left = 8
+
+      const CHROME = 64 // header + footer + padding menu
+      const ITEM_H = 32 // tinggi 1 baris mekanik
+      const estH = Math.min(420, CHROME + mechanics.length * ITEM_H)
+      const spaceBelow = viewportH - r.bottom - 10
+      const spaceAbove = r.top - 10
+      const openUp = estH > spaceBelow && spaceAbove > spaceBelow
+      const maxH = Math.max(120, Math.min(420, openUp ? spaceAbove : spaceBelow, viewportH - 16))
+
+      if (openUp) {
+        setPos({ bottom: Math.max(8, viewportH - r.top + 4), left, maxH })
+      } else {
+        setPos({ top: Math.min(r.bottom + 4, Math.max(8, viewportH - 8 - maxH)), left, maxH })
+      }
+    }
+    compute()
+    window.addEventListener('resize', compute)
+    window.addEventListener('scroll', compute, true)
+    return () => {
+      window.removeEventListener('resize', compute)
+      window.removeEventListener('scroll', compute, true)
+    }
+  }, [open, align, mechanics.length])
 
   const allAssignedIds = useMemo(() => Array.from(new Set([...selectedIds, ...(partialIds || [])])), [selectedIds, partialIds])
   const selectedMechs = mechanics.filter((m) => allAssignedIds.includes(m.id))
@@ -213,13 +241,14 @@ function MechanicMultiSelectDropdown({
                 onMouseDown={(e) => e.stopPropagation()}
                 style={{
                   position: 'fixed',
-                  top: pos.top,
+                  ...(pos.bottom != null ? { bottom: pos.bottom } : { top: pos.top }),
                   left: pos.left,
                   zIndex: 2147483000,
                   minWidth: '220px',
                   maxWidth: 'min(320px, calc(100vw - 16px))',
-                  maxHeight: 'min(60vh, 420px)',
+                  maxHeight: pos.maxH,
                   overflowY: 'auto',
+                  overscrollBehavior: 'contain',
                   background: 'var(--panel)',
                   border: '1px solid var(--border)',
                   borderRadius: '8px',

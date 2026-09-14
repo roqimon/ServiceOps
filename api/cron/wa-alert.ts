@@ -314,18 +314,23 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      // D. Buat Antrean Final Sesuai Mode
+      // D. Buat Antrean Final Sesuai Mode & Limit per Kategori
+      const categoryLimits = cfg.categoryLimits || {}
       const queue: any[] = []
       for (const catKey of selectedCats) {
         const items = grouped[catKey] || []
         if (items.length === 0) continue
-        if (mode === 'test') {
-          queue.push(...items.slice(0, 1))
+
+        let limit = items.length
+        if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey] > 0) {
+          limit = categoryLimits[catKey]
+        } else if (mode === 'test') {
+          limit = 1
         } else if (mode === 'trial') {
-          queue.push(...items.slice(0, 5))
-        } else {
-          queue.push(...items)
+          limit = 5
         }
+
+        queue.push(...items.slice(0, limit))
       }
 
       if (queue.length === 0) {

@@ -501,6 +501,26 @@ export default function Settings() {
     return localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`) || '08:30'
   })
 
+  // Batas maksimum pesan dikirim per hari untuk masing-masing kategori
+  const [categoryLimits, setCategoryLimits] = useState<Record<AlertCategoryKey, number>>(() => {
+    try {
+      const saved = localStorage.getItem(`serviceops_cat_limits_${currentBranch}`)
+      if (saved) return JSON.parse(saved)
+    } catch {}
+    return { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 }
+  })
+
+  const handleCategoryLimitChange = (catKey: AlertCategoryKey, val: number) => {
+    const num = Math.max(1, Math.min(999, isNaN(val) ? 1 : val))
+    setCategoryLimits((prev) => {
+      const next = { ...prev, [catKey]: num }
+      try {
+        localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }
+
   // Jeda antar pesan (detik) - default 60 detik (1 menit)
   const [dispatchDelaySecs, setDispatchDelaySecs] = useState<number>(() => {
     const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
@@ -570,9 +590,11 @@ export default function Settings() {
       alertMode,
       targetRouting,
       waTestPhone,
-      selectedEmpName
+      selectedEmpName,
+      undefined,
+      categoryLimits
     )
-  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName])
+  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, categoryLimits])
 
   // Otomatis isi teks uji coba dengan template resmi (Overdue atau item antrean pertama) jika masih kosong
   useEffect(() => {
@@ -684,6 +706,10 @@ export default function Settings() {
         if (cloudCfg.testName) setSelectedEmpName(cloudCfg.testName)
         if (Array.isArray(cloudCfg.selectedCategories)) setSelectedCategories(cloudCfg.selectedCategories as any)
         if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
+        if (cloudCfg.categoryLimits) {
+          setCategoryLimits(cloudCfg.categoryLimits as any)
+          localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(cloudCfg.categoryLimits))
+        }
 
         localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked))
         localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
@@ -721,6 +747,10 @@ export default function Settings() {
         if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
         if (s.waSentMap) setWaSentMap(s.waSentMap)
       }
+      const savedLimits = localStorage.getItem(`serviceops_cat_limits_${currentBranch}`)
+      if (savedLimits) {
+        setCategoryLimits(JSON.parse(savedLimits))
+      }
     } catch {}
   }
 
@@ -747,6 +777,7 @@ export default function Settings() {
       localStorage.setItem(`serviceops_target_routing_${currentBranch}`, targetRouting)
       localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, dailySendTime)
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
+      localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
       setIsSettingsLocked(true)
 
@@ -762,6 +793,7 @@ export default function Settings() {
         dispatchDelaySecs,
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
+        categoryLimits,
       }
       const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
 
@@ -2137,9 +2169,9 @@ export default function Settings() {
 
                   <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
-                      Rp 0 (Free)
+                      Rp 25.000
                     </span>
-                    <span className="settings-kpi-label">Bebas Biaya Server</span>
+                    <span className="settings-kpi-label">Biaya Server / bln</span>
                   </div>
                 </div>
               </section>
@@ -2795,56 +2827,101 @@ export default function Settings() {
                     )}
                   </div>
 
-                  {/* Checklist 5 Kategori */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                  {/* Checklist 5 Kategori dengan Limit Maks Pesan Per Hari */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
                     {ALERT_CATEGORIES.map((cat) => {
                       const isChecked = selectedCategories.includes(cat.key)
                       const count = categoryCounts[cat.key] || 0
+                      const currentLimit = categoryLimits[cat.key] ?? 1
 
                       return (
                         <div
                           key={cat.key}
                           onClick={() => !isSettingsLocked && toggleCategory(cat.key)}
                           style={{
-                            borderRadius: 6,
+                            borderRadius: 8,
                             border: `1px solid ${isChecked ? cat.badgeBorder : 'var(--border)'}`,
                             background: isChecked ? cat.badgeBg : 'var(--panel-2)',
-                            padding: '8px 10px',
+                            padding: '9px 11px',
                             cursor: isSettingsLocked ? 'default' : 'pointer',
                             display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
+                            flexDirection: 'column',
+                            gap: 7,
                             opacity: isSettingsLocked && !isChecked ? 0.55 : 1,
-                            gap: 6,
+                            transition: 'all 0.15s ease',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              disabled={isSettingsLocked}
-                              onChange={() => toggleCategory(cat.key)}
-                              style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 15, height: 15 }}
-                              onClick={(e) => e.stopPropagation()}
-                            />
-                            <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--text)' }}>
-                              {cat.icon} {cat.shortLabel}
+                          {/* Baris 1: Checkbox, Label Kategori & Total Tersedia */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={isSettingsLocked}
+                                onChange={() => toggleCategory(cat.key)}
+                                style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 15, height: 15 }}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                              <span style={{ fontWeight: 750, fontSize: 12, color: 'var(--text)' }}>
+                                {cat.icon} {cat.shortLabel}
+                              </span>
+                            </div>
+
+                            <span
+                              title={`Total data tersedia di sistem: ${count} item`}
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 800,
+                                padding: '1px 6px',
+                                borderRadius: 10,
+                                background: isChecked ? cat.badgeColor : 'var(--border)',
+                                color: '#ffffff',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {count}
                             </span>
                           </div>
 
-                          <span
+                          {/* Baris 2: Input Batas Maksimum Pesan / Hari */}
+                          <div
+                            onClick={(e) => e.stopPropagation()}
                             style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
                               fontSize: 10.5,
-                              fontWeight: 800,
-                              padding: '1px 6px',
-                              borderRadius: 10,
-                              background: isChecked ? cat.badgeColor : 'var(--border)',
-                              color: '#ffffff',
-                              whiteSpace: 'nowrap',
+                              paddingTop: 5,
+                              borderTop: `1px dashed ${isChecked ? 'rgba(0,0,0,0.1)' : 'var(--border)'}`,
                             }}
                           >
-                            {count}
-                          </span>
+                            <span style={{ color: 'var(--muted)', fontWeight: 650 }}>
+                              Maks / hari:
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <input
+                                type="number"
+                                min={1}
+                                max={999}
+                                value={currentLimit}
+                                disabled={isSettingsLocked || !isChecked}
+                                onChange={(e) => handleCategoryLimitChange(cat.key, parseInt(e.target.value, 10))}
+                                style={{
+                                  width: 48,
+                                  height: 22,
+                                  textAlign: 'center',
+                                  fontSize: 11,
+                                  fontWeight: 750,
+                                  borderRadius: 4,
+                                  border: '1px solid var(--border)',
+                                  background: isSettingsLocked ? 'var(--panel-2)' : 'var(--panel)',
+                                  color: 'var(--text)',
+                                  padding: '1px 4px',
+                                }}
+                              />
+                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>pesan</span>
+                            </div>
+                          </div>
                         </div>
                       )
                     })}

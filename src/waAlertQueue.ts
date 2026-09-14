@@ -171,7 +171,8 @@ export function buildAlertQueue(
   targetRouting: TargetRouting,
   redirectPhone: string,
   redirectName?: string,
-  customTemplates?: Partial<WATemplatesStore>
+  customTemplates?: Partial<WATemplatesStore>,
+  categoryLimits?: Partial<Record<AlertCategoryKey, number>>
 ): {
   queue: WaQueueItem[]
   categoryCounts: Record<AlertCategoryKey, number>
@@ -402,22 +403,24 @@ export function buildAlertQueue(
   }
   const totalPending = Object.values(categoryCounts).reduce((a, b) => a + b, 0)
 
-  // Buat antrean berdasarkan mode dan kategori yang dipilih
+  // Buat antrean berdasarkan mode dan kategori yang dipilih (dengan dukungan batas maks per kategori)
   const queue: WaQueueItem[] = []
   for (const catKey of selectedCategories) {
     const items = grouped[catKey] || []
     if (items.length === 0) continue
 
-    if (mode === 'test') {
+    let limit = items.length
+    if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey]! > 0) {
+      limit = categoryLimits[catKey]!
+    } else if (mode === 'test') {
       // 1 pesan per model alert
-      queue.push(...items.slice(0, 1))
+      limit = 1
     } else if (mode === 'trial') {
       // 5 pesan per model alert
-      queue.push(...items.slice(0, 5))
-    } else {
-      // mode === 'active': seluruh pesan alert dalam 1 hari
-      queue.push(...items)
+      limit = 5
     }
+
+    queue.push(...items.slice(0, limit))
   }
 
   const allItems: WaQueueItem[] = [

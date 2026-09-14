@@ -548,6 +548,7 @@ export interface CloudWaAlertConfig {
   lastDispatchedAt?: string
   lastDispatchedLog?: any[]
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
+  categoryLimits?: Record<string, number>
   updatedAt: string
 }
 
@@ -605,6 +606,7 @@ export async function saveWaAlertConfigToSupabase(
       lastDispatchedAt: config.lastDispatchedAt || prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog || prevConfig.lastDispatchedLog,
       waSentMap: config.waSentMap || prevConfig.waSentMap || {},
+      categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
       updatedAt: new Date().toISOString(),
     }
 

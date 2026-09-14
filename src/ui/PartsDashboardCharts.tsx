@@ -1050,9 +1050,10 @@ export function PartsDashboardCharts({
               maxHeight: fillHeight ? undefined : (isCompact ? '180px' : '200px'),
               overflowY: 'auto',
               paddingRight: '4px',
-              /* fillHeight: daftar (customer/periode/job) mengisi sisa tinggi panel,
-                 scroll internal sehingga tidak ada rongga kosong. */
-              ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
+              /* fillHeight: dasar tinggi kecil (220px) + flex-grow supaya daftar ini tidak
+                 mendorong panel kiri jadi lebih tinggi dari panel kanan. Panel kanan yang
+                 menentukan tinggi baris, panel kiri menyesuaikan; sisa ruang diserap daftar. */
+              ...(fillHeight ? { flex: '1 1 auto', height: '220px', minHeight: 0 } : {}),
             }}
           >
             {/* 1. TAMPILAN PER CUSTOMER */}

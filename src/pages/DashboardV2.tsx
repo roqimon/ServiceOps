@@ -2646,10 +2646,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           </div>
 
           {/* DIAGRAM DASHBOARD KESIAPAN SPARE PART INTERAKTIF */}
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
             <PartsDashboardCharts
               plans={sparePartPlans}
               isCompact={true}
+              fillHeight={true}
               readinessFilter={chartReadinessFilter}
               onReadinessFilterChange={setChartReadinessFilter}
               customerFilter={chartCustomerFilter}

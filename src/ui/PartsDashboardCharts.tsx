@@ -18,6 +18,8 @@ interface PartsDashboardChartsProps {
   hasActiveFilters?: boolean
   onNavigate?: (filter: { readiness?: string; customer?: string; period?: string; job?: string }) => void
   isCompact?: boolean
+  /** Isi penuh tinggi parent (dipakai di dashboard agar bawahnya sejajar panel sebelah). */
+  fillHeight?: boolean
   today?: string
 }
 
@@ -51,6 +53,7 @@ export function PartsDashboardCharts({
   hasActiveFilters = false,
   onNavigate,
   isCompact = false,
+  fillHeight = false,
   today = new Date().toISOString().slice(0, 10),
 }: PartsDashboardChartsProps) {
   const isMobile = useIsMobile(768)
@@ -394,6 +397,7 @@ export function PartsDashboardCharts({
         flexDirection: 'column',
         gap: '10px',
         marginBottom: isCompact ? '0' : '14px',
+        ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
       }}
     >
       {/* BARIS 1: KARTU KPI METRIK UTAMA */}
@@ -635,6 +639,7 @@ export function PartsDashboardCharts({
           display: 'grid',
           gridTemplateColumns: isCompact || isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
           gap: isCompact ? '8px' : '10px',
+          ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
         }}
       >
         {/* PANEL KIRI: DIAGRAM DONUT KESIAPAN */}
@@ -649,6 +654,7 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '10px',
+            ...(fillHeight ? { minHeight: 0 } : {}),
           }}
         >
           {/* Header Panel Donut + Toggle Basis (Unit vs Qty) */}

@@ -1860,6 +1860,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
         {/* Alert Preview List */}
         <div
+          className="alert-preview-list"
           style={{
             display: 'flex',
             flexDirection: 'column',

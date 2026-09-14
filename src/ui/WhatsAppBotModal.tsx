@@ -7,6 +7,7 @@ import {
   getDirectFonnteStatus,
   getDirectFonnteQR,
   sendDirectFonnteMessage,
+  formatTime24,
   type FonnteDeviceStatus,
 } from '../fonnteClient'
 
@@ -583,9 +584,30 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
             }}
           >
             <span>📜 Riwayat Pesan Terkirim Hari Ini ({history.length}):</span>
-            <button className="btn ghost small" onClick={fetchHistory} style={{ fontSize: 11, padding: '2px 8px' }}>
-              🔄 Refresh Riwayat
-            </button>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button className="btn ghost small" onClick={fetchHistory} style={{ fontSize: 11, padding: '2px 8px' }}>
+                🔄 Refresh
+              </button>
+              {history.length > 0 && (
+                <button
+                  className="btn ghost danger small"
+                  onClick={async () => {
+                    if (!confirm('Hapus semua riwayat pesan WhatsApp hari ini?')) return
+                    try {
+                      await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`, { method: 'DELETE' })
+                      setHistory([])
+                      setFeedback({ type: 'ok', message: 'Riwayat pesan WhatsApp berhasil dibersihkan.' })
+                    } catch {
+                      setHistory([])
+                    }
+                  }}
+                  style={{ fontSize: 11, padding: '2px 8px', fontWeight: 700 }}
+                  title="Hapus riwayat pesan hari ini"
+                >
+                  🗑️ Hapus
+                </button>
+              )}
+            </div>
           </div>
 
           {history.length === 0 ? (
@@ -615,12 +637,8 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                 <tbody>
                   {history.map((h, i) => (
                     <tr key={i}>
-                      <td className="faint">
-                        {new Date(h.timestamp).toLocaleTimeString('id-ID', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        })}
+                      <td className="faint" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                        {formatTime24(h.timestamp)}
                       </td>
                       <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
                       <td>

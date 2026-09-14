@@ -53,6 +53,100 @@ export interface WaHistoryItem {
   taskTitle?: string
 }
 
+export interface WaAlertConfig {
+  enabled: boolean
+  sendTime: string
+  testMode: boolean
+  testPhone: string
+}
+
+export interface WaAlertSettings {
+  overdue: WaAlertConfig
+  h7: WaAlertConfig
+  h30: WaAlertConfig
+  warranty30: WaAlertConfig
+  mom: WaAlertConfig
+}
+
+const DEFAULT_ALERT_SETTINGS: WaAlertSettings = {
+  overdue: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
+  h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
+  h30: { enabled: true, sendTime: '09:00', testMode: false, testPhone: '0821-8968-2825' },
+  warranty30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
+  mom: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
+}
+
+const ALERT_CATEGORIES_META = [
+  {
+    key: 'overdue' as const,
+    name: 'Service Overdue (Jatuh Tempo)',
+    badgeColor: '#ef4444',
+    badgeBg: 'rgba(239, 68, 68, 0.12)',
+    badgeBorder: 'rgba(239, 68, 68, 0.3)',
+    icon: '🔴',
+    description: 'Peringatan otomatis untuk unit alat yang servis berkala (PS1, PS2, PS3, FGC) sudah melewati tanggal jatuh tempo.',
+    targetRecipient: 'Customer / PIC Unit',
+    defaultTime: '08:00',
+  },
+  {
+    key: 'h7' as const,
+    name: 'Service H-7 (Mendekati Jadwal)',
+    badgeColor: '#f59e0b',
+    badgeBg: 'rgba(245, 158, 11, 0.12)',
+    badgeBorder: 'rgba(245, 158, 11, 0.3)',
+    icon: '🟡',
+    description: 'Pengingat awal 7 hari sebelum tanggal servis berkala jatuh tempo agar customer dan tim cabang siap.',
+    targetRecipient: 'Customer / PIC Unit',
+    defaultTime: '08:30',
+  },
+  {
+    key: 'h30' as const,
+    name: 'Service H-30 (Perencanaan Bulanan)',
+    badgeColor: '#10b981',
+    badgeBg: 'rgba(16, 185, 129, 0.12)',
+    badgeBorder: 'rgba(16, 185, 129, 0.3)',
+    icon: '🟢',
+    description: 'Perencanaan servis 30 hari ke depan untuk alokasi pengadaan suku cadang resmi dan jadwal mekanik.',
+    targetRecipient: 'PIC Service Cabang / Customer',
+    defaultTime: '09:00',
+  },
+  {
+    key: 'warranty30' as const,
+    name: 'Garansi Unit H-30 (Masa Garansi Berakhir)',
+    badgeColor: '#3b82f6',
+    badgeBg: 'rgba(59, 130, 246, 0.12)',
+    badgeBorder: 'rgba(59, 130, 246, 0.3)',
+    icon: '🔵',
+    description: 'Peringatan 30 hari sebelum masa garansi unit berakhir agar customer dapat menjadwalkan inspeksi akhir.',
+    targetRecipient: 'Customer / Owner Unit',
+    defaultTime: '08:00',
+  },
+  {
+    key: 'mom' as const,
+    name: 'MOM Action Items (Tindak Lanjut Rapat)',
+    badgeColor: '#8b5cf6',
+    badgeBg: 'rgba(139, 92, 246, 0.12)',
+    badgeBorder: 'rgba(139, 92, 246, 0.3)',
+    icon: '📋',
+    description: 'Pengingat notulen rapat (MOM) yang berstatus Open langsung ke nomor WhatsApp PIC mekanik terkait.',
+    targetRecipient: 'Mekanik / PIC yang Ditugaskan',
+    defaultTime: '08:00',
+  },
+]
+
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const MINUTES_5 = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55']
+
+export function formatTime24(isoString?: string | null): string {
+  if (!isoString) return '-'
+  const d = new Date(isoString)
+  if (isNaN(d.getTime())) return isoString
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
+}
+
 // ============================================================================
 // Inline SVG Icons khusus untuk kemewahan & ketajaman visual
 // ============================================================================
@@ -332,10 +426,102 @@ export default function Settings() {
     }
   }
 
+  const [alertSettings, setAlertSettings] = useState<WaAlertSettings>(DEFAULT_ALERT_SETTINGS)
+  const [savingAlertSettings, setSavingAlertSettings] = useState(false)
+  const [dispatchingAlerts, setDispatchingAlerts] = useState<string | null>(null)
+
+  const fetchAlertSettings = async () => {
+    try {
+      const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`)
+      if (res.ok) {
+        const data = await res.json()
+        if (data.ok && data.settings) {
+          setAlertSettings({ ...DEFAULT_ALERT_SETTINGS, ...data.settings })
+          localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(data.settings))
+          return
+        }
+      }
+    } catch {}
+    try {
+      const saved = localStorage.getItem(`serviceops_alert_settings_${currentBranch}`)
+      if (saved) setAlertSettings({ ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(saved) })
+    } catch {}
+  }
+
+  const handleSaveAlertSettings = async () => {
+    setSavingAlertSettings(true)
+    setWaFeedback(null)
+    try {
+      localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(alertSettings))
+      const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branch: currentBranch, settings: alertSettings }),
+      })
+      if (res.ok) {
+        setWaFeedback({ type: 'ok', message: '✅ Pengaturan jadwal alert WhatsApp otomatis berhasil disimpan.' })
+      } else {
+        setWaFeedback({ type: 'ok', message: '✅ Pengaturan alert disimpan di browser.' })
+      }
+    } catch {
+      setWaFeedback({ type: 'ok', message: '✅ Pengaturan alert disimpan di browser.' })
+    } finally {
+      setSavingAlertSettings(false)
+    }
+  }
+
+  const handleDispatchCategory = async (catKey: keyof WaAlertSettings | 'all') => {
+    setDispatchingAlerts(catKey)
+    setWaFeedback(null)
+    try {
+      const targetPhone = alertSettings[catKey === 'all' ? 'overdue' : catKey]?.testPhone || '0821-8968-2825'
+      const types = catKey === 'all' ? ['overdue', 'h7', 'h30', 'warranty30', 'mom'] : [catKey]
+
+      const res = await fetch('/api/wa/alert-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          branch: currentBranch,
+          testPhone: targetPhone,
+          types,
+        }),
+      })
+      const data = await res.json()
+      if (data.ok) {
+        setWaFeedback({
+          type: 'ok',
+          message: `✅ Berhasil memicu ${data.sent || 1} alert ${catKey === 'all' ? 'semua kategori' : catKey} ke ${targetPhone}! Silakan periksa WhatsApp.`,
+        })
+        fetchWaHistory()
+      } else {
+        setWaFeedback({ type: 'err', message: `❌ Gagal memicu alert: ${data.error || 'Terjadi kesalahan'}` })
+      }
+    } catch (err: any) {
+      setWaFeedback({ type: 'err', message: `❌ Kesalahan: ${err?.message || err}` })
+    } finally {
+      setDispatchingAlerts(null)
+    }
+  }
+
+  const handleClearHistory = async () => {
+    if (!confirm('Apakah Anda yakin ingin menghapus semua log riwayat pesan WhatsApp hari ini?')) return
+    try {
+      await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'DELETE',
+      })
+      setWaHistory([])
+      setWaFeedback({ type: 'ok', message: '✅ Riwayat pesan WhatsApp berhasil dibersihkan.' })
+    } catch {
+      setWaHistory([])
+      setWaFeedback({ type: 'ok', message: '✅ Riwayat tampilan berhasil dibersihkan.' })
+    }
+  }
+
   useEffect(() => {
     fetchFonnteStatus()
     fetchWaStatus()
     fetchWaHistory()
+    fetchAlertSettings()
     if (activeTab === 'whatsapp') {
       const timer = setInterval(() => {
         fetchFonnteStatus()
@@ -343,7 +529,7 @@ export default function Settings() {
       }, 5000)
       return () => clearInterval(timer)
     }
-  }, [activeTab])
+  }, [activeTab, currentBranch])
 
   const handleWaConnect = async () => {
     setWaLoading(true)
@@ -1456,6 +1642,238 @@ export default function Settings() {
                 </div>
               )}
 
+              {/* ========================================================================= */}
+              {/* CARD: KONFIGURASI ALERT OTOMATIS BERDASARKAN KATEGORI */}
+              {/* ========================================================================= */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '20px 24px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 16,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <strong style={{ fontSize: 15, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span>⚡ Pengaturan Alert Otomatis WhatsApp</span>
+                      <span style={{ fontSize: 11, background: 'rgba(37, 99, 235, 0.12)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 10, fontWeight: 750 }}>
+                        5 Kategori Alert
+                      </span>
+                    </strong>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
+                      Atur jadwal jam pengiriman harian (Senin–Jumat), mode uji coba pengalihan nomor, dan aktifkan alert per kategori.
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => handleDispatchCategory('all')}
+                      disabled={dispatchingAlerts !== null}
+                      style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      title="Kirim 1 sampel alert untuk semua kategori aktif ke nomor pengalihan"
+                    >
+                      <span>{dispatchingAlerts === 'all' ? '⏳ Mengirim...' : '🚀 Picu Semua Alert Sekarang'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleSaveAlertSettings}
+                      disabled={savingAlertSettings}
+                      style={{ fontSize: 12, fontWeight: 750, padding: '6px 16px' }}
+                    >
+                      {savingAlertSettings ? '⏳ Menyimpan...' : '💾 Simpan Pengaturan Alert'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* DAFTAR 5 KATEGORI ALERT */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {ALERT_CATEGORIES_META.map((cat) => {
+                    const cfg = alertSettings[cat.key] || DEFAULT_ALERT_SETTINGS[cat.key]
+                    const isEnabled = cfg.enabled
+
+                    return (
+                      <div
+                        key={cat.key}
+                        style={{
+                          borderRadius: 10,
+                          border: `1px solid ${isEnabled ? cat.badgeBorder : 'var(--border)'}`,
+                          background: isEnabled ? 'var(--panel-2)' : 'var(--panel)',
+                          padding: '14px 16px',
+                          transition: 'all 0.15s ease',
+                          opacity: isEnabled ? 1 : 0.65,
+                        }}
+                      >
+                        {/* Top Bar: Icon, Name, Target, and Enable Toggle */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 18 }}>{cat.icon}</span>
+                            <div>
+                              <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>{cat.name}</strong>
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  marginLeft: 8,
+                                  padding: '2px 8px',
+                                  borderRadius: 10,
+                                  background: cat.badgeBg,
+                                  color: cat.badgeColor,
+                                }}
+                              >
+                                Penerima: {cat.targetRecipient}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Toggle Switch */}
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}>
+                            <span style={{ fontSize: 11.5, fontWeight: 700, color: isEnabled ? cat.badgeColor : 'var(--muted)' }}>
+                              {isEnabled ? 'AKTIF' : 'NONAKTIF'}
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={isEnabled}
+                              onChange={(e) => {
+                                setAlertSettings((prev) => ({
+                                  ...prev,
+                                  [cat.key]: { ...prev[cat.key], enabled: e.target.checked },
+                                }))
+                              }}
+                              style={{ width: 18, height: 18, cursor: 'pointer' }}
+                            />
+                          </label>
+                        </div>
+
+                        <p style={{ margin: '6px 0 10px 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
+                          {cat.description}
+                        </p>
+
+                        {/* Controls Bar: Jam Kirim, Mode Test, No HP Test, dan Tombol Kirim Sampel */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: 12,
+                            paddingTop: 10,
+                            borderTop: '1px dashed var(--border)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                            {/* Jam Pengiriman Format 24 Jam */}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>⏰ Jam Kirim (24 Jam):</span>
+                              <select
+                                className="input"
+                                value={(cfg.sendTime || cat.defaultTime).split(':')[0] || '08'}
+                                disabled={!isEnabled}
+                                onChange={(e) => {
+                                  const curM = (cfg.sendTime || cat.defaultTime).split(':')[1] || '00'
+                                  const newTime = `${e.target.value}:${curM}`
+                                  setAlertSettings((prev) => ({
+                                    ...prev,
+                                    [cat.key]: { ...prev[cat.key], sendTime: newTime },
+                                  }))
+                                }}
+                                style={{ fontSize: 12, padding: '3px 6px', width: 62, fontWeight: 700 }}
+                              >
+                                {HOURS_24.map((h) => (
+                                  <option key={h} value={h}>{h}</option>
+                                ))}
+                              </select>
+                              <span style={{ fontWeight: 800, color: 'var(--muted)' }}>:</span>
+                              <select
+                                className="input"
+                                value={(cfg.sendTime || cat.defaultTime).split(':')[1] || '00'}
+                                disabled={!isEnabled}
+                                onChange={(e) => {
+                                  const curH = (cfg.sendTime || cat.defaultTime).split(':')[0] || '08'
+                                  const newTime = `${curH}:${e.target.value}`
+                                  setAlertSettings((prev) => ({
+                                    ...prev,
+                                    [cat.key]: { ...prev[cat.key], sendTime: newTime },
+                                  }))
+                                }}
+                                style={{ fontSize: 12, padding: '3px 6px', width: 62, fontWeight: 700 }}
+                              >
+                                {MINUTES_5.map((m) => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </select>
+                              <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>WIB</span>
+                            </div>
+
+                            {/* Mode Uji Coba (Test Mode) */}
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: isEnabled ? 'pointer' : 'default' }}>
+                              <input
+                                type="checkbox"
+                                checked={cfg.testMode}
+                                disabled={!isEnabled}
+                                onChange={(e) => {
+                                  const checked = e.target.checked
+                                  setAlertSettings((prev) => ({
+                                    ...prev,
+                                    [cat.key]: { ...prev[cat.key], testMode: checked },
+                                  }))
+                                }}
+                                style={{ cursor: isEnabled ? 'pointer' : 'default' }}
+                              />
+                              <span style={{ fontSize: 11.5, fontWeight: 650, color: cfg.testMode ? 'var(--warn)' : 'var(--muted)' }}>
+                                Mode Uji Coba (Alihkan Nomor)
+                              </span>
+                            </label>
+
+                            {/* Nomor HP Test (Jika Mode Test) */}
+                            {cfg.testMode && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontSize: 11, color: 'var(--muted)' }}>Ke:</span>
+                                <input
+                                  type="text"
+                                  className="input"
+                                  value={cfg.testPhone}
+                                  disabled={!isEnabled}
+                                  placeholder="0821-8968-2825"
+                                  onChange={(e) => {
+                                    const val = e.target.value
+                                    setAlertSettings((prev) => ({
+                                      ...prev,
+                                      [cat.key]: { ...prev[cat.key], testPhone: val },
+                                    }))
+                                  }}
+                                  style={{ fontSize: 11.5, padding: '3px 8px', width: 140 }}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Tombol Picu Uji Coba Cepat Kategori Ini */}
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => handleDispatchCategory(cat.key)}
+                            disabled={!isEnabled || dispatchingAlerts !== null}
+                            style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px' }}
+                            title={`Kirim 1 sampel pesan template resmi ${cat.name} ke nomor test`}
+                          >
+                            {dispatchingAlerts === cat.key ? '⏳ Mengirim...' : `🧪 Picu 1 Sampel ${cat.icon}`}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
               {/* QR CODE SCANNER (MUNCUL JIKA BAILEYS SCANNING) */}
               {waStatusData.status === 'qr' && waStatusData.qrDataUrl && (
                 <div
@@ -1682,15 +2100,29 @@ export default function Settings() {
                       Log riwayat pengiriman pesan bot WhatsApp (otomatis maupun manual test).
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn ghost small"
-                    onClick={fetchWaHistory}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}
-                  >
-                    <IconRefresh size={14} />
-                    <span>Segarkan Riwayat</span>
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={fetchWaHistory}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}
+                      title="Segarkan riwayat pesan WhatsApp"
+                    >
+                      <IconRefresh size={14} />
+                      <span>Segarkan</span>
+                    </button>
+                    {waHistory.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost danger small"
+                        onClick={handleClearHistory}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700 }}
+                        title="Hapus semua log riwayat pesan WhatsApp hari ini"
+                      >
+                        <span>🗑️ Hapus Riwayat</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {waHistory.length === 0 ? (
@@ -1721,12 +2153,8 @@ export default function Settings() {
                         <tbody>
                           {paginatedWaHistory.map((h, i) => (
                             <tr key={h.id || i}>
-                              <td className="faint">
-                                {new Date(h.timestamp).toLocaleTimeString('id-ID', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  second: '2-digit',
-                                })}
+                              <td className="faint" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                {formatTime24(h.timestamp)}
                               </td>
                               <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
                               <td>

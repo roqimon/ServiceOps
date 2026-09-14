@@ -5264,6 +5264,14 @@ html[data-theme='dark'] .leaflet-container a.leaflet-popup-close-button:hover {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
 }
 
+/* Item daftar alert (Plan Service Terdekat) TIDAK boleh menyusut.
+   Flex item dengan overflow:hidden punya min-size 0, sehingga di mode TV
+   (daftar flex:1) item tertekan sampai teksnya terpotong. Tinggi natural
+   dipertahankan, area daftar yang menggulir. */
+.alert-preview-list > * {
+  flex-shrink: 0;
+}
+
 /* Floating Top Control Bar */
 .tv-floating-bar {
   position: fixed;

@@ -164,6 +164,14 @@ export function getWaBotHistory(branchCodeInput?: string) {
   return sess.history
 }
 
+export function clearWaBotHistory(branchCodeInput?: string): boolean {
+  const sess = getBranchSession(branchCodeInput)
+  sess.history = []
+  saveBranchHistory(sess)
+  console.log(`[WA-BOT-${sess.branchCode}] 🗑️ Riwayat pesan berhasil dibersihkan.`)
+  return true
+}
+
 export async function initWaBot(
   force = false,
   branchCodeInput?: string,

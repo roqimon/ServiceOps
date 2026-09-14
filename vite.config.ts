@@ -10,6 +10,7 @@ import {
   initWaBot,
   disconnectWa,
   sendTextMessage,
+  clearWaBotHistory,
   getBranchesWithSavedSessions,
   getBranchSession,
 } from './server/waBotService.ts'
@@ -512,13 +513,22 @@ function diskStoragePlugin() {
     })
 
     server.middlewares.use('/api/wa/history', (req: any, res: any, next: any) => {
+      const url = new URL(req.url, 'http://localhost')
+      const branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
+
       if (req.method === 'GET') {
-        const url = new URL(req.url, 'http://localhost')
-        const branch = url.searchParams.get('branch') || (req.headers['x-branch-code'] as string) || 'PLB'
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ ok: true, history: getWaBotHistory(branch), branch }))
         return
       }
+
+      if (req.method === 'DELETE' || (req.method === 'POST' && url.pathname.includes('clear'))) {
+        clearWaBotHistory(branch)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, message: 'Riwayat pesan WhatsApp berhasil dibersihkan', branch }))
+        return
+      }
+
       next()
     })
 

@@ -29,6 +29,17 @@ export function setFonnteEnabled(enabled: boolean): void {
   localStorage.setItem('serviceops_fonnte_enabled', String(enabled))
 }
 
+/** Format timestamp strictly to 24-hour format HH:mm:ss */
+export function formatTime24(isoString?: string | null): string {
+  if (!isoString) return '-'
+  const d = new Date(isoString)
+  if (isNaN(d.getTime())) return isoString
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
+}
+
 /** Check device status directly from Fonnte Cloud (CORS enabled) */
 export async function getDirectFonnteStatus(tokenInput?: string): Promise<FonnteDeviceStatus> {
   const token = (tokenInput || getClientFonnteToken()).trim()

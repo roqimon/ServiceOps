@@ -69,6 +69,30 @@ export function computePlannedDate(
     // Titik awal = baseDate (tanggal acuan dari pekerjaan sebelumnya), bukan today.
     return addDays(p.baseDate || today, gapDays)
   }
+  if (p.basis === 'dual') {
+    // 1. Batas waktu kalender (default 3 bulan bila intervalMonths tidak diset)
+    const timeDate = p.intervalMonths && p.intervalMonths > 0 ? addMonths(p.baseDate, p.intervalMonths) : addMonths(p.baseDate, 3)
+
+    // 2. Proyeksi tanggal berdasarkan Hour Meter (HM)
+    let hmDate: string | undefined = undefined
+    if (p.hmInterval && p.hoursPerDay && p.hoursPerDay > 0) {
+      const daysPerWeek = p.daysPerWeek && p.daysPerWeek > 0 ? Math.min(7, p.daysPerWeek) : 6
+      const hoursPerWeek = p.hoursPerDay * daysPerWeek
+      const unitHm = unit.hm || 0
+      const deltaHm = (!p.baseDate && p.hmInterval > unitHm) || (p.hmInterval > unitHm && unitHm > 0 && p.hmInterval >= 800)
+        ? p.hmInterval - unitHm
+        : p.hmInterval
+      const weeks = deltaHm / hoursPerWeek
+      const gapDays = Math.ceil(weeks * 7)
+      hmDate = addDays(p.baseDate || today, gapDays)
+    }
+
+    // Prinsip Dual-Trigger: Mana yang tercapai lebih dahulu (Whichever comes first)
+    if (hmDate && timeDate) {
+      return hmDate < timeDate ? hmDate : timeDate
+    }
+    return hmDate || timeDate || undefined
+  }
   return undefined
 }
 
@@ -148,7 +172,10 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
 
 // ---------------------------------------------------------------- service matrix
 
-export function inferProductFamily(model: string, serial: string = ''): string {
+export function inferProductFamily(model: string, serial: string = '', customerName: string = ''): string {
+  if (customerName && (customerName.toLowerCase() === 'rental' || customerName.toLowerCase().startsWith('rental'))) {
+    return 'Rental Fleet'
+  }
   const m = (model || '').toUpperCase()
   const s = (serial || '').toUpperCase()
   if (m.includes('FD') || m.includes('FB') || m.includes('FORKLIFT') || m.includes('FH') || s.includes('FD') || s.includes('FB')) return 'Komatsu Forklift'

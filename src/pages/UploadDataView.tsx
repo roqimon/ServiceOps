@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode } from '../rules'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
+import { getRentalPartsForPlan } from '../rentalBom'
 import { useAuth } from '../auth'
 import type { Customer, Unit } from '../types'
 
@@ -592,6 +593,181 @@ export function UploadDataView({
       }
       return items
     }
+
+  // Deteksi apakah sebuah sheet adalah format Plan PS Rental (misal "PLAN PS Rental 2026")
+  const isRentalPlanSheet = (ws: XLSX.WorkSheet, sheetName: string): boolean => {
+    const sNameLower = sheetName.toLowerCase()
+    if (
+      sNameLower.includes('reason') ||
+      sNameLower.includes('achiev') ||
+      sNameLower.includes('summary') ||
+      sNameLower.includes('ringkasan') ||
+      sNameLower.includes('grafik') ||
+      sNameLower.includes('chart') ||
+      sNameLower.includes('pivot') ||
+      sNameLower.includes('populasi') ||
+      sNameLower.includes('olah data') ||
+      sNameLower.includes('zrwos') ||
+      sNameLower.includes('mtc user') ||
+      sNameLower.includes('mtc otif')
+    ) {
+      return false
+    }
+    if (sNameLower.includes('rental') && sNameLower.includes('plan')) return true
+    clampWorksheetRange(ws)
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
+    for (let r = 0; r < Math.min(25, aoa.length); r++) {
+      const row = aoa[r]
+      if (!row || !Array.isArray(row)) continue
+      const rowStr = row.map((c) => String(c).toLowerCase().trim())
+      const hasPlanPs = rowStr.some((c) => c === 'plan ps' || c.includes('plan ps'))
+      const hasSerial = rowStr.some((c) => c === 's/n2' || c === 's/n' || c === 'sn' || c.includes('serial'))
+      const hasModel = rowStr.some((c) => c === 'model' || c.includes('kode unit'))
+      if (hasPlanPs && (hasSerial || hasModel)) return true
+    }
+    return false
+  }
+
+  // Parser khusus sheet Plan PS Rental
+  // Mendukung header dinamis (misal baris 13), customer "Rental", dan auto part BOM / Air Demineral
+  const parseRentalPlanSheet = (ws: XLSX.WorkSheet): BulkImportItem[] => {
+    clampWorksheetRange(ws)
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
+    const items: BulkImportItem[] = []
+    const today = todayISO()
+
+    const cell = (row: unknown[], idx: number): string => {
+      if (idx < 0 || !row) return ''
+      const v = row[idx]
+      if (v === null || v === undefined || v === '') return ''
+      return String(v).trim()
+    }
+
+    const cellDate = (row: unknown[], idx: number): string => {
+      if (idx < 0 || !row) return ''
+      const v = row[idx]
+      if (v === null || v === undefined || v === '') return ''
+      if (typeof v === 'number' && v > 20000) {
+        const utcDays = Math.floor(v - 25569)
+        const d = new Date(utcDays * 86400 * 1000)
+        if (!isNaN(d.getTime())) {
+          return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+        }
+      }
+      const s = String(v).trim()
+      const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+      const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
+      if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
+      return ''
+    }
+
+    let headerRow = -1
+    let planPsIdx = -1
+    let snIdx = -1
+    let modelIdx = -1
+    let cabangIdx = -1
+    let typeUnitIdx = -1
+    let unitIdx = -1
+    let customerIdx = -1
+    let lokasiIdx = -1
+    let statusUnitIdx = -1
+    let dateIdx = -1
+    let partKitIdx = -1
+    let woIdx = -1
+    let tecoWoIdx = -1
+
+    for (let r = 0; r < Math.min(25, aoa.length); r++) {
+      const row = aoa[r]
+      if (!row || !Array.isArray(row)) continue
+      const strRow = row.map((c) => String(c).toLowerCase().trim())
+      const pIdx = strRow.findIndex((c) => c === 'plan ps' || c.includes('plan ps'))
+      const sIdx = strRow.findIndex((c) => c === 's/n2' || c === 's/n' || c === 'sn' || c.includes('serial'))
+      if (pIdx >= 0 && (sIdx >= 0 || strRow.includes('kode unit'))) {
+        headerRow = r
+        planPsIdx = pIdx
+        if (sIdx >= 0) snIdx = sIdx
+        const findCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n || c.includes(n)))
+        const findExact = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n))
+
+        if (snIdx < 0) snIdx = findCol(['s/n2', 's/n', 'sn', 'serial'])
+        cabangIdx = findCol(['cabang', 'branch', 'plant'])
+        typeUnitIdx = findCol(['type unit', 'tipe unit', 'jenis unit'])
+        unitIdx = findExact(['unit', 'kategori unit'])
+        modelIdx = findCol(['model', 'model unit', 'unit model'])
+        customerIdx = findCol(['customer', 'nama customer', 'pelanggan'])
+        lokasiIdx = findCol(['lokasi', 'site', 'alamat'])
+        statusUnitIdx = findCol(['status unit', 'status'])
+        dateIdx = findCol(['date', 'tgl plan', 'plan date', 'tanggal plan'])
+        partKitIdx = findCol(['part number 1x', 'part number', 'pn kit', 'kit'])
+        woIdx = findCol(['no wo', 'wo', 'work order'])
+        tecoWoIdx = findCol(['teco wo', 'teco', 'status wo'])
+        break
+      }
+    }
+
+    if (headerRow < 0) return items
+
+    for (let r = headerRow + 1; r < aoa.length; r++) {
+      const row = aoa[r]
+      if (!row || !Array.isArray(row)) continue
+
+      const serial = snIdx >= 0 ? cell(row, snIdx) : ''
+      if (!serial || ['serial', 'sn', 'total', 'grand total'].includes(serial.toLowerCase())) continue
+
+      const rawModel = modelIdx >= 0 ? cell(row, modelIdx) : ''
+      const model = cleanModel(rawModel) || rawModel || 'Unit'
+      const unitSub = unitIdx >= 0 ? cell(row, unitIdx) : (typeUnitIdx >= 0 ? cell(row, typeUnitIdx) : '')
+      const typeUnit = typeUnitIdx >= 0 ? cell(row, typeUnitIdx) : ''
+      const rawBranch = cabangIdx >= 0 ? cell(row, cabangIdx) : ''
+      const finalBranch = normalizeBranchCode(rawBranch) || resolveItemBranch(rawBranch, serial, 'Rental', undefined, currentBranch, db.customers, db.units)
+
+      // Multi-Cabang isolation
+      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+        const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+        const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
+        if (bUpper !== curUpper) continue
+      }
+
+      const rawJob = planPsIdx >= 0 ? cell(row, planPsIdx) : 'PM'
+      const job = rawJob.trim() || 'PM'
+      if (job.toLowerCase() === 'no plan') continue
+
+      const planDate = (dateIdx >= 0 ? cellDate(row, dateIdx) : '') || today
+      const endCustomer = customerIdx >= 0 ? cell(row, customerIdx) : ''
+      const lokasi = lokasiIdx >= 0 ? cell(row, lokasiIdx) : ''
+      const statusUnit = statusUnitIdx >= 0 ? cell(row, statusUnitIdx) : ''
+      const kitPn = partKitIdx >= 0 ? cell(row, partKitIdx) : ''
+      const wo = woIdx >= 0 ? cell(row, woIdx) : ''
+      const teco = tecoWoIdx >= 0 ? cell(row, tecoWoIdx) : ''
+
+      const isDone = teco.toUpperCase() === 'TECO' || teco.toUpperCase() === 'DONE'
+      const parts = getRentalPartsForPlan({ job, model, unitSub, kitPn })
+
+      const siteLocation = [lokasi, endCustomer].filter(Boolean).join(' - ')
+
+      items.push({
+        serial,
+        model,
+        customerName: 'Rental',
+        customerContact: '',
+        customerPhone: '',
+        branch: finalBranch,
+        job,
+        deliveryDate: planDate,
+        planDate,
+        woStatus: wo || undefined,
+        status: isDone ? 'done' : 'planned',
+        location: siteLocation || undefined,
+        notes: `Unit: ${unitSub || typeUnit} | Status: ${statusUnit || 'RFU'} | Penyewa: ${endCustomer || 'Rental'}${kitPn && kitPn !== 'No Part' ? ` | Kit: ${kitPn}` : ''}`,
+        skipMasterUnit: true,
+        parts,
+        partStatus: parts.length > 0 ? 'not-ready' : 'ready',
+      })
+    }
+
+    return items
+  }
 
   // Deteksi apakah sebuah sheet adalah format SAP Performance Monitoring
   const isSapMonitoringSheet = (ws: XLSX.WorkSheet, sheetName: string): boolean => {

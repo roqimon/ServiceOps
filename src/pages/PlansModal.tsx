@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ServicePlan, PartRequirement, Unit, Customer, ServiceMatrixEntry } from '../types'
+import type { ServicePlan, PartRequirement, Unit, Customer, ServiceMatrixEntry, PlanBasis } from '../types'
 import { newId, upsert, remove } from '../db'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
@@ -237,6 +237,7 @@ const STATUS_OPTIONS = [
 const BASIS_OPTIONS = [
   { v: 'time', l: 'Bulan' },
   { v: 'hm', l: 'Jam Kerja' },
+  { v: 'dual', l: 'Dual-Trigger (HM/Waktu)' },
   { v: 'manual', l: 'Kesepakatan' },
 ] as const
 
@@ -313,8 +314,8 @@ export function PlanServiceModal({
   const [job, setJob] = useState<string>(
     plan?.job ?? initialTemplate?.job ?? ''
   )
-  const [basis, setBasis] = useState<'time' | 'hm' | 'manual'>(
-    (plan?.basis as 'time' | 'hm' | 'manual') ?? initialTemplate?.basis ?? (initialDate ? 'manual' : 'time')
+  const [basis, setBasis] = useState<PlanBasis>(
+    plan?.basis ?? initialTemplate?.basis ?? (initialDate ? 'manual' : 'time')
   )
   const [baseDate, setBaseDate] = useState<string>(
     plan?.baseDate ?? initialTemplate?.baseDate ?? initialDate ?? today
@@ -731,7 +732,7 @@ export function PlanServiceModal({
     hmInt?: string
     intM?: string
     cHm?: string
-    bBasis?: 'time' | 'hm' | 'manual'
+    bBasis?: PlanBasis
   }) => {
     const activeBasis = overrides?.bBasis ?? basis
     if (activeBasis === 'manual') return
@@ -1515,7 +1516,7 @@ export function PlanServiceModal({
                   className="select"
                   value={basis}
                   onChange={(e) => {
-                    const nextB = e.target.value as 'time' | 'hm' | 'manual'
+                    const nextB = e.target.value as PlanBasis
                     setBasis(nextB)
                     setPlannedDateTouched(false)
                     setPlannedDateManual(false)

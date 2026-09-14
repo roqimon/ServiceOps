@@ -1,0 +1,555 @@
+{
+  "RTL-FB18RL-15-MB3": {
+    "modelCategory": "Forklift Battery",
+    "unitType": "FB18RL-15",
+    "kitDesc": "KIT MB3 FB18RL-15",
+    "parts": [
+      {
+        "material": "HEO-10-CF-B4",
+        "itc": null,
+        "description": "OLI HYDRAULIC",
+        "qty": 4.0,
+        "uom": "L"
+      },
+      {
+        "material": "HEO-80W90-G5-B4",
+        "itc": null,
+        "description": "TRANSFER GEAR OIL, 4,5 L",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-66-11711KA",
+        "itc": null,
+        "description": "FILTER HYDRAULIC",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FB25-12-MB3": {
+    "modelCategory": "Forklift Battery",
+    "unitType": "FB25-12",
+    "kitDesc": "KIT MB2 FB25-12",
+    "parts": [
+      {
+        "material": "HEO-80W90-G5-B4",
+        "itc": null,
+        "description": "TRANSFER GEAR OIL, 4,5 L",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-K6-02010",
+        "itc": null,
+        "description": "[OS]FILTER ASSY ( OLD P/N 3EB-66-43630)",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "HEO-10-CF-B4",
+        "itc": null,
+        "description": "OLI HYDRAULIC",
+        "qty": 5.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30C-17-MD1": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30C-17",
+    "kitDesc": "KIT MD1 FD30C-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129150-35153",
+        "itc": null,
+        "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30C-17-MD2": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30C-17",
+    "kitDesc": "KIT MD2 FD30C-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129150-35153",
+        "itc": null,
+        "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129917-55850",
+        "itc": null,
+        "description": "FILTER 8-94369-299-3",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30C-17-MD3": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30C-17",
+    "kitDesc": "KIT MD3 FD30C-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-02-63210",
+        "itc": null,
+        "description": "ELEMENT ( OLD P.N 3EB-02-34750 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-K6-02010",
+        "itc": null,
+        "description": "FILTER ASSY ( OLD P/N 3EB-66-43630)",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "HO-46-HM-P20",
+        "itc": null,
+        "description": "KGO Hydraulic Oil PAIL",
+        "qty": 2.0,
+        "uom": "PAIL"
+      },
+      {
+        "material": "YM129052-55630",
+        "itc": null,
+        "description": "FUEL FILTER",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129150-35153",
+        "itc": null,
+        "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129917-55850",
+        "itc": null,
+        "description": "FILTER 8-94369-299-3",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30T-17-MD1": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30T-17",
+    "kitDesc": "KIT MD1 FD30T-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129150-35153",
+        "itc": null,
+        "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30T-17-MD2": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30T-17",
+    "kitDesc": "KIT MD2 FD30T-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129150-35153",
+        "itc": null,
+        "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "YM129917-55850",
+        "itc": null,
+        "description": "FILTER 8-94369-299-3",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD30T-17-MD3": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD30T-17",
+    "kitDesc": "KIT MD3 FD30T-17",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-02-63210",
+        "itc": null,
+        "description": "ELEMENT ( OLD P.N 3EB-02-34750 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-15-41510",
+        "itc": null,
+        "description": "FILTER TRANSMISI (OLD 30B-13-11390 ) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-K6-02010",
+        "itc": null,
+        "description": "FILTER ASSY ( OLD P/N 3EB-66-43630)",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "HO-46-HM-P20",
+        "itc": null,
+        "description": "KGO Hydraulic Oil PAIL",
+        "qty": 2.0,
+        "uom": "PAIL"
+      },
+      {
+        "material": "YM129052-55630",
+        "itc": null,
+        "description": "FUEL FILTER",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD35YT-10-MD1": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD35YT-17",
+    "kitDesc": "KIT MD1 FD35YT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD35YT-10-MD2": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD35YT-17",
+    "kitDesc": "KIT MD2 FD35YT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-311-2110",
+        "itc": null,
+        "description": "FUEL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD35YT-10-MD3": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD35YT-17",
+    "kitDesc": "KIT MD3 FD35YT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "30C-13-11520",
+        "itc": null,
+        "description": "TRANSMISION FILTER",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-15-51600",
+        "itc": null,
+        "description": "STRAINER FD25 =",
+        "qty": 1.0,
+        "uom": "PC"
+      },
+      {
+        "material": "3EC-02-42230",
+        "itc": null,
+        "description": "ELEMENT INNER ASSY =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EC-02-55110",
+        "itc": null,
+        "description": "AIR CLEANER OUTER (OLD 3EC-02-42240)",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "22L-60-22120",
+        "itc": null,
+        "description": "HYD OIL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "6271-71-6201",
+        "itc": null,
+        "description": "PRE FILTER ASSY",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-311-2110",
+        "itc": null,
+        "description": "FUEL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD50AYT-10-MD1": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD50AYT-10",
+    "kitDesc": "KIT MD1 FD50AYT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD50AYT-10-MD2": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD50AYT-10",
+    "kitDesc": "KIT MD2 FD50AYT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-311-2110",
+        "itc": null,
+        "description": "FUEL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      }
+    ]
+  },
+  "RTL-FD50AYT-10-MD3": {
+    "modelCategory": "Forklift Diesel",
+    "unitType": "FD50AYT-10",
+    "kitDesc": "KIT MD3 FD50AYT-10",
+    "parts": [
+      {
+        "material": "15W40-DH1/B4",
+        "itc": null,
+        "description": "KGO EO 15W40/4L =",
+        "qty": 3.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-15-51600",
+        "itc": null,
+        "description": "STRAINER FD25 =",
+        "qty": 1.0,
+        "uom": "PC"
+      },
+      {
+        "material": "3EC-02-42230",
+        "itc": null,
+        "description": "ELEMENT INNER ASSY =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EC-02-55110",
+        "itc": null,
+        "description": "AIR CLEANER OUTER (OLD 3EC-02-42240)",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "22L-60-22120",
+        "itc": null,
+        "description": "HYD OIL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-211-2111",
+        "itc": null,
+        "description": "OIL FILTER (OLD 600-211-2110) =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "600-311-2110",
+        "itc": null,
+        "description": "FUEL FILTER =",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "TO-10-CF/B4",
+        "itc": null,
+        "description": "KGO DIESEL ENGINE OIL SAE 10W CF (4L)",
+        "qty": 22.0,
+        "uom": "L"
+      },
+      {
+        "material": "GO-80W90-P20",
+        "itc": null,
+        "description": "KGO 80W90 GEAR OIL (PAIL)",
+        "qty": 1.0,
+        "uom": "PAIL"
+      }
+    ]
+  },
+  "RTL-FG25/30T-17-MD3": {
+    "modelCategory": "Forklift Gasoline",
+    "unitType": "FG25/30T-17",
+    "kitDesc": "KIT MD3 FG25/30T-17",
+    "parts": [
+      {
+        "material": "NJ15208-01B0B",
+        "itc": null,
+        "description": "FILTER OLI ENGINE",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-15-41510",
+        "itc": null,
+        "description": "FILTER TRANSMISI",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-66-11711KA",
+        "itc": null,
+        "description": "FILTER HYDRAULIC",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "3EB-01-38730",
+        "itc": null,
+        "description": "AIR CLEANER",
+        "qty": 1.0,
+        "uom": "L"
+      },
+      {
+        "material": "HEO-10-CF-B4",
+        "itc": null,
+        "description": "OLI HYDRAULIC",
+        "qty": 12.0,
+        "uom": "L"
+      },
+      {
+        "material": "HEO-80W90-G5-B4",
+        "itc": null,
+        "description": "OLI DIFFERENTIAL",
+        "qty": 2.0,
+        "uom": "L"
+      },
+      {
+        "material": "HEO-10-CF-B4",
+        "itc": null,
+        "description": "OLI TRANSMISI",
+        "qty": 2.0,
+        "uom": "L"
+      }
+    ]
+  }
+}

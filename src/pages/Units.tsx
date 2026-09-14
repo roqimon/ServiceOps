@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
-import type { Unit, ServicePlan, Customer } from '../types'
-import { upsert, upsertMany, remove, newId } from '../db'
+import type { Unit, ServicePlan, Customer, PlanBasis } from '../types'
+import { upsert, upsertMany, remove, newId, updateUnitsServiceBasis } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
 import { cleanModel, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
@@ -147,19 +147,26 @@ export default function Units() {
   // Multiple Choice / Selection State
   const [selectedUnitIds, setSelectedUnitIds] = useState<Set<string>>(new Set())
 
-  // Bulk / Multi-Unit Edit Modal State (Hanya: Delivery, Start Warranty, End Warranty, Lokasi)
+  // Bulk / Multi-Unit Edit Modal State
   const [showBulkEditModal, setShowBulkEditModal] = useState(false)
   const [bulkEditForm, setBulkEditForm] = useState<{
     deliveryDate: string
     warrantyStartDate: string
     warrantyEndDate: string
     location: string
+    serviceBasis: PlanBasis | ''
   }>({
     deliveryDate: '',
     warrantyStartDate: '',
     warrantyEndDate: '',
     location: '',
+    serviceBasis: '',
   })
+
+  // Multi-Edit Service Basis Modal State
+  const [showBasisModal, setShowBasisModal] = useState(false)
+  const [batchServiceBasis, setBatchServiceBasis] = useState<PlanBasis>('dual')
+  const [syncFuturePlans, setSyncFuturePlans] = useState(true)
 
   // Detail Modal State
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null)
@@ -179,6 +186,7 @@ export default function Units() {
     areaZone: string
     status: string
     notes: string
+    serviceBasis: PlanBasis | ''
   }>({
     customerId: '',
     model: '',
@@ -193,6 +201,7 @@ export default function Units() {
     areaZone: '',
     status: 'active',
     notes: '',
+    serviceBasis: '',
   })
 
   // Add / Edit Modal State (Modal 2 terpisah)
@@ -211,6 +220,7 @@ export default function Units() {
     areaZone: string
     status: string
     notes: string
+    serviceBasis: PlanBasis | ''
   }>({
     customerId: '',
     model: '',
@@ -225,6 +235,7 @@ export default function Units() {
     areaZone: '',
     status: 'active',
     notes: '',
+    serviceBasis: '',
   })
 
   // Quick Plan Creation from Detail Modal
@@ -561,6 +572,7 @@ export default function Units() {
       areaZone: unit.areaZone || '',
       status: unit.status || 'active',
       notes: unit.notes || '',
+      serviceBasis: unit.serviceBasis || '',
     })
   }
 
@@ -594,6 +606,7 @@ export default function Units() {
       areaZone: target.areaZone || '',
       status: target.status || 'active',
       notes: target.notes || '',
+      serviceBasis: target.serviceBasis || '',
     })
     setIsEditingInModal(true)
   }
@@ -625,6 +638,7 @@ export default function Units() {
       areaZone: modalEditForm.areaZone.trim(),
       status: modalEditForm.status || 'active',
       notes: modalEditForm.notes.trim(),
+      serviceBasis: (modalEditForm.serviceBasis as PlanBasis) || undefined,
       branch: selectedUnit.branch || (currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'),
     }
 
@@ -662,6 +676,7 @@ export default function Units() {
       areaZone: unit.areaZone || '',
       status: unit.status || 'active',
       notes: unit.notes || '',
+      serviceBasis: unit.serviceBasis || '',
     })
     setEditingUnit(unit)
   }
@@ -684,6 +699,7 @@ export default function Units() {
       areaZone: defaultZone,
       status: 'active',
       notes: '',
+      serviceBasis: 'dual',
     })
     setEditingUnit('new')
   }
@@ -717,6 +733,7 @@ export default function Units() {
         areaZone: unitForm.areaZone.trim(),
         status: unitForm.status || 'active',
         notes: unitForm.notes.trim(),
+        serviceBasis: (unitForm.serviceBasis as PlanBasis) || undefined,
         importedFrom: 'manual',
         branch: activeBranch,
       }
@@ -729,6 +746,7 @@ export default function Units() {
         warrantyStartDate: unitForm.warrantyStartDate || undefined,
         warrantyEndDate: unitForm.warrantyEndDate || undefined,
         location: unitForm.location.trim(),
+        serviceBasis: (unitForm.serviceBasis as PlanBasis) || undefined,
       }
       upsert('units', updated)
       if (selectedUnit && selectedUnit.id === updated.id) {
@@ -774,6 +792,7 @@ export default function Units() {
         warrantyStartDate: u.warrantyStartDate || '',
         warrantyEndDate: u.warrantyEndDate || '',
         location: u.location || '',
+        serviceBasis: u.serviceBasis || '',
       })
     } else {
       setBulkEditForm({
@@ -781,6 +800,7 @@ export default function Units() {
         warrantyStartDate: '',
         warrantyEndDate: '',
         location: '',
+        serviceBasis: '',
       })
     }
     setShowBulkEditModal(true)
@@ -801,8 +821,12 @@ export default function Units() {
         warrantyStartDate: bulkEditForm.warrantyStartDate || undefined,
         warrantyEndDate: bulkEditForm.warrantyEndDate || undefined,
         location: bulkEditForm.location.trim(),
+        serviceBasis: (bulkEditForm.serviceBasis as PlanBasis) || target.serviceBasis,
       }
       upsert('units', updated)
+      if (bulkEditForm.serviceBasis) {
+        updateUnitsServiceBasis([target.id], bulkEditForm.serviceBasis as PlanBasis, true)
+      }
       if (selectedUnit && selectedUnit.id === updated.id) {
         setSelectedUnit(updated)
       }
@@ -817,10 +841,11 @@ export default function Units() {
       Boolean(bulkEditForm.deliveryDate) ||
       Boolean(bulkEditForm.warrantyStartDate) ||
       Boolean(bulkEditForm.warrantyEndDate) ||
-      Boolean(bulkEditForm.location.trim())
+      Boolean(bulkEditForm.location.trim()) ||
+      Boolean(bulkEditForm.serviceBasis)
 
     if (!hasAnyValue) {
-      notify('Mohon isi minimal satu kolom (Delivery, Warranty, atau Lokasi) untuk diterapkan', 'err')
+      notify('Mohon isi minimal satu kolom (Delivery, Warranty, Lokasi, atau Basis Servis) untuk diterapkan', 'err')
       return
     }
 
@@ -838,10 +863,16 @@ export default function Units() {
       if (bulkEditForm.location.trim()) {
         updated.location = bulkEditForm.location.trim()
       }
+      if (bulkEditForm.serviceBasis) {
+        updated.serviceBasis = bulkEditForm.serviceBasis as PlanBasis
+      }
       return updated
     })
 
     upsertMany('units', updatedUnits)
+    if (bulkEditForm.serviceBasis) {
+      updateUnitsServiceBasis(selectedUnits.map((u) => u.id), bulkEditForm.serviceBasis as PlanBasis, true)
+    }
     notify(`✅ Berhasil memperbarui ${updatedUnits.length} unit terpilih!`)
     setShowBulkEditModal(false)
     clearSelection()
@@ -1869,6 +1900,7 @@ export default function Units() {
       warrantyStartDate: string
       warrantyEndDate: string
       location: string
+      serviceBasis?: PlanBasis | string
     },
     setFormValue: (field: string, val: string) => void,
     unitModel: string,
@@ -2218,6 +2250,24 @@ export default function Units() {
             allSuggestions={locationSuggestions}
             placeholder="Cari atau ketik site operasional..."
           />
+
+          {/* 5. Basis Perhitungan Servis */}
+          <div style={{ gridColumn: isMobile ? 'span 1' : 'span 2', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>⚙️</span> Basis Perhitungan Servis Unit
+            </label>
+            <select
+              className="select small"
+              style={{ width: '100%' }}
+              value={formValues.serviceBasis || 'dual'}
+              onChange={(e) => setFormValue('serviceBasis', e.target.value)}
+            >
+              <option value="dual">⚡ Dual-Trigger (HM atau Batas Waktu 3 Bulan - Rental)</option>
+              <option value="time">⏱️ Waktu Kalender (1/3/6 Bulan)</option>
+              <option value="hm">⚙️ Hour Meter (HM Konsumsi)</option>
+              <option value="manual">🖐️ Manual</option>
+            </select>
+          </div>
         </div>
 
         {/* Live Comparison & Change Summary Bar */}
@@ -2587,14 +2637,35 @@ export default function Units() {
               📌 {selectedUnitIds.size} dipilih
             </span>
             {canEdit && (
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={handleOpenBulkEdit}
-                style={{ padding: '3px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              >
-                <span>✏️</span> Edit Unit Terpilih
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={handleOpenBulkEdit}
+                  style={{ padding: '3px 9px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <span>✏️</span> Edit Unit Terpilih
+                </button>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => setShowBasisModal(true)}
+                  style={{
+                    padding: '3px 10px',
+                    fontSize: 11.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: 'var(--panel-elevated)',
+                    border: '1px solid var(--accent-border, rgba(37, 99, 235, 0.4))',
+                    color: 'var(--accent, #2563eb)',
+                    fontWeight: 600,
+                  }}
+                  title="Multi-edit basis perhitungan servis (Waktu / HM / Dual Trigger)"
+                >
+                  <span>⚙️</span> Basis Servis
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -2741,8 +2812,34 @@ export default function Units() {
                   {/* Unit Model & SN */}
                   <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>
-                        {u.model || '-'}
+                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span>{u.model || '-'}</span>
+                        {u.serviceBasis && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              background:
+                                u.serviceBasis === 'dual'
+                                  ? 'color-mix(in srgb, var(--accent, #2563eb) 12%, var(--panel))'
+                                  : u.serviceBasis === 'hm'
+                                    ? 'color-mix(in srgb, #f59e0b 15%, var(--panel))'
+                                    : 'color-mix(in srgb, var(--muted) 12%, var(--panel))',
+                              color:
+                                u.serviceBasis === 'dual'
+                                  ? 'var(--accent, #2563eb)'
+                                  : u.serviceBasis === 'hm'
+                                    ? '#d97706'
+                                    : 'var(--muted)',
+                              border: '1px solid currentColor',
+                            }}
+                            title={`Basis Perhitungan Servis: ${u.serviceBasis}`}
+                          >
+                            {u.serviceBasis === 'dual' ? '⚡ Dual' : u.serviceBasis === 'hm' ? '⚙️ HM' : u.serviceBasis === 'time' ? '⏱️ Waktu' : '🖐️ Manual'}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <span>SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong></span>
@@ -3040,7 +3137,35 @@ export default function Units() {
 
                     {/* Model */}
                     <td style={{ color: 'var(--text)', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                      {u.model || '-'}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{u.model || '-'}</span>
+                        {u.serviceBasis && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: '1px 5px',
+                              borderRadius: 4,
+                              background:
+                                u.serviceBasis === 'dual'
+                                  ? 'color-mix(in srgb, var(--accent, #2563eb) 12%, var(--panel))'
+                                  : u.serviceBasis === 'hm'
+                                    ? 'color-mix(in srgb, #f59e0b 15%, var(--panel))'
+                                    : 'color-mix(in srgb, var(--muted) 12%, var(--panel))',
+                              color:
+                                u.serviceBasis === 'dual'
+                                  ? 'var(--accent, #2563eb)'
+                                  : u.serviceBasis === 'hm'
+                                    ? '#d97706'
+                                    : 'var(--muted)',
+                              border: '1px solid currentColor',
+                            }}
+                            title={`Basis Perhitungan Servis: ${u.serviceBasis === 'dual' ? 'Dual-Trigger' : u.serviceBasis.toUpperCase()}`}
+                          >
+                            {u.serviceBasis === 'dual' ? '⚡ Dual' : u.serviceBasis === 'hm' ? '⚙️ HM' : u.serviceBasis === 'time' ? '⏱️ Waktu' : '🖐️'}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* SN */}
@@ -3638,6 +3763,18 @@ export default function Units() {
                             ({fmt(selectedUnit.hmUpdatedAt)})
                           </span>
                         )}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: 'var(--muted)' }}>Basis Servis:</span>
+                      <span style={{ fontWeight: 600, color: 'var(--text)' }}>
+                        {selectedUnit.serviceBasis === 'dual'
+                          ? '⚡ Dual-Trigger (HM/Waktu)'
+                          : selectedUnit.serviceBasis === 'hm'
+                            ? '⚙️ Hour Meter (HM)'
+                            : selectedUnit.serviceBasis === 'time'
+                              ? '⏱️ Waktu Kalender'
+                              : '🖐️ Manual'}
                       </span>
                     </div>
                   </div>
@@ -4503,21 +4640,42 @@ export default function Units() {
           )}
 
           {canEdit && (
-            <button
-              type="button"
-              className="btn primary small"
-              onClick={handleOpenBulkEdit}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                borderRadius: 20,
-                padding: isMobile ? '4px 10px' : '5px 14px',
-                fontSize: isMobile ? 12 : 12.5,
-              }}
-            >
-              <span>✏️</span> Edit Unit Terpilih
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={handleOpenBulkEdit}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  borderRadius: 20,
+                  padding: isMobile ? '4px 10px' : '5px 14px',
+                  fontSize: isMobile ? 12 : 12.5,
+                }}
+              >
+                <span>✏️</span> Edit Unit Terpilih
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => setShowBasisModal(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  borderRadius: 20,
+                  padding: isMobile ? '4px 10px' : '5px 14px',
+                  fontSize: isMobile ? 12 : 12.5,
+                  background: 'var(--panel-elevated)',
+                  border: '1px solid var(--accent-border, rgba(37, 99, 235, 0.4))',
+                  color: 'var(--accent, #2563eb)',
+                  fontWeight: 600,
+                }}
+              >
+                <span>⚙️</span> Basis Servis
+              </button>
+            </>
           )}
 
           <button
@@ -4732,6 +4890,39 @@ export default function Units() {
                     />
                   </div>
 
+                  {/* 5. Basis Perhitungan Servis */}
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      background: 'var(--panel)',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>⚙️</span>
+                      <span>Basis Perhitungan Servis (Opsional)</span>
+                    </label>
+                    <select
+                      className="select"
+                      style={{ fontSize: 12 }}
+                      value={bulkEditForm.serviceBasis}
+                      onChange={(e) => setBulkEditForm((p) => ({ ...p, serviceBasis: e.target.value as PlanBasis | '' }))}
+                    >
+                      <option value="">-- Pertahankan Basis Masing-Masing Unit --</option>
+                      <option value="dual">⚡ Dual-Trigger (HM atau Batas Waktu 3 Bulan - Rekomendasi Rental)</option>
+                      <option value="time">⏱️ Waktu Kalender (1/3/6 Bulan)</option>
+                      <option value="hm">⚙️ Hour Meter (HM Konsumsi Jam Kerja)</option>
+                      <option value="manual">🖐️ Manual</option>
+                    </select>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                      Jika dipilih, seluruh unit terpilih dan rencana servis mendatangnya akan otomatis diselaraskan.
+                    </div>
+                  </div>
+
                   {/* Preview of selected units */}
                   <div>
                     <div
@@ -4801,6 +4992,204 @@ export default function Units() {
               )
             })()
           )}
+        </Modal>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 5: MULTI-EDIT BASIS SERVIS                                          */}
+      {/* ========================================================================= */}
+      {showBasisModal && (
+        <Modal
+          title={`⚙️ Atur Basis Perhitungan Servis (${selectedUnits.length} Unit Terpilih)`}
+          width={560}
+          onClose={() => setShowBasisModal(false)}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 8,
+                background: 'var(--accent-soft, rgba(37, 99, 235, 0.08))',
+                border: '1px solid var(--accent-border, rgba(37, 99, 235, 0.25))',
+                fontSize: 12,
+                lineHeight: 1.5,
+              }}
+            >
+              <strong>Metode Perhitungan Jadwal Servis:</strong>
+              <div style={{ color: 'var(--muted)', marginTop: 2 }}>
+                Pilih logika yang digunakan sistem untuk menentukan tanggal rencana servis berkala pada {selectedUnits.length} unit yang dipilih.
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Option 1: Dual Trigger */}
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${batchServiceBasis === 'dual' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
+                  background: batchServiceBasis === 'dual' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="batchServiceBasis"
+                  checked={batchServiceBasis === 'dual'}
+                  onChange={() => setBatchServiceBasis('dual')}
+                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>⚡ Dual-Trigger (HM / Waktu — Mana yang Lebih Cepat)</span>
+                    <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'var(--good-soft, rgba(16, 185, 129, 0.15))', color: 'var(--good, #10b981)', fontWeight: 700 }}>
+                      Rekomendasi Rental
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
+                    Sistem memproyeksikan tanggal servis berdasarkan jam kerja (HM). Namun jika HM belum tercapai tetapi sudah lewat batas waktu (misal 3 bulan), servis (PS) tetap dilaksanakan.
+                  </div>
+                </div>
+              </label>
+
+              {/* Option 2: Time */}
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${batchServiceBasis === 'time' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
+                  background: batchServiceBasis === 'time' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="batchServiceBasis"
+                  checked={batchServiceBasis === 'time'}
+                  onChange={() => setBatchServiceBasis('time')}
+                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
+                    ⏱️ Berdasarkan Waktu Kalender Saja
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
+                    Servis dijadwalkan secara periodik berurutan (misal tiap 1, 3, atau 6 bulan) tanpa terpengaruh jam kerja (HM).
+                  </div>
+                </div>
+              </label>
+
+              {/* Option 3: HM */}
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${batchServiceBasis === 'hm' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
+                  background: batchServiceBasis === 'hm' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="batchServiceBasis"
+                  checked={batchServiceBasis === 'hm'}
+                  onChange={() => setBatchServiceBasis('hm')}
+                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
+                    ⚙️ Berdasarkan Jam Kerja (Hour Meter / HM) Saja
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
+                    Servis dihitung murni dari estimasi pemakaian jam kerja per hari (misal 250H, 500H, 1000H).
+                  </div>
+                </div>
+              </label>
+
+              {/* Option 4: Manual */}
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${batchServiceBasis === 'manual' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
+                  background: batchServiceBasis === 'manual' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="batchServiceBasis"
+                  checked={batchServiceBasis === 'manual'}
+                  onChange={() => setBatchServiceBasis('manual')}
+                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
+                />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
+                    🖐️ Manual (Tanggal Diisi Bebas)
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
+                    Tanggal rencana servis ditentukan secara bebas oleh perencana tanpa perhitungan otomatis.
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            {/* Checkbox auto-sync future plans */}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={syncFuturePlans}
+                onChange={(e) => setSyncFuturePlans(e.target.checked)}
+                style={{ accentColor: 'var(--accent, #2563eb)' }}
+              />
+              <span>Hitung ulang dan selaraskan otomatis tanggal rencana servis mendatang (Planned)</span>
+            </label>
+
+            {/* Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setShowBasisModal(false)}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  updateUnitsServiceBasis(Array.from(selectedUnitIds), batchServiceBasis, syncFuturePlans)
+                  const labelMap: Record<PlanBasis, string> = {
+                    dual: 'Dual-Trigger (HM/Waktu)',
+                    time: 'Waktu Kalender',
+                    hm: 'Hour Meter (HM)',
+                    manual: 'Manual',
+                  }
+                  notify(`✅ Berhasil memperbarui basis servis ${selectedUnits.length} unit ke "${labelMap[batchServiceBasis]}"!`)
+                  setShowBasisModal(false)
+                  clearSelection()
+                }}
+              >
+                Terapkan ke {selectedUnits.length} Unit
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

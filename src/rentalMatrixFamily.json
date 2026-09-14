@@ -1,0 +1,1001 @@
+{
+  "family": "Rental Fleet",
+  "intervals": [
+    250,
+    500,
+    1000
+  ],
+  "months": [
+    3,
+    6,
+    12
+  ],
+  "labels": [
+    "PS1 (250H)",
+    "PS2 (500H)",
+    "PS3 (1000H)"
+  ],
+  "rows": [
+    {
+      "unitModel": "FB18RL-15",
+      "material": "HEO-10-CF-B4",
+      "itc": "",
+      "description": "OLI HYDRAULIC",
+      "qty": 4.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB18RL-15-MB3"
+    },
+    {
+      "unitModel": "FB18RL-15",
+      "material": "HEO-80W90-G5-B4",
+      "itc": "",
+      "description": "TRANSFER GEAR OIL, 4,5 L",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB18RL-15-MB3"
+    },
+    {
+      "unitModel": "FB18RL-15",
+      "material": "3EB-66-11711KA",
+      "itc": "",
+      "description": "FILTER HYDRAULIC",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB18RL-15-MB3"
+    },
+    {
+      "unitModel": "FB25-12",
+      "material": "HEO-80W90-G5-B4",
+      "itc": "",
+      "description": "TRANSFER GEAR OIL, 4,5 L",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB25-12-MB3"
+    },
+    {
+      "unitModel": "FB25-12",
+      "material": "3EB-K6-02010",
+      "itc": "",
+      "description": "[OS]FILTER ASSY ( OLD P/N 3EB-66-43630)",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB25-12-MB3"
+    },
+    {
+      "unitModel": "FB25-12",
+      "material": "HEO-10-CF-B4",
+      "itc": "",
+      "description": "OLI HYDRAULIC",
+      "qty": 5.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FB25-12-MB3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD1"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129150-35153",
+      "itc": "",
+      "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD1"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD2"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129150-35153",
+      "itc": "",
+      "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD2"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129917-55850",
+      "itc": "",
+      "description": "FILTER 8-94369-299-3",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD2"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "3EB-02-63210",
+      "itc": "",
+      "description": "ELEMENT ( OLD P.N 3EB-02-34750 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "3EB-K6-02010",
+      "itc": "",
+      "description": "FILTER ASSY ( OLD P/N 3EB-66-43630)",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "HO-46-HM-P20",
+      "itc": "",
+      "description": "KGO Hydraulic Oil PAIL",
+      "qty": 2.0,
+      "uom": "PAIL",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129052-55630",
+      "itc": "",
+      "description": "FUEL FILTER",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129150-35153",
+      "itc": "",
+      "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30C-17",
+      "material": "YM129917-55850",
+      "itc": "",
+      "description": "FILTER 8-94369-299-3",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30C-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD1"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "YM129150-35153",
+      "itc": "",
+      "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD1"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD2"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "YM129150-35153",
+      "itc": "",
+      "description": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD2"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "YM129917-55850",
+      "itc": "",
+      "description": "FILTER 8-94369-299-3",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD2"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "3EB-02-63210",
+      "itc": "",
+      "description": "ELEMENT ( OLD P.N 3EB-02-34750 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "3EB-15-41510",
+      "itc": "",
+      "description": "FILTER TRANSMISI (OLD 30B-13-11390 ) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "3EB-K6-02010",
+      "itc": "",
+      "description": "FILTER ASSY ( OLD P/N 3EB-66-43630)",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "HO-46-HM-P20",
+      "itc": "",
+      "description": "KGO Hydraulic Oil PAIL",
+      "qty": 2.0,
+      "uom": "PAIL",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD30T-17",
+      "material": "YM129052-55630",
+      "itc": "",
+      "description": "FUEL FILTER",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD30T-17-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD1"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD1"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD2"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD2"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "600-311-2110",
+      "itc": "",
+      "description": "FUEL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD2"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "30C-13-11520",
+      "itc": "",
+      "description": "TRANSMISION FILTER",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "3EB-15-51600",
+      "itc": "",
+      "description": "STRAINER FD25 =",
+      "qty": 1.0,
+      "uom": "PC",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "3EC-02-42230",
+      "itc": "",
+      "description": "ELEMENT INNER ASSY =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "3EC-02-55110",
+      "itc": "",
+      "description": "AIR CLEANER OUTER (OLD 3EC-02-42240)",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "22L-60-22120",
+      "itc": "",
+      "description": "HYD OIL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "6271-71-6201",
+      "itc": "",
+      "description": "PRE FILTER ASSY",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD35YT-17",
+      "material": "600-311-2110",
+      "itc": "",
+      "description": "FUEL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD35YT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD1"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD1"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD2"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD2"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "600-311-2110",
+      "itc": "",
+      "description": "FUEL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD2"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40/4L =",
+      "qty": 3.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "3EB-15-51600",
+      "itc": "",
+      "description": "STRAINER FD25 =",
+      "qty": 1.0,
+      "uom": "PC",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "3EC-02-42230",
+      "itc": "",
+      "description": "ELEMENT INNER ASSY =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "3EC-02-55110",
+      "itc": "",
+      "description": "AIR CLEANER OUTER (OLD 3EC-02-42240)",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "22L-60-22120",
+      "itc": "",
+      "description": "HYD OIL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "600-211-2111",
+      "itc": "",
+      "description": "OIL FILTER (OLD 600-211-2110) =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "600-311-2110",
+      "itc": "",
+      "description": "FUEL FILTER =",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "TO-10-CF/B4",
+      "itc": "",
+      "description": "KGO DIESEL ENGINE OIL SAE 10W CF (4L)",
+      "qty": 22.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FD50AYT-10",
+      "material": "GO-80W90-P20",
+      "itc": "",
+      "description": "KGO 80W90 GEAR OIL (PAIL)",
+      "qty": 1.0,
+      "uom": "PAIL",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FD50AYT-10-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "NJ15208-01B0B",
+      "itc": "",
+      "description": "FILTER OLI ENGINE",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "3EB-15-41510",
+      "itc": "",
+      "description": "FILTER TRANSMISI",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "3EB-66-11711KA",
+      "itc": "",
+      "description": "FILTER HYDRAULIC",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "3EB-01-38730",
+      "itc": "",
+      "description": "AIR CLEANER",
+      "qty": 1.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "HEO-10-CF-B4",
+      "itc": "",
+      "description": "OLI HYDRAULIC",
+      "qty": 12.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "HEO-80W90-G5-B4",
+      "itc": "",
+      "description": "OLI DIFFERENTIAL",
+      "qty": 2.0,
+      "uom": "L",
+      "intervals": [
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD3"
+    },
+    {
+      "unitModel": "FB18RL-15",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "FB25-12",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "FB15RL-14",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "OME100H",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "VCE150A",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "TOWING BATTERY",
+      "material": "AIR-DEMINERAL",
+      "itc": "",
+      "description": "Air Demineral (Aki Baterai Forklift)",
+      "qty": 12,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "PM Bulanan: 12 pcs / servis"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "NJ15208-01B0B",
+      "itc": "",
+      "description": "FILTER OLI ENGINE",
+      "qty": 1,
+      "uom": "PC",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD2"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "15W40-DH1/B4",
+      "itc": "",
+      "description": "KGO EO 15W40 (4L)",
+      "qty": 1,
+      "uom": "L",
+      "intervals": [
+        250,
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD2"
+    },
+    {
+      "unitModel": "FG25/30T-17",
+      "material": "3EB-01-38730",
+      "itc": "",
+      "description": "AIR CLEANER",
+      "qty": 1,
+      "uom": "PC",
+      "intervals": [
+        500,
+        1000
+      ],
+      "support": "Support by Rental Fleet",
+      "remarks": "Ref: RTL-FG25/30T-17-MD2"
+    }
+  ]
+}

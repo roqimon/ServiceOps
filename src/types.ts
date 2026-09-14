@@ -30,9 +30,10 @@ export interface Unit {
   notes?: string // Catatan tambahan unit
   importedFrom?: string // 'sap' bila unit dibuat dari import file SAP
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
+  serviceBasis?: PlanBasis // Basis perhitungan servis unit: 'time' | 'hm' | 'dual' | 'manual'
 }
 
-export type PlanBasis = 'time' | 'hm' | 'manual'
+export type PlanBasis = 'time' | 'hm' | 'dual' | 'manual'
 export type PlanStatus = 'planned' | 'in-progress' | 'done'
 export type PartStatus = 'ready' | 'partial' | 'not-ready' | 'by-customer'
 

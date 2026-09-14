@@ -1,9 +1,10 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic } from './types'
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP, computePlannedDate } from './rules'
+import rentalMatrixData from './rentalMatrixFamily.json'
 import { notify } from './notify'
 import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
@@ -11,6 +12,7 @@ import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
 import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
+import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities } from './rentalImport'
 import { useEffect } from 'react'
 
 /** Hook: reseed otomatis ketika demo date bergeser (sidebar). */
@@ -948,13 +950,48 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
   return changed
 }
 
+/** Memastikan Service Matrix untuk unit Rental Fleet terdaftar */
+export function ensureRentalMatrix(database: DB = db): boolean {
+  if (!database || !Array.isArray(database.serviceMatrix)) return false
+  const idx = database.serviceMatrix.findIndex(
+    (m) => (m.productFamily || '').toLowerCase() === 'rental fleet' || m.id === 'sm_rental_fleet'
+  )
+  const rentalEntry: ServiceMatrixEntry = {
+    id: 'sm_rental_fleet',
+    productFamily: 'Rental Fleet',
+    label: 'Rental Fleet (250/500/1000H)',
+    intervals: rentalMatrixData.intervals,
+    months: rentalMatrixData.months,
+    labels: rentalMatrixData.labels,
+    remarks: 'Standard BOM Matrix untuk Unit Rental Fleet',
+    rows: rentalMatrixData.rows as any,
+  }
+
+  if (idx >= 0) {
+    const existing = database.serviceMatrix[idx]
+    if (!existing.rows || existing.rows.length < rentalMatrixData.rows.length) {
+      database.serviceMatrix[idx] = {
+        ...existing,
+        ...rentalEntry,
+      }
+      return true
+    }
+    return false
+  } else {
+    database.serviceMatrix.push(rentalEntry)
+    return true
+  }
+}
+
 /** Reseed + catat anchor demo date — semua tanggal seed relatif terhadap anchor. */
 function seedFresh(): DB {
   const snap = getEmergencySnapshot()
   if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
+    ensureRentalMatrix(snap.db)
     return snap.db
   }
   const fresh = seedDB()
+  ensureRentalMatrix(fresh)
   ensureFullChain(fresh)
   try {
     safeStorage.setItem(ANCHOR_KEY, demoToday())
@@ -1016,6 +1053,7 @@ function load(): DB {
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
+    ensureRentalMatrix(loadedDb)
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
     let currentBranch = safeGetItem('serviceops:current_branch', '')
@@ -1041,6 +1079,12 @@ function load(): DB {
     }
     if (currentBranch && currentBranch !== 'HO') {
       sanitizeBranchDatabase(loadedDb, currentBranch)
+    }
+    // Idempotent migration: pastikan unit Rental Palembang terisi jika belum ada
+    if (ensurePalembangRentalFleet(loadedDb, currentBranch)) {
+      try {
+        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+      } catch { /* non-fatal */ }
     }
     // Upgrade: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit (idempotent)
     if (ensureFullChain(loadedDb)) {
@@ -2330,6 +2374,35 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
   persist()
 }
 
+/** Memperbarui basis perhitungan servis unit secara massal (Multi-Edit Basis Servis: Waktu, HM, Dual Trigger) */
+export function updateUnitsServiceBasis(unitIds: string[], basis: PlanBasis, updateFuturePlans: boolean = true): void {
+  if (!unitIds || unitIds.length === 0) return
+  const set = new Set(unitIds)
+  const targets = db.units.filter((u) => set.has(u.id))
+  for (const u of targets) {
+    u.serviceBasis = basis
+  }
+  upsertMany('units', targets)
+
+  if (updateFuturePlans) {
+    const updatedPlans: ServicePlan[] = []
+    for (const p of db.servicePlans) {
+      if (p.unitId && set.has(p.unitId) && p.status === 'planned' && !p.plannedDateManual) {
+        p.basis = basis
+        const u = targets.find((unit) => unit.id === p.unitId)
+        if (u) {
+          const newDate = computePlannedDate(p, u)
+          if (newDate) p.plannedDate = newDate
+        }
+        updatedPlans.push(p)
+      }
+    }
+    if (updatedPlans.length > 0) {
+      upsertMany('servicePlans', updatedPlans)
+    }
+  }
+}
+
 export function insert<T>(table: Table, item: T): void {
   const arr = [...(db[table] as unknown as T[]), item]
   ;(db as unknown as Record<string, unknown>)[table] = arr
@@ -2578,6 +2651,9 @@ export interface BulkImportItem {
   status?: PlanStatus
   partStatus?: PartStatus
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
+  skipMasterUnit?: boolean
+  notes?: string
+  parts?: Array<{ material: string; description: string; qty: number; uom?: string; itc?: string }>
 }
 
 export function importBulkData(
@@ -2748,6 +2824,84 @@ export function importBulkData(
       if (!customer.branch) {
         customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
       }
+    }
+
+    // Khusus data rental (skipMasterUnit: true) — tidak dimasukkan ke Master Unit
+    if (item.skipMasterUnit) {
+      const uBranch = item.branch || normCurBranch || customer.branch || 'PLB'
+      const branchHub = BRANCH_HUB_MAP[uBranch]
+      const defaultHubLoc = branchHub ? branchHub.city : 'Palembang'
+      const defaultHubZone = branchHub ? branchHub.zone : 'Zona Palembang'
+      const actualSiteLocation = item.location || customer.location || defaultHubLoc
+      const actualSiteZone = cleanZoneName(customer.areaZone, uBranch) || defaultHubZone
+      const job = (item.job || 'PM').trim()
+      const plannedDate = item.planDate || today
+      const jobKey = job.toUpperCase()
+      const stJobKey = standardJobKey(job)
+
+      // Cari existing plan untuk unit rental & tanggal ini
+      const existingPlan = db.servicePlans.find(
+        (p) => (p.serial || '').toUpperCase() === sn && p.plannedDate === plannedDate && (standardJobKey(p.job) === stJobKey || (p.job || '').toUpperCase() === jobKey)
+      )
+
+      if (existingPlan) {
+        existingPlan.status = item.status || existingPlan.status || 'planned'
+        if (item.location) existingPlan.location = item.location
+        if (item.notes) existingPlan.notes = item.notes
+        existingPlan.updatedAt = nowISO()
+        plansCreated++
+        continue
+      }
+
+      const planId = newId()
+      const mecIds: ID[] = []
+      if (item.mechanicName) {
+        const mMatch = db.mechanics.find((m) => m.name.toLowerCase().includes(item.mechanicName!.toLowerCase()))
+        if (mMatch) mecIds.push(mMatch.id)
+      }
+
+      const model = (item.model || 'Unit').trim()
+      const plan: ServicePlan = {
+        id: planId,
+        unitId: undefined,
+        customerName: customer.name,
+        unitModel: model,
+        serial: rawSn,
+        job,
+        basis: 'time',
+        basisLabel: item.woStatus ? `WO ${item.woStatus}` : `${job} Rental Plan`,
+        baseDate: plannedDate,
+        plannedDate,
+        mechanicIds: mecIds.length ? mecIds : undefined,
+        areaZone: actualSiteZone,
+        location: actualSiteLocation,
+        branch: uBranch,
+        partStatus: item.partStatus || ((item.parts && item.parts.length > 0) ? 'not-ready' : 'ready'),
+        status: item.status || 'planned',
+        importedFrom: 'import',
+        notes: item.notes,
+        createdAt: nowISO(),
+        updatedAt: nowISO(),
+      }
+      db.servicePlans.push(plan)
+      plansCreated++
+
+      if (autoLinkParts && item.parts && item.parts.length > 0) {
+        for (const pr of item.parts) {
+          db.partRequirements.push({
+            id: newId(),
+            servicePlanId: planId,
+            requiredDate: plannedDate,
+            material: pr.material,
+            description: pr.description,
+            qty: pr.qty,
+            uom: pr.uom || 'PC',
+            itc: pr.itc,
+          })
+          partsCreated++
+        }
+      }
+      continue
     }
 
     // 2. Unit
@@ -3658,3 +3812,35 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
 
   return { updatedCustomers, updatedUnits }
 }
+
+/**
+ * Sinkronisasi cepat 13 unit rental armada Palembang ke database lokal & cloud
+ */
+export function quickSyncRentalPalembang(): { unitsAdded: number; plansAdded: number; partsAdded: number } {
+  const generated = buildRentalEntities(PALEMBANG_RENTAL_RAW_DATA, 'PLB')
+  const stats = applyRentalData(db, generated)
+  persist()
+  return stats
+}
+
+/**
+ * Import file Excel Rental Fleet (misal: 00. Plan PS Sept 2026.xlsx) untuk cabang tertentu
+ */
+export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): RentalImportResult {
+  let targetWs = workbook.Sheets['PLAN PS Rental 2026'] || workbook.Sheets['Plan PS Rental 2026'] || workbook.Sheets['Rental']
+  if (!targetWs) {
+    for (const name of workbook.SheetNames) {
+      if (name.toLowerCase().includes('rental')) {
+        targetWs = workbook.Sheets[name]
+        break
+      }
+    }
+  }
+  if (!targetWs) {
+    targetWs = workbook.Sheets[workbook.SheetNames[0]]
+  }
+  const result = parseRentalWorksheet(targetWs, targetBranch)
+  applyRentalData(db, result)
+  persist()
+  return result
+}

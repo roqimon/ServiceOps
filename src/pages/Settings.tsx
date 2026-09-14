@@ -23,6 +23,7 @@ import { notify, copyText, saveWorkbook } from '../export'
 import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '../ui/Icons'
 import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
+import { fmtDMY } from '../dates'
 import { fetchBranchRecords, updateBranchPin, createBranch, deleteBranch, type BranchRecord } from '../supabase'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 import {
@@ -32,6 +33,14 @@ import {
   sendDirectFonnteMessage,
   type FonnteDeviceStatus,
 } from '../fonnteClient'
+import {
+  ALERT_CATEGORIES,
+  buildAlertQueue,
+  type AlertMode,
+  type TargetRouting,
+  type AlertCategoryKey,
+  type WaQueueItem,
+} from '../waAlertQueue'
 
 type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
 
@@ -66,14 +75,18 @@ export interface WaAlertSettings {
   h30: WaAlertConfig
   warranty30: WaAlertConfig
   mom: WaAlertConfig
+  dispatchDelaySecs?: number
+  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
 }
 
 const DEFAULT_ALERT_SETTINGS: WaAlertSettings = {
-  overdue: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
+  overdue: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
   h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
-  h30: { enabled: true, sendTime: '09:00', testMode: false, testPhone: '0821-8968-2825' },
-  warranty30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
-  mom: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '0821-8968-2825' },
+  h30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
+  warranty30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
+  mom: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
+  dispatchDelaySecs: 60,
+  waSentMap: {},
 }
 
 const ALERT_CATEGORIES_META = [
@@ -430,77 +443,450 @@ export default function Settings() {
   const [savingAlertSettings, setSavingAlertSettings] = useState(false)
   const [dispatchingAlerts, setDispatchingAlerts] = useState<string | null>(null)
 
+  // Console state: 3 Modes, Routing, Multi-choice Categories, and 24h Time
+  const [alertMode, setAlertMode] = useState<AlertMode>(() => {
+    return (localStorage.getItem(`serviceops_alert_mode_${currentBranch}`) as AlertMode) || 'test'
+  })
+  const [targetRouting, setTargetRouting] = useState<TargetRouting>(() => {
+    return (localStorage.getItem(`serviceops_target_routing_${currentBranch}`) as TargetRouting) || 'test'
+  })
+  const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>([
+    'overdue', 'h7', 'h30', 'warranty30', 'mom'
+  ])
+  const [dailySendTime, setDailySendTime] = useState<string>(() => {
+    return localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`) || '08:30'
+  })
+
+  // Jeda antar pesan (detik) - default 60 detik (1 menit)
+  const [dispatchDelaySecs, setDispatchDelaySecs] = useState<number>(() => {
+    const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
+    return saved ? Math.max(5, parseInt(saved, 10)) : 60
+  })
+
+  // Pelacakan status alert riil: mana yang sudah di-WA vs belum di-WA
+  const [waSentMap, setWaSentMap] = useState<Record<string, { sent: boolean; sentAt?: string }>>(() => {
+    try {
+      const saved = localStorage.getItem(`serviceops_wa_sent_${currentBranch}`)
+      return saved ? JSON.parse(saved) : {}
+    } catch {
+      return {}
+    }
+  })
+
+  const saveWaSentMap = (updated: Record<string, { sent: boolean; sentAt?: string }>) => {
+    setWaSentMap(updated)
+    try {
+      localStorage.setItem(`serviceops_wa_sent_${currentBranch}`, JSON.stringify(updated))
+    } catch {}
+  }
+
+  // Filter & Multi-choice untuk Rangkuman Alert
+  const [summaryStatusFilter, setSummaryStatusFilter] = useState<'all' | 'pending' | 'sent'>('all')
+  const [summaryCategoryFilter, setSummaryCategoryFilter] = useState<'all' | AlertCategoryKey>('all')
+  const [summarySearch, setSummarySearch] = useState<string>('')
+  const [selectedSummaryIds, setSelectedSummaryIds] = useState<string[]>([])
+  const [onlyPendingAlerts, setOnlyPendingAlerts] = useState<boolean>(true)
+
+  // Runner state for real-time dispatch with countdown
+  interface RunnerLogItem {
+    id: string
+    time: string
+    recipient: string
+    title: string
+    ok: boolean
+    error?: string
+  }
+
+  interface RunnerState {
+    status: 'idle' | 'running' | 'waiting_delay' | 'paused' | 'completed' | 'cancelled'
+    totalItems: number
+    currentIndex: number
+    currentItem: WaQueueItem | null
+    countdownSecs: number
+    logs: RunnerLogItem[]
+  }
+
+  const [runnerState, setRunnerState] = useState<RunnerState>({
+    status: 'idle',
+    totalItems: 0,
+    currentIndex: 0,
+    currentItem: null,
+    countdownSecs: 0,
+    logs: [],
+  })
+  const runnerAbortRef = useRef<boolean>(false)
+  const runnerPauseRef = useRef<boolean>(false)
+
+  // Live queue preview, counts, and allItems
+  const { queue: rawQueue, categoryCounts, totalPending, allItems } = useMemo(() => {
+    return buildAlertQueue(
+      db,
+      currentBranch,
+      selectedCategories,
+      alertMode,
+      targetRouting,
+      waTestPhone,
+      selectedEmpName
+    )
+  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName])
+
+  // Antrean final: pada mode aktif data riil, saring item jika opsi "Hanya kirim yang belum di-WA" dicentang
+  const previewQueue = useMemo(() => {
+    if (alertMode === 'active' && targetRouting === 'real' && onlyPendingAlerts) {
+      return rawQueue.filter((item) => !waSentMap[item.id]?.sent)
+    }
+    return rawQueue
+  }, [rawQueue, alertMode, targetRouting, onlyPendingAlerts, waSentMap])
+
+  // Perhitungan Rangkuman Status Alert
+  const summaryCounts = useMemo(() => {
+    const items = allItems || []
+    const total = items.length
+    const sent = items.filter((it) => waSentMap[it.id]?.sent).length
+    const pending = total - sent
+    return { total, sent, pending }
+  }, [allItems, waSentMap])
+
+  // Data Rangkuman yang telah difilter
+  const filteredSummaryItems = useMemo(() => {
+    const items = allItems || []
+    return items.filter((item) => {
+      const isSent = Boolean(waSentMap[item.id]?.sent)
+      if (summaryStatusFilter === 'pending' && isSent) return false
+      if (summaryStatusFilter === 'sent' && !isSent) return false
+      if (summaryCategoryFilter !== 'all' && item.category !== summaryCategoryFilter) return false
+      if (summarySearch.trim()) {
+        const q = summarySearch.toLowerCase().trim()
+        const match =
+          (item.realRecipientName && item.realRecipientName.toLowerCase().includes(q)) ||
+          (item.realRecipientPhone && item.realRecipientPhone.includes(q)) ||
+          (item.taskTitle && item.taskTitle.toLowerCase().includes(q)) ||
+          (item.details.unitModel && item.details.unitModel.toLowerCase().includes(q)) ||
+          (item.details.serial && item.details.serial.toLowerCase().includes(q)) ||
+          (item.details.customerName && item.details.customerName.toLowerCase().includes(q))
+        if (!match) return false
+      }
+      return true
+    })
+  }, [allItems, waSentMap, summaryStatusFilter, summaryCategoryFilter, summarySearch])
+
+  // Aksi Massal (Multi-choice) untuk Rangkuman Alert
+  const handleBulkMarkSent = (sent: boolean) => {
+    if (selectedSummaryIds.length === 0) return
+    const nowIso = new Date().toISOString()
+    const next = { ...waSentMap }
+    for (const id of selectedSummaryIds) {
+      next[id] = { sent, sentAt: sent ? nowIso : undefined }
+    }
+    saveWaSentMap(next)
+    setSelectedSummaryIds([])
+    setWaFeedback({
+      type: 'ok',
+      message: `✓ ${selectedSummaryIds.length} item berhasil ditandai sebagai ${sent ? 'Sudah Di-WA' : 'Belum Di-WA'}.`,
+    })
+  }
+
+  // Toggle status satu baris
+  const handleToggleSingleSent = (id: string) => {
+    const isCurrentlySent = Boolean(waSentMap[id]?.sent)
+    const next = {
+      ...waSentMap,
+      [id]: { sent: !isCurrentlySent, sentAt: !isCurrentlySent ? new Date().toISOString() : undefined },
+    }
+    saveWaSentMap(next)
+  }
+
+  const toggleCategory = (key: AlertCategoryKey) => {
+    setSelectedCategories((prev) => {
+      if (prev.includes(key)) {
+        return prev.filter((k) => k !== key)
+      } else {
+        return [...prev, key]
+      }
+    })
+  }
+
+  const selectAllCategories = () => {
+    setSelectedCategories(['overdue', 'h7', 'h30', 'warranty30', 'mom'])
+  }
+
+  const clearAllCategories = () => {
+    setSelectedCategories([])
+  }
+
+  const [isSettingsLocked, setIsSettingsLocked] = useState<boolean>(() => {
+    return localStorage.getItem(`serviceops_alert_locked_${currentBranch}`) === 'true'
+  })
+
   const fetchAlertSettings = async () => {
     try {
       const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data = await res.json()
         if (data.ok && data.settings) {
-          setAlertSettings({ ...DEFAULT_ALERT_SETTINGS, ...data.settings })
+          const s = { ...DEFAULT_ALERT_SETTINGS, ...data.settings }
+          setAlertSettings(s)
           localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(data.settings))
+          if (s.h7?.sendTime) setDailySendTime(s.h7.sendTime)
+          if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
+          if (s.waSentMap) setWaSentMap(s.waSentMap)
           return
         }
       }
     } catch {}
     try {
       const saved = localStorage.getItem(`serviceops_alert_settings_${currentBranch}`)
-      if (saved) setAlertSettings({ ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(saved) })
+      if (saved) {
+        const s = { ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(saved) }
+        setAlertSettings(s)
+        if (s.h7?.sendTime) setDailySendTime(s.h7.sendTime)
+        if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
+        if (s.waSentMap) setWaSentMap(s.waSentMap)
+      }
     } catch {}
   }
 
-  const handleSaveAlertSettings = async () => {
+  const handleLockAndSaveSettings = async () => {
     setSavingAlertSettings(true)
     setWaFeedback(null)
     try {
-      localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(alertSettings))
+      const updated: WaAlertSettings = { ...alertSettings }
+      const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+      for (const c of cats) {
+        updated[c] = {
+          enabled: selectedCategories.includes(c),
+          sendTime: dailySendTime,
+          testMode: targetRouting === 'test',
+          testPhone: waTestPhone,
+        }
+      }
+      updated.dispatchDelaySecs = dispatchDelaySecs
+      updated.waSentMap = waSentMap
+
+      setAlertSettings(updated)
+      localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(updated))
+      localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, alertMode)
+      localStorage.setItem(`serviceops_target_routing_${currentBranch}`, targetRouting)
+      localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, dailySendTime)
+      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
+      localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
+      setIsSettingsLocked(true)
+
       const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ branch: currentBranch, settings: alertSettings }),
+        body: JSON.stringify({ branch: currentBranch, settings: updated }),
       })
       if (res.ok) {
-        setWaFeedback({ type: 'ok', message: '✅ Pengaturan jadwal alert WhatsApp otomatis berhasil disimpan.' })
+        setWaFeedback({ type: 'ok', message: '🔒 Settingan berhasil disimpan dan dikunci.' })
       } else {
-        setWaFeedback({ type: 'ok', message: '✅ Pengaturan alert disimpan di browser.' })
+        setWaFeedback({ type: 'ok', message: '🔒 Settingan disimpan dan dikunci di browser.' })
       }
     } catch {
-      setWaFeedback({ type: 'ok', message: '✅ Pengaturan alert disimpan di browser.' })
+      setWaFeedback({ type: 'ok', message: '🔒 Settingan disimpan dan dikunci di browser.' })
     } finally {
       setSavingAlertSettings(false)
     }
   }
 
-  const handleDispatchCategory = async (catKey: keyof WaAlertSettings | 'all') => {
-    setDispatchingAlerts(catKey)
-    setWaFeedback(null)
-    try {
-      const targetPhone = alertSettings[catKey === 'all' ? 'overdue' : catKey]?.testPhone || '0821-8968-2825'
-      const types = catKey === 'all' ? ['overdue', 'h7', 'h30', 'warranty30', 'mom'] : [catKey]
+  const handleUnlockSettings = () => {
+    setIsSettingsLocked(false)
+    localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'false')
+    setWaFeedback({ type: 'ok', message: '🔓 Kunci settingan dibuka. Anda sekarang dapat mengubah konfigurasi.' })
+  }
 
-      const res = await fetch('/api/wa/alert-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          branch: currentBranch,
-          testPhone: targetPhone,
-          types,
-        }),
+  const handleSaveAlertSettings = handleLockAndSaveSettings
+
+  const handleStartDispatch = async () => {
+    if (previewQueue.length === 0) {
+      setWaFeedback({
+        type: 'err',
+        message: 'Tidak ada item alert yang memenuhi kriteria untuk kategori yang dipilih saat ini.',
       })
-      const data = await res.json()
-      if (data.ok) {
-        setWaFeedback({
-          type: 'ok',
-          message: `✅ Berhasil memicu ${data.sent || 1} alert ${catKey === 'all' ? 'semua kategori' : catKey} ke ${targetPhone}! Silakan periksa WhatsApp.`,
-        })
-        fetchWaHistory()
-      } else {
-        setWaFeedback({ type: 'err', message: `❌ Gagal memicu alert: ${data.error || 'Terjadi kesalahan'}` })
-      }
-    } catch (err: any) {
-      setWaFeedback({ type: 'err', message: `❌ Kesalahan: ${err?.message || err}` })
-    } finally {
-      setDispatchingAlerts(null)
+      return
     }
+
+    if (targetRouting === 'real') {
+      const ok = window.confirm(
+        `⚠️ KONFIRMASI PENGIRIMAN DATA RIIL\n\n` +
+        `Sebanyak ${previewQueue.length} pesan WhatsApp akan dikirimkan LANGSUNG ke nomor HP Customer dan Mekanik asli.\n\n` +
+        `Mode pengiriman: ${alertMode === 'test' ? 'Uji Coba (1 per kategori)' : alertMode === 'trial' ? 'Trial (maks 5 per kategori)' : 'Aktif Penuh (semua alert hari ini)'}\n\n` +
+        `Jeda antar pesan: ${dispatchDelaySecs} detik\n\n` +
+        `Apakah Anda yakin ingin memulai pengiriman sekarang?`
+      )
+      if (!ok) return
+    }
+
+    runnerAbortRef.current = false
+    runnerPauseRef.current = false
+
+    setRunnerState({
+      status: 'running',
+      totalItems: previewQueue.length,
+      currentIndex: 0,
+      currentItem: previewQueue[0],
+      countdownSecs: 0,
+      logs: [],
+    })
+
+    // Jeda aman antar pesan: memakai setting manual (default 60 detik / 1 menit) untuk semua mode
+    const delaySecs = Math.max(5, dispatchDelaySecs || 60)
+
+    for (let i = 0; i < previewQueue.length; i++) {
+      if (runnerAbortRef.current) {
+        setRunnerState((prev) => ({ ...prev, status: 'cancelled' }))
+        break
+      }
+
+      while (runnerPauseRef.current) {
+        if (runnerAbortRef.current) break
+        await new Promise((r) => setTimeout(r, 400))
+      }
+      if (runnerAbortRef.current) {
+        setRunnerState((prev) => ({ ...prev, status: 'cancelled' }))
+        break
+      }
+
+      const item = previewQueue[i]
+      setRunnerState((prev) => ({
+        ...prev,
+        status: 'running',
+        currentIndex: i + 1,
+        currentItem: item,
+        countdownSecs: 0,
+      }))
+
+      let success = false
+      let errMsg = ''
+
+      // 1. Coba kirim via server lokal
+      try {
+        const res = await fetch('/api/wa/send-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            branch: currentBranch,
+            phone: item.targetPhone,
+            text: item.messageText,
+            taskTitle: item.taskTitle,
+          }),
+        })
+        const data = await res.json()
+        if (data.ok) {
+          success = true
+        } else {
+          errMsg = data.error || 'Gagal mengirim pesan'
+        }
+      } catch (err: any) {
+        errMsg = err?.message || 'Server lokal tidak terjangkau'
+      }
+
+      // 2. Fallback: Direct Fonnte Cloud API jika server lokal gagal / berjalan di Vercel
+      if (!success && fonnteStatus?.device_status === 'connect') {
+        try {
+          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, fonnteToken)
+          if (fRes.ok) {
+            success = true
+            errMsg = ''
+          } else {
+            errMsg = fRes.error || errMsg
+          }
+        } catch (fe: any) {
+          errMsg = fe?.message || errMsg
+        }
+      }
+
+      const nowTime = formatTime24(new Date().toISOString())
+      setRunnerState((prev) => ({
+        ...prev,
+        logs: [
+          {
+            id: `${item.id}_${Date.now()}`,
+            time: nowTime,
+            recipient: `${item.targetName} (${item.targetPhone})`,
+            title: item.taskTitle,
+            ok: success,
+            error: errMsg,
+          },
+          ...prev.logs,
+        ],
+      }))
+
+      fetchWaHistory()
+
+      // Jika berhasil terkirim, otomatis tandai item sebagai Sudah Di-WA
+      if (success) {
+        setWaSentMap((prev) => {
+          const next = {
+            ...prev,
+            [item.id]: { sent: true, sentAt: new Date().toISOString() },
+          }
+          saveWaSentMap(next)
+          return next
+        })
+      }
+
+      // Jika bukan pesan terakhir dan belum dihentikan, tunggu jeda aman (countdown)
+      if (i < previewQueue.length - 1 && !runnerAbortRef.current) {
+        setRunnerState((prev) => ({ ...prev, status: 'waiting_delay', countdownSecs: delaySecs }))
+        for (let s = delaySecs; s > 0; s--) {
+          if (runnerAbortRef.current) break
+          while (runnerPauseRef.current) {
+            if (runnerAbortRef.current) break
+            await new Promise((r) => setTimeout(r, 400))
+          }
+          if (runnerAbortRef.current) break
+          setRunnerState((prev) => ({ ...prev, countdownSecs: s }))
+          await new Promise((r) => setTimeout(r, 1000))
+        }
+      }
+    }
+
+    if (!runnerAbortRef.current) {
+      setRunnerState((prev) => ({ ...prev, status: 'completed', countdownSecs: 0 }))
+      setWaFeedback({
+        type: 'ok',
+        message: `🎉 Selesai! Seluruh antrean pengiriman WhatsApp (${previewQueue.length} pesan) telah diproses.`,
+      })
+    } else {
+      setWaFeedback({
+        type: 'ok',
+        message: '⏹️ Pengiriman antrean WhatsApp dihentikan oleh pengguna.',
+      })
+    }
+  }
+
+  const handlePauseResumeRunner = () => {
+    runnerPauseRef.current = !runnerPauseRef.current
+    setRunnerState((prev) => ({
+      ...prev,
+      status: runnerPauseRef.current ? 'paused' : (prev.countdownSecs > 0 ? 'waiting_delay' : 'running'),
+    }))
+  }
+
+  const handleStopRunner = () => {
+    if (window.confirm('Hentikan seluruh proses pengiriman antrean WhatsApp sekarang?')) {
+      runnerAbortRef.current = true
+      runnerPauseRef.current = false
+    }
+  }
+
+  const handleCloseRunner = () => {
+    if (runnerState.status === 'running' || runnerState.status === 'waiting_delay' || runnerState.status === 'paused') {
+      if (!window.confirm('Proses pengiriman sedang berjalan. Apakah Anda ingin menghentikan dan menutup panel runner?')) {
+        return
+      }
+      runnerAbortRef.current = true
+      runnerPauseRef.current = false
+    }
+    setRunnerState({
+      status: 'idle',
+      totalItems: 0,
+      currentIndex: 0,
+      currentItem: null,
+      countdownSecs: 0,
+      logs: [],
+    })
   }
 
   const handleClearHistory = async () => {
@@ -1643,234 +2029,1192 @@ export default function Settings() {
               )}
 
               {/* ========================================================================= */}
-              {/* CARD: KONFIGURASI ALERT OTOMATIS BERDASARKAN KATEGORI */}
+              {/* RUNNER PANEL: MONITORING PENGIRIMAN REAL-TIME DENGAN JEDA 60 DETIK */}
+              {/* ========================================================================= */}
+              {runnerState.status !== 'idle' && (
+                <div
+                  style={{
+                    background: 'var(--panel)',
+                    border: '2px solid var(--accent)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: '20px 22px',
+                    boxShadow: 'var(--shadow-md, 0 8px 24px rgba(0,0,0,0.12))',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontSize: 22 }}>
+                        {runnerState.status === 'completed' ? '🎉' : runnerState.status === 'waiting_delay' ? '⏱️' : runnerState.status === 'paused' ? '⏸️' : '🚀'}
+                      </span>
+                      <div>
+                        <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                          {runnerState.status === 'completed'
+                            ? 'Pengiriman WhatsApp Selesai'
+                            : runnerState.status === 'cancelled'
+                              ? 'Pengiriman WhatsApp Dihentikan'
+                              : 'Pengiriman Antrean WhatsApp Sedang Berjalan'}
+                        </strong>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          {runnerState.status === 'waiting_delay'
+                            ? `Menunggu jeda aman anti-spam 60 detik sebelum pesan berikutnya...`
+                            : runnerState.status === 'paused'
+                              ? 'Proses pengiriman dijeda sementara oleh pengguna.'
+                              : `Memproses pesan ${runnerState.currentIndex} dari ${runnerState.totalItems}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {(runnerState.status === 'running' || runnerState.status === 'waiting_delay' || runnerState.status === 'paused') && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={handlePauseResumeRunner}
+                            style={{ fontWeight: 700, padding: '6px 14px' }}
+                          >
+                            {runnerState.status === 'paused' ? '▶️ Lanjutkan' : '⏸️ Jeda'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn danger small"
+                            onClick={handleStopRunner}
+                            style={{ fontWeight: 700, padding: '6px 14px' }}
+                          >
+                            ⏹️ Hentikan
+                          </button>
+                        </>
+                      )}
+                      {(runnerState.status === 'completed' || runnerState.status === 'cancelled') && (
+                        <button
+                          type="button"
+                          className="btn primary small"
+                          onClick={handleCloseRunner}
+                          style={{ fontWeight: 700, padding: '6px 16px' }}
+                        >
+                          ✕ Tutup Runner
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'var(--panel-2)', padding: '12px 16px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 }}>
+                      <span style={{ fontWeight: 700, color: 'var(--text)' }}>
+                        Progres: {runnerState.currentIndex} / {runnerState.totalItems} Pesan ({Math.round((runnerState.currentIndex / Math.max(1, runnerState.totalItems)) * 100)}%)
+                      </span>
+                      {runnerState.status === 'waiting_delay' && (
+                        <span
+                          style={{
+                            fontWeight: 800,
+                            fontSize: 12.5,
+                            color: 'var(--accent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            background: 'rgba(37, 99, 235, 0.12)',
+                            padding: '2px 10px',
+                            borderRadius: 20,
+                          }}
+                        >
+                          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)' }} />
+                          Jeda Aman Anti-Spam: {runnerState.countdownSecs}s tersisa
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ width: '100%', height: 10, background: 'var(--border)', borderRadius: 6, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${Math.round((runnerState.currentIndex / Math.max(1, runnerState.totalItems)) * 100)}%`,
+                          background: runnerState.status === 'completed' ? '#10b981' : 'var(--accent)',
+                          transition: 'width 0.3s ease',
+                        }}
+                      />
+                    </div>
+
+                    {runnerState.currentItem && (
+                      <div style={{ marginTop: 10, fontSize: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', borderTop: '1px dashed var(--border)', paddingTop: 10 }}>
+                        <span style={{ fontWeight: 750, padding: '2px 8px', borderRadius: 4, background: 'var(--panel)', border: '1px solid var(--border)' }}>
+                          {runnerState.currentItem.categoryIcon} {runnerState.currentItem.categoryLabel}
+                        </span>
+                        <span>
+                          Penerima: <strong>{runnerState.currentItem.targetName}</strong> ({runnerState.currentItem.targetPhone})
+                        </span>
+                        {runnerState.currentItem.isRedirected && (
+                          <span style={{ color: 'var(--warn)', fontSize: 11, fontWeight: 650 }}>
+                            (Penerima asli: {runnerState.currentItem.realRecipientName})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {runnerState.logs.length > 0 && (
+                    <div style={{ maxHeight: 160, overflowY: 'auto', borderRadius: 6, border: '1px solid var(--border)', fontSize: 11.5 }}>
+                      <table className="table" style={{ margin: 0, width: '100%' }}>
+                        <thead>
+                          <tr>
+                            <th style={{ width: 80 }}>Waktu</th>
+                            <th style={{ width: 180 }}>Penerima</th>
+                            <th>Task</th>
+                            <th style={{ width: 90 }}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {runnerState.logs.map((log) => (
+                            <tr key={log.id}>
+                              <td style={{ fontFamily: 'monospace' }}>{log.time}</td>
+                              <td style={{ fontWeight: 650 }}>{log.recipient}</td>
+                              <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{log.title}</td>
+                              <td>
+                                {log.ok ? (
+                                  <span style={{ color: '#10b981', fontWeight: 700 }}>✓ Terkirim</span>
+                                ) : (
+                                  <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={log.error}>✕ Gagal</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ========================================================================= */}
+              {/* KONSOL AUTO-ALERT WHATSAPP TERPADU (SUPER CLEAN & COMPACT) */}
+              {/* ========================================================================= */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: isSettingsLocked ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '18px 20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 16,
+                  boxShadow: 'var(--shadow-sm)',
+                  position: 'relative',
+                }}
+              >
+                {/* Header Konsol */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 15, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>⚡ Konsol Auto-Alert WhatsApp</span>
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: 'rgba(37, 99, 235, 0.12)',
+                        color: 'var(--accent)',
+                        padding: '2px 8px',
+                        borderRadius: 8,
+                        fontWeight: 750,
+                      }}
+                    >
+                      {previewQueue.length} Antrean Siap
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: isSettingsLocked ? 'rgba(16, 185, 129, 0.12)' : 'rgba(234, 179, 8, 0.12)',
+                        color: isSettingsLocked ? '#10b981' : '#eab308',
+                        border: isSettingsLocked ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(234, 179, 8, 0.3)',
+                        padding: '2px 8px',
+                        borderRadius: 8,
+                        fontWeight: 750,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      {isSettingsLocked ? `🔒 Terkunci (${dailySendTime} WIB)` : '🔓 Mode Edit'}
+                    </span>
+                  </div>
+
+                  {/* Top Action Buttons */}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {isSettingsLocked ? (
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={handleUnlockSettings}
+                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
+                        title="Buka kunci untuk mengubah konfigurasi mode, rute, atau jam kirim"
+                      >
+                        🔓 Buka Kunci
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={handleLockAndSaveSettings}
+                        disabled={savingAlertSettings}
+                        style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                        title="Simpan konfigurasi ke sistem dan kunci settingan"
+                      >
+                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleStartDispatch}
+                      disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
+                      style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 16px' }}
+                    >
+                      🚀 Kirim ({previewQueue.length} Pesan)
+                    </button>
+                  </div>
+                </div>
+
+                {/* LANGKAH 1: PILIH MODE PENGIRIMAN */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                    1. MODE PENGIRIMAN:
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
+                    {/* Mode 1: Test */}
+                    <div
+                      onClick={() => !isSettingsLocked && setAlertMode('test')}
+                      style={{
+                        borderRadius: 8,
+                        border: alertMode === 'test' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                        background: alertMode === 'test' ? 'rgba(37, 99, 235, 0.08)' : 'var(--panel-2)',
+                        padding: '9px 12px',
+                        cursor: isSettingsLocked ? 'default' : 'pointer',
+                        opacity: isSettingsLocked && alertMode !== 'test' ? 0.6 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 16 }}>🧪</span>
+                        <div>
+                          <strong style={{ fontSize: 12.5, color: alertMode === 'test' ? 'var(--accent)' : 'var(--text)', display: 'block' }}>
+                            Mode 1: Test
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>1 Pesan / Kat • Jeda {dispatchDelaySecs}s</span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="alert_mode_radio"
+                        checked={alertMode === 'test'}
+                        disabled={isSettingsLocked}
+                        onChange={() => setAlertMode('test')}
+                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                      />
+                    </div>
+
+                    {/* Mode 2: Trial */}
+                    <div
+                      onClick={() => !isSettingsLocked && setAlertMode('trial')}
+                      style={{
+                        borderRadius: 8,
+                        border: alertMode === 'trial' ? '2px solid #f59e0b' : '1px solid var(--border)',
+                        background: alertMode === 'trial' ? 'rgba(245, 158, 11, 0.08)' : 'var(--panel-2)',
+                        padding: '9px 12px',
+                        cursor: isSettingsLocked ? 'default' : 'pointer',
+                        opacity: isSettingsLocked && alertMode !== 'trial' ? 0.6 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 16 }}>⏱️</span>
+                        <div>
+                          <strong style={{ fontSize: 12.5, color: alertMode === 'trial' ? '#f59e0b' : 'var(--text)', display: 'block' }}>
+                            Mode 2: Trial
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: '#f59e0b', fontWeight: 650 }}>5 Pesan / Kat • Jeda {dispatchDelaySecs}s</span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="alert_mode_radio"
+                        checked={alertMode === 'trial'}
+                        disabled={isSettingsLocked}
+                        onChange={() => setAlertMode('trial')}
+                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                      />
+                    </div>
+
+                    {/* Mode 3: Aktif */}
+                    <div
+                      onClick={() => !isSettingsLocked && setAlertMode('active')}
+                      style={{
+                        borderRadius: 8,
+                        border: alertMode === 'active' ? '2px solid #10b981' : '1px solid var(--border)',
+                        background: alertMode === 'active' ? 'rgba(16, 185, 129, 0.08)' : 'var(--panel-2)',
+                        padding: '9px 12px',
+                        cursor: isSettingsLocked ? 'default' : 'pointer',
+                        opacity: isSettingsLocked && alertMode !== 'active' ? 0.6 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 16 }}>🚀</span>
+                        <div>
+                          <strong style={{ fontSize: 12.5, color: alertMode === 'active' ? '#10b981' : 'var(--text)', display: 'block' }}>
+                            Mode 3: Aktif
+                          </strong>
+                          <span style={{ fontSize: 10.5, color: '#10b981', fontWeight: 650 }}>Semua Alert • Jeda {dispatchDelaySecs}s</span>
+                        </div>
+                      </div>
+                      <input
+                        type="radio"
+                        name="alert_mode_radio"
+                        checked={alertMode === 'active'}
+                        disabled={isSettingsLocked}
+                        onChange={() => setAlertMode('active')}
+                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* LANGKAH 2: TUJUAN RUTE PENGIRIMAN */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                    2. RUTE TUJUAN:
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
+                    {/* Rute A: Pengalihan ke Karyawan */}
+                    <div
+                      onClick={() => !isSettingsLocked && setTargetRouting('test')}
+                      style={{
+                        borderRadius: 8,
+                        border: targetRouting === 'test' ? '2px solid var(--accent)' : '1px solid var(--border)',
+                        background: targetRouting === 'test' ? 'rgba(37, 99, 235, 0.05)' : 'var(--panel-2)',
+                        padding: '10px 12px',
+                        cursor: isSettingsLocked ? 'default' : 'pointer',
+                        opacity: isSettingsLocked && targetRouting !== 'test' ? 0.6 : 1,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 16 }}>👤</span>
+                          <strong style={{ fontSize: 12.5, color: targetRouting === 'test' ? 'var(--accent)' : 'var(--text)' }}>
+                            Mode Test: Alihkan ke Karyawan
+                          </strong>
+                        </div>
+                        <input
+                          type="radio"
+                          name="target_routing_radio"
+                          checked={targetRouting === 'test'}
+                          disabled={isSettingsLocked}
+                          onChange={() => setTargetRouting('test')}
+                          style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                        />
+                      </div>
+
+                      {/* Autocomplete Karyawan */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        ref={empInputRef}
+                        style={{ position: 'relative', width: '100%', marginTop: 6 }}
+                      >
+                        <input
+                          type="text"
+                          className="input"
+                          value={waTestPhone}
+                          disabled={isSettingsLocked}
+                          onChange={(e) => {
+                            setWaTestPhone(e.target.value)
+                            setShowEmpSuggestions(true)
+                            const matched = db.mechanics.find(
+                              (m) => m.name.toLowerCase() === e.target.value.toLowerCase() || m.phone === e.target.value
+                            )
+                            setSelectedEmpName(matched ? matched.name : '')
+                          }}
+                          onFocus={() => !isSettingsLocked && setShowEmpSuggestions(true)}
+                          placeholder="Ketik nama karyawan atau no HP..."
+                          style={{ width: '100%', fontSize: 12, padding: '4px 8px', paddingRight: selectedEmpName ? 95 : 8 }}
+                        />
+
+                        {selectedEmpName && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              right: 5,
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              fontSize: 10.5,
+                              fontWeight: 750,
+                              background: 'rgba(37, 99, 235, 0.12)',
+                              color: 'var(--accent)',
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              pointerEvents: 'none',
+                              maxWidth: 90,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={`Karyawan: ${selectedEmpName}`}
+                          >
+                            👤 {selectedEmpName}
+                          </span>
+                        )}
+
+                        {/* Dropdown Suggestions */}
+                        {showEmpSuggestions && !isSettingsLocked && filteredEmployees.length > 0 && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 4px)',
+                              left: 0,
+                              right: 0,
+                              background: 'var(--panel)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
+                              zIndex: 100,
+                              maxHeight: 180,
+                              overflowY: 'auto',
+                            }}
+                          >
+                            {filteredEmployees.map((m) => (
+                              <div
+                                key={m.id}
+                                onMouseDown={(e) => {
+                                  e.preventDefault()
+                                  handleSelectEmployee(m)
+                                }}
+                                style={{
+                                  padding: '6px 10px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  borderBottom: '1px solid var(--border-soft, rgba(148, 163, 184, 0.1))',
+                                  fontSize: 11.5,
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
+                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                              >
+                                <span>👤 <strong>{m.name}</strong> <span style={{ color: 'var(--muted)', fontSize: 10.5 }}>({m.role || 'Mekanik'})</span></span>
+                                <span style={{ fontWeight: 700, color: m.phone ? 'var(--accent)' : 'var(--warn)', fontSize: 10.5 }}>
+                                  {m.phone || 'Belum ada No HP'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Rute B: Data Riil */}
+                    <div
+                      onClick={() => !isSettingsLocked && setTargetRouting('real')}
+                      style={{
+                        borderRadius: 8,
+                        border: targetRouting === 'real' ? '2px solid #ef4444' : '1px solid var(--border)',
+                        background: targetRouting === 'real' ? 'rgba(239, 68, 68, 0.05)' : 'var(--panel-2)',
+                        padding: '10px 12px',
+                        cursor: isSettingsLocked ? 'default' : 'pointer',
+                        opacity: isSettingsLocked && targetRouting !== 'real' ? 0.6 : 1,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 16 }}>🏢</span>
+                          <strong style={{ fontSize: 12.5, color: targetRouting === 'real' ? '#ef4444' : 'var(--text)' }}>
+                            Kirim ke Data Riil (Customer &amp; Mekanik)
+                          </strong>
+                        </div>
+                        <input
+                          type="radio"
+                          name="target_routing_radio"
+                          checked={targetRouting === 'real'}
+                          disabled={isSettingsLocked}
+                          onChange={() => setTargetRouting('real')}
+                          style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                        />
+                      </div>
+
+                      <div style={{ fontSize: 11, color: targetRouting === 'real' ? '#ef4444' : 'var(--muted)', fontWeight: 600, marginTop: 8 }}>
+                        {targetRouting === 'real'
+                          ? '⚠️ Aktif: Pesan dikirim langsung ke WhatsApp Customer & Mekanik asli.'
+                          : 'Pesan dikirim ke WhatsApp Customer & Mekanik asli.'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* LANGKAH 3: KATEGORI ALERT & JAM 24 JAM */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                      3. KATEGORI ALERT ({selectedCategories.length}/5):
+                    </div>
+
+                    {!isSettingsLocked && (
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={selectAllCategories}
+                          style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
+                        >
+                          ✓ Pilih Semua
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={clearAllCategories}
+                          style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
+                        >
+                          ✕ Kosongkan
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Checklist 5 Kategori */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                    {ALERT_CATEGORIES.map((cat) => {
+                      const isChecked = selectedCategories.includes(cat.key)
+                      const count = categoryCounts[cat.key] || 0
+
+                      return (
+                        <div
+                          key={cat.key}
+                          onClick={() => !isSettingsLocked && toggleCategory(cat.key)}
+                          style={{
+                            borderRadius: 6,
+                            border: `1px solid ${isChecked ? cat.badgeBorder : 'var(--border)'}`,
+                            background: isChecked ? cat.badgeBg : 'var(--panel-2)',
+                            padding: '8px 10px',
+                            cursor: isSettingsLocked ? 'default' : 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            opacity: isSettingsLocked && !isChecked ? 0.55 : 1,
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={isSettingsLocked}
+                              onChange={() => toggleCategory(cat.key)}
+                              style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 15, height: 15 }}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                            <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--text)' }}>
+                              {cat.icon} {cat.shortLabel}
+                            </span>
+                          </div>
+
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 800,
+                              padding: '1px 6px',
+                              borderRadius: 10,
+                              background: isChecked ? cat.badgeColor : 'var(--border)',
+                              color: '#ffffff',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {count}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* Jam Pengiriman & Jeda Antar Pesan (Format 24 Jam & Setting Jeda) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
+                    {/* Jam Kirim Format 24 Jam */}
+                    <div
+                      style={{
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 14 }}>⏰</span>
+                        <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                          Jam Kirim Harian:
+                        </strong>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <select
+                          className="input"
+                          value={dailySendTime.split(':')[0] || '08'}
+                          disabled={isSettingsLocked}
+                          onChange={(e) => {
+                            const m = dailySendTime.split(':')[1] || '30'
+                            setDailySendTime(`${e.target.value}:${m}`)
+                          }}
+                          style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
+                        >
+                          {HOURS_24.map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                        <span style={{ fontWeight: 800, color: 'var(--muted)' }}>:</span>
+                        <select
+                          className="input"
+                          value={dailySendTime.split(':')[1] || '30'}
+                          disabled={isSettingsLocked}
+                          onChange={(e) => {
+                            const h = dailySendTime.split(':')[0] || '08'
+                            setDailySendTime(`${h}:${e.target.value}`)
+                          }}
+                          style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
+                        >
+                          {MINUTES_5.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                        <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>WIB</span>
+                      </div>
+                    </div>
+
+                    {/* Jeda Antar Pesan Manual (Default 60 Detik / 1 Menit) */}
+                    <div
+                      style={{
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 14 }}>⏱️</span>
+                        <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                          Jeda Antar Pesan:
+                        </strong>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                          type="number"
+                          min={5}
+                          max={600}
+                          step={5}
+                          value={dispatchDelaySecs}
+                          disabled={isSettingsLocked}
+                          onChange={(e) => setDispatchDelaySecs(Math.max(5, parseInt(e.target.value) || 60))}
+                          className="input"
+                          style={{ width: 54, padding: '2px 6px', fontSize: 12, fontWeight: 750, textAlign: 'center' }}
+                        />
+                        <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>dtk</span>
+
+                        {/* Quick preset chips */}
+                        <div style={{ display: 'flex', gap: 3 }}>
+                          {[30, 60, 120].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              disabled={isSettingsLocked}
+                              onClick={() => setDispatchDelaySecs(s)}
+                              style={{
+                                fontSize: 10,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                                border: dispatchDelaySecs === s ? '1px solid var(--accent)' : '1px solid var(--border)',
+                                background: dispatchDelaySecs === s ? 'rgba(37, 99, 235, 0.15)' : 'var(--panel)',
+                                color: dispatchDelaySecs === s ? 'var(--accent)' : 'var(--muted)',
+                                cursor: isSettingsLocked ? 'default' : 'pointer',
+                                fontWeight: 750,
+                              }}
+                            >
+                              {s}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* BOTTOM ACTION & SUMMARY STRIP */}
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    padding: '10px 14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11 }}>
+                    <span style={{ fontWeight: 750, color: 'var(--text)' }}>
+                      Antrean: <strong>{previewQueue.length} Pesan</strong>
+                    </span>
+                    <span style={{ color: 'var(--muted)' }}>•</span>
+                    <span style={{ color: 'var(--text)' }}>
+                      Mode: <strong>{alertMode === 'test' ? 'Test' : alertMode === 'trial' ? `Trial (${dispatchDelaySecs}s)` : `Aktif (${dispatchDelaySecs}s)`}</strong>
+                    </span>
+                    <span style={{ color: 'var(--muted)' }}>•</span>
+                    <span style={{ color: 'var(--text)' }}>
+                      Tujuan: <strong>{targetRouting === 'test' ? (selectedEmpName || waTestPhone) : 'Data Riil'}</strong>
+                    </span>
+
+                    {alertMode === 'active' && targetRouting === 'real' && (
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', marginLeft: 6, fontWeight: 700, color: 'var(--text)' }}>
+                        <input
+                          type="checkbox"
+                          checked={onlyPendingAlerts}
+                          onChange={(e) => setOnlyPendingAlerts(e.target.checked)}
+                          style={{ width: 14, height: 14 }}
+                        />
+                        <span>Hanya kirim yang Belum Di-WA</span>
+                      </label>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {isSettingsLocked ? (
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={handleUnlockSettings}
+                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
+                      >
+                        🔓 Buka Kunci
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={handleLockAndSaveSettings}
+                        disabled={savingAlertSettings}
+                        style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                      >
+                        {savingAlertSettings ? '⏳...' : '🔒 Kunci & Simpan Settingan'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleStartDispatch}
+                      disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
+                      style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 16px' }}
+                    >
+                      🚀 Jalankan ({previewQueue.length})
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* ========================================================================= */}
+              {/* RANGKUMAN STATUS ALERT WHATSAPP (MODERN, BERSIH, RAPI DENGAN MULTI-CHOICE) */}
               {/* ========================================================================= */}
               <div
                 style={{
                   background: 'var(--panel)',
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius-lg)',
-                  padding: '20px 24px',
+                  padding: '16px 20px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 16,
+                  gap: 14,
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                  <div>
-                    <strong style={{ fontSize: 15, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span>⚡ Pengaturan Alert Otomatis WhatsApp</span>
-                      <span style={{ fontSize: 11, background: 'rgba(37, 99, 235, 0.12)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 10, fontWeight: 750 }}>
-                        5 Kategori Alert
-                      </span>
+                {/* Header Rangkuman & Counter Badges */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 14.5, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>📋 Rangkuman Status Alert WhatsApp</span>
                     </strong>
-                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
-                      Atur jadwal jam pengiriman harian (Senin–Jumat), mode uji coba pengalihan nomor, dan aktifkan alert per kategori.
+
+                    {/* Stat Badges */}
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text)',
+                        padding: '2px 8px',
+                        borderRadius: 8,
+                        fontWeight: 750,
+                      }}
+                    >
+                      Total: {summaryCounts.total}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: 'rgba(245, 158, 11, 0.12)',
+                        color: '#f59e0b',
+                        border: '1px solid rgba(245, 158, 11, 0.3)',
+                        padding: '2px 8px',
+                        borderRadius: 8,
+                        fontWeight: 750,
+                      }}
+                    >
+                      ⏳ Belum: {summaryCounts.pending}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        color: '#10b981',
+                        border: '1px solid rgba(16, 185, 129, 0.3)',
+                        padding: '2px 8px',
+                        borderRadius: 8,
+                        fontWeight: 750,
+                      }}
+                    >
+                      🟢 Sudah Di-WA: {summaryCounts.sent}
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => handleDispatchCategory('all')}
-                      disabled={dispatchingAlerts !== null}
-                      style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                      title="Kirim 1 sampel alert untuk semua kategori aktif ke nomor pengalihan"
+                  {/* Filter Toolbar (Segmented Pills + Kategori + Search) */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {/* Segmented Status Filter */}
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: 2,
+                      }}
                     >
-                      <span>{dispatchingAlerts === 'all' ? '⏳ Mengirim...' : '🚀 Picu Semua Alert Sekarang'}</span>
-                    </button>
+                      {(['all', 'pending', 'sent'] as const).map((st) => {
+                        const active = summaryStatusFilter === st
+                        const label = st === 'all' ? `Semua (${summaryCounts.total})` : st === 'pending' ? `Belum (${summaryCounts.pending})` : `Sudah (${summaryCounts.sent})`
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setSummaryStatusFilter(st)}
+                            style={{
+                              border: 'none',
+                              background: active ? 'var(--panel)' : 'transparent',
+                              color: active ? 'var(--text)' : 'var(--muted)',
+                              fontWeight: active ? 750 : 600,
+                              fontSize: 11,
+                              padding: '3px 8px',
+                              borderRadius: 4,
+                              cursor: 'pointer',
+                              boxShadow: active ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
 
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      onClick={handleSaveAlertSettings}
-                      disabled={savingAlertSettings}
-                      style={{ fontSize: 12, fontWeight: 750, padding: '6px 16px' }}
+                    {/* Filter Kategori */}
+                    <select
+                      className="input"
+                      value={summaryCategoryFilter}
+                      onChange={(e) => setSummaryCategoryFilter(e.target.value as any)}
+                      style={{ fontSize: 11.5, padding: '3px 8px', height: 28 }}
                     >
-                      {savingAlertSettings ? '⏳ Menyimpan...' : '💾 Simpan Pengaturan Alert'}
-                    </button>
+                      <option value="all">Semua Kategori</option>
+                      <option value="overdue">🔴 Overdue</option>
+                      <option value="h7">🟡 H-7</option>
+                      <option value="h30">🟢 H-30</option>
+                      <option value="warranty30">🔵 Garansi H-30</option>
+                      <option value="mom">📋 MOM</option>
+                    </select>
+
+                    {/* Search Input */}
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="🔍 Cari penerima / unit..."
+                      value={summarySearch}
+                      onChange={(e) => setSummarySearch(e.target.value)}
+                      style={{ fontSize: 11.5, padding: '3px 8px', height: 28, width: 170 }}
+                    />
                   </div>
                 </div>
 
-                {/* DAFTAR 5 KATEGORI ALERT */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {ALERT_CATEGORIES_META.map((cat) => {
-                    const cfg = alertSettings[cat.key] || DEFAULT_ALERT_SETTINGS[cat.key]
-                    const isEnabled = cfg.enabled
+                {/* Bulk Action Strip (Muncul Saat Item Dicentang) */}
+                {selectedSummaryIds.length > 0 && (
+                  <div
+                    style={{
+                      background: 'rgba(37, 99, 235, 0.08)',
+                      border: '1px solid rgba(37, 99, 235, 0.3)',
+                      borderRadius: 6,
+                      padding: '6px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)' }}>
+                      ✓ {selectedSummaryIds.length} item dipilih
+                    </span>
 
-                    return (
-                      <div
-                        key={cat.key}
-                        style={{
-                          borderRadius: 10,
-                          border: `1px solid ${isEnabled ? cat.badgeBorder : 'var(--border)'}`,
-                          background: isEnabled ? 'var(--panel-2)' : 'var(--panel)',
-                          padding: '14px 16px',
-                          transition: 'all 0.15s ease',
-                          opacity: isEnabled ? 1 : 0.65,
-                        }}
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={() => handleBulkMarkSent(true)}
+                        style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', background: '#10b981', borderColor: '#10b981' }}
                       >
-                        {/* Top Bar: Icon, Name, Target, and Enable Toggle */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 18 }}>{cat.icon}</span>
-                            <div>
-                              <strong style={{ fontSize: 13.5, color: 'var(--text)' }}>{cat.name}</strong>
-                              <span
-                                style={{
-                                  fontSize: 10.5,
-                                  fontWeight: 700,
-                                  marginLeft: 8,
-                                  padding: '2px 8px',
-                                  borderRadius: 10,
-                                  background: cat.badgeBg,
-                                  color: cat.badgeColor,
-                                }}
-                              >
-                                Penerima: {cat.targetRecipient}
-                              </span>
-                            </div>
-                          </div>
+                        ✓ Tandai Sudah Di-WA
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => handleBulkMarkSent(false)}
+                        style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px' }}
+                      >
+                        🔄 Tandai Belum Di-WA
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => setSelectedSummaryIds([])}
+                        style={{ fontSize: 11, fontWeight: 650, padding: '3px 8px', color: 'var(--muted)' }}
+                      >
+                        ✕ Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-                          {/* Toggle Switch */}
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', userSelect: 'none' }}>
-                            <span style={{ fontSize: 11.5, fontWeight: 700, color: isEnabled ? cat.badgeColor : 'var(--muted)' }}>
-                              {isEnabled ? 'AKTIF' : 'NONAKTIF'}
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={isEnabled}
-                              onChange={(e) => {
-                                setAlertSettings((prev) => ({
-                                  ...prev,
-                                  [cat.key]: { ...prev[cat.key], enabled: e.target.checked },
-                                }))
+                {/* Tabel Rangkuman Alert */}
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
+                    <thead>
+                      <tr style={{ background: 'var(--panel-2)', borderBottom: '1px solid var(--border)' }}>
+                        <th style={{ width: 36, textAlign: 'center', padding: '8px 6px' }}>
+                          <input
+                            type="checkbox"
+                            checked={
+                              filteredSummaryItems.length > 0 &&
+                              filteredSummaryItems.every((it) => selectedSummaryIds.includes(it.id))
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const allFilteredIds = filteredSummaryItems.map((it) => it.id)
+                                setSelectedSummaryIds(Array.from(new Set([...selectedSummaryIds, ...allFilteredIds])))
+                              } else {
+                                const setIds = new Set(filteredSummaryItems.map((it) => it.id))
+                                setSelectedSummaryIds(selectedSummaryIds.filter((id) => !setIds.has(id)))
+                              }
+                            }}
+                            style={{ cursor: 'pointer', width: 14, height: 14 }}
+                          />
+                        </th>
+                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 120 }}>Kategori</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)' }}>Penerima &amp; No HP</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)' }}>Unit / Detail Task</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 150 }}>Status WA</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 110, textAlign: 'center' }}>Aksi Cepat</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSummaryItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--muted)' }}>
+                            Tidak ada alert yang sesuai dengan filter atau pencarian saat ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredSummaryItems.map((item) => {
+                          const isSent = Boolean(waSentMap[item.id]?.sent)
+                          const sentAt = waSentMap[item.id]?.sentAt
+                          const isSelected = selectedSummaryIds.includes(item.id)
+                          const catMeta = ALERT_CATEGORIES.find((c) => c.key === item.category)
+
+                          return (
+                            <tr
+                              key={item.id}
+                              style={{
+                                borderBottom: '1px solid var(--border-soft, rgba(148, 163, 184, 0.08))',
+                                background: isSelected ? 'rgba(37, 99, 235, 0.04)' : 'transparent',
                               }}
-                              style={{ width: 18, height: 18, cursor: 'pointer' }}
-                            />
-                          </label>
-                        </div>
-
-                        <p style={{ margin: '6px 0 10px 0', fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-                          {cat.description}
-                        </p>
-
-                        {/* Controls Bar: Jam Kirim, Mode Test, No HP Test, dan Tombol Kirim Sampel */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            flexWrap: 'wrap',
-                            gap: 12,
-                            paddingTop: 10,
-                            borderTop: '1px dashed var(--border)',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                            {/* Jam Pengiriman Format 24 Jam */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>⏰ Jam Kirim (24 Jam):</span>
-                              <select
-                                className="input"
-                                value={(cfg.sendTime || cat.defaultTime).split(':')[0] || '08'}
-                                disabled={!isEnabled}
-                                onChange={(e) => {
-                                  const curM = (cfg.sendTime || cat.defaultTime).split(':')[1] || '00'
-                                  const newTime = `${e.target.value}:${curM}`
-                                  setAlertSettings((prev) => ({
-                                    ...prev,
-                                    [cat.key]: { ...prev[cat.key], sendTime: newTime },
-                                  }))
-                                }}
-                                style={{ fontSize: 12, padding: '3px 6px', width: 62, fontWeight: 700 }}
-                              >
-                                {HOURS_24.map((h) => (
-                                  <option key={h} value={h}>{h}</option>
-                                ))}
-                              </select>
-                              <span style={{ fontWeight: 800, color: 'var(--muted)' }}>:</span>
-                              <select
-                                className="input"
-                                value={(cfg.sendTime || cat.defaultTime).split(':')[1] || '00'}
-                                disabled={!isEnabled}
-                                onChange={(e) => {
-                                  const curH = (cfg.sendTime || cat.defaultTime).split(':')[0] || '08'
-                                  const newTime = `${curH}:${e.target.value}`
-                                  setAlertSettings((prev) => ({
-                                    ...prev,
-                                    [cat.key]: { ...prev[cat.key], sendTime: newTime },
-                                  }))
-                                }}
-                                style={{ fontSize: 12, padding: '3px 6px', width: 62, fontWeight: 700 }}
-                              >
-                                {MINUTES_5.map((m) => (
-                                  <option key={m} value={m}>{m}</option>
-                                ))}
-                              </select>
-                              <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>WIB</span>
-                            </div>
-
-                            {/* Mode Uji Coba (Test Mode) */}
-                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: isEnabled ? 'pointer' : 'default' }}>
-                              <input
-                                type="checkbox"
-                                checked={cfg.testMode}
-                                disabled={!isEnabled}
-                                onChange={(e) => {
-                                  const checked = e.target.checked
-                                  setAlertSettings((prev) => ({
-                                    ...prev,
-                                    [cat.key]: { ...prev[cat.key], testMode: checked },
-                                  }))
-                                }}
-                                style={{ cursor: isEnabled ? 'pointer' : 'default' }}
-                              />
-                              <span style={{ fontSize: 11.5, fontWeight: 650, color: cfg.testMode ? 'var(--warn)' : 'var(--muted)' }}>
-                                Mode Uji Coba (Alihkan Nomor)
-                              </span>
-                            </label>
-
-                            {/* Nomor HP Test (Jika Mode Test) */}
-                            {cfg.testMode && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span style={{ fontSize: 11, color: 'var(--muted)' }}>Ke:</span>
+                            >
+                              {/* Checkbox */}
+                              <td style={{ textAlign: 'center', padding: '8px 6px' }}>
                                 <input
-                                  type="text"
-                                  className="input"
-                                  value={cfg.testPhone}
-                                  disabled={!isEnabled}
-                                  placeholder="0821-8968-2825"
+                                  type="checkbox"
+                                  checked={isSelected}
                                   onChange={(e) => {
-                                    const val = e.target.value
-                                    setAlertSettings((prev) => ({
-                                      ...prev,
-                                      [cat.key]: { ...prev[cat.key], testPhone: val },
-                                    }))
+                                    if (e.target.checked) {
+                                      setSelectedSummaryIds((prev) => [...prev, item.id])
+                                    } else {
+                                      setSelectedSummaryIds((prev) => prev.filter((id) => id !== item.id))
+                                    }
                                   }}
-                                  style={{ fontSize: 11.5, padding: '3px 8px', width: 140 }}
+                                  style={{ cursor: 'pointer', width: 14, height: 14 }}
                                 />
-                              </div>
-                            )}
-                          </div>
+                              </td>
 
-                          {/* Tombol Picu Uji Coba Cepat Kategori Ini */}
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => handleDispatchCategory(cat.key)}
-                            disabled={!isEnabled || dispatchingAlerts !== null}
-                            style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px' }}
-                            title={`Kirim 1 sampel pesan template resmi ${cat.name} ke nomor test`}
-                          >
-                            {dispatchingAlerts === cat.key ? '⏳ Mengirim...' : `🧪 Picu 1 Sampel ${cat.icon}`}
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
+                              {/* Kategori */}
+                              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 750,
+                                    padding: '2px 7px',
+                                    borderRadius: 6,
+                                    background: catMeta?.badgeBg || 'var(--panel-2)',
+                                    color: catMeta?.badgeColor || 'var(--text)',
+                                    border: `1px solid ${catMeta?.badgeBorder || 'var(--border)'}`,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
+                                >
+                                  {catMeta?.icon} {catMeta?.shortLabel || item.category}
+                                </span>
+                              </td>
+
+                              {/* Penerima & Kontak */}
+                              <td style={{ padding: '8px 10px' }}>
+                                <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                                  {item.realRecipientName || 'Customer'}
+                                </div>
+                                {item.realRecipientPhone ? (
+                                  <a
+                                    href={`https://wa.me/${item.realRecipientPhone.replace(/\D/g, '')}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{
+                                      fontSize: 11,
+                                      color: 'var(--accent)',
+                                      textDecoration: 'none',
+                                      fontWeight: 650,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 3,
+                                    }}
+                                  >
+                                    💬 {item.realRecipientPhone} ↗
+                                  </a>
+                                ) : (
+                                  <span style={{ fontSize: 10.5, color: 'var(--danger)', fontWeight: 650 }}>
+                                    ⚠️ No HP belum terdaftar
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* Detail Unit / Task */}
+                              <td style={{ padding: '8px 10px' }}>
+                                <div style={{ fontWeight: 650, color: 'var(--text)' }}>
+                                  {item.details.unitModel ? `${item.details.unitModel} (SN: ${item.details.serial || '-'})` : item.taskTitle}
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                  {item.details.taskDesc || item.taskTitle}
+                                  {item.details.overdueDays ? ` • Telat ${item.details.overdueDays} hari` : ''}
+                                  {item.details.effectiveDate ? ` • Jadwal: ${fmtDMY(item.details.effectiveDate)}` : ''}
+                                </div>
+                              </td>
+
+                              {/* Status WA */}
+                              <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                                {isSent ? (
+                                  <div style={{ display: 'inline-flex', flexDirection: 'column' }}>
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 750,
+                                        color: '#10b981',
+                                        background: 'rgba(16, 185, 129, 0.12)',
+                                        border: '1px solid rgba(16, 185, 129, 0.3)',
+                                        padding: '2px 7px',
+                                        borderRadius: 6,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 4,
+                                        width: 'fit-content',
+                                      }}
+                                    >
+                                      🟢 Sudah Di-WA
+                                    </span>
+                                    {sentAt && (
+                                      <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
+                                        {formatTime24(sentAt)}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      color: 'var(--muted)',
+                                      background: 'var(--panel-2)',
+                                      border: '1px solid var(--border)',
+                                      padding: '2px 7px',
+                                      borderRadius: 6,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 4,
+                                    }}
+                                  >
+                                    ⏳ Belum Di-WA
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* Aksi Cepat (Toggle Status) */}
+                              <td style={{ padding: '8px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleSingleSent(item.id)}
+                                  className="btn ghost small"
+                                  style={{
+                                    fontSize: 10.5,
+                                    padding: '2px 8px',
+                                    fontWeight: 700,
+                                    color: isSent ? 'var(--muted)' : '#10b981',
+                                    borderColor: isSent ? 'var(--border)' : 'rgba(16, 185, 129, 0.4)',
+                                  }}
+                                  title={isSent ? 'Kembalikan status menjadi Belum Di-WA' : 'Tandai status menjadi Sudah Di-WA'}
+                                >
+                                  {isSent ? '↺ Belum' : '✓ Sudah'}
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 

@@ -903,6 +903,16 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   }, [reminders])
 
   // CAPACITY & LOGISTICS OVERVIEW (SLIDE 4)
+  const openUnassignedPlans = () => {
+    const params = new URLSearchParams({ mechanic: 'unassigned', status: 'active' })
+    if (timeframe === 'year') {
+      params.set('year', String(selectedYear))
+    } else if (timeframe === 'month') {
+      params.set('month', `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`)
+    }
+    nav(`/plans?${params.toString()}`)
+  }
+
   const capacityOverview = useMemo(() => {
     const totalMechanics = branchMechanics.length
     const activeMechanics = mechanicLoad.mechanics.filter((m) => m.count > 0).length
@@ -2361,7 +2371,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             </div>
           </div>
           <div
-            onClick={() => nav('/plans?mechanic=unassigned&status=active')}
+            onClick={openUnassignedPlans}
             style={{
               background: capacityOverview.unassignedPlans > 0 ? 'rgba(239, 68, 68, 0.08)' : 'var(--panel-2)',
               border: `1px solid ${capacityOverview.unassignedPlans > 0 ? 'rgba(239, 68, 68, 0.35)' : 'var(--border)'}`,
@@ -2398,7 +2408,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           {/* UNASSIGNED WARNING BANNER */}
           {capacityOverview.unassignedPlans > 0 && (
             <div
-              onClick={() => nav('/plans?mechanic=unassigned&status=active')}
+              onClick={openUnassignedPlans}
               style={{
                 padding: isTvMode ? '9px 13px' : '7px 11px',
                 background: 'rgba(239, 68, 68, 0.08)',
@@ -2480,7 +2490,12 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               return (
                 <div
                   key={m.mId}
-                  onClick={() => nav(`/plans?mechanic=${encodeURIComponent(m.mId)}&status=active`)}
+                  onClick={() => {
+                    const params = new URLSearchParams({ mechanic: m.mId, status: 'active' })
+                    if (timeframe === 'year') params.set('year', String(selectedYear))
+                    else if (timeframe === 'month') params.set('month', `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`)
+                    nav(`/plans?${params.toString()}`)
+                  }}
                   style={{
                     padding: isTvMode ? '9px 13px' : '8px 12px',
                     background: 'var(--panel-2)',

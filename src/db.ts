@@ -3671,32 +3671,131 @@ export interface BackupListResponse {
   error?: string
 }
 
+interface CloudCheckpointItem {
+  name: string
+  type: 'intraday'
+  size: number
+  mtime: string
+  summary: {
+    plans: number
+    units: number
+    customers?: number
+    mechanics?: number
+  }
+  snapshot: DB
+}
+
+const CLOUD_CHECKPOINT_PREFIX = 'serviceops:cloud_checkpoints:'
+
+export function getCloudCheckpoints(branchCode: string): CloudCheckpointItem[] {
+  try {
+    const raw = localStorage.getItem(`${CLOUD_CHECKPOINT_PREFIX}${branchCode.toUpperCase()}`)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: boolean; message?: string } {
+  try {
+    const list = getCloudCheckpoints(branchCode)
+    const now = new Date()
+    const hh = String(now.getHours()).padStart(2, '0')
+    const mm = String(now.getMinutes()).padStart(2, '0')
+    const ss = String(now.getSeconds()).padStart(2, '0')
+    const dateStr = now.toISOString().slice(0, 10)
+    const name = `checkpoint_${branchCode.toLowerCase()}_${dateStr}_${hh}${mm}${ss}.json`
+    const str = JSON.stringify(currentDb)
+
+    const item: CloudCheckpointItem = {
+      name,
+      type: 'intraday',
+      size: str.length,
+      mtime: now.toISOString(),
+      summary: {
+        plans: currentDb.servicePlans?.length || 0,
+        units: currentDb.units?.length || 0,
+        customers: currentDb.customers?.length || 0,
+        mechanics: currentDb.mechanics?.length || 0,
+      },
+      snapshot: JSON.parse(str),
+    }
+
+    const updated = [item, ...list].slice(0, 10)
+    localStorage.setItem(`${CLOUD_CHECKPOINT_PREFIX}${branchCode.toUpperCase()}`, JSON.stringify(updated))
+    return { ok: true, message: `⚡ Checkpoint snapshot cloud (${hh}:${mm} WIB) berhasil dibuat!` }
+  } catch (err) {
+    return { ok: false, message: `Gagal menyimpan snapshot cloud: ${err instanceof Error ? err.message : String(err)}` }
+  }
+}
+
 export async function fetchBackupList(): Promise<BackupListResponse> {
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+  const cloudList = getCloudCheckpoints(currentBranch)
+  const isCloud = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+  )
+
+  // 1. Jika di Vercel / Cloud, gunakan daftar checkpoint browser cloud
+  if (isCloud) {
+    const entries: BackupEntry[] = cloudList.map((c) => ({
+      name: c.name,
+      type: 'intraday',
+      size: c.size,
+      mtime: c.mtime,
+      summary: c.summary,
+    }))
+    return { ok: true, daily: [], intraday: entries, totalDaily: 0, totalIntraday: entries.length }
+  }
+
+  // 2. Jika di localhost, fetch ke server lokal
   try {
     const res = await fetch('/api/backups/list')
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || ''
+    if (res.ok && contentType.includes('application/json')) {
       return await res.json()
     }
   } catch (e) {
-    console.error('Failed to fetch backup list:', e)
+    console.warn('Failed to fetch backup list from local server, fallback to browser storage:', e)
   }
-  return { ok: false, daily: [], intraday: [], totalDaily: 0, totalIntraday: 0 }
+
+  const entries: BackupEntry[] = cloudList.map((c) => ({
+    name: c.name,
+    type: 'intraday',
+    size: c.size,
+    mtime: c.mtime,
+    summary: c.summary,
+  }))
+  return { ok: true, daily: [], intraday: entries, totalDaily: 0, totalIntraday: entries.length }
 }
 
 export async function createManualCheckpoint(): Promise<{ ok: boolean; message?: string }> {
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+  const isCloud = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+  )
+
+  // 1. Jika di Vercel / Cloud, langsung simpan snapshot lossless di browser
+  if (isCloud) {
+    return saveCloudCheckpoint(currentBranch, db)
+  }
+
+  // 2. Jika di localhost, coba simpan via server lokal
   try {
-    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST' })
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || ''
+    if (res.ok && contentType.includes('application/json')) {
       const data = await res.json()
       return data
     }
-    const err = await res.json().catch(() => ({}))
-    return { ok: false, message: err.error || 'Gagal membuat checkpoint' }
   } catch (e) {
-    console.error('Failed to create manual checkpoint:', e)
-    return { ok: false, message: e instanceof Error ? e.message : String(e) }
+    console.warn('Server checkpoint failed, falling back to browser storage:', e)
   }
+
+  // Fallback jika server lokal gagal / offline
+  return saveCloudCheckpoint(currentBranch, db)
 }
 
 export async function restoreFromServerBackup(
@@ -3705,17 +3804,32 @@ export async function restoreFromServerBackup(
 ): Promise<{ ok: boolean; error?: string; data?: DB }> {
   try {
     const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-    // 1. Simpan emergency snapshot lokal sebelum restore
-    if (true) {
-      try {
-        safeStorage.setItem(
-          EMERGENCY_SNAPSHOT_KEY,
-          JSON.stringify({
-            timestamp: new Date().toISOString(),
-            db,
-          }),
-        )
-      } catch { /* ignore */ }
+    // Simpan emergency snapshot lokal sebelum restore
+    try {
+      safeStorage.setItem(
+        EMERGENCY_SNAPSHOT_KEY,
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          db,
+        }),
+      )
+    } catch { /* ignore */ }
+
+    const isCloud = typeof window !== 'undefined' && (
+      window.location.hostname.includes('vercel.app') ||
+      (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
+    )
+
+    // Jika di Vercel / Cloud atau jika file ditemukan di cloudCheckpoints
+    const cloudList = getCloudCheckpoints(currentBranch)
+    const matchCloud = cloudList.find((c) => c.name === filename)
+    if (isCloud || matchCloud) {
+      if (matchCloud?.snapshot) {
+        db = { ...matchCloud.snapshot }
+        persist()
+        notify(`Database berhasil dipulihkan dari Checkpoint Cloud (${filename})`)
+        return { ok: true, data: db }
+      }
     }
 
     const res = await fetch(`/api/backups/restore?branch=${encodeURIComponent(currentBranch)}`, {
@@ -3724,9 +3838,15 @@ export async function restoreFromServerBackup(
       body: JSON.stringify({ type, filename, branch: currentBranch }),
     })
 
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}))
-      return { ok: false, error: errData.error || 'Gagal memulihkan data dari server' }
+    const contentType = res.headers.get('content-type') || ''
+    if (!res.ok || !contentType.includes('application/json')) {
+      if (matchCloud?.snapshot) {
+        db = { ...matchCloud.snapshot }
+        persist()
+        notify(`Database berhasil dipulihkan dari Checkpoint (${filename})`)
+        return { ok: true, data: db }
+      }
+      return { ok: false, error: 'Gagal memulihkan data dari server' }
     }
 
     const result = await res.json()

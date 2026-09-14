@@ -650,12 +650,12 @@ export function PartsDashboardCharts({
             background: 'var(--panel)',
             border: '1px solid var(--border)',
             borderRadius: '10px',
-            padding: isCompact ? '10px 12px' : '12px 14px',
+            padding: isCompact ? '6px 12px' : '12px 14px',
             boxShadow: 'var(--shadow-xs)',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            gap: '10px',
+            gap: isCompact ? '5px' : '10px',
           }}
         >
           {/* Header Panel Donut + Toggle Basis (Unit vs Qty) */}
@@ -741,7 +741,7 @@ export function PartsDashboardCharts({
               alignItems: 'center',
               justifyContent: 'center',
               gap: isMobile ? '14px' : '20px',
-              padding: '6px 0',
+              padding: isCompact ? '0' : '6px 0',
             }}
           >
             {/* SVG Donut Chart */}

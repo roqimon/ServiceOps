@@ -639,7 +639,9 @@ export function PartsDashboardCharts({
           display: 'grid',
           gridTemplateColumns: isCompact || isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
           gap: isCompact ? '8px' : '10px',
-          ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
+          /* fillHeight: baris 1 (donut) setinggi kontennya saja agar simetris,
+             baris 2 (Breakdown) mengambil sisa tinggi supaya daftar customer terisi penuh. */
+          ...(fillHeight ? { flex: 1, minHeight: 0, gridTemplateRows: 'auto 1fr' } : {}),
         }}
       >
         {/* PANEL KIRI: DIAGRAM DONUT KESIAPAN */}
@@ -654,7 +656,6 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '10px',
-            ...(fillHeight ? { minHeight: 0 } : {}),
           }}
         >
           {/* Header Panel Donut + Toggle Basis (Unit vs Qty) */}
@@ -893,6 +894,7 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '8px',
+            ...(fillHeight ? { minHeight: 0 } : {}),
           }}
         >
           {/* Header Panel Breakdown + Tab Navigasi */}
@@ -1045,9 +1047,12 @@ export function PartsDashboardCharts({
               display: 'flex',
               flexDirection: 'column',
               gap: '6px',
-              maxHeight: isCompact ? '180px' : '200px',
+              maxHeight: fillHeight ? undefined : (isCompact ? '180px' : '200px'),
               overflowY: 'auto',
               paddingRight: '4px',
+              /* fillHeight: daftar (customer/periode/job) mengisi sisa tinggi panel,
+                 scroll internal sehingga tidak ada rongga kosong. */
+              ...(fillHeight ? { flex: 1, minHeight: 0 } : {}),
             }}
           >
             {/* 1. TAMPILAN PER CUSTOMER */}

@@ -24,7 +24,16 @@ import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '..
 import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
 import { fmtDMY } from '../dates'
-import { fetchBranchRecords, updateBranchPin, createBranch, deleteBranch, type BranchRecord } from '../supabase'
+import {
+  fetchBranchRecords,
+  updateBranchPin,
+  createBranch,
+  deleteBranch,
+  type BranchRecord,
+  loadWaAlertConfigFromSupabase,
+  saveWaAlertConfigToSupabase,
+  type CloudWaAlertConfig,
+} from '../supabase'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 import {
   getClientFonnteToken,
@@ -662,6 +671,30 @@ export default function Settings() {
   })
 
   const fetchAlertSettings = async () => {
+    // 1. Coba ambil dari Supabase Cloud (sumber kebenaran multi-device & runner cloud 24 jam)
+    try {
+      const cloudCfg = await loadWaAlertConfigFromSupabase(currentBranch)
+      if (cloudCfg) {
+        setIsSettingsLocked(Boolean(cloudCfg.isLocked))
+        if (cloudCfg.alertMode) setAlertMode(cloudCfg.alertMode)
+        if (cloudCfg.targetRouting) setTargetRouting(cloudCfg.targetRouting)
+        if (cloudCfg.dailySendTime) setDailySendTime(cloudCfg.dailySendTime)
+        if (cloudCfg.dispatchDelaySecs) setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
+        if (cloudCfg.testPhone) setWaTestPhone(cloudCfg.testPhone)
+        if (cloudCfg.testName) setSelectedEmpName(cloudCfg.testName)
+        if (Array.isArray(cloudCfg.selectedCategories)) setSelectedCategories(cloudCfg.selectedCategories as any)
+        if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
+
+        localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked))
+        localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
+        localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
+        localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, cloudCfg.dailySendTime)
+        localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(cloudCfg.dispatchDelaySecs))
+        return
+      }
+    } catch {}
+
+    // 2. Fallback server lokal dev
     try {
       const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
@@ -677,6 +710,8 @@ export default function Settings() {
         }
       }
     } catch {}
+
+    // 3. Fallback localStorage browser
     try {
       const saved = localStorage.getItem(`serviceops_alert_settings_${currentBranch}`)
       if (saved) {
@@ -715,15 +750,40 @@ export default function Settings() {
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
       setIsSettingsLocked(true)
 
-      const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ branch: currentBranch, settings: updated }),
-      })
-      if (res.ok) {
-        setWaFeedback({ type: 'ok', message: '🔒 Settingan berhasil disimpan dan dikunci.' })
+      // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & GitHub Actions)
+      const cloudPayload: Partial<CloudWaAlertConfig> & { isLocked: boolean } = {
+        isLocked: true,
+        alertMode,
+        targetRouting,
+        testPhone: waTestPhone,
+        testName: selectedEmpName || 'Rohim',
+        selectedCategories: selectedCategories as string[],
+        dailySendTime,
+        dispatchDelaySecs,
+        fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
+        waSentMap,
+      }
+      const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
+
+      // Coba juga ke server dev lokal jika ada
+      try {
+        await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ branch: currentBranch, settings: updated }),
+        })
+      } catch {}
+
+      if (cloudOk) {
+        setWaFeedback({
+          type: 'ok',
+          message: '🔒 Settingan berhasil dikunci & disinkronkan ke Cloud (Aktif Otomatis 24 Jam).',
+        })
       } else {
-        setWaFeedback({ type: 'ok', message: '🔒 Settingan disimpan dan dikunci di browser.' })
+        setWaFeedback({
+          type: 'ok',
+          message: '🔒 Settingan disimpan dan dikunci di browser.',
+        })
       }
     } catch {
       setWaFeedback({ type: 'ok', message: '🔒 Settingan disimpan dan dikunci di browser.' })
@@ -732,10 +792,16 @@ export default function Settings() {
     }
   }
 
-  const handleUnlockSettings = () => {
+  const handleUnlockSettings = async () => {
     setIsSettingsLocked(false)
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'false')
-    setWaFeedback({ type: 'ok', message: '🔓 Kunci settingan dibuka. Anda sekarang dapat mengubah konfigurasi.' })
+    try {
+      await saveWaAlertConfigToSupabase(currentBranch, { isLocked: false })
+    } catch {}
+    setWaFeedback({
+      type: 'ok',
+      message: '🔓 Kunci settingan dibuka. Auto-alert otomatis di cloud dinonaktifkan sementara.',
+    })
   }
 
   const handleSaveAlertSettings = handleLockAndSaveSettings
@@ -992,6 +1058,34 @@ export default function Settings() {
       }
     }
   }, [activeTab, currentBranch])
+
+  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis begitu jam kirim harian tiba
+  useEffect(() => {
+    if (!isSettingsLocked) return
+
+    const checkAutoClock = () => {
+      if (!isSettingsLocked) return
+      if (runnerState.status === 'running' || runnerState.status === 'waiting_delay') return
+      if (previewQueue.length === 0) return
+
+      const now = new Date()
+      const hh = String(now.getHours()).padStart(2, '0')
+      const mm = String(now.getMinutes()).padStart(2, '0')
+      const currentHM = `${hh}:${mm}`
+
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const lastSentDate = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+
+      if (currentHM === dailySendTime && lastSentDate !== todayStr) {
+        console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB tercapai! Memulai auto-dispatch otomatis...`)
+        localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, todayStr)
+        handleStartDispatch()
+      }
+    }
+
+    const clockTimer = setInterval(checkAutoClock, 15000)
+    return () => clearInterval(clockTimer)
+  }, [isSettingsLocked, dailySendTime, runnerState.status, previewQueue.length, currentBranch])
 
   const handleWaConnect = async () => {
     setWaLoading(true)

@@ -1,0 +1,32 @@
+name: WA Auto-Alert Cloud Cron (24 Jam)
+
+on:
+  schedule:
+    # 23:00 UTC = 06:00 WIB (Asia/Jakarta)
+    - cron: '0 23 * * *'
+  workflow_dispatch: # Memungkinkan tombol 'Run workflow' manual kapan pun dari GitHub
+
+jobs:
+  trigger-auto-alert:
+    name: Eksekusi WA Auto-Alert Cloud
+    runs-on: ubuntu-latest
+    steps:
+      - name: Panggil Vercel Cron Endpoint
+        run: |
+          echo "Memulai pemicu WhatsApp Auto-Alert Cloud pada $(date)..."
+          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "https://service-ops-ten.vercel.app/api/cron/wa-alert?source=github-actions" \
+            -H "Content-Type: application/json" \
+            -d '{"triggeredBy":"github-actions"}')
+          
+          BODY=$(echo "$RESPONSE" | sed -e '$d')
+          STATUS=$(echo "$RESPONSE" | tail -n1 | cut -d: -f2)
+          
+          echo "Status Code: $STATUS"
+          echo "Response Body:"
+          echo "$BODY"
+          
+          if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 300 ]; then
+            echo "✅ Eksekusi Auto-Alert WhatsApp Cloud Berhasil!"
+          else
+            echo "⚠️ Warning: Status bukan 2xx ($STATUS)"
+          fi

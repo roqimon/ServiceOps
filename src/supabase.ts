@@ -533,3 +533,102 @@ export async function loadAllBranchDatabasesFromSupabase(): Promise<any[]> {
     return []
   }
 }
+
+export interface CloudWaAlertConfig {
+  isLocked: boolean
+  alertMode: 'test' | 'trial' | 'active'
+  targetRouting: 'test' | 'real'
+  testPhone: string
+  testName: string
+  selectedCategories: string[]
+  dailySendTime: string
+  dispatchDelaySecs: number
+  fonnteToken?: string
+  lastDispatchedDate?: string
+  lastDispatchedAt?: string
+  lastDispatchedLog?: any[]
+  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
+  updatedAt: string
+}
+
+/**
+ * Load WA alert configuration for a specific branch from Supabase
+ */
+export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise<CloudWaAlertConfig | null> {
+  if (!supabase || !branchCode) return null
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('data')
+      .eq('branch_code', branchCode.toUpperCase())
+      .maybeSingle()
+
+    if (error || !data || !data.data) return null
+    const bData = data.data as any
+    const cfg = bData.waAlertConfig || bData.waAlertSettings || null
+    return cfg
+  } catch (err) {
+    console.warn('[Supabase] Error loading WA alert config:', err)
+    return null
+  }
+}
+
+/**
+ * Save WA alert configuration for a specific branch to Supabase
+ */
+export async function saveWaAlertConfigToSupabase(
+  branchCode: string,
+  config: Partial<CloudWaAlertConfig> & { isLocked: boolean }
+): Promise<boolean> {
+  if (!supabase || !branchCode) return false
+  try {
+    const bCode = branchCode.toUpperCase()
+    const { data: existing } = await supabase
+      .from('branch_databases')
+      .select('data')
+      .eq('branch_code', bCode)
+      .maybeSingle()
+
+    const branchData = existing?.data && typeof existing.data === 'object' ? existing.data : {}
+    const prevConfig = branchData.waAlertConfig || {}
+    const mergedConfig: CloudWaAlertConfig = {
+      isLocked: config.isLocked,
+      alertMode: config.alertMode || prevConfig.alertMode || 'test',
+      targetRouting: config.targetRouting || prevConfig.targetRouting || 'test',
+      testPhone: config.testPhone || prevConfig.testPhone || '082189682825',
+      testName: config.testName || prevConfig.testName || 'Rohim',
+      selectedCategories: config.selectedCategories || prevConfig.selectedCategories || ['overdue', 'h7', 'h30', 'warranty30', 'mom'],
+      dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '06:00',
+      dispatchDelaySecs: config.dispatchDelaySecs || prevConfig.dispatchDelaySecs || 30,
+      fonnteToken: config.fonnteToken || prevConfig.fonnteToken || '',
+      lastDispatchedDate: config.lastDispatchedDate || prevConfig.lastDispatchedDate,
+      lastDispatchedAt: config.lastDispatchedAt || prevConfig.lastDispatchedAt,
+      lastDispatchedLog: config.lastDispatchedLog || prevConfig.lastDispatchedLog,
+      waSentMap: config.waSentMap || prevConfig.waSentMap || {},
+      updatedAt: new Date().toISOString(),
+    }
+
+    branchData.waAlertConfig = mergedConfig
+    branchData.waAlertSettings = mergedConfig
+
+    const nowIso = new Date().toISOString()
+    const { error } = await supabase
+      .from('branch_databases')
+      .upsert({
+        branch_code: bCode,
+        data: branchData,
+        last_sync: nowIso,
+        updated_at: nowIso,
+      }, { onConflict: 'branch_code' })
+
+    if (error) {
+      console.error('[Supabase] Gagal menyimpan waAlertConfig:', error.message)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error('[Supabase] Network error saving waAlertConfig:', err)
+    return false
+  }
+}
+

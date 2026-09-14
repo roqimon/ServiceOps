@@ -1231,28 +1231,24 @@ function load(): DB {
       } catch { /* non-fatal */ }
     }
 
-    // Migrasi: Arahkan PIC seluruh MOM Action Items (open) ke Rohim dan pasang default alert hari kerja berikutnya jam 08:00
+    // Migrasi: Arahkan PIC seluruh MOM Action Items ke Andre (ANDRE PRANATA) dan pasang default alert
     if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
       let momUpdated = false
-      const MIGRATION_MOM_ROHIM_KEY = 'serviceops:migrated_mom_rohim_v1'
-      const alreadyMigrated = safeStorage.getItem(MIGRATION_MOM_ROHIM_KEY)
+      const MIGRATION_MOM_ANDRE_KEY = 'serviceops:migrated_mom_andre_v1'
+      const alreadyMigrated = safeStorage.getItem(MIGRATION_MOM_ANDRE_KEY)
       if (!alreadyMigrated) {
         const nextWorkday = getNextWorkingDay()
         for (const act of loadedDb.momActions) {
-          if (act.status === 'open') {
-            act.pic = ['Rohim']
-            if (!act.alertDate) {
-              act.alertDate = nextWorkday
-              act.alertTime = '08:00'
-            }
-            momUpdated = true
+          act.pic = ['ANDRE PRANATA']
+          if (act.status === 'open' && !act.alertDate) {
+            act.alertDate = nextWorkday
+            act.alertTime = '08:00'
           }
+          momUpdated = true
         }
-        if (true) {
-          try {
-            safeStorage.setItem(MIGRATION_MOM_ROHIM_KEY, 'true')
-          } catch { /* non-fatal */ }
-        }
+        try {
+          safeStorage.setItem(MIGRATION_MOM_ANDRE_KEY, 'true')
+        } catch { /* non-fatal */ }
       }
       if (momUpdated) {
         try {
@@ -1261,13 +1257,13 @@ function load(): DB {
       }
     }
 
-    // Set test alert jam 11:00 hari ini (09/09/2026) untuk task ma3 Rohim
+    // Set test alert jam 11:00 hari ini (09/09/2026) untuk task ma3 Andre
     if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
       const ma3 = loadedDb.momActions.find((a) => a.id === 'ma3')
-      if (ma3 && (ma3.alertTime !== '11:00' || ma3.alertDate !== '2026-09-09')) {
+      if (ma3 && (ma3.alertTime !== '11:00' || ma3.alertDate !== '2026-09-09' || !ma3.pic?.includes('ANDRE PRANATA'))) {
         ma3.alertDate = '2026-09-09'
         ma3.alertTime = '11:00'
-        ma3.pic = ['Rohim']
+        ma3.pic = ['ANDRE PRANATA']
         try {
           safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
         } catch { /* non-fatal */ }

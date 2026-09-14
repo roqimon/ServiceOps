@@ -21,7 +21,9 @@
       "id": "8fdccdf0-40a9-4cb7-9236-17c864605395",
       "momId": "f2254a4b-8222-4bb8-b062-7054af09ffdc",
       "description": "Action item baru",
-      "pic": [],
+      "pic": [
+        "ANDRE PRANATA"
+      ],
       "alertDate": "2026-09-14",
       "alertTime": "08:00",
       "status": "open",
@@ -31,7 +33,9 @@
       "id": "094907e7-ca1a-4b8f-a0cc-14c4c779d7f1",
       "momId": "f2254a4b-8222-4bb8-b062-7054af09ffdc",
       "description": "Action item baru",
-      "pic": [],
+      "pic": [
+        "ANDRE PRANATA"
+      ],
       "alertDate": "2026-09-14",
       "alertTime": "08:00",
       "status": "open",

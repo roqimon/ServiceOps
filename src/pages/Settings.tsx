@@ -550,6 +550,8 @@ export default function Settings() {
   const [summarySearch, setSummarySearch] = useState<string>('')
   const [selectedSummaryIds, setSelectedSummaryIds] = useState<string[]>([])
   const [onlyPendingAlerts, setOnlyPendingAlerts] = useState<boolean>(true)
+  const [summaryPage, setSummaryPage] = useState<number>(1)
+  const [summaryPageSize, setSummaryPageSize] = useState<number>(10)
 
   // Runner state for real-time dispatch with countdown
   interface RunnerLogItem {
@@ -643,6 +645,22 @@ export default function Settings() {
       return true
     })
   }, [allItems, waSentMap, summaryStatusFilter, summaryCategoryFilter, summarySearch])
+
+  // Reset halaman saat filter berubah
+  useEffect(() => {
+    setSummaryPage(1)
+  }, [summaryStatusFilter, summaryCategoryFilter, summarySearch, summaryPageSize])
+
+  const totalSummaryPages = useMemo(() => {
+    if (summaryPageSize === 0) return 1
+    return Math.max(1, Math.ceil(filteredSummaryItems.length / summaryPageSize))
+  }, [filteredSummaryItems.length, summaryPageSize])
+
+  const paginatedSummaryItems = useMemo(() => {
+    if (summaryPageSize === 0) return filteredSummaryItems
+    const start = (summaryPage - 1) * summaryPageSize
+    return filteredSummaryItems.slice(start, start + summaryPageSize)
+  }, [filteredSummaryItems, summaryPage, summaryPageSize])
 
   // Aksi Massal (Multi-choice) untuk Rangkuman Alert
   const handleBulkMarkSent = (sent: boolean) => {
@@ -3301,46 +3319,135 @@ export default function Settings() {
                   </div>
                 )}
 
-                {/* Tabel Rangkuman Alert */}
-                <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                {/* Tabel Rangkuman Alert (Dibatasi Tinggi & Paginasi agar Rapi Tidak Memanjang) */}
+                <div
+                  style={{
+                    maxHeight: 420,
+                    overflowY: 'auto',
+                    overflowX: 'auto',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    position: 'relative',
+                  }}
+                >
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
                     <thead>
                       <tr style={{ background: 'var(--panel-2)', borderBottom: '1px solid var(--border)' }}>
-                        <th style={{ width: 36, textAlign: 'center', padding: '8px 6px' }}>
+                        <th
+                          style={{
+                            width: 36,
+                            textAlign: 'center',
+                            padding: '8px 6px',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
                           <input
                             type="checkbox"
                             checked={
-                              filteredSummaryItems.length > 0 &&
-                              filteredSummaryItems.every((it) => selectedSummaryIds.includes(it.id))
+                              paginatedSummaryItems.length > 0 &&
+                              paginatedSummaryItems.every((it) => selectedSummaryIds.includes(it.id))
                             }
                             onChange={(e) => {
                               if (e.target.checked) {
-                                const allFilteredIds = filteredSummaryItems.map((it) => it.id)
-                                setSelectedSummaryIds(Array.from(new Set([...selectedSummaryIds, ...allFilteredIds])))
+                                const pageIds = paginatedSummaryItems.map((it) => it.id)
+                                setSelectedSummaryIds(Array.from(new Set([...selectedSummaryIds, ...pageIds])))
                               } else {
-                                const setIds = new Set(filteredSummaryItems.map((it) => it.id))
-                                setSelectedSummaryIds(selectedSummaryIds.filter((id) => !setIds.has(id)))
+                                const pageSet = new Set(paginatedSummaryItems.map((it) => it.id))
+                                setSelectedSummaryIds(selectedSummaryIds.filter((id) => !pageSet.has(id)))
                               }
                             }}
                             style={{ cursor: 'pointer', width: 14, height: 14 }}
                           />
                         </th>
-                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 120 }}>Kategori</th>
-                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)' }}>Penerima &amp; No HP</th>
-                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)' }}>Unit / Detail Task</th>
-                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 150 }}>Status WA</th>
-                        <th style={{ padding: '8px 10px', fontWeight: 750, color: 'var(--muted)', width: 110, textAlign: 'center' }}>Aksi Cepat</th>
+                        <th
+                          style={{
+                            padding: '8px 10px',
+                            fontWeight: 750,
+                            color: 'var(--muted)',
+                            width: 120,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          Kategori
+                        </th>
+                        <th
+                          style={{
+                            padding: '8px 10px',
+                            fontWeight: 750,
+                            color: 'var(--muted)',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          Penerima &amp; No HP
+                        </th>
+                        <th
+                          style={{
+                            padding: '8px 10px',
+                            fontWeight: 750,
+                            color: 'var(--muted)',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          Unit / Detail Task
+                        </th>
+                        <th
+                          style={{
+                            padding: '8px 10px',
+                            fontWeight: 750,
+                            color: 'var(--muted)',
+                            width: 150,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          Status WA
+                        </th>
+                        <th
+                          style={{
+                            padding: '8px 10px',
+                            fontWeight: 750,
+                            color: 'var(--muted)',
+                            width: 110,
+                            textAlign: 'center',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 2,
+                            background: 'var(--panel-2)',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          Aksi Cepat
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredSummaryItems.length === 0 ? (
+                      {paginatedSummaryItems.length === 0 ? (
                         <tr>
                           <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--muted)' }}>
                             Tidak ada alert yang sesuai dengan filter atau pencarian saat ini.
                           </td>
                         </tr>
                       ) : (
-                        filteredSummaryItems.map((item) => {
+                        paginatedSummaryItems.map((item) => {
                           const isSent = Boolean(waSentMap[item.id]?.sent)
                           const sentAt = waSentMap[item.id]?.sentAt
                           const isSelected = selectedSummaryIds.includes(item.id)
@@ -3502,6 +3609,82 @@ export default function Settings() {
                       )}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Footer Kontrol Navigasi & Limit Halaman */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    padding: '8px 4px 0 4px',
+                    fontSize: 11.5,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: 'var(--muted)' }}>
+                    <span>
+                      Menampilkan{' '}
+                      <strong style={{ color: 'var(--text)' }}>
+                        {filteredSummaryItems.length === 0
+                          ? '0'
+                          : `${(summaryPage - 1) * (summaryPageSize || filteredSummaryItems.length) + 1} - ${Math.min(
+                              summaryPageSize > 0 ? summaryPage * summaryPageSize : filteredSummaryItems.length,
+                              filteredSummaryItems.length
+                            )}`}
+                      </strong>{' '}
+                      dari <strong style={{ color: 'var(--text)' }}>{filteredSummaryItems.length}</strong> alert
+                    </span>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span>Batas Baris:</span>
+                      <select
+                        className="input"
+                        value={summaryPageSize}
+                        onChange={(e) => {
+                          setSummaryPageSize(Number(e.target.value))
+                          setSummaryPage(1)
+                        }}
+                        style={{ fontSize: 11, padding: '2px 6px', height: 26 }}
+                      >
+                        <option value={10}>10 baris</option>
+                        <option value={20}>20 baris</option>
+                        <option value={50}>50 baris</option>
+                        <option value={100}>100 baris</option>
+                        <option value={0}>Semua ({filteredSummaryItems.length})</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Tombol Paginasi (Prev / Next) */}
+                  {totalSummaryPages > 1 && summaryPageSize > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={summaryPage <= 1}
+                        onClick={() => setSummaryPage((p) => Math.max(1, p - 1))}
+                        style={{ fontSize: 11, padding: '3px 9px', opacity: summaryPage <= 1 ? 0.4 : 1, cursor: summaryPage <= 1 ? 'not-allowed' : 'pointer' }}
+                      >
+                        ◀ Sebelumnya
+                      </button>
+
+                      <span style={{ fontSize: 11, color: 'var(--text)', fontWeight: 650, padding: '0 4px' }}>
+                        Hal {summaryPage} / {totalSummaryPages}
+                      </span>
+
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={summaryPage >= totalSummaryPages}
+                        onClick={() => setSummaryPage((p) => Math.min(totalSummaryPages, p + 1))}
+                        style={{ fontSize: 11, padding: '3px 9px', opacity: summaryPage >= totalSummaryPages ? 0.4 : 1, cursor: summaryPage >= totalSummaryPages ? 'not-allowed' : 'pointer' }}
+                      >
+                        Selanjutnya ▶
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 

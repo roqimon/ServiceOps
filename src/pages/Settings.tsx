@@ -2169,7 +2169,7 @@ export default function Settings() {
 
                   <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
-                      Rp 25.000
+                      Rp 200.000
                     </span>
                     <span className="settings-kpi-label">Biaya Server / bln</span>
                   </div>

@@ -2828,7 +2828,7 @@ export default function Settings() {
                   </div>
 
                   {/* Checklist 5 Kategori dengan Limit Maks Pesan Per Hari */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {ALERT_CATEGORIES.map((cat) => {
                       const isChecked = selectedCategories.includes(cat.key)
                       const count = categoryCounts[cat.key] || 0
@@ -2842,27 +2842,30 @@ export default function Settings() {
                             borderRadius: 8,
                             border: `1px solid ${isChecked ? cat.badgeBorder : 'var(--border)'}`,
                             background: isChecked ? cat.badgeBg : 'var(--panel-2)',
-                            padding: '9px 11px',
+                            padding: '6px 7px',
                             cursor: isSettingsLocked ? 'default' : 'pointer',
+                            flex: '1 1 140px',
+                            minWidth: 0,
+                            maxWidth: '100%',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 7,
+                            gap: 4,
                             opacity: isSettingsLocked && !isChecked ? 0.55 : 1,
                             transition: 'all 0.15s ease',
                           }}
                         >
                           {/* Baris 1: Checkbox, Label Kategori & Total Tersedia */}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
                               <input
                                 type="checkbox"
                                 checked={isChecked}
                                 disabled={isSettingsLocked}
                                 onChange={() => toggleCategory(cat.key)}
-                                style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 15, height: 15 }}
+                                style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 13, height: 13, flexShrink: 0 }}
                                 onClick={(e) => e.stopPropagation()}
                               />
-                              <span style={{ fontWeight: 750, fontSize: 12, color: 'var(--text)' }}>
+                              <span style={{ fontWeight: 750, fontSize: 10.5, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 {cat.icon} {cat.shortLabel}
                               </span>
                             </div>
@@ -2870,13 +2873,14 @@ export default function Settings() {
                             <span
                               title={`Total data tersedia di sistem: ${count} item`}
                               style={{
-                                fontSize: 10.5,
+                                fontSize: 9.5,
                                 fontWeight: 800,
-                                padding: '1px 6px',
+                                padding: '1px 5px',
                                 borderRadius: 10,
                                 background: isChecked ? cat.badgeColor : 'var(--border)',
                                 color: '#ffffff',
                                 whiteSpace: 'nowrap',
+                                flexShrink: 0,
                               }}
                             >
                               {count}
@@ -2890,15 +2894,15 @@ export default function Settings() {
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              fontSize: 10.5,
-                              paddingTop: 5,
+                              fontSize: 9.5,
+                              paddingTop: 3,
                               borderTop: `1px dashed ${isChecked ? 'rgba(0,0,0,0.1)' : 'var(--border)'}`,
                             }}
                           >
                             <span style={{ color: 'var(--muted)', fontWeight: 650 }}>
                               Maks / hari:
                             </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                               <input
                                 type="number"
                                 min={1}
@@ -2907,19 +2911,19 @@ export default function Settings() {
                                 disabled={isSettingsLocked || !isChecked}
                                 onChange={(e) => handleCategoryLimitChange(cat.key, parseInt(e.target.value, 10))}
                                 style={{
-                                  width: 48,
-                                  height: 22,
+                                  width: 40,
+                                  height: 19,
                                   textAlign: 'center',
-                                  fontSize: 11,
+                                  fontSize: 10,
                                   fontWeight: 750,
                                   borderRadius: 4,
                                   border: '1px solid var(--border)',
                                   background: isSettingsLocked ? 'var(--panel-2)' : 'var(--panel)',
                                   color: 'var(--text)',
-                                  padding: '1px 4px',
+                                  padding: '1px 3px',
                                 }}
                               />
-                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>pesan</span>
+                              <span style={{ fontSize: 9, color: 'var(--muted)' }}>pesan</span>
                             </div>
                           </div>
                         </div>

@@ -2591,7 +2591,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isMobile ? '1fr' : (isTvMode ? '1.1fr 1fr' : 'minmax(0, 1.15fr) minmax(0, 1fr)'),
+          gridTemplateColumns: isMobile ? '1fr' : (isTvMode ? '1.15fr 1fr' : 'repeat(auto-fit, minmax(420px, 1fr))'),
           gap: 14,
           height: isTvMode ? '100%' : 'auto',
           alignItems: 'stretch',

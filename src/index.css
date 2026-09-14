@@ -552,6 +552,12 @@ th, td { text-align: left; }
   flex-direction: column;
 }
 
+/* Anak .main TIDAK boleh menyusut: kalau menyusut, tinggi wrapper = tinggi viewport
+   sehingga elemen .topbar (position: sticky) kehabisan ruang dan ikut tergulir. */
+.main > * {
+  flex-shrink: 0;
+}
+
 .topbar {
   display: flex;
   align-items: center;

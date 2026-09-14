@@ -153,7 +153,12 @@ export function PeriodFilterPicker({
     return value.includes(key)
   }
 
-  // Multi-choice toggle handler for presets (e.g. Overdue + W1 + W2)
+  // Grup eksklusif: W1-W4 saling menggantikan, dan M1-M3 adalah level bulanan yang menaungi W1-W4.
+  const WEEK_KEYS = ['w1', 'w2', 'w3', 'w4']
+  const MONTH_KEYS = ['m1', 'm2', 'm3']
+
+  const normalizeWeekKey = (v: string) => (v === 'thisWeek' || v === 'beli' ? 'w1' : v)
+
   const handleTogglePreset = (key: string) => {
     if (key === 'all') {
       onChange([])
@@ -166,24 +171,35 @@ export function PeriodFilterPicker({
     setRangeStart(null)
     setRangeEnd(null)
 
-    const cleanCurrent = value.filter((v) => v !== 'all' && !v.startsWith('range:') && !v.includes('..'))
-    const isActive =
-      key === 'w1'
-        ? cleanCurrent.includes('w1') || cleanCurrent.includes('thisWeek') || cleanCurrent.includes('beli')
-        : cleanCurrent.includes(key)
+    const cleanCurrent = value
+      .filter((v) => v !== 'all' && !v.startsWith('range:') && !v.includes('..'))
+      .map(normalizeWeekKey)
+
+    const isActive = cleanCurrent.includes(key)
 
     let next: string[]
-    if (isActive) {
-      if (key === 'w1') {
-        next = cleanCurrent.filter((v) => v !== 'w1' && v !== 'thisWeek' && v !== 'beli')
+
+    if (WEEK_KEYS.includes(key)) {
+      // W1-W4: pilih tunggal, eksklusif satu sama lain.
+      // Jika salah satu minggu sudah aktif, klik minggu lain menggantikannya;
+      // klik minggu yang sama membatalkan filter minggu.
+      const withoutWeeks = cleanCurrent.filter((v) => !WEEK_KEYS.includes(v))
+      next = isActive ? withoutWeeks : [...withoutWeeks, key]
+    } else if (MONTH_KEYS.includes(key)) {
+      // M1-M3: pilih tunggal. M1 dan sejenisnya tidak boleh tercampur dengan W1-W4,
+      // karena M1 sudah mencakup rentang minggu penuh.
+      const withoutMonths = cleanCurrent.filter((v) => !MONTH_KEYS.includes(v))
+      if (isActive) {
+        next = withoutMonths
       } else {
-        next = cleanCurrent.filter((v) => v !== key)
+        next = [...withoutMonths.filter((v) => !WEEK_KEYS.includes(v)), key]
       }
     } else {
-      next = [...cleanCurrent, key]
+      // Overdue / Done: tetap dapat dikombinasikan bebas.
+      next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
     }
 
-    onChange(next)
+    onChange(Array.from(new Set(next)))
   }
 
   const handleSelectCalendarDate = (isoStr: string) => {

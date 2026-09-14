@@ -1,4 +1,5 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
@@ -98,6 +99,7 @@ function partBadge(p: ServicePlan): { label: string; tone: string } {
 const BASIS_LABEL: Record<PlanBasis, string> = {
   time: 'Bulan',
   hm: 'Jam Kerja',
+  dual: 'Dual-Trigger',
   manual: 'Kesepakatan',
 }
 
@@ -123,12 +125,16 @@ function MechanicMultiSelectDropdown({
   triggerLabel?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
     function handleDocClick(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
+        const menuEl = document.getElementById('mech-ms-portal')
+        if (menuEl && menuEl.contains(e.target as Node)) return
         setOpen(false)
       }
     }
@@ -140,6 +146,17 @@ function MechanicMultiSelectDropdown({
       document.removeEventListener('click', handleDocClick)
     }
   }, [open])
+
+  useLayoutEffect(() => {
+    if (!open || !btnRef.current) return
+    const r = btnRef.current.getBoundingClientRect()
+    const menuW = 220
+    const viewportW = window.innerWidth
+    let left = align === 'right' ? r.right - menuW : r.left
+    if (left + menuW > viewportW - 8) left = Math.max(8, viewportW - menuW - 8)
+    if (left < 8) left = 8
+    setPos({ top: r.bottom + 4, left })
+  }, [open, align])
 
   const allAssignedIds = useMemo(() => Array.from(new Set([...selectedIds, ...(partialIds || [])])), [selectedIds, partialIds])
   const selectedMechs = mechanics.filter((m) => allAssignedIds.includes(m.id))
@@ -158,54 +175,59 @@ function MechanicMultiSelectDropdown({
       onMouseDown={(e) => e.stopPropagation()}
     >
       <button
-        type="button"
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setOpen((prev) => !prev)
-        }}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '4px',
-          padding: compact ? '2px 7px' : '3px 8px',
-          fontSize: compact ? '11px' : '11.5px',
-          fontWeight: selectedMechs.length > 0 ? 700 : 500,
-          borderRadius: '4px',
-          border: selectedMechs.length > 0 ? '1px solid var(--accent)' : '1px solid var(--border)',
-          background: selectedMechs.length > 0 ? 'rgba(59, 130, 246, 0.12)' : 'var(--panel)',
-          color: selectedMechs.length > 0 ? 'var(--accent)' : 'var(--muted)',
-          cursor: 'pointer',
-          whiteSpace: 'nowrap',
-          transition: 'all 0.15s ease',
-        }}
-        title="Klik untuk memilih mekanik (bisa lebih dari 1)"
-      >
-        <span>👨‍🔧</span>
-        <span>{displayLabel}</span>
-        <span style={{ fontSize: '8.5px', opacity: 0.7 }}>{open ? '▲' : '▼'}</span>
-      </button>
+              ref={btnRef}
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setOpen((prev) => !prev)
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: compact ? '2px 7px' : '3px 8px',
+                fontSize: compact ? '11px' : '11.5px',
+                fontWeight: selectedMechs.length > 0 ? 700 : 500,
+                borderRadius: '4px',
+                border: selectedMechs.length > 0 ? '1px solid var(--accent)' : '1px solid var(--border)',
+                background: selectedMechs.length > 0 ? 'rgba(59, 130, 246, 0.12)' : 'var(--panel)',
+                color: selectedMechs.length > 0 ? 'var(--accent)' : 'var(--muted)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                transition: 'all 0.15s ease',
+              }}
+              title="Klik untuk memilih mekanik (bisa lebih dari 1)"
+            >
+              <span>👨‍🔧</span>
+              <span>{displayLabel}</span>
+              <span style={{ fontSize: '8.5px', opacity: 0.7 }}>{open ? '▲' : '▼'}</span>
+            </button>
 
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            [align]: 0,
-            zIndex: 9999,
-            minWidth: '200px',
-            background: 'var(--panel)',
-            border: '1px solid var(--border)',
-            borderRadius: '8px',
-            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.22)',
-            padding: '6px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-          }}
-        >
+            {open && pos && createPortal(
+              <div
+                id="mech-ms-portal"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                style={{
+                  position: 'fixed',
+                  top: pos.top,
+                  left: pos.left,
+                  zIndex: 2147483000,
+                  minWidth: '220px',
+                  maxWidth: 'min(320px, calc(100vw - 16px))',
+                  maxHeight: 'min(60vh, 420px)',
+                  overflowY: 'auto',
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '8px',
+                  boxShadow: '0 10px 25px rgba(0, 0, 0, 0.22)',
+                  padding: '6px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+              >
           <div
             style={{
               fontSize: '10.5px',
@@ -293,7 +315,8 @@ function MechanicMultiSelectDropdown({
               Tutup
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

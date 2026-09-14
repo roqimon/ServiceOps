@@ -160,6 +160,7 @@ export interface MOMRecord {
   title: string
   participants: string
   discussion: string
+  branch?: string
   hidden?: boolean // meeting dimmed (ala referensi serviceops.html)
 }
 
@@ -187,6 +188,7 @@ export interface MOMAction {
   alertNote?: string // Catatan khusus pengingat alert
   progressLogs?: MOMProgressLog[] // Riwayat catatan tindak lanjut & progres
   status: 'open' | 'done'
+  branch?: string
   hidden?: boolean
   createdAt?: string // Tanggal task dibuat (YYYY-MM-DD)
 }

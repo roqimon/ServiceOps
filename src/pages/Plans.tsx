@@ -439,13 +439,6 @@ export default function Plans() {
     if (createParam === '1') {
       setModal('new')
     }
-    const planIdParam = searchParams.get('planId')
-    if (planIdParam) {
-      const foundPlan = db.servicePlans.find((p) => p.id === planIdParam)
-      if (foundPlan) {
-        setModal(foundPlan)
-      }
-    }
     const customerParam = searchParams.get('customer')
         if (customerParam) {
           setCustomerFilter([customerParam])
@@ -486,6 +479,17 @@ export default function Plans() {
       setPlanIdsFilter(planIdsParam.split(',').map((id) => id.trim()).filter(Boolean))
     } else {
       setPlanIdsFilter([])
+    }
+  }, [searchParams])
+
+  /* Deep-link planId dibuka terpisah agar perubahan db tidak mereset filter yang dipilih user. */
+  useEffect(() => {
+    const planIdParam = searchParams.get('planId')
+    if (planIdParam) {
+      const foundPlan = db.servicePlans.find((p) => p.id === planIdParam)
+      if (foundPlan) {
+        setModal(foundPlan)
+      }
     }
   }, [searchParams, db.servicePlans])
   const [sortBy, setSortBy] = useState<'default' | 'date' | 'route' | 'customer' | 'status' | 'job' | 'model' | 'location' | 'mechanic' | 'partready'>('default')

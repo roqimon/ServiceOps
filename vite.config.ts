@@ -575,6 +575,47 @@ function diskStoragePlugin() {
       next()
     })
 
+    // API Template WhatsApp: GET & POST /api/wa/templates
+    server.middlewares.use('/api/wa/templates', (req: any, res: any, next: any) => {
+      const templatesFile = path.resolve(dataDir, 'wa_templates.json')
+      if (req.method === 'GET') {
+        try {
+          if (fs.existsSync(templatesFile)) {
+            const data = fs.readFileSync(templatesFile, 'utf8')
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(data)
+            return
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({}))
+          return
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err) }))
+          return
+        }
+      }
+
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', () => {
+          try {
+            const parsed = JSON.parse(body || '{}')
+            fs.writeFileSync(templatesFile, JSON.stringify(parsed, null, 2), 'utf8')
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true }))
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err) }))
+          }
+        })
+        return
+      }
+
+      next()
+    })
+
     // Test dispatch: kirim alert berdasarkan jenis, abaikan jam kerja, semua nomor ke testPhone
     server.middlewares.use('/api/wa/alert-test', (req: any, res: any, next: any) => {
       if (req.method !== 'POST') return next()
@@ -589,7 +630,7 @@ function diskStoragePlugin() {
           const testPhone: string = parsed.testPhone || '0821-8968-2825'
           const types: string[] = Array.isArray(parsed.types) && parsed.types.length > 0
             ? parsed.types
-            : ['overdue', 'h7', 'h30', 'warranty30']
+            : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
 
           const settings = getAlertSettings(branch)
           // Force test mode untuk semua tipe yang diminta

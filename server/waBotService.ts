@@ -185,6 +185,15 @@ export async function initWaBot(
   }
 
   try {
+    if (sess.sock) {
+      try {
+        sess.sock.ev.removeAllListeners('connection.update')
+        sess.sock.ev.removeAllListeners('creds.update')
+        sess.sock.end(undefined)
+      } catch {}
+      sess.sock = null
+    }
+
     const { state, saveCreds } = await baileysUseMultiFileAuthState(sess.sessionDir)
     const { version } = await fetchLatestBaileysVersion()
 

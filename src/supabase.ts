@@ -41,6 +41,47 @@ export const supabase = isSupabaseConfigured
     })
   : null
 
+export const CLIENT_SESSION_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : 'client_' + Math.random().toString(36).substring(2, 9)
+
+/**
+ * Broadcast channel global untuk sinyal sinkronisasi ringan (< 100 bytes).
+ * Mencegah pemborosan egress akibat pengiriman raw database puluhan MB via WebSocket.
+ */
+export const syncBroadcastChannel = supabase
+  ? supabase.channel('serviceops_sync_broadcast')
+  : null
+
+if (syncBroadcastChannel) {
+  syncBroadcastChannel.subscribe((status) => {
+    if (status === 'SUBSCRIBED') {
+      console.info('[Supabase Realtime] Terhubung ke channel broadcast sinkronisasi instan.')
+    }
+  })
+}
+
+/**
+ * Kirim sinyal broadcast instan ke seluruh klien aktif tanpa membawa beban payload data raksasa
+ */
+export async function broadcastBranchSync(branchCode: string, updatedAt: string): Promise<void> {
+  if (!syncBroadcastChannel || !branchCode) return
+  try {
+    await syncBroadcastChannel.send({
+      type: 'broadcast',
+      event: 'branch_updated',
+      payload: {
+        branchCode: branchCode.toUpperCase(),
+        updatedAt,
+        senderId: CLIENT_SESSION_ID,
+      },
+    })
+  } catch (err) {
+    console.warn('[Realtime Broadcast] Gagal mengirim sinyal sync:', err)
+  }
+}
+
 const dynamicBranchesMap = new Map<string, BranchInfo>()
 KNOWN_BRANCHES.forEach((b) => dynamicBranchesMap.set(b.code.toUpperCase(), b))
 
@@ -116,6 +157,8 @@ export async function saveBranchDbToSupabase(branchCode: string, branchDb: any):
       return false
     }
     lastSavedCloudTimestamp = nowIso
+    // Kirim sinyal broadcast instan (< 100 bytes) ke seluruh user/tab lain
+    broadcastBranchSync(branchCode, nowIso)
     return true
   } catch (err) {
     console.error('[Supabase] Network error saving branch data:', err)

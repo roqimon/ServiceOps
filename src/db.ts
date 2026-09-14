@@ -10,7 +10,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp } from './supabase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities } from './rentalImport'
 import { useEffect } from 'react'
@@ -1702,10 +1702,8 @@ export function startNetworkSync(): () => void {
   // 2. Cloud Realtime & Polling Sync via Supabase (Online / Vercel / HP / Seluruh Indonesia)
   if (isSupabaseConfigured && supabase) {
     const checkCloudUpdate = async () => {
-      // Tetap izinkan polling saat tab di background. Browser dapat men-throttle
-      // timer, tetapi saat tab kembali aktif visibility handler akan menjalankan
-      // pengecekan langsung. Sinkronisasi read-only tidak boleh bergantung pada fokus tab.
-      if (diskSyncTimer !== null) return // Jangan timpa jika user sedang mengedit data lokal
+      // Jangan timpa jika user sedang mengetik atau mengedit lokal
+      if (diskSyncTimer !== null) return
       if (!supabase) return
 
       try {
@@ -1718,10 +1716,10 @@ export function startNetworkSync(): () => void {
             .limit(1)
             .maybeSingle()
 
-          if (!error && data?.updated_at) {
+          if (!error && data?.updated_at && data?.branch_code) {
             if (!lastKnownCloudUpdatedAt || data.updated_at !== lastKnownCloudUpdatedAt) {
               lastKnownCloudUpdatedAt = data.updated_at
-              await pullBranchFromCloud('HO')
+              await updateSingleBranchForSU(data.branch_code)
             }
           }
         } else {
@@ -1743,43 +1741,49 @@ export function startNetworkSync(): () => void {
       }
     }
 
-    // Polling setiap 3.5 detik sebagai fallback tangguh saat jaringan seluler berganti
-    cloudInterval = setInterval(checkCloudUpdate, 3500)
+    // Polling cadangan hemat kuota: Setiap 60 detik dan HANYA saat tab browser aktif/terbuka
+    const safeCheckCloudUpdate = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return // Tab di-minimize / layar HP mati: stop polling untuk menghemat bandwidth
+      }
+      checkCloudUpdate()
+    }
+    cloudInterval = setInterval(safeCheckCloudUpdate, 60000)
 
-    // Supabase Realtime channel untuk pembaruan instan (< 1 detik)
-    try {
-      realtimeChannel = supabase
-        .channel('branch_db_realtime_sync')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'branch_databases' },
-          async (payload: any) => {
-            const changedBranch = ((payload?.new as any)?.branch_code || '').toUpperCase()
-            const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-            const remoteUpdatedAt = (payload?.new as any)?.updated_at || (payload?.commit_timestamp as string)
+    // Supabase Realtime Broadcast: Pembaruan instan (< 1 detik) via sinyal ringan (< 100 bytes)
+    // Menggantikan postgres_changes yang boros streaming seluruh kolom data (8 MB per event)
+    if (syncBroadcastChannel) {
+      syncBroadcastChannel.on(
+        'broadcast',
+        { event: 'branch_updated' },
+        async ({ payload }: { payload: any }) => {
+          if (!payload || !payload.branchCode) return
+          // Abaikan sinyal dari tab/klien ini sendiri yang baru saja menyimpan
+          if (payload.senderId && payload.senderId === CLIENT_SESSION_ID) return
 
-            if (currentBranch === 'HO' || (changedBranch && changedBranch === currentBranch)) {
-              if (!lastKnownCloudUpdatedAt || (remoteUpdatedAt && remoteUpdatedAt !== lastKnownCloudUpdatedAt)) {
-                if (remoteUpdatedAt) {
-                  lastKnownCloudUpdatedAt = remoteUpdatedAt
-                }
-                await pullBranchFromCloud(currentBranch)
-              }
+          const changedBranch = (payload.branchCode || '').toUpperCase()
+          const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+          const remoteUpdatedAt = payload.updatedAt
+
+          if (currentBranch === 'HO') {
+            // Kantor Pusat: Cukup perbarui cabang yang berubah secara inkremental (< 1 MB alih-alih 16 MB)
+            if (!lastKnownCloudUpdatedAt || (remoteUpdatedAt && remoteUpdatedAt !== lastKnownCloudUpdatedAt)) {
+              if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
+              await updateSingleBranchForSU(changedBranch)
+            }
+          } else if (changedBranch === currentBranch) {
+            // Cabang yang bersangkutan: Muat data terbaru dari cloud seketika
+            if (!lastKnownCloudUpdatedAt || (remoteUpdatedAt && remoteUpdatedAt !== lastKnownCloudUpdatedAt)) {
+              if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
+              await pullBranchFromCloud(currentBranch)
             }
           }
-        )
-        .subscribe((status: string, err?: any) => {
-          if (status === 'SUBSCRIBED') {
-            console.info('[Supabase Realtime] Terhubung & aktif mendengarkan event instan.')
-          } else if (err || status === 'CHANNEL_ERROR') {
-            console.warn('[Supabase Realtime Status]', status, err)
-          }
-        })
-    } catch (e) {
-      console.warn('[Supabase Realtime Channel Error]', e)
+        }
+      )
+      console.info('[Supabase Realtime] Listener broadcast sinkronisasi instan aktif.')
     }
 
-    // Cek langsung pembaruan saat user membuka kembali tab browser di HP
+    // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
     const onVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         checkCloudUpdate()
@@ -1790,11 +1794,6 @@ export function startNetworkSync(): () => void {
     return () => {
       if (localInterval) clearInterval(localInterval)
       if (cloudInterval) clearInterval(cloudInterval)
-      if (realtimeChannel && supabase) {
-        try {
-          supabase.removeChannel(realtimeChannel)
-        } catch { /* ignore */ }
-      }
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }
@@ -1935,6 +1934,93 @@ export let suBranchSummaries: any[] = []
 
 export function getSUBranchSummaries(): any[] {
   return suBranchSummaries
+}
+
+/**
+ * Memperbarui HANYA 1 cabang ke dalam database agregat SU/HO secara inkremental
+ * Menghemat bandwidth hingga 95% karena tidak perlu menarik ulang ke-13 cabang
+ */
+export async function updateSingleBranchForSU(changedBranch: string): Promise<boolean> {
+  if (!changedBranch || changedBranch === 'HO' || !isSupabaseConfigured) return false
+  try {
+    const bCode = changedBranch.toUpperCase()
+    const remoteData = await loadBranchDbFromSupabase(bCode)
+    if (!remoteData || typeof remoteData !== 'object') return false
+
+    const units = Array.isArray(remoteData.units) ? remoteData.units : []
+    const plans = Array.isArray(remoteData.servicePlans) ? remoteData.servicePlans : []
+    const customers = Array.isArray(remoteData.customers) ? remoteData.customers : []
+    const mechanics = Array.isArray(remoteData.mechanics) ? remoteData.mechanics : []
+    const moms = Array.isArray(remoteData.moms) ? remoteData.moms : []
+    const momActions = Array.isArray(remoteData.momActions) ? remoteData.momActions : []
+    const partRequirements = Array.isArray(remoteData.partRequirements) ? remoteData.partRequirements : []
+
+    // 1. Perbarui ringkasan cabang ini di suBranchSummaries
+    const newSummary = {
+      branchCode: bCode,
+      totalUnits: units.length,
+      totalPlans: plans.length,
+      plansDone: plans.filter((p: any) => p.status === 'done').length,
+      plansOverdue: plans.filter((p: any) => p.status !== 'done' && p.plannedDate && p.plannedDate < new Date().toISOString().slice(0, 10)).length,
+      totalCustomers: customers.length,
+      lastModified: remoteData._cloudUpdatedAt || new Date().toISOString(),
+    }
+    const idx = suBranchSummaries.findIndex((s) => (s.branchCode || '').toUpperCase() === bCode)
+    if (idx >= 0) {
+      suBranchSummaries[idx] = newSummary
+    } else {
+      suBranchSummaries.push(newSummary)
+    }
+
+    // 2. Ganti elemen cabang ini di db HO secara presisi
+    const otherUnits = db.units.filter((u) => (u.branch || '').toUpperCase() !== bCode)
+    const formattedUnits = units.map((u: any) => ({ ...u, id: u.id || `${bCode}_${u.serial}`, branch: bCode }))
+
+    const otherPlans = db.servicePlans.filter((p) => (p.branch || '').toUpperCase() !== bCode)
+    const formattedPlans = plans.map((p: any) => ({ ...p, id: p.id || `${bCode}_p_${Math.random()}`, branch: bCode }))
+
+    const otherCustomers = db.customers.filter((c) => (c.branch || '').toUpperCase() !== bCode)
+    const formattedCustomers = customers.map((c: any) => ({ ...c, id: c.id || `${bCode}_c_${c.name}`, branch: bCode }))
+
+    const otherMechanics = db.mechanics.filter((m) => (m.branch || '').toUpperCase() !== bCode)
+    const formattedMechanics = mechanics.map((m: any) => ({ ...m, branch: bCode }))
+
+    const otherMoms = db.moms.filter((m) => (m.branch || '').toUpperCase() !== bCode)
+    const formattedMoms = moms.map((m: any) => ({ ...m, id: m.id || `${bCode}_mom_${Math.random()}`, branch: bCode }))
+
+    const otherMomActions = db.momActions.filter((a) => (a.branch || '').toUpperCase() !== bCode)
+    const formattedMomActions = momActions.map((a: any) => ({ ...a, id: a.id || `${bCode}_act_${Math.random()}`, branch: bCode }))
+
+    const otherPartReqs = db.partRequirements.filter((pr) => !plans.some((p: any) => p.id === pr.servicePlanId))
+
+    db = {
+      ...db,
+      units: [...otherUnits, ...formattedUnits],
+      servicePlans: [...otherPlans, ...formattedPlans],
+      customers: [...otherCustomers, ...formattedCustomers],
+      mechanics: [...otherMechanics, ...formattedMechanics],
+      moms: [...otherMoms, ...formattedMoms],
+      momActions: [...otherMomActions, ...formattedMomActions],
+      partRequirements: [...otherPartReqs, ...partRequirements],
+      updatedAt: new Date().toISOString(),
+    }
+
+    syncPlansWithUnitsAndCustomers(db)
+    try {
+      const serialized = JSON.stringify(db)
+      safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    } catch { /* non-fatal */ }
+
+    lastCloudSyncTimestamp = Date.now()
+    listeners.forEach((l) => {
+      try { l() } catch { /* ignore */ }
+    })
+    console.info(`[SU Inkremental] Cabang ${bCode} berhasil diperbarui di memori HO.`)
+    return true
+  } catch (err) {
+    console.warn(`[SU Inkremental] Gagal sinkronisasi cabang ${changedBranch}:`, err)
+    return false
+  }
 }
 
 /**
@@ -2631,6 +2717,26 @@ export function savePlanParts(
   db.partRequirements = [...remainingReqs, ...newReqs]
 
   persist()
+}
+
+/** Perbarui status kesiapan part (partStatus) untuk banyak plan sekaligus — satu kali persist. */
+export function updatePlansPartStatus(planIds: ID[], partStatus: PartStatus): number {
+  if (!planIds || planIds.length === 0) return 0
+  const idSet = new Set(planIds)
+  const now = new Date().toISOString()
+  const updated: ServicePlan[] = []
+  for (const p of db.servicePlans) {
+    if (idSet.has(p.id)) {
+      p.partStatus = partStatus
+      p.partReady = partStatus === 'ready'
+      p.updatedAt = now
+      updated.push(p)
+    }
+  }
+  if (updated.length > 0) {
+    upsertMany('servicePlans', updated)
+  }
+  return updated.length
 }
 
 export interface BulkImportItem {
@@ -3843,4 +3949,4 @@ export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Rent
   applyRentalData(db, result)
   persist()
   return result
-}
+}

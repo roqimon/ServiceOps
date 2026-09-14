@@ -5,17 +5,18 @@ import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } fro
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
+import { updatePlansPartStatus } from '../db'
+import { useAuth } from '../auth'
 import { Badge, type Tone } from '../ui/Badge'
 import { getCustomerTheme, getCustomerInitials, getCustomerAliases } from '../customerColors'
 import { getRouteSortScore } from '../corridors'
 import { EditPlanPartsModal } from '../ui/EditPlanPartsModal'
-import { PartsCopyDropdown, aggregatePartsByMaterial, readinessLabel } from '../ui/PartsCopyDropdown'
+import { PartsCopyDropdown, readinessLabel } from '../ui/PartsCopyDropdown'
 import { PartsDownloadDropdown } from '../ui/PartsDownloadDropdown'
 import { PartsFormatPreview } from '../ui/PartsFormatPreview'
 import { PaginationBar } from '../ui/PaginationBar'
 import { Modal } from '../ui/Modal'
-import { copyTsv } from '../export'
-import { IconCopy } from '../ui/Icons'
+import { notify } from '../export'
 import { getPlansWithCalculatedParts, type PlanWithParts, matchPeriodFilter } from '../partsCalc'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
@@ -81,6 +82,26 @@ const STATUS_LABEL: Record<PlanStatusKey, string> = {
 function jobTone(t: string): Tone {
   const map: Record<string, Tone> = { FGC: 'fgc', PS1: 'ps1', PS2: 'ps2', PS3: 'ps3' }
   return map[t.trim().toUpperCase()] ?? 'neutral'
+}
+
+/** Checkbox pemilih plan untuk edit massal status spare part — dipakai di semua sub-tampilan Struktur. */
+function PlanSelectCheckbox({
+  checked,
+  onToggle,
+}: {
+  checked: boolean
+  onToggle: () => void
+}) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={onToggle}
+      onClick={(e) => e.stopPropagation()}
+      title="Pilih plan ini untuk edit massal status spare part"
+      style={{ width: '13px', height: '13px', cursor: 'pointer', accentColor: 'var(--accent)', flexShrink: 0, margin: 0 }}
+    />
+  )
 }
 
 function readinessBadge(status?: PartStatus | string): { label: string; tone: Tone; color: string } {
@@ -320,12 +341,12 @@ function SearchableDropdown({
             <input
               type="text"
               autoFocus
-              placeholder="🔍 Ketik untuk cari..."
+              placeholder="Ketik untuk cari..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{
                 width: '100%',
-                padding: '4px 6px 4px 22px',
+                padding: '4px 6px',
                 fontSize: '11.5px',
                 borderRadius: '4px',
                 border: '1px solid var(--border)',
@@ -334,9 +355,6 @@ function SearchableDropdown({
                 outline: 'none',
               }}
             />
-            <span style={{ position: 'absolute', left: '6px', top: '50%', transform: 'translateY(-50%)', fontSize: '10px', color: 'var(--muted)' }}>
-              🔍
-            </span>
           </div>
 
           {/* Tombol Semua / Reset */}
@@ -414,6 +432,7 @@ export default function Parts() {
   const isMobile = useIsMobile(768)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const { db } = useApp()
+  const { canEdit } = useAuth()
   const today = todayISO()
 
   const [searchParams] = useSearchParams()
@@ -526,9 +545,42 @@ export default function Parts() {
   // Modal edit parts per plan
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null)
 
+  // Bulk edit status kesiapan part (partStatus) — pilih beberapa plan lalu ubah status sekaligus
+  const [selectedPlanIds, setSelectedPlanIds] = useState<Set<string>>(new Set())
+  const [bulkStatus, setBulkStatus] = useState<PartStatus | ''>('')
+
+  const togglePlanSelection = useCallback((planId: string) => {
+    setSelectedPlanIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(planId)) next.delete(planId)
+      else next.add(planId)
+      return next
+    })
+  }, [])
+
+  const clearPlanSelection = useCallback(() => {
+    setSelectedPlanIds(new Set())
+    setBulkStatus('')
+  }, [])
+
+  /** Terapkan status part terpilih ke semua plan yang dicentang — satu kali persist. */
+  const applyBulkStatus = useCallback(
+    (status: PartStatus) => {
+      const ids = [...selectedPlanIds]
+      if (ids.length === 0) return
+      if (canEdit === false) {
+        notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
+        return
+      }
+      const n = updatePlansPartStatus(ids, status)
+      notify(`${n} plan diubah ke status ${readinessLabel(status)}`, 'ok')
+      clearPlanSelection()
+    },
+    [selectedPlanIds, clearPlanSelection, canEdit],
+  )
+
   // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN) | 'struktur' (tree)
   const [viewMode, setViewMode] = useState<'customer' | 'pn' | 'struktur'>('customer')
-  const [copiedQuick, setCopiedQuick] = useState(false)
 
   const customersById = useMemo(() => new Map(db.customers.map((c) => [c.id, c])), [db.customers])
 
@@ -594,71 +646,6 @@ export default function Parts() {
   }, [filteredPlans])
 
   const totalFilteredPlans = filteredPlans.length
-
-  // Quick Copy sesuai mode tampilan aktif (By PN atau By Customer)
-  const handleQuickCopyFormat = () => {
-    if (filteredPlans.length === 0) return
-    const isPn = viewMode === 'pn'
-    if (isPn) {
-      const headers = ['Part Number', 'Material Description', 'Total Qty', 'Support', 'Remarks']
-      const aggregated = aggregatePartsByMaterial(filteredPlans)
-      const rows = aggregated.map((item) => [
-        item.material,
-        item.description,
-        String(item.totalQty),
-        item.support || '—',
-        item.remarks || '—',
-      ])
-      const totalQty = aggregated.reduce((s, it) => s + it.totalQty, 0)
-      copyTsv(headers, rows, `Disalin (By Part Number): ${aggregated.length} SKU Part Number (${totalQty} pcs)`)
-    } else {
-      const headers = [
-        'Customer',
-        'Model Unit',
-        'Serial Number',
-        'Pekerjaan / Job',
-        'Tanggal Plan',
-        'Part Number',
-        'Material Description',
-        'Qty',
-        'Support',
-        'Remarks',
-        'Part Readiness',
-      ]
-      const sortedPlans = [...filteredPlans].sort((a, b) =>
-        a.customerDisplayName.localeCompare(b.customerDisplayName) ||
-        (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
-        cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
-      )
-      const rows = sortedPlans.flatMap((it) => {
-        const c = it.customerDisplayName
-        const u = cleanModel(it.unit?.model || it.plan.unitModel) || '—'
-        const s = it.unit?.serial || it.plan.serial || '—'
-        const j = it.plan.serviceType || it.plan.job || '—'
-        const d = fmt(it.effectiveDate || it.plan.plannedDate)
-        const r = readinessLabel(it.plan.partStatus)
-        if (it.parts.length === 0) {
-          return [[c, u, s, j, d, '—', 'Belum ada spare part terpetakan', '0', '—', '—', r]]
-        }
-        return it.parts.map((p) => [
-          c,
-          u,
-          s,
-          j,
-          d,
-          p.material,
-          p.description,
-          String(p.qty),
-          p.support || '—',
-          p.remarks || '—',
-          r,
-        ])
-      })
-      copyTsv(headers, rows, `Disalin (By Customer): ${rows.length} baris kebutuhan part`)
-    }
-    setCopiedQuick(true)
-    setTimeout(() => setCopiedQuick(false), 1500)
-  }
 
   const periodCounts = useMemo(() => {
     const base = plansExcluding('period')
@@ -1364,26 +1351,82 @@ export default function Parts() {
           </button>
         </div>
 
-        <div className="flex" style={{ gap: '8px', alignItems: 'center' }}>
-          <PartsCopyDropdown
-            plans={filteredPlans}
-            label="Salin"
-            buttonClassName="btn"
-            buttonStyle={{
-              padding: isMobile ? '5px 8px' : undefined,
-              fontSize: isMobile ? 12 : undefined,
+        {/* Bulk Edit Status Spare Part — muncul saat ada plan terpilih (multiple choice) */}
+        {selectedPlanIds.size > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: isMobile ? '6px' : '10px',
+              flexWrap: 'wrap',
+              width: '100%',
+              padding: '8px 10px',
+              marginTop: '6px',
+              borderRadius: '8px',
+              border: '1px solid var(--accent)',
+              background: 'var(--accent-soft)',
             }}
-            align="right"
-          />
-          <PartsDownloadDropdown
-            plans={filteredPlans}
-            today={today}
-            label={isMobile ? 'Excel' : 'Download'}
-            getFilename={getDownloadFilename}
-            disabled={filteredPlans.length === 0}
-            buttonClassName="btn primary"
-            align="right"
-          />
+          >
+            <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
+              ✅ {selectedPlanIds.size} plan dipilih
+            </span>
+            <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+              Ubah status spare part sekaligus:
+            </span>
+            <select
+              className="select"
+              value={bulkStatus}
+              onChange={(e) => {
+                const v = e.target.value as PartStatus | ''
+                setBulkStatus(v)
+                if (v) applyBulkStatus(v)
+              }}
+              style={{ fontSize: '11.5px', height: '30px', minWidth: '170px', fontWeight: 700 }}
+              title="Pilih status lalu langsung diterapkan ke semua plan terpilih"
+            >
+              <option value="">— Pilih status —</option>
+              <option value="ready">🟢 Ready (Siap)</option>
+              <option value="partial">🟡 Partial (Sebagian)</option>
+              <option value="not-ready">🔴 Not Ready (Belum Siap)</option>
+              <option value="by-customer">🔵 By Customer (Disediakan Cust)</option>
+            </select>
+            <button
+              type="button"
+              className="btn small ghost"
+              style={{ fontSize: '11px', color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
+              onClick={clearPlanSelection}
+            >
+              ✕ Batal
+            </button>
+          </div>
+        )}
+
+        <div className="flex" style={{ gap: '8px', alignItems: 'center' }}>
+          {viewMode !== 'struktur' && (
+            <>
+              <PartsCopyDropdown
+                plans={filteredPlans}
+                label="Salin"
+                buttonClassName="btn"
+                buttonStyle={{
+                  padding: isMobile ? '5px 8px' : undefined,
+                  fontSize: isMobile ? 12 : undefined,
+                }}
+                align="right"
+                formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
+              />
+              <PartsDownloadDropdown
+                plans={filteredPlans}
+                today={today}
+                label={isMobile ? 'Excel' : 'Download'}
+                getFilename={getDownloadFilename}
+                disabled={filteredPlans.length === 0}
+                buttonClassName="btn primary"
+                align="right"
+                formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
+              />
+            </>
+          )}
         </div>
       </header>
 
@@ -1395,12 +1438,12 @@ export default function Parts() {
               <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
                 <input
                   type="text"
-                  placeholder="🔍 Cari PN, Deskripsi..."
+                  placeholder="Cari PN, Deskripsi..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '4px 22px 4px 24px',
+                    padding: '4px 22px 4px 10px',
                     fontSize: '11.5px',
                     borderRadius: '8px',
                     border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
@@ -1411,18 +1454,6 @@ export default function Parts() {
                     boxSizing: 'border-box',
                   }}
                 />
-                <span
-                  style={{
-                    position: 'absolute',
-                    left: '7px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    fontSize: '11px',
-                    color: 'var(--muted)',
-                  }}
-                >
-                  🔍
-                </span>
                 {searchQuery && (
                   <button
                     type="button"
@@ -1540,27 +1571,6 @@ export default function Parts() {
                     minWidth="100%"
                   />
                 )}
-                {viewMode !== 'struktur' && (
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={handleQuickCopyFormat}
-                    disabled={filteredPlans.length === 0}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      height: '34px',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      width: '100%',
-                    }}
-                  >
-                    <IconCopy size={13} />
-                    <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -1578,12 +1588,12 @@ export default function Parts() {
               <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
                 <input
                   type="text"
-                  placeholder="🔍 Cari PN, Deskripsi, Cust, Unit..."
+                  placeholder="Cari PN, Deskripsi, Cust, Unit..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '4px 24px 4px 26px',
+                    padding: '4px 10px',
                     fontSize: '11.5px',
                     borderRadius: '6px',
                     border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
@@ -1593,9 +1603,6 @@ export default function Parts() {
                     outline: 'none',
                   }}
                 />
-                <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--muted)' }}>
-                  🔍
-                </span>
                 {searchQuery && (
                   <button
                     type="button"
@@ -1679,29 +1686,6 @@ export default function Parts() {
                   placeholder="🎯 Status Pengerjaan"
                   minWidth="130px"
                 />
-              )}
-
-              {/* Quick Copy Button if in list per Cust or per PN */}
-              {viewMode !== 'struktur' && (
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={handleQuickCopyFormat}
-                  disabled={filteredPlans.length === 0}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    height: '29px',
-                    padding: '0 10px',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                  }}
-                  title={`Salin data ke clipboard (${viewMode === 'pn' ? 'By Part Number' : 'By Customer'})`}
-                >
-                  <IconCopy size={13} />
-                  <span>{copiedQuick ? '✓ Tersalin!' : 'Salin Cepat'}</span>
-                </button>
               )}
 
               {/* Filter Waktu Aktif dari Dashboard */}
@@ -1826,7 +1810,7 @@ export default function Parts() {
           <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {filteredPlans.length === 0 ? (
               <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '12.5px' }}>
-                🔍 Tidak ada data kebutuhan spare part yang sesuai dengan filter.
+                Tidak ada data kebutuhan spare part yang sesuai dengan filter.
               </div>
             ) : sortBy === 'date' ? (
               /* ============================================================== */
@@ -1888,6 +1872,7 @@ export default function Parts() {
                           buttonClassName="btn small ghost"
                           buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
                           align="right"
+                          formatMode="pn"
                         />
                       </div>
                     </div>
@@ -1996,6 +1981,10 @@ export default function Parts() {
                                           }}
                                         >
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                            <PlanSelectCheckbox
+                                              checked={selectedPlanIds.has(pItem.plan.id)}
+                                              onToggle={() => togglePlanSelection(pItem.plan.id)}
+                                            />
                                             <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
                                               {isPlanCollapsed ? '▶' : '▼'}
                                             </span>
@@ -2035,6 +2024,7 @@ export default function Parts() {
                                               buttonClassName="btn small ghost"
                                               buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
                                               align="right"
+                                              formatMode="pn"
                                             />
                                             <button
                                               type="button"
@@ -2142,6 +2132,7 @@ export default function Parts() {
                           buttonClassName="btn small ghost"
                           buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
                           align="right"
+                          formatMode="pn"
                         />
                       </div>
                     </div>
@@ -2221,6 +2212,10 @@ export default function Parts() {
                                           }}
                                         >
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                            <PlanSelectCheckbox
+                                              checked={selectedPlanIds.has(pItem.plan.id)}
+                                              onToggle={() => togglePlanSelection(pItem.plan.id)}
+                                            />
                                             <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
                                               {isPlanCollapsed ? '▶' : '▼'}
                                             </span>
@@ -2250,6 +2245,7 @@ export default function Parts() {
                                               buttonClassName="btn small ghost"
                                               buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
                                               align="right"
+                                              formatMode="pn"
                                             />
                                             <button
                                               type="button"
@@ -2355,6 +2351,7 @@ export default function Parts() {
                           buttonClassName="btn small ghost"
                           buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
                           align="right"
+                          formatMode="pn"
                         />
                       </div>
                     </div>
@@ -2387,6 +2384,10 @@ export default function Parts() {
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <PlanSelectCheckbox
+                                    checked={selectedPlanIds.has(pItem.plan.id)}
+                                    onToggle={() => togglePlanSelection(pItem.plan.id)}
+                                  />
                                   <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
                                     {isPlanCollapsed ? '▶' : '▼'}
                                   </span>
@@ -2432,6 +2433,7 @@ export default function Parts() {
                                     buttonClassName="btn small ghost"
                                     buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
                                     align="right"
+                                    formatMode="pn"
                                   />
                                   <button
                                     type="button"
@@ -2591,6 +2593,7 @@ export default function Parts() {
                           buttonClassName="btn small ghost"
                           buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
                           align="right"
+                          formatMode="pn"
                         />
                       </div>
                     </div>
@@ -2633,6 +2636,10 @@ export default function Parts() {
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <PlanSelectCheckbox
+                                    checked={selectedPlanIds.has(pItem.plan.id)}
+                                    onToggle={() => togglePlanSelection(pItem.plan.id)}
+                                  />
                                   <span style={{ fontSize: '9.5px', color: 'var(--muted)', width: '12px', textAlign: 'center' }}>
                                     {isPlanCollapsed ? '▶' : '▼'}
                                   </span>
@@ -2686,6 +2693,7 @@ export default function Parts() {
                                     buttonClassName="btn small ghost"
                                     buttonStyle={{ fontSize: '10px', padding: '1px 5px' }}
                                     align="right"
+                                    formatMode="pn"
                                   />
                                   <button
                                     type="button"

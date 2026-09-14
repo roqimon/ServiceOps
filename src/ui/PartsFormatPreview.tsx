@@ -2,8 +2,9 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import type { PlanWithParts } from './PartsCopyDropdown'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
-import { upsert } from '../db'
-import { notify } from '../export'
+import { upsert, updatePlansPartStatus } from '../db'
+import { copyTsv, notify } from '../export'
+import { IconCopy } from './Icons'
 import type { PartStatus } from '../types'
 import { cleanModel } from '../rules'
 import { fmt } from '../dates'
@@ -607,18 +608,7 @@ export function PartsFormatPreview({
       return
     }
 
-    const count = selectedPlanIds.size
-    for (const pid of selectedPlanIds) {
-      const plan = db.servicePlans.find((p) => p.id === pid)
-      if (plan) {
-        upsert('servicePlans', {
-          ...plan,
-          partStatus: targetStatus,
-          partReady: targetStatus === 'ready',
-          updatedAt: new Date().toISOString(),
-        })
-      }
-    }
+    const count = updatePlansPartStatus([...selectedPlanIds], targetStatus)
 
     const statusLabels: Record<PartStatus, string> = {
       ready: 'Ready',
@@ -651,6 +641,73 @@ export function PartsFormatPreview({
       }
       notify(`Part Readiness diubah ke "${statusLabels[targetStatus]}"`)
     }
+  }
+
+  const handleCopySelectedRows = () => {
+    if (selectedPlanIds.size === 0) return
+
+    const headers = [
+      'Customer',
+      'Model Unit',
+      'Serial Number',
+      'Pekerjaan',
+      'Tanggal Plan',
+      'Part Number (PN)',
+      'Material Description',
+      'Qty',
+      'Support',
+      'Remarks',
+      'Part Readiness',
+    ]
+
+    const statusLabels: Record<PartStatus, string> = {
+      ready: 'Ready',
+      partial: 'Partial',
+      'not-ready': 'Not Ready',
+      'by-customer': 'By Customer',
+    }
+
+    const rows: string[][] = []
+    for (const it of sortedPlans) {
+      if (!selectedPlanIds.has(it.plan.id)) continue
+
+      const customer = it.customerDisplayName
+      const model = cleanModel(it.unit?.model || it.plan.unitModel) || '—'
+      const serial = it.unit?.serial || it.plan.serial || '—'
+      const job = it.plan.serviceType || it.plan.job || '—'
+      const date = fmt(it.effectiveDate || it.plan.plannedDate)
+      const readiness = statusLabels[it.plan.partStatus as PartStatus] || statusLabels['not-ready']
+
+      if (it.parts.length === 0) {
+        rows.push([customer, model, serial, job, date, '—', 'Belum ada spare part terpetakan', '0', '—', '—', readiness])
+        continue
+      }
+
+      for (const p of it.parts) {
+        const fallback = matrixGlobalMap.get(p.material.trim().toUpperCase())
+        const sup = p.support || fallback?.support || '—'
+        const rem = p.remarks || fallback?.remarks || '—'
+        rows.push([
+          customer,
+          model,
+          serial,
+          job,
+          date,
+          p.material,
+          p.description,
+          `${p.qty} ${p.uom || 'PC'}`,
+          sup,
+          rem,
+          readiness,
+        ])
+      }
+    }
+
+    copyTsv(
+      headers,
+      rows,
+      `Disalin ${rows.length} baris kebutuhan part dari ${selectedPlanIds.size} unit terpilih (By Customer)`
+    )
   }
 
   if (plans.length === 0) {
@@ -1012,6 +1069,30 @@ export function PartsFormatPreview({
                   title="Ubah semua unit terpilih menjadi By Customer"
                 >
                   <span>●</span> By Customer
+                </button>
+
+                {/* Tombol Copy Baris Terpilih */}
+                <button
+                  type="button"
+                  onClick={handleCopySelectedRows}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    background: '#0F172A',
+                    color: '#FFFFFF',
+                    border: '1px solid #475569',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                  title="Salin baris data unit yang terpilih ke clipboard (format By Customer)"
+                >
+                  <IconCopy size={13} />
+                  <span>Copy</span>
                 </button>
               </div>
             </div>

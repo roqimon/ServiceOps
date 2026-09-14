@@ -344,6 +344,11 @@ export function saveWATemplates(templates: WATemplatesStore): void {
   try {
     if (typeof window !== 'undefined') {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(templates))
+      fetch('/api/wa/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(templates),
+      }).catch(() => {})
     }
   } catch (err) {
     console.error('Failed to save WA templates', err)

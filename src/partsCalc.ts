@@ -3,6 +3,8 @@ import { resolvePlanUnit, resolvePlanCustomer, customerName } from './selectors'
 import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate } from './rules'
 import { addDays, startOfWeek } from './dates'
 
+const RENTAL_CUSTOMER_ID = 'cust-rental'
+
 export type PeriodBucket = 'all' | 'overdue' | 'thisWeek' | 'beli' | 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'm4' | 'nextmonth' | 'done'
 
 export function periodBucketOf(d: string, today: string, status?: string): Exclude<PeriodBucket, 'all'> {
@@ -149,9 +151,11 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
       const customer = resolvePlanCustomer(db, plan)
       const custDisplayName = customer?.name || (unit ? customerName(db, unit.customerId) : (plan.customerName || 'Customer Umum'))
       const zone = getAreaZoneOfPlan(db, plan)
+      const isRental = unit?.customerId === RENTAL_CUSTOMER_ID || customer?.id === RENTAL_CUSTOMER_ID
+      const partsUnit = isRental && unit ? { ...unit, productFamily: 'Rental Fleet' } : unit
 
       const explicitParts = partsByPlanId.get(plan.id) || []
-      const matrixParts = getMatrixPartsForPlan(db, plan, unit)
+      const matrixParts = getMatrixPartsForPlan(db, plan, partsUnit)
       const matrixByMat = new Map(matrixParts.map((mp) => [mp.material.trim().toUpperCase(), mp]))
 
       let resolvedParts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[] = []
@@ -189,6 +193,12 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
 
       const totalQty = resolvedParts.reduce((s, p) => s + p.qty, 0)
       const uniqueSkuCount = new Set(resolvedParts.map((p) => p.material)).size
+
+      // Rental Fleet: seluruh part service & PM disediakan oleh Bina Pertiwi (tag support seragam).
+      // Status kesiapan tetap default 'not-ready' — Ready hanya bila di-update manual oleh user.
+      if (isRental) {
+        resolvedParts = resolvedParts.map((p) => ({ ...p, support: 'Support By Bina Pertiwi' }))
+      }
 
       const effectiveDate = effDate(db, plan, today)
       const cleanedModel = cleanModel(unit?.model || plan.unitModel || '')

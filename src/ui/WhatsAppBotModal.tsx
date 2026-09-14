@@ -1,6 +1,14 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../auth'
 import { Modal } from './Modal'
+import {
+  getClientFonnteToken,
+  setClientFonnteToken,
+  getDirectFonnteStatus,
+  getDirectFonnteQR,
+  sendDirectFonnteMessage,
+  type FonnteDeviceStatus,
+} from '../fonnteClient'
 
 export interface WaBotStatusResponse {
   status: 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -26,6 +34,17 @@ interface WhatsAppBotModalProps {
 
 export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   const { currentBranch } = useAuth()
+
+  // Tab State
+  const [activeTab, setActiveTab] = useState<'fonnte' | 'baileys'>('fonnte')
+
+  // Fonnte State
+  const [fonnteToken, setFonnteTokenState] = useState(getClientFonnteToken())
+  const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(null)
+  const [fonnteLoading, setFonnteLoading] = useState(false)
+  const [fonnteQR, setFonnteQR] = useState<string | null>(null)
+
+  // Baileys State
   const [statusData, setStatusData] = useState<WaBotStatusResponse>({
     status: 'disconnected',
     qrDataUrl: null,
@@ -35,14 +54,33 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   })
   const [history, setHistory] = useState<WaHistoryItem[]>([])
   const [loading, setLoading] = useState(false)
+
+  // Test send state
   const [testPhone, setTestPhone] = useState('0821-8968-2825')
   const [testText, setTestText] = useState(
-    'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nBot berjalan otomatis di laptop saat jam kerja (08:00 - 17:00).',
+    'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp ServiceOps.\nSistem berjalan normal dan siap mengirimkan alert otomatis!',
   )
   const [sendingTest, setSendingTest] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
 
-  const fetchStatus = async () => {
+  // Fetch Fonnte Status
+  const fetchFonnteStatus = async (tokenOverride?: string) => {
+    setFonnteLoading(true)
+    try {
+      const res = await getDirectFonnteStatus(tokenOverride || fonnteToken)
+      setFonnteStatus(res)
+      if (res.device_status === 'connect') {
+        setFonnteQR(null)
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      setFonnteLoading(false)
+    }
+  }
+
+  // Fetch Baileys status
+  const fetchBaileysStatus = async () => {
     try {
       const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
@@ -69,24 +107,57 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   }
 
   useEffect(() => {
-    fetchStatus()
+    fetchFonnteStatus()
+    fetchBaileysStatus()
     fetchHistory()
-    // Polling status setiap 3 detik saat modal terbuka
-    const timer = setInterval(() => {
-      fetchStatus()
-    }, 3000)
-    return () => clearInterval(timer)
-  }, [])
 
-  const handleConnect = async () => {
+    const timer = setInterval(() => {
+      if (activeTab === 'fonnte') {
+        fetchFonnteStatus()
+      } else {
+        fetchBaileysStatus()
+      }
+    }, 6000)
+    return () => clearInterval(timer)
+  }, [activeTab])
+
+  const handleSaveFonnteToken = () => {
+    setClientFonnteToken(fonnteToken)
+    fetchFonnteStatus(fonnteToken)
+    setFeedback({ type: 'ok', message: 'Token Fonnte berhasil disimpan di browser.' })
+  }
+
+  const handleLoadFonnteQR = async () => {
+    setFonnteLoading(true)
+    setFeedback(null)
+    try {
+      const res = await getDirectFonnteQR(fonnteToken)
+      if (res.ok && res.qrDataUrl) {
+        setFonnteQR(res.qrDataUrl)
+        setFeedback({ type: 'ok', message: 'QR Code Fonnte berhasil dimuat. Silakan scan dengan WhatsApp.' })
+      } else {
+        setFeedback({ type: 'err', message: res.message || 'Gagal memuat QR Fonnte.' })
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi Fonnte QR API.' })
+    } finally {
+      setFonnteLoading(false)
+    }
+  }
+
+  const handleConnectBaileys = async () => {
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
+      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branch: currentBranch }),
+      })
       const data = await res.json()
       if (data.ok) {
-        setFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Mohon tunggu QR Code muncul.' })
-        await fetchStatus()
+        setFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp Baileys... Mohon tunggu QR Code muncul.' })
+        await fetchBaileysStatus()
       } else {
         setFeedback({ type: 'err', message: data.message || 'Gagal memulai koneksi WhatsApp.' })
       }
@@ -97,16 +168,20 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
-  const handleDisconnect = async () => {
-    if (!confirm('Apakah Anda yakin ingin memutuskan sesi WhatsApp di laptop ini? Anda harus scan QR ulang jika ingin menghubungkan kembali.')) return
+  const handleDisconnectBaileys = async () => {
+    if (!confirm('Apakah Anda yakin ingin memutuskan sesi WhatsApp Baileys?')) return
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
+      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branch: currentBranch }),
+      })
       const data = await res.json()
       if (data.ok) {
-        setFeedback({ type: 'ok', message: 'Sesi WhatsApp berhasil diputuskan.' })
-        await fetchStatus()
+        setFeedback({ type: 'ok', message: 'Sesi WhatsApp Baileys berhasil diputuskan.' })
+        await fetchBaileysStatus()
         await fetchHistory()
       }
     } catch (err: any) {
@@ -123,18 +198,32 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
     setSendingTest(true)
     setFeedback(null)
+
     try {
-      const res = await fetch('/api/wa/send-test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: testPhone, text: testText, taskTitle: 'Pesan Uji Coba', branch: currentBranch }),
-      })
-      const data = await res.json()
-      if (data.ok) {
-        setFeedback({ type: 'ok', message: `✅ Pesan berhasil dikirim ke ${testPhone}! Silakan periksa WhatsApp penerima.` })
-        fetchHistory()
+      if (activeTab === 'fonnte') {
+        // Kirim langsung via Fonnte Cloud API
+        const res = await sendDirectFonnteMessage(testPhone, testText, fonnteToken)
+        if (res.ok) {
+          setFeedback({ type: 'ok', message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${testPhone}! Silakan cek WhatsApp penerima.` })
+          fetchFonnteStatus()
+          fetchHistory()
+        } else {
+          setFeedback({ type: 'err', message: `❌ Gagal kirim Fonnte: ${res.error || 'Terjadi kesalahan.'}` })
+        }
       } else {
-        setFeedback({ type: 'err', message: `❌ Gagal kirim: ${data.error || 'Terjadi kesalahan.'}` })
+        // Kirim via backend router / Baileys
+        const res = await fetch('/api/wa/send-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: testPhone, text: testText, taskTitle: 'Pesan Uji Coba', branch: currentBranch }),
+        })
+        const data = await res.json()
+        if (data.ok) {
+          setFeedback({ type: 'ok', message: `✅ Pesan berhasil dikirim ke ${testPhone}! Silakan periksa WhatsApp penerima.` })
+          fetchHistory()
+        } else {
+          setFeedback({ type: 'err', message: `❌ Gagal kirim: ${data.error || 'Terjadi kesalahan.'}` })
+        }
       }
     } catch (err: any) {
       setFeedback({ type: 'err', message: `❌ Kesalahan jaringan: ${err?.message || err}` })
@@ -143,13 +232,12 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
-  const isConnected = statusData.status === 'connected'
-  const isWaitingQR = statusData.status === 'qr' && statusData.qrDataUrl
-  const isConnecting = statusData.status === 'connecting'
+  const isFonnteConnected = fonnteStatus?.device_status === 'connect'
+  const isBaileysConnected = statusData.status === 'connected'
 
   return (
     <Modal
-      title={`🤖 Bot WhatsApp — Cabang ${currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}`}
+      title={`🤖 WhatsApp Gateway — Cabang ${currentBranch === 'HO' ? 'Kantor Pusat' : currentBranch}`}
       onClose={onClose}
       footer={
         <>
@@ -157,70 +245,47 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
             Tutup
           </button>
           <span className="grow" />
-          {isConnected ? (
-            <button className="btn ghost danger" onClick={handleDisconnect} disabled={loading}>
-              Putuskan Sesi WA
-            </button>
-          ) : (
-            <button className="btn primary" onClick={handleConnect} disabled={loading || isConnecting}>
-              {isConnecting ? '⏳ Menyiapkan QR...' : '🔗 Hubungkan / Scan QR'}
-            </button>
+          {activeTab === 'baileys' && (
+            isBaileysConnected ? (
+              <button className="btn ghost danger" onClick={handleDisconnectBaileys} disabled={loading}>
+                Putuskan Sesi Baileys
+              </button>
+            ) : (
+              <button className="btn primary" onClick={handleConnectBaileys} disabled={loading || statusData.status === 'connecting'}>
+                {statusData.status === 'connecting' ? '⏳ Menyiapkan QR...' : '🔗 Hubungkan Baileys'}
+              </button>
+            )
           )}
         </>
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Status Card */}
-        <div
-          style={{
-            padding: '14px 18px',
-            borderRadius: 10,
-            border: '1px solid',
-            borderColor: isConnected ? '#16a34a' : isWaitingQR ? '#eab308' : 'var(--border)',
-            background: isConnected ? 'rgba(34, 197, 94, 0.08)' : isWaitingQR ? 'rgba(234, 179, 8, 0.08)' : 'var(--panel-2)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 28 }}>
-              {isConnected ? '🟢' : isWaitingQR ? '🟡' : isConnecting ? '⏳' : '⚪'}
-            </span>
-            <div>
-              <div style={{ fontWeight: 750, fontSize: 14.5 }}>
-                {isConnected
-                  ? `Bot WhatsApp Terhubung (${statusData.connectedPhone || 'Online'})`
-                  : isWaitingQR
-                    ? 'Menunggu Scan QR Code dari HP'
-                    : isConnecting
-                      ? 'Sedang Memulai Mesin WhatsApp...'
-                      : 'Bot WhatsApp Belum Terhubung'}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                {isConnected
-                  ? 'Siap mengirimkan alert MOM secara otomatis di latar belakang.'
-                  : isWaitingQR
-                    ? 'Buka WhatsApp di HP Anda dan scan QR Code di bawah ini.'
-                    : 'Klik tombol "Hubungkan / Scan QR" untuk mulai menautkan WhatsApp kantor/pribadi.'}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            {!isConnected && !isWaitingQR && (
-              <button className="btn primary small" onClick={handleConnect} disabled={loading || isConnecting}>
-                {isConnecting ? 'Menyiapkan...' : '🔗 Mulai Koneksi'}
-              </button>
-            )}
-            {isConnected && (
-              <span style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', background: 'rgba(22, 163, 74, 0.15)', padding: '4px 10px', borderRadius: 20 }}>
-                ✓ AKTIF OTOMATIS
+        {/* Navigation Tabs */}
+        <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
+          <button
+            className={`btn small ${activeTab === 'fonnte' ? 'primary' : 'ghost'}`}
+            onClick={() => setActiveTab('fonnte')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+          >
+            <span>☁️ Fonnte Cloud Gateway</span>
+            {isFonnteConnected && (
+              <span style={{ fontSize: 10, background: '#16a34a', color: '#fff', padding: '1px 6px', borderRadius: 10 }}>
+                ONLINE
               </span>
             )}
-          </div>
+          </button>
+          <button
+            className={`btn small ${activeTab === 'baileys' ? 'primary' : 'ghost'}`}
+            onClick={() => setActiveTab('baileys')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <span>💻 Baileys Server Lokal</span>
+            {isBaileysConnected && (
+              <span style={{ fontSize: 10, background: '#16a34a', color: '#fff', padding: '1px 6px', borderRadius: 10 }}>
+                ONLINE
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Feedback Alert */}
@@ -240,128 +305,283 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
           </div>
         )}
 
-        {/* QR Code Section (If QR Available) */}
-        {isWaitingQR && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: 20,
-              background: 'var(--panel)',
-              borderRadius: 12,
-              border: '2px dashed #eab308',
-              boxShadow: 'var(--shadow-md, 0 4px 14px rgba(0,0,0,0.08))',
-              color: 'var(--text)',
-            }}
-          >
-            <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8, color: 'var(--text)' }}>
-              📱 Scan QR Code Ini Menggunakan WhatsApp di HP:
+        {/* TAB 1: FONNTE CLOUD */}
+        {activeTab === 'fonnte' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Status Card */}
+            <div
+              style={{
+                padding: '14px 18px',
+                borderRadius: 10,
+                border: '1px solid',
+                borderColor: isFonnteConnected ? '#16a34a' : '#eab308',
+                background: isFonnteConnected ? 'rgba(34, 197, 94, 0.08)' : 'rgba(234, 179, 8, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 28 }}>{isFonnteConnected ? '🟢' : '🟡'}</span>
+                <div>
+                  <div style={{ fontWeight: 750, fontSize: 14.5 }}>
+                    {isFonnteConnected
+                      ? `Fonnte Cloud Terhubung (${fonnteStatus?.name || 'Device'} — +${fonnteStatus?.device || ''})`
+                      : 'Fonnte Cloud Terdaftar — Belum Scan QR'}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                    Paket: <strong>{fonnteStatus?.package || 'Free (Rp 0)'}</strong> &bull; Kuota:{' '}
+                    <strong>{fonnteStatus?.quota || '1000'} pesan/bulan</strong> &bull; Bebas Server / RDP!
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button
+                  className="btn ghost small"
+                  onClick={() => fetchFonnteStatus()}
+                  disabled={fonnteLoading}
+                  title="Refresh status dari server Fonnte"
+                >
+                  {fonnteLoading ? '⏳...' : '🔄 Cek Status'}
+                </button>
+                {isFonnteConnected && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: '#16a34a',
+                      background: 'rgba(22, 163, 74, 0.15)',
+                      padding: '4px 10px',
+                      borderRadius: 20,
+                    }}
+                  >
+                    ✓ AKTIF OTOMATIS
+                  </span>
+                )}
+              </div>
             </div>
-            <div style={{ background: '#ffffff', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
-              <img
-                src={statusData.qrDataUrl!}
-                alt="Scan WhatsApp QR"
-                style={{ width: 240, height: 240, borderRadius: 4, display: 'block' }}
-              />
+
+            {/* Fonnte Token & Quick Links */}
+            <div
+              style={{
+                padding: '12px 16px',
+                background: 'var(--panel)',
+                border: '1px solid var(--border)',
+                borderRadius: 8,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontWeight: 700, fontSize: 12.5 }}>🔑 Token Fonnte Device:</span>
+                <a
+                  href="https://md.fonnte.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 12, color: 'var(--accent)', textDecoration: 'underline' }}
+                >
+                  Buka Dashboard Fonnte (Ganti Nomor / Scan QR) ↗
+                </a>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="password"
+                  className="input"
+                  value={fonnteToken}
+                  onChange={(e) => setFonnteTokenState(e.target.value)}
+                  placeholder="Masukkan Token Fonnte..."
+                  style={{ flex: 1, fontFamily: 'monospace', fontSize: 12.5 }}
+                />
+                <button className="btn ghost small" onClick={handleSaveFonnteToken} style={{ fontWeight: 700 }}>
+                  💾 Simpan
+                </button>
+              </div>
             </div>
-            <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.6, textAlign: 'center', color: 'var(--muted)', maxWidth: 460 }}>
-              <strong>Cara Scan:</strong>
-              <br />
-              1. Buka aplikasi WhatsApp di HP Anda (nomor yang ingin dijadikan pengirim).
-              <br />
-              2. Ketuk menu <strong>Titik Tiga (⋮)</strong> di Android atau <strong>Pengaturan</strong> di iPhone.
-              <br />
-              3. Pilih <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
-              <br />
-              4. Arahkan kamera HP ke QR Code di atas. Sesi login akan disimpan otomatis di laptop!
-            </div>
+
+            {/* QR Code Section (If Disconnected) */}
+            {!isFonnteConnected && (
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 10,
+                  border: '1px dashed #eab308',
+                  background: 'var(--panel)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontWeight: 750, fontSize: 13.5 }}>
+                  📱 Scan QR Code untuk Menghubungkan WhatsApp ke Fonnte:
+                </div>
+                {fonnteQR ? (
+                  <div style={{ background: '#fff', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
+                    <img src={fonnteQR} alt="Fonnte QR" style={{ width: 220, height: 220, display: 'block' }} />
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button className="btn primary small" onClick={handleLoadFonnteQR} disabled={fonnteLoading}>
+                      {fonnteLoading ? 'Memuat QR...' : '📥 Tampilkan QR Code di Sini'}
+                    </button>
+                    <a href="https://md.fonnte.com/" target="_blank" rel="noreferrer" className="btn ghost small">
+                      Buka Web Fonnte untuk Scan ↗
+                    </a>
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: 'var(--muted)', maxWidth: 440 }}>
+                  Buka WhatsApp di HP &gt; Menu Titik Tiga (⋮) &gt; <strong>Perangkat Tertaut</strong> &gt;{' '}
+                  <strong>Tautkan Perangkat</strong> &gt; Scan QR di atas.
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Rules & Conditions Box */}
+        {/* TAB 2: BAILEYS LOCAL */}
+        {activeTab === 'baileys' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Status Card */}
+            <div
+              style={{
+                padding: '14px 18px',
+                borderRadius: 10,
+                border: '1px solid',
+                borderColor: isBaileysConnected ? '#16a34a' : statusData.status === 'qr' ? '#eab308' : 'var(--border)',
+                background: isBaileysConnected
+                  ? 'rgba(34, 197, 94, 0.08)'
+                  : statusData.status === 'qr'
+                    ? 'rgba(234, 179, 8, 0.08)'
+                    : 'var(--panel-2)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 28 }}>
+                  {isBaileysConnected ? '🟢' : statusData.status === 'qr' ? '🟡' : statusData.status === 'connecting' ? '⏳' : '⚪'}
+                </span>
+                <div>
+                  <div style={{ fontWeight: 750, fontSize: 14.5 }}>
+                    {isBaileysConnected
+                      ? `Bot Baileys Lokal Terhubung (${statusData.connectedPhone || 'Online'})`
+                      : statusData.status === 'qr'
+                        ? 'Menunggu Scan QR Code'
+                        : 'Bot Baileys Lokal Belum Terhubung'}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                    Berjalan di background Node.js server laptop/Windows Server lokal.
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                {!isBaileysConnected && statusData.status !== 'qr' && (
+                  <button className="btn primary small" onClick={handleConnectBaileys} disabled={loading}>
+                    🔗 Mulai Koneksi
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* QR Code Section for Baileys */}
+            {statusData.status === 'qr' && statusData.qrDataUrl && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  padding: 20,
+                  background: 'var(--panel)',
+                  borderRadius: 12,
+                  border: '2px dashed #eab308',
+                }}
+              >
+                <div style={{ background: '#ffffff', padding: 8, borderRadius: 8 }}>
+                  <img src={statusData.qrDataUrl} alt="Scan WhatsApp QR" style={{ width: 220, height: 220, display: 'block' }} />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Uji Coba Kirim Pesan Section */}
         <div
           style={{
-            padding: '12px 16px',
+            padding: '14px 16px',
             background: 'var(--panel)',
             border: '1px solid var(--border)',
             borderRadius: 8,
-            fontSize: 12.5,
-            lineHeight: 1.6,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
           }}
         >
-          <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>ℹ️</span>
-            <span>Aturan Pengiriman Otomatis:</span>
+          <div style={{ fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>🧪</span>
+            <span>
+              Uji Coba Kirim Pesan WhatsApp ({activeTab === 'fonnte' ? 'Fonnte Cloud' : 'Baileys Server'}):
+            </span>
           </div>
-          <ul style={{ margin: '4px 0 0 18px', padding: 0, color: 'var(--muted)' }}>
-            <li><strong>Gratis 100%:</strong> Berjalan murni di laptop lokal tanpa biaya langganan apa pun.</li>
-            <li><strong>Hari &amp; Jam Kerja:</strong> Hanya mengirim pesan otomatis pada hari <strong>Senin s/d Jumat</strong> antara pukul <strong>08:00 – 17:00 WIB</strong> saat laptop menyala.</li>
-            <li><strong>Khusus MOM:</strong> Pengiriman otomatis hanya untuk <strong>MOM Action Items</strong> (data servis customer tetap dikirim manual oleh user).</li>
-            <li><strong>Deduplikasi:</strong> Setiap task maksimal dikirim 1x per hari (tidak akan spam).</li>
-          </ul>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 200px' }}>
+              <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                Nomor HP Tujuan:
+              </label>
+              <input
+                type="text"
+                className="input"
+                value={testPhone}
+                onChange={(e) => setTestPhone(e.target.value)}
+                placeholder="0821-8968-2825"
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div style={{ flex: '2 1 300px' }}>
+              <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                Isi Pesan Uji Coba:
+              </label>
+              <textarea
+                className="input"
+                rows={2}
+                value={testText}
+                onChange={(e) => setTestText(e.target.value)}
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              className="btn primary small"
+              onClick={handleSendTest}
+              disabled={sendingTest}
+              style={{ fontWeight: 700, padding: '6px 18px' }}
+            >
+              {sendingTest ? 'Mengirim...' : '🚀 Kirim Pesan Uji Coba ke WhatsApp'}
+            </button>
+          </div>
         </div>
-
-        {/* Test Send Section (If connected) */}
-        {isConnected && (
-          <div
-            style={{
-              padding: '14px 16px',
-              background: 'var(--panel)',
-              border: '1px solid var(--border)',
-              borderRadius: 8,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>🧪</span>
-              <span>Uji Coba Kirim Pesan WhatsApp Langsung:</span>
-            </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 200px' }}>
-                <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
-                  Nomor HP Tujuan:
-                </label>
-                <input
-                  type="text"
-                  className="input"
-                  value={testPhone}
-                  onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="0821-8968-2825"
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div style={{ flex: '2 1 300px' }}>
-                <label style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
-                  Isi Pesan Uji Coba:
-                </label>
-                <textarea
-                  className="input"
-                  rows={2}
-                  value={testText}
-                  onChange={(e) => setTestText(e.target.value)}
-                  style={{ width: '100%', resize: 'vertical' }}
-                />
-              </div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                className="btn primary small"
-                onClick={handleSendTest}
-                disabled={sendingTest}
-                style={{ fontWeight: 700, padding: '6px 18px' }}
-              >
-                {sendingTest ? 'Mengirim...' : '🚀 Kirim Pesan Uji Coba ke Rohim'}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* History Log */}
         <div>
-          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              marginBottom: 8,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
             <span>📜 Riwayat Pesan Terkirim Hari Ini ({history.length}):</span>
             <button className="btn ghost small" onClick={fetchHistory} style={{ fontSize: 11, padding: '2px 8px' }}>
               🔄 Refresh Riwayat
@@ -369,28 +589,52 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
           </div>
 
           {history.length === 0 ? (
-            <div style={{ padding: 16, textAlign: 'center', background: 'var(--panel-2)', borderRadius: 8, color: 'var(--muted)', fontSize: 12 }}>
-              Belum ada riwayat pesan yang terkirim dari bot ini.
+            <div
+              style={{
+                padding: 16,
+                textAlign: 'center',
+                background: 'var(--panel-2)',
+                borderRadius: 8,
+                color: 'var(--muted)',
+                fontSize: 12,
+              }}
+            >
+              Belum ada riwayat pesan yang terkirim hari ini.
             </div>
           ) : (
             <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
               <table className="table" style={{ fontSize: 11.5, width: '100%' }}>
                 <thead>
                   <tr>
-                    <th style={{ width: 130 }}>Waktu</th>
+                    <th style={{ width: 110 }}>Waktu</th>
                     <th style={{ width: 130 }}>Penerima</th>
                     <th>Task / Pesan</th>
-                    <th style={{ width: 80 }}>Status</th>
+                    <th style={{ width: 90 }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {history.map((h, i) => (
                     <tr key={i}>
-                      <td className="faint">{new Date(h.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
+                      <td className="faint">
+                        {new Date(h.timestamp).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}
+                      </td>
                       <td style={{ fontWeight: 650 }}>{h.recipientPhone}</td>
                       <td>
                         {h.taskTitle && <strong style={{ display: 'block', color: 'var(--accent)' }}>{h.taskTitle}</strong>}
-                        <span className="faint" style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 280 }}>
+                        <span
+                          className="faint"
+                          style={{
+                            display: 'block',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            maxWidth: 280,
+                          }}
+                        >
                           {h.text}
                         </span>
                       </td>
@@ -398,7 +642,9 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                         {h.status === 'sent' ? (
                           <span style={{ color: 'var(--good)', fontWeight: 700 }}>✓ Terkirim</span>
                         ) : (
-                          <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={h.error}>✕ Gagal</span>
+                          <span style={{ color: 'var(--danger)', fontWeight: 700 }} title={h.error}>
+                            ✕ Gagal
+                          </span>
                         )}
                       </td>
                     </tr>

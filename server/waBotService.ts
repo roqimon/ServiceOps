@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Boom } from '@hapi/boom'
+import { getFonnteConfig, sendFonnteMessage } from './waFonnteService.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -329,10 +330,40 @@ export async function sendTextMessage(
     return { ok: false, error: 'Nomor telepon tujuan tidak valid', branchCode: code }
   }
 
+  // 1. Coba kirim via Fonnte Cloud API jika dikonfigurasi & aktif
+  const fonnteCfg = getFonnteConfig()
+  if (fonnteCfg.enabled && fonnteCfg.token) {
+    try {
+      const fonnteRes = await sendFonnteMessage(cPhone, text, fonnteCfg.token)
+      if (fonnteRes.ok) {
+        const logEntry: WaHistoryItem = {
+          id: fonnteRes.messageId || `fonnte_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          recipientPhone: cPhone,
+          text,
+          status: 'sent',
+          taskTitle: taskTitle ? `${taskTitle} (via Fonnte)` : 'Fonnte Cloud',
+          taskId,
+          branchCode: code,
+        }
+        sess.history.unshift(logEntry)
+        if (sess.history.length > 150) sess.history.pop()
+        saveBranchHistory(sess)
+        console.log(`[WA-ALERT-${code}] 📨 Pesan terkirim via Fonnte Cloud ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
+        return { ok: true, messageId: fonnteRes.messageId, branchCode: code }
+      } else {
+        console.warn(`[WA-ALERT-${code}] Fonnte gagal (${fonnteRes.error}), mencoba fallback ke Baileys lokal...`)
+      }
+    } catch (fonnteErr: any) {
+      console.warn(`[WA-ALERT-${code}] Fonnte exception (${fonnteErr?.message}), fallback ke Baileys...`)
+    }
+  }
+
+  // 2. Fallback: Baileys lokal (Windows Server)
   if (sess.connectionStatus !== 'connected' || !sess.sock) {
     return {
       ok: false,
-      error: `Bot WhatsApp Cabang ${code} belum terhubung. Silakan scan QR Code terlebih dahulu di menu WhatsApp Bot.`,
+      error: `Koneksi WhatsApp Cabang ${code} belum terhubung (Fonnte & Baileys tidak aktif). Silakan scan QR Code terlebih dahulu.`,
       branchCode: code,
     }
   }

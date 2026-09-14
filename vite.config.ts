@@ -18,6 +18,13 @@ import {
   saveAlertSettings,
   checkAndDispatchServiceAlerts,
 } from './server/waAlertService.ts'
+import {
+  getFonnteConfig,
+  saveFonnteConfig,
+  checkFonnteDevice,
+  getFonnteQR,
+  sendFonnteMessage,
+} from './server/waFonnteService.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -575,6 +582,67 @@ function diskStoragePlugin() {
       next()
     })
 
+    // -------------------------------------------------------------
+    // FONNTE CLOUD WHATSAPP GATEWAY ENDPOINTS
+    // -------------------------------------------------------------
+    server.middlewares.use('/api/wa/fonnte/status', async (req: any, res: any, next: any) => {
+      if (req.method === 'GET' || req.method === 'POST') {
+        try {
+          const config = getFonnteConfig()
+          const deviceStatus = await checkFonnteDevice(config.token)
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, config, device: deviceStatus }))
+          return
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          return
+        }
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/fonnte/config', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, config: getFonnteConfig() }))
+        return
+      }
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', (chunk: any) => { body += chunk })
+        req.on('end', () => {
+          try {
+            const parsed = JSON.parse(body || '{}')
+            const updated = saveFonnteConfig(parsed)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, config: updated }))
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          }
+        })
+        return
+      }
+      next()
+    })
+
+    server.middlewares.use('/api/wa/fonnte/qr', async (req: any, res: any, next: any) => {
+      if (req.method === 'GET' || req.method === 'POST') {
+        try {
+          const result = await getFonnteQR()
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(result))
+          return
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+          return
+        }
+      }
+      next()
+    })
+
     // API Template WhatsApp: GET & POST /api/wa/templates
     server.middlewares.use('/api/wa/templates', (req: any, res: any, next: any) => {
       const templatesFile = path.resolve(dataDir, 'wa_templates.json')
@@ -645,7 +713,8 @@ function diskStoragePlugin() {
           saveAlertSettings(branch, settings)
 
           const sess: any = getBranchSession(branch)
-          if (sess.connectionStatus !== 'connected' || !sess.sock) {
+          const fonnteCfg = getFonnteConfig()
+          if (!fonnteCfg.enabled && (sess.connectionStatus !== 'connected' || !sess.sock)) {
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({
               ok: false,

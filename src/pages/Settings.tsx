@@ -25,6 +25,13 @@ import { FeedbackViewContent } from '../ui'
 import { cleanZoneName } from '../rules'
 import { fetchBranchRecords, updateBranchPin, createBranch, deleteBranch, type BranchRecord } from '../supabase'
 import { safeGetItem, safeSetItem } from '../utils/storage'
+import {
+  getClientFonnteToken,
+  setClientFonnteToken,
+  getDirectFonnteStatus,
+  sendDirectFonnteMessage,
+  type FonnteDeviceStatus,
+} from '../fonnteClient'
 
 type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
 
@@ -283,6 +290,21 @@ export default function Settings() {
     'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nBot berjalan otomatis di laptop saat jam kerja (08:00 - 17:00).'
   )
   const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
+  const [fonnteToken, setFonnteToken] = useState<string>(() => getClientFonnteToken())
+  const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(null)
+  const [fonnteLoading, setFonnteLoading] = useState(false)
+
+  const fetchFonnteStatus = async (tok?: string) => {
+    setFonnteLoading(true)
+    try {
+      const res = await getDirectFonnteStatus(tok || fonnteToken)
+      setFonnteStatus(res)
+    } catch {
+      // non-fatal
+    } finally {
+      setFonnteLoading(false)
+    }
+  }
 
   const fetchWaStatus = async () => {
     try {
@@ -311,10 +333,14 @@ export default function Settings() {
   }
 
   useEffect(() => {
+    fetchFonnteStatus()
     fetchWaStatus()
     fetchWaHistory()
     if (activeTab === 'whatsapp') {
-      const timer = setInterval(fetchWaStatus, 3000)
+      const timer = setInterval(() => {
+        fetchFonnteStatus()
+        fetchWaStatus()
+      }, 5000)
       return () => clearInterval(timer)
     }
   }, [activeTab])
@@ -381,6 +407,21 @@ export default function Settings() {
     setWaSendingTest(true)
     setWaFeedback(null)
     try {
+      // 1. Jika Fonnte terhubung, kirim langsung via Cloud API (berjalan langsung di browser / Vercel)
+      if (fonnteStatus?.device_status === 'connect') {
+        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, fonnteToken)
+        if (fRes.ok) {
+          setWaFeedback({
+            type: 'ok',
+            message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${selectedEmpName ? `${selectedEmpName} (${targetPhone})` : targetPhone}! Silakan periksa WhatsApp penerima.`,
+          })
+          fetchFonnteStatus()
+          fetchWaHistory()
+          return
+        }
+      }
+
+      // 2. Fallback: Router server lokal / Baileys
       const res = await fetch('/api/wa/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1211,9 +1252,12 @@ export default function Settings() {
           {/* ========================================================================= */}
           {/* TAB: WHATSAPPS (CLEAN & MINIMALIST) */}
           {/* ========================================================================= */}
+          {/* ========================================================================= */}
+          {/* TAB: WHATSAPPS (FONNTE CLOUD & BAILEYS) */}
+          {/* ========================================================================= */}
           {activeTab === 'whatsapp' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              {/* HERO BANNER CARD */}
+              {/* HERO BANNER CARD - FONNTE CLOUD FIRST */}
               <section className="settings-hero-card">
                 <div className="settings-hero-header">
                   <div className="settings-hero-info">
@@ -1221,25 +1265,23 @@ export default function Settings() {
                       className="settings-hero-icon"
                       style={{
                         background:
-                          waStatusData.status === 'connected'
+                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
                             ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-                            : waStatusData.status === 'qr'
-                              ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
-                              : 'linear-gradient(135deg, #64748b 0%, #475569 100%)',
+                            : 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
                         color: '#ffffff',
                       }}
                     >
                       <IconWhatsApp size={22} />
                     </div>
                     <div>
-                      <h2 className="settings-hero-title">WhatsApps</h2>
+                      <h2 className="settings-hero-title">WhatsApp Gateway</h2>
                       <p className="settings-hero-subtitle">
-                        Auto-kirim alert tindak lanjut pengingat MOM saat jam kerja (Senin–Jumat, 08:00–17:00 WIB).
+                        Auto-alert resmi Servis, Garansi, dan MOM. Berjalan via Cloud API (Fonnte) bebas VPS/RDP.
                       </p>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span
                       style={{
                         fontSize: 11.5,
@@ -1247,59 +1289,38 @@ export default function Settings() {
                         borderRadius: 14,
                         fontWeight: 750,
                         background:
-                          waStatusData.status === 'connected'
+                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
                             ? 'rgba(16, 185, 129, 0.15)'
-                            : waStatusData.status === 'qr'
-                              ? 'rgba(234, 179, 8, 0.15)'
-                              : 'rgba(148, 163, 184, 0.15)',
+                            : 'rgba(234, 179, 8, 0.15)',
                         color:
-                          waStatusData.status === 'connected'
+                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
                             ? '#10b981'
-                            : waStatusData.status === 'qr'
-                              ? '#eab308'
-                              : 'var(--muted)',
+                            : '#eab308',
                         border:
-                          waStatusData.status === 'connected'
+                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
                             ? '1px solid rgba(16, 185, 129, 0.3)'
-                            : waStatusData.status === 'qr'
-                              ? '1px solid rgba(234, 179, 8, 0.3)'
-                              : '1px solid var(--border)',
+                            : '1px solid rgba(234, 179, 8, 0.3)',
                       }}
                     >
-                      {waStatusData.status === 'connected'
-                        ? `🟢 Terhubung (${waStatusData.connectedPhone || 'Online'})`
-                        : waStatusData.status === 'qr'
-                          ? '🟡 Menunggu Scan QR'
-                          : waStatusData.status === 'connecting'
-                            ? '⏳ Menyiapkan QR...'
-                            : '⚪ Belum Terhubung'}
+                      {fonnteStatus?.device_status === 'connect'
+                        ? `🟢 Cloud Terhubung (+${fonnteStatus.device || 'Online'})`
+                        : waStatusData.status === 'connected'
+                          ? `🟢 Baileys Terhubung (${waStatusData.connectedPhone})`
+                          : '🟡 Perlu Scan QR / Setup'}
                     </span>
 
-                    {waStatusData.status === 'connected' ? (
-                      <button
-                        type="button"
-                        className="btn ghost danger small"
-                        onClick={handleWaDisconnect}
-                        disabled={waLoading}
-                        style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px' }}
-                      >
-                        {waLoading ? 'Memutuskan...' : 'Putuskan Sesi'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn primary small"
-                        onClick={handleWaConnect}
-                        disabled={waLoading || waStatusData.status === 'connecting'}
-                        style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 12px' }}
-                      >
-                        {waStatusData.status === 'connecting'
-                          ? '⏳ Menyiapkan...'
-                          : waStatusData.status === 'qr'
-                            ? '🔄 Refresh QR'
-                            : '🔗 Scan QR'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => {
+                        fetchFonnteStatus()
+                        fetchWaStatus()
+                      }}
+                      disabled={fonnteLoading}
+                      style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px' }}
+                    >
+                      {fonnteLoading ? '⏳...' : '🔄 Cek Status'}
+                    </button>
                   </div>
                 </div>
 
@@ -1309,37 +1330,104 @@ export default function Settings() {
                     <span
                       className="settings-kpi-num"
                       style={{
-                        color: waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
+                        color: fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
                         fontSize: 15,
                       }}
                     >
-                      {waStatusData.status === 'connected' ? '🟢 AKTIF OTOMATIS' : waStatusData.status === 'qr' ? '🟡 SCAN QR' : '⚪ TERPUTUS'}
+                      {fonnteStatus?.device_status === 'connect'
+                        ? '🟢 FONNTE CLOUD'
+                        : waStatusData.status === 'connected'
+                          ? '🟢 BAILEYS LOKAL'
+                          : '⚪ TERPUTUS'}
                     </span>
-                    <span className="settings-kpi-label">Status Koneksi</span>
+                    <span className="settings-kpi-label">Provider Aktif</span>
                   </div>
 
                   <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: 'var(--accent)', fontSize: 15 }}>
-                      {waHistory.length} <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>Pesan</span>
+                      {fonnteStatus?.quota || '1.000'} <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>/ bln</span>
+                    </span>
+                    <span className="settings-kpi-label">Sisa Kuota Pesan</span>
+                  </div>
+
+                  <div className="settings-kpi-box">
+                    <span className="settings-kpi-num" style={{ color: 'var(--text)', fontSize: 13, fontWeight: 750 }}>
+                      {waHistory.length} <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Pesan</span>
                     </span>
                     <span className="settings-kpi-label">Terkirim Hari Ini</span>
                   </div>
 
                   <div className="settings-kpi-box">
-                    <span className="settings-kpi-num" style={{ color: 'var(--text)', fontSize: 13, fontWeight: 750 }}>
-                      08:00 – 17:00
-                    </span>
-                    <span className="settings-kpi-label">Senin – Jumat (Jam Kerja)</span>
-                  </div>
-
-                  <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
-                      Rp 0 (Gratis)
+                      Rp 0 (Free)
                     </span>
-                    <span className="settings-kpi-label">Baileys Lokal</span>
+                    <span className="settings-kpi-label">Bebas Biaya Server</span>
                   </div>
                 </div>
               </section>
+
+              {/* CARD: FONNTE CLOUD CONFIGURATION */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <strong style={{ fontSize: 14, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>☁️ Fonnte Cloud WhatsApp Gateway (Rekomendasi)</span>
+                      {fonnteStatus?.device_status === 'connect' && (
+                        <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+                          ONLINE
+                        </span>
+                      )}
+                    </strong>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
+                      Kirim alert langsung dari cloud (Vercel) ke WhatsApp tujuan tanpa perlu server Windows atau RDP.
+                    </span>
+                  </div>
+                  <a
+                    href="https://md.fonnte.com/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn ghost small"
+                    style={{ fontSize: 11.5, fontWeight: 650 }}
+                  >
+                    Buka Dashboard Fonnte ↗
+                  </a>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 300px' }}>
+                    <input
+                      type="password"
+                      className="input"
+                      value={fonnteToken}
+                      onChange={(e) => setFonnteToken(e.target.value)}
+                      placeholder="Masukkan Token Fonnte..."
+                      style={{ width: '100%', fontFamily: 'monospace', fontSize: 12.5 }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    onClick={() => {
+                      setClientFonnteToken(fonnteToken)
+                      fetchFonnteStatus(fonnteToken)
+                      setWaFeedback({ type: 'ok', message: 'Token Fonnte berhasil disimpan di browser.' })
+                    }}
+                    style={{ fontWeight: 700 }}
+                  >
+                    Simpan Token
+                  </button>
+                </div>
+              </div>
 
               {/* FEEDBACK ALERT */}
               {waFeedback && (
@@ -1368,7 +1456,7 @@ export default function Settings() {
                 </div>
               )}
 
-              {/* QR CODE SCANNER (MUNCUL OTOMATIS JIKA SEDANG SCAN) */}
+              {/* QR CODE SCANNER (MUNCUL JIKA BAILEYS SCANNING) */}
               {waStatusData.status === 'qr' && waStatusData.qrDataUrl && (
                 <div
                   style={{
@@ -1400,7 +1488,7 @@ export default function Settings() {
               )}
 
               {/* UJI COBA KIRIM PESAN LANGSUNG */}
-              {waStatusData.status === 'connected' && (
+              {(fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected') && (
                 <div
                   style={{
                     background: 'var(--panel)',

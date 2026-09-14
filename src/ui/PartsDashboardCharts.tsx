@@ -650,12 +650,12 @@ export function PartsDashboardCharts({
             background: 'var(--panel)',
             border: '1px solid var(--border)',
             borderRadius: '10px',
-            padding: isCompact ? '6px 12px' : '12px 14px',
+            padding: isCompact ? '6px 12px' : '6px 14px',
             boxShadow: 'var(--shadow-xs)',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            gap: isCompact ? '5px' : '10px',
+            gap: '5px',
           }}
         >
           {/* Header Panel Donut + Toggle Basis (Unit vs Qty) */}
@@ -741,7 +741,7 @@ export function PartsDashboardCharts({
               alignItems: 'center',
               justifyContent: 'center',
               gap: isMobile ? '14px' : '20px',
-              padding: isCompact ? '0' : '6px 0',
+              padding: '0',
             }}
           >
             {/* SVG Donut Chart */}
@@ -1047,7 +1047,7 @@ export function PartsDashboardCharts({
               display: 'flex',
               flexDirection: 'column',
               gap: '6px',
-              maxHeight: fillHeight ? undefined : (isCompact ? '180px' : '200px'),
+              maxHeight: fillHeight ? undefined : (isCompact ? '180px' : '165px'),
               overflowY: 'auto',
               paddingRight: '4px',
               /* fillHeight: dasar tinggi kecil (220px) + flex-grow supaya daftar ini tidak

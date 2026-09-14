@@ -59,7 +59,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   // Test send state
   const [testPhone, setTestPhone] = useState('0821-8968-2825')
   const [testText, setTestText] = useState(
-    'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp ServiceOps.\nSistem berjalan normal dan siap mengirimkan alert otomatis!',
+    `[MODE UJI COBA - ALIH KE: Mas Rohim]\n[Penerima Asli: PT BINA PERTIWI (Cabang Palembang)]\n\nSelamat pagi Bapak/Ibu\n\nSaya Planner dari PT Bina Pertiwi (Cabang Palembang).\nIzin konfirmasi dan koordinasi terkait servis berkala unit:\n\n• Unit: Kubota M8540 (SN: 52410)\n• Pekerjaan: Servis Berkala (PS1 - 250 HM)\n• Tanggal Jadwal: 15/09/2026\n• Status: Uji Coba Alert Otomatis Gateway\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kerja samanya.`
   )
   const [sendingTest, setSendingTest] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)

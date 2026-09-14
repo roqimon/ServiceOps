@@ -393,9 +393,7 @@ export default function Settings() {
     setShowEmpSuggestions(false)
   }
 
-  const [waTestText, setWaTestText] = useState(
-    'Halo Mas Rohim\n\nIni adalah pesan uji coba dari Bot WhatsApp Lokal ServiceOps.\nBot berjalan otomatis di laptop saat jam kerja (08:00 - 17:00).'
-  )
+  const [waTestText, setWaTestText] = useState('')
   const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
   const [fonnteToken, setFonnteToken] = useState<string>(() => getClientFonnteToken())
   const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(() => {
@@ -554,8 +552,8 @@ export default function Settings() {
   const runnerAbortRef = useRef<boolean>(false)
   const runnerPauseRef = useRef<boolean>(false)
 
-  // Live queue preview, counts, and allItems
-  const { queue: rawQueue, categoryCounts, totalPending, allItems } = useMemo(() => {
+  // Live queue preview, counts, allItems, and grouped
+  const { queue: rawQueue, categoryCounts, totalPending, allItems, grouped } = useMemo(() => {
     return buildAlertQueue(
       db,
       currentBranch,
@@ -566,6 +564,14 @@ export default function Settings() {
       selectedEmpName
     )
   }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName])
+
+  // Otomatis isi teks uji coba dengan template resmi (Overdue atau item antrean pertama) jika masih kosong
+  useEffect(() => {
+    if (!waTestText) {
+      const sample = grouped?.overdue?.[0]?.messageText || rawQueue?.[0]?.messageText
+      if (sample) setWaTestText(sample)
+    }
+  }, [grouped, rawQueue, waTestText])
 
   // Antrean final: pada mode aktif data riil, saring item jika opsi "Hanya kirim yang belum di-WA" dicentang
   const previewQueue = useMemo(() => {
@@ -3501,15 +3507,51 @@ export default function Settings() {
                       </div>
                     </div>
                     <div style={{ flex: '2 1 340px' }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
-                        Isi Pesan Uji Coba:
-                      </label>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                        <label style={{ fontSize: 12, fontWeight: 750, color: 'var(--text)' }}>
+                          Isi Pesan Uji Coba:
+                        </label>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 650 }}>Template Resmi:</span>
+                          {ALERT_CATEGORIES.map((c) => (
+                            <button
+                              key={c.key}
+                              type="button"
+                              onClick={() => {
+                                const sampleMsg = grouped[c.key]?.[0]?.messageText
+                                if (sampleMsg) {
+                                  setWaTestText(sampleMsg)
+                                } else {
+                                  notify(`Tidak ada antrean data ${c.shortLabel} saat ini`, 'err')
+                                }
+                              }}
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: '2px 7px',
+                                borderRadius: 4,
+                                border: '1px solid var(--border)',
+                                background: 'var(--panel-2)',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                              }}
+                              title={`Muat template resmi ${c.name} dengan data riil`}
+                            >
+                              <span>{c.icon}</span>
+                              <span>{c.shortLabel}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <textarea
                         className="input"
-                        rows={2}
+                        rows={4}
                         value={waTestText}
                         onChange={(e) => setWaTestText(e.target.value)}
-                        style={{ width: '100%', resize: 'vertical' }}
+                        placeholder="Pilih salah satu template resmi di atas atau ketik pesan uji coba..."
+                        style={{ width: '100%', resize: 'vertical', fontSize: 12, lineHeight: 1.45 }}
                       />
                     </div>
                   </div>

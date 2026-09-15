@@ -2814,32 +2814,6 @@ export default function Units() {
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{u.model || '-'}</span>
-                        {u.serviceBasis && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              fontWeight: 700,
-                              padding: '1px 6px',
-                              borderRadius: 4,
-                              background:
-                                u.serviceBasis === 'dual'
-                                  ? 'color-mix(in srgb, var(--accent, #2563eb) 12%, var(--panel))'
-                                  : u.serviceBasis === 'hm'
-                                    ? 'color-mix(in srgb, #f59e0b 15%, var(--panel))'
-                                    : 'color-mix(in srgb, var(--muted) 12%, var(--panel))',
-                              color:
-                                u.serviceBasis === 'dual'
-                                  ? 'var(--accent, #2563eb)'
-                                  : u.serviceBasis === 'hm'
-                                    ? '#d97706'
-                                    : 'var(--muted)',
-                              border: '1px solid currentColor',
-                            }}
-                            title={`Basis Perhitungan Servis: ${u.serviceBasis}`}
-                          >
-                            {u.serviceBasis === 'dual' ? '⚡ Dual' : u.serviceBasis === 'hm' ? '⚙️ HM' : u.serviceBasis === 'time' ? '⏱️ Waktu' : '🖐️ Manual'}
-                          </span>
-                        )}
                       </div>
                       <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <span>SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong></span>
@@ -3137,36 +3111,10 @@ export default function Units() {
 
                     {/* Model */}
                     <td style={{ color: 'var(--text)', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <span>{u.model || '-'}</span>
-                        {u.serviceBasis && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              fontWeight: 700,
-                              padding: '1px 5px',
-                              borderRadius: 4,
-                              background:
-                                u.serviceBasis === 'dual'
-                                  ? 'color-mix(in srgb, var(--accent, #2563eb) 12%, var(--panel))'
-                                  : u.serviceBasis === 'hm'
-                                    ? 'color-mix(in srgb, #f59e0b 15%, var(--panel))'
-                                    : 'color-mix(in srgb, var(--muted) 12%, var(--panel))',
-                              color:
-                                u.serviceBasis === 'dual'
-                                  ? 'var(--accent, #2563eb)'
-                                  : u.serviceBasis === 'hm'
-                                    ? '#d97706'
-                                    : 'var(--muted)',
-                              border: '1px solid currentColor',
-                            }}
-                            title={`Basis Perhitungan Servis: ${u.serviceBasis === 'dual' ? 'Dual-Trigger' : u.serviceBasis.toUpperCase()}`}
-                          >
-                            {u.serviceBasis === 'dual' ? '⚡ Dual' : u.serviceBasis === 'hm' ? '⚙️ HM' : u.serviceBasis === 'time' ? '⏱️ Waktu' : '🖐️'}
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                            <span>{u.model || '-'}</span>
+                                          </div>
+                                        </td>
 
                     {/* SN */}
                     <td

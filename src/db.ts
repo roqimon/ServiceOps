@@ -2754,6 +2754,8 @@ export interface BulkImportItem {
   partStatus?: PartStatus
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
   skipMasterUnit?: boolean
+  /** True for SAP monitoring uploads; missing PS dates must not trigger auto-scheduling. */
+  fromSapImport?: boolean
   notes?: string
   parts?: Array<{ material: string; description: string; qty: number; uom?: string; itc?: string }>
 }
@@ -3082,6 +3084,11 @@ export function importBulkData(
 
     // 3. Service Plan — dedupe & proteksi status: jika plan sudah ada di sistem, ambil status yang lebih tinggi
     const job = (item.job || 'FGC').trim()
+    // Item SAP tanpa Plan/Actual tidak seharusnya masuk sebagai plan sintetis.
+    // Ini penting saat merge EXPORT lalu EXPORTPS: tanggal lama dipertahankan.
+    if (item.fromSapImport && !item.planDate) {
+      continue
+    }
     const plannedDate = item.planDate || delivery || today
     const jobKey = job.toUpperCase()
     const stJobKey = standardJobKey(job)

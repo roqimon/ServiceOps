@@ -16,6 +16,15 @@ import {
 export { detectSalutationTitle, getSalutationTitleFromPic, FEMALE_NAMES, MALE_NAMES }
 import { isMechanic } from './selectors'
 
+const NON_PERIODIC_MAT_GROUPS = new Set(['OPT', 'IMPTRAC'])
+const NON_PERIODIC_MODEL_PATTERN = /\bAUTOLUBE\b|\bAUTOFIRE\b|\bHIAB\b|\bJG\d{3,}/i
+
+function isNonPeriodicUnit(unit?: Unit): boolean {
+  if (!unit) return false
+  const text = `${unit.model || ''} ${unit.productFamily || ''}`
+  return NON_PERIODIC_MODEL_PATTERN.test(text) || NON_PERIODIC_MAT_GROUPS.has((unit.productFamily || '').trim().toUpperCase())
+}
+
 export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
 
 export interface ReminderItem {
@@ -87,10 +96,20 @@ export interface ReminderSummary {
 export function getReminders(db: DB, today: string = todayISO()): ReminderSummary {
   // 1. PLAN SERVICE REMINDERS
   const plans = (db.servicePlans || []).filter((p) => p && p.status !== 'done')
-  const unitsById = new Map((db.units || []).map((u) => [u.id, u]))
-  const custsById = new Map((db.customers || []).map((c) => [c.id, c]))
-  const mechsById = new Map((db.mechanics || []).map((m) => [m.id, m]))
-  const momsById = new Map((db.moms || []).map((m) => [m.id, m]))
+    const unitsById = new Map((db.units || []).map((u) => [u.id, u]))
+    const custsById = new Map((db.customers || []).map((c) => [c.id, c]))
+    const mechsById = new Map((db.mechanics || []).map((m) => [m.id, m]))
+    const momsById = new Map((db.moms || []).map((m) => [m.id, m]))
+
+    // Unit tanpa kewajiban service berkala (AUTOLUBE / HIAB / OPT / IMPTRAC) tidak
+    // boleh memunculkan alert plan service maupun end warranty.
+    const nonPeriodicUnitIds = new Set(
+      (db.units || []).filter((u) => u && isNonPeriodicUnit(u)).map((u) => u.id),
+    )
+    const isNonPeriodicPlan = (p: ServicePlan) => {
+      if (p.unitId && nonPeriodicUnitIds.has(p.unitId)) return true
+      return isNonPeriodicUnit(p.unitId ? unitsById.get(p.unitId) : undefined)
+    }
 
   const overdue: ReminderItem[] = []
   const todayList: ReminderItem[] = []
@@ -100,7 +119,8 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
   const maxUpcoming30d = addDays(today, 30)
 
   for (const plan of plans) {
-    const unit = plan.unitId ? unitsById.get(plan.unitId) : undefined
+      if (isNonPeriodicPlan(plan)) continue
+      const unit = plan.unitId ? unitsById.get(plan.unitId) : undefined
     const customer = unit?.customerId
       ? custsById.get(unit.customerId)
       : plan.customerName
@@ -289,8 +309,9 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
   }
 
   for (const unit of db.units) {
-    if (unit.status === 'inactive') continue
-    const wEnd =
+      if (unit.status === 'inactive') continue
+      if (isNonPeriodicUnit(unit)) continue
+      const wEnd =
       unit.warrantyEndDate ||
       getEquipmentWarrantyEnd(unit.serial) ||
       (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : undefined)

@@ -138,7 +138,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
           <p className="faint" style={{ margin: '8px 0 0 0', fontSize: 12.5, lineHeight: 1.5, maxWidth: 820 }}>
             Upload file <code>00. Plan PS Sept 2026.xlsx</code> (sheet <em>PLAN PS Rental 2026</em>).
             Sistem otomatis memfilter unit cabang <strong>{normalizeBranchCode(currentBranch) || 'PLB'}</strong>,
-            menetapkan <strong>Customer Rental</strong>, basis servis ganda (<strong>HM / Waktu 3 Bulan</strong>),
+            menetapkan <strong>RENTAL</strong>, basis servis ganda (<strong>HM / Waktu 3 Bulan</strong>),
             window <strong>3 plan servis</strong> terakhir, serta breakdown part fisik (termasuk <strong>12 pcs Air Demineral</strong> untuk unit forklift baterai).
           </p>
         </div>
@@ -248,7 +248,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
               </span>
               <span>•</span>
               <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--accent)' }}>
-                🏢 Customer: Customer Rental (cust-rental)
+                🏢 Customer: RENTAL (cust-rental)
               </span>
             </div>
 

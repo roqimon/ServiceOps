@@ -843,7 +843,7 @@ export function UploadDataView({
   // Parser khusus file SAP "PLB Performance Monitoring" (multi-PS: PS1, PS2, PS3, dst.)
   // Mendukung letak header dinamis (baik baris 0 maupun baris 13), serial genset (- / .),
   // dan menghasilkan nama job baku ('PS1', 'PS2', 'PS3').
-  const parseSapSheet = (ws: XLSX.WorkSheet): BulkImportItem[] => {
+  const parseSapSheet = (ws: XLSX.WorkSheet, allowAutoSchedule = false): BulkImportItem[] => {
     clampWorksheetRange(ws)
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
     const items: BulkImportItem[] = []
@@ -1128,6 +1128,11 @@ export function UploadDataView({
       const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
       const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
       const rawMatGroup = matGroupIdx >= 0 ? cell(row, matGroupIdx) : ''
+      // OPT (autolube/optical equipment) dan IMPTRAC tidak memiliki service berkala.
+      // Abaikan seluruh baris sebelum membuat FGC/PS atau auto-schedule.
+      if (['OPT', 'IMPTRAC'].includes(rawMatGroup.trim().toUpperCase())) {
+        continue
+      }
       const model = cleanModel(rawDesc) || cleanModel(rawMat) || cleanModel(rawMatGroup) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || rawUnit?.model || 'Unit'
 
       // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta jika di luar JKT), gunakan.
@@ -1226,21 +1231,22 @@ export function UploadDataView({
         const effectiveDate = (status === 'done' && completion) ? completion : (rawPlanDate || completion)
 
         const item: BulkImportItem = {
-          serial,
-          model,
-          customerName,
-          customerContact: customerContact || undefined,
-          customerPhone: customerPhone || undefined,
-          branch: finalBranch,
-          job: `PS${psNum}`,
-          deliveryDate: delivery || undefined,
-          warrantyStartDate: warrantyStartDate || undefined,
-          warrantyEndDate: warrantyEndDate || undefined,
-          planDate: effectiveDate,
-          woStatus: woStatus || undefined,
-          status,
-          location,
-        }
+                  serial,
+                  model,
+                  customerName,
+                  customerContact: customerContact || undefined,
+                  customerPhone: customerPhone || undefined,
+                  branch: finalBranch,
+                  job: `PS${psNum}`,
+                  deliveryDate: delivery || undefined,
+                  warrantyStartDate: warrantyStartDate || undefined,
+                  warrantyEndDate: warrantyEndDate || undefined,
+                  planDate: effectiveDate,
+                  woStatus: woStatus || undefined,
+                  status,
+                  location,
+                  fromSapImport: true,
+                }
         rowPsItems.push(item)
         if (psNum === 1) ps1Item = item
         if (psNum === 2) ps2Item = item
@@ -1275,6 +1281,7 @@ export function UploadDataView({
           woStatus: 'DONE',
           status: 'done',
           location,
+          fromSapImport: true,
         })
       } else if (!ps1Item || ps1Item.status !== 'done') {
         items.push({
@@ -1291,6 +1298,7 @@ export function UploadDataView({
           planDate: delivery || warrantyStartDate || today,
           status: 'planned',
           location,
+          fromSapImport: true,
         })
       }
 
@@ -1298,85 +1306,96 @@ export function UploadDataView({
       items.push(...rowPsItems)
 
       // Auto-schedule missing warranty maintenance plans (PS1, PS2, PS3) for units within warranty
-      // Memastikan unit baru yang belum dibuatkan maintenance plan di SAP (misal KBUMAEDRHT8BA0816)
-      // langsung memiliki estimasi jadwal servis 1 tahun lengkap.
-      const eighteenMonthsAgo = addMonths(today, -18)
-      const isUnitWarrantyExpired = Boolean(warrantyEndDate && warrantyEndDate < today)
+            // Memastikan unit baru yang belum dibuatkan maintenance plan di SAP (misal KBUMAEDRHT8BA0816)
+            // langsung memiliki estimasi jadwal servis 1 tahun lengkap.
+            // LEWATI auto-schedule untuk data dari SAP monitoring — file SAP adalah sumber data aktual,
+            // kolom kosong berarti belum ada jadwal, bukan perintah membuat jadwal baru.
+            const eighteenMonthsAgo = addMonths(today, -18)
+            const isUnitWarrantyExpired = Boolean(warrantyEndDate && warrantyEndDate < today)
 
-      if (!isUnitWarrantyExpired || (delivery && delivery >= eighteenMonthsAgo)) {
-        // 1. Jika PS1 belum ada dalam file tapi unit sudah delivered / garansi berjalan
-        if (!ps1Item && (delivery || warrantyStartDate)) {
-          const ps1Date = addMonths(delivery || warrantyStartDate, 1)
-          ps1Item = {
-            serial,
-            model,
-            customerName,
-            customerContact: customerContact || undefined,
-            customerPhone: customerPhone || undefined,
-            branch: finalBranch,
-            job: 'PS1',
-            deliveryDate: delivery || undefined,
-            warrantyStartDate: warrantyStartDate || undefined,
-            warrantyEndDate: warrantyEndDate || undefined,
-            planDate: ps1Date,
-            status: 'planned',
-            location,
-          }
-          items.push(ps1Item)
-        }
+            if (!isUnitWarrantyExpired || (delivery && delivery >= eighteenMonthsAgo)) {
+                          // 1. Jika PS1 belum ada dalam file tapi unit sudah delivered / garansi berjalan
+                          if (!ps1Item && (delivery || warrantyStartDate)) {
+                            // Jangan auto-schedule untuk data SAP — file SAP adalah sumber data aktual
+                            if (allowAutoSchedule) {
+                              const ps1Date = addMonths(delivery || warrantyStartDate, 1)
+                              ps1Item = {
+                                serial,
+                                model,
+                                customerName,
+                                customerContact: customerContact || undefined,
+                                customerPhone: customerPhone || undefined,
+                                branch: finalBranch,
+                                job: 'PS1',
+                                deliveryDate: delivery || undefined,
+                                warrantyStartDate: warrantyStartDate || undefined,
+                                warrantyEndDate: warrantyEndDate || undefined,
+                                planDate: ps1Date,
+                                status: 'planned',
+                                location,
+                              }
+                              items.push(ps1Item)
+                            }
+                          }
 
-        // 2. Jika PS2 belum ada dalam file
-        if (!ps2Item && ps1Item) {
-          let ps2Date = addMonths(ps1Item.planDate, 3)
-          if (warrantyEndDate && ps2Date > warrantyEndDate) {
-            ps2Date = warrantyEndDate
-          }
-          if (ps2Date >= eighteenMonthsAgo) {
-            ps2Item = {
-              serial,
-              model,
-              customerName,
-              customerContact: customerContact || undefined,
-              customerPhone: customerPhone || undefined,
-              branch: finalBranch,
-              job: 'PS2',
-              deliveryDate: delivery || undefined,
-              warrantyStartDate: warrantyStartDate || undefined,
-              warrantyEndDate: warrantyEndDate || undefined,
-              planDate: ps2Date,
-              status: 'planned',
-              location,
+                          // 2. Jika PS2 belum ada dalam file
+                          if (!ps2Item && ps1Item) {
+                            // Jangan auto-schedule untuk data SAP
+                            if (allowAutoSchedule) {
+                              let ps2Date = addMonths(ps1Item.planDate, 3)
+                              if (warrantyEndDate && ps2Date > warrantyEndDate) {
+                                ps2Date = warrantyEndDate
+                              }
+                              if (ps2Date >= eighteenMonthsAgo) {
+                                ps2Item = {
+                                  serial,
+                                  model,
+                                  customerName,
+                                  customerContact: customerContact || undefined,
+                                  customerPhone: customerPhone || undefined,
+                                  branch: finalBranch,
+                                  job: 'PS2',
+                                  deliveryDate: delivery || undefined,
+                                  warrantyStartDate: warrantyStartDate || undefined,
+                                  warrantyEndDate: warrantyEndDate || undefined,
+                                  planDate: ps2Date,
+                                  status: 'planned',
+                                  location,
+                                }
+                                items.push(ps2Item)
+                              }
+                            }
+                          }
+
+                          // 3. Jika PS3 belum ada dalam file
+                          if (!ps3Item && ps2Item) {
+                            // Jangan auto-schedule untuk data SAP
+                            if (allowAutoSchedule) {
+                              let ps3Date = addMonths(ps2Item.planDate, 6)
+                              if (warrantyEndDate && ps3Date > warrantyEndDate) {
+                                ps3Date = warrantyEndDate
+                              }
+                              if (ps3Date >= eighteenMonthsAgo && (!warrantyEndDate || ps2Item.planDate <= warrantyEndDate)) {
+                                ps3Item = {
+                                  serial,
+                                  model,
+                                  customerName,
+                                  customerContact: customerContact || undefined,
+                                  customerPhone: customerPhone || undefined,
+                                  branch: finalBranch,
+                                  job: 'PS3',
+                                  deliveryDate: delivery || undefined,
+                                  warrantyStartDate: warrantyStartDate || undefined,
+                                  warrantyEndDate: warrantyEndDate || undefined,
+                                  planDate: ps3Date,
+                                  status: 'planned',
+                                  location,
+                                }
+                                items.push(ps3Item)
+                  }
+                }
+              }
             }
-            items.push(ps2Item)
-          }
-        }
-
-        // 3. Jika PS3 belum ada dalam file
-        if (!ps3Item && ps2Item) {
-          let ps3Date = addMonths(ps2Item.planDate, 6)
-          if (warrantyEndDate && ps3Date > warrantyEndDate) {
-            ps3Date = warrantyEndDate
-          }
-          if (ps3Date >= eighteenMonthsAgo && (!warrantyEndDate || ps2Item.planDate <= warrantyEndDate)) {
-            ps3Item = {
-              serial,
-              model,
-              customerName,
-              customerContact: customerContact || undefined,
-              customerPhone: customerPhone || undefined,
-              branch: finalBranch,
-              job: 'PS3',
-              deliveryDate: delivery || undefined,
-              warrantyStartDate: warrantyStartDate || undefined,
-              warrantyEndDate: warrantyEndDate || undefined,
-              planDate: ps3Date,
-              status: 'planned',
-              location,
-            }
-            items.push(ps3Item)
-          }
-        }
-      }
     }
 
     // Anti-duplikasi di dalam satu sheet (misal baris invoice ganda untuk serial yang sama)

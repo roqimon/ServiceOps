@@ -1,7 +1,7 @@
 /**
  * Rental Fleet Import Engine & Synchronization
  * Single Source of Truth for Rental Fleet Maintenance across all branches:
- * - Customer: 'Customer Rental' (ID: 'cust-rental')
+ * - Customer: 'RENTAL' (ID: 'cust-rental')
  * - Basis: 'dual' (HM & Waktu 3 Bulan, whichever comes first)
  * - Service Window: 3 clean plans per unit
  * - Parts: Physical exploded items (NO 'KIT' naming), 12 pcs Air Demineral for Battery PM
@@ -23,7 +23,7 @@ export const RENTAL_CUSTOMER_ID = 'cust-rental'
 
 export const RENTAL_CUSTOMER: Customer = {
   id: RENTAL_CUSTOMER_ID,
-  name: 'Customer Rental',
+  name: 'RENTAL',
   code: 'RNT',
   location: 'Palembang & Sekitarnya',
   areaZone: 'Sumatera Selatan',
@@ -383,7 +383,7 @@ export function buildRentalEntities(
     const model = r.model.trim()
     const unitId = `u-rtl-${serial}`
     const lokasi = r.lokasi.trim() || 'Palembang'
-    const customerSite = r.customer.trim() || 'Customer Rental'
+    const customerSite = r.customer.trim() || 'RENTAL'
     const areaZone = cleanZoneName(lokasi) || cleanZoneName(targetBranch) || 'Sumatera Selatan'
 
     // Buat Master Unit Rental
@@ -442,7 +442,7 @@ export function buildRentalEntities(
         id: planId,
         unitId,
         serial,
-        customerName: 'Customer Rental',
+        customerName: 'RENTAL',
         job: pd.job,
         basis: 'dual',
         basisLabel: `${pd.job} Plan (HM/3 Bulan)`,
@@ -500,9 +500,9 @@ export function applyRentalData(
   targetDb: DB,
   imported: { units: Unit[]; plans: ServicePlan[]; parts: PartRequirement[]; customer: Customer }
 ): { unitsAdded: number; plansAdded: number; partsAdded: number } {
-  // 1. Pastikan Customer Rental ada
+  // 1. Pastikan customer RENTAL ada
   if (!Array.isArray(targetDb.customers)) targetDb.customers = []
-  const existingCustIdx = targetDb.customers.findIndex((c) => c.id === RENTAL_CUSTOMER_ID || c.name.toLowerCase() === 'customer rental')
+  const existingCustIdx = targetDb.customers.findIndex((c) => c.id === RENTAL_CUSTOMER_ID || ['customer rental', 'rental'].includes(c.name.trim().toLowerCase()))
   if (existingCustIdx >= 0) {
     targetDb.customers[existingCustIdx] = { ...targetDb.customers[existingCustIdx], ...imported.customer }
   } else {

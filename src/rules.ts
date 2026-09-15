@@ -179,12 +179,13 @@ export function inferProductFamily(model: string, serial: string = '', customerN
   const m = (model || '').toUpperCase()
   const s = (serial || '').toUpperCase()
   if (m.includes('FD') || m.includes('FB') || m.includes('FORKLIFT') || m.includes('FH') || s.includes('FD') || s.includes('FB')) return 'Komatsu Forklift'
-  if (m.includes('MX') || m.includes('MU') || m.includes('M95') || m.includes('M10') || m.includes('M60') || m.includes('M70') || m.includes('B24') || m.includes('L32') || m.includes('L36') || m.includes('L38') || m.includes('L40') || m.includes('L44') || m.includes('L50') || m.includes('DC') || m.includes('KUBOTA') || m.includes('TRACTOR') || m.includes('HARVESTER') || s.includes('B24') || s.includes('MX') || s.includes('L40')) return 'Kubota'
-  if (m.includes('WPG') || m.includes('EGS') || m.includes('KOMGENS') || s.includes('EGS') || s.includes('WPG')) return 'Komatsu Genset'
-  if (m.includes('WS') || m.includes('KG') || m.includes('KIRLOS') || s.includes('KG')) return 'Kirloskar Genset'
-  if (m.includes('LTFH') || m.includes('TOWER') || m.includes('LTM') || m.includes('AM-LT') || s.includes('LT')) return 'Towerlamp'
-  if (m.includes('BP') || m.includes('ATEX') || m.includes('TRANSPORTER') || s.includes('BP')) return 'ATEX Transporter'
-  return 'Komatsu Forklift'
+    if (m.includes('MX') || m.includes('MU') || m.includes('M95') || m.includes('M10') || m.includes('M60') || m.includes('M70') || m.includes('B24') || m.includes('L32') || m.includes('L36') || m.includes('L38') || m.includes('L40') || m.includes('L44') || m.includes('L50') || m.includes('DC') || m.includes('KUBOTA') || m.includes('TRACTOR') || m.includes('HARVESTER') || s.includes('B24') || s.includes('MX') || s.includes('L40')) return 'Kubota'
+    if (m.includes('WPG') || m.includes('EGS') || m.includes('KOMGENS') || s.includes('EGS') || s.includes('WPG')) return 'Komatsu Genset'
+    if (m.includes('WS') || m.includes('KG') || m.includes('KIRLOS') || s.includes('KG')) return 'Kirloskar Genset'
+    if (m.includes('LTFH') || m.includes('TOWER') || m.includes('LTM') || m.includes('AM-LT') || s.includes('LT')) return 'Towerlamp'
+    if (m.includes('BP') || m.includes('ATEX') || m.includes('TRANSPORTER') || s.includes('BP')) return 'ATEX Transporter'
+    if (m.includes('AUTOLUBE') || m.includes('AUTOFIRE') || m.includes('HIAB') || m.includes('JG')) return 'Non-Periodic'
+    return 'Komatsu Forklift'
 }
 
 export function matrixFor(db: DB, family: string): ServiceMatrixEntry | undefined {

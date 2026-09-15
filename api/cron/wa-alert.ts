@@ -137,23 +137,24 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // 2. Cek apakah sudah terkirim hari ini (Idempotensi)
-      if (!isForce && cfg.lastDispatchedDate === todayYMD) {
-        results.push({
-          branch: branchCode,
-          status: 'skipped',
-          reason: `Sudah terkirim hari ini (${todayYMD}) pada ${cfg.lastDispatchedAt || '-'}`,
-        })
-        continue
-      }
-
-      // 3. Cek jam kirim (hanya eksekusi jika jam sekarang >= jam kirim yang diset)
+      // 2. Cek jam kirim (hanya eksekusi jika jam sekarang >= jam kirim yang diset)
       const targetSendTime = cfg.dailySendTime || '06:00'
       if (!isForce && currentHM < targetSendTime) {
         results.push({
           branch: branchCode,
           status: 'skipped',
           reason: `Belum mencapai jadwal (${currentHM} WIB < ${targetSendTime} WIB)`,
+        })
+        continue
+      }
+
+      // 3. Cek apakah sudah terkirim untuk jadwal jam ini hari ini (Idempotensi)
+      const scheduleKey = `${todayYMD}_${targetSendTime}`
+      if (!isForce && (cfg.lastDispatchedSchedule === scheduleKey || cfg.lastDispatchedDate === scheduleKey)) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Sudah terkirim untuk jadwal ${targetSendTime} WIB hari ini (${todayYMD}) pada ${cfg.lastDispatchedAt || '-'}`,
         })
         continue
       }
@@ -370,6 +371,7 @@ export default async function handler(req: any, res: any) {
       const updatedConfig = {
         ...cfg,
         lastDispatchedDate: todayYMD,
+        lastDispatchedSchedule: scheduleKey,
         lastDispatchedAt: new Date().toISOString(),
         lastDispatchedLog: logs,
         waSentMap,

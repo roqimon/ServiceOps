@@ -545,6 +545,7 @@ export interface CloudWaAlertConfig {
   dispatchDelaySecs: number
   fonnteToken?: string
   lastDispatchedDate?: string
+  lastDispatchedSchedule?: string
   lastDispatchedAt?: string
   lastDispatchedLog?: any[]
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
@@ -602,9 +603,10 @@ export async function saveWaAlertConfigToSupabase(
       dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '06:00',
       dispatchDelaySecs: config.dispatchDelaySecs || prevConfig.dispatchDelaySecs || 30,
       fonnteToken: config.fonnteToken || prevConfig.fonnteToken || '',
-      lastDispatchedDate: config.lastDispatchedDate || prevConfig.lastDispatchedDate,
-      lastDispatchedAt: config.lastDispatchedAt || prevConfig.lastDispatchedAt,
-      lastDispatchedLog: config.lastDispatchedLog || prevConfig.lastDispatchedLog,
+      lastDispatchedDate: config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate,
+      lastDispatchedSchedule: config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule,
+      lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
+      lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
       waSentMap: config.waSentMap || prevConfig.waSentMap || {},
       categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
       updatedAt: new Date().toISOString(),

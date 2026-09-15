@@ -794,6 +794,7 @@ export default function Settings() {
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
+      localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
       setIsSettingsLocked(true)
 
       // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & GitHub Actions)
@@ -809,6 +810,8 @@ export default function Settings() {
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
         categoryLimits,
+        lastDispatchedDate: '',
+        lastDispatchedSchedule: '',
       }
       const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
 
@@ -824,12 +827,12 @@ export default function Settings() {
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
-          message: '🔒 Settingan berhasil dikunci & disinkronkan ke Cloud (Aktif Otomatis 24 Jam).',
+          message: `🔒 Settingan berhasil dikunci & disinkronkan ke Cloud (Jadwal: ${dailySendTime} WIB). Auto-alert siap dieksekusi 24 jam.`,
         })
       } else {
         setWaFeedback({
           type: 'ok',
-          message: '🔒 Settingan disimpan dan dikunci di browser.',
+          message: `🔒 Settingan berhasil dikunci di browser (Jadwal: ${dailySendTime} WIB).`,
         })
       }
     } catch {
@@ -842,8 +845,13 @@ export default function Settings() {
   const handleUnlockSettings = async () => {
     setIsSettingsLocked(false)
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'false')
+    localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
     try {
-      await saveWaAlertConfigToSupabase(currentBranch, { isLocked: false })
+      await saveWaAlertConfigToSupabase(currentBranch, {
+        isLocked: false,
+        lastDispatchedDate: '',
+        lastDispatchedSchedule: '',
+      })
     } catch {}
     setWaFeedback({
       type: 'ok',
@@ -1120,11 +1128,12 @@ export default function Settings() {
       const currentHM = `${hh}:${mm}`
 
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const lastSentDate = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+      const scheduleKey = `${todayStr}_${dailySendTime}`
+      const lastSentSchedule = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
 
-      if (currentHM === dailySendTime && lastSentDate !== todayStr) {
-        console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB tercapai! Memulai auto-dispatch otomatis...`)
-        localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, todayStr)
+      if (currentHM >= dailySendTime && lastSentSchedule !== scheduleKey) {
+        console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
+        localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
         handleStartDispatch()
       }
     }

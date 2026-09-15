@@ -2425,7 +2425,7 @@ export default function Units() {
                 Data Unit
               </h1>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Total Armada: {db.units.length} Unit
+                Total Unit: {db.units.length} Unit
               </div>
             </div>
           </div>
@@ -4819,7 +4819,7 @@ export default function Units() {
                             Mengedit {selectedUnits.length} Unit Terpilih Secara Massal
                           </strong>
                           <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                            Armada: {modelSummary}
+                            Unit: {modelSummary}
                           </div>
                         </div>
                       </div>

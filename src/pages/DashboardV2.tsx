@@ -18,9 +18,11 @@ import {
 } from '../ui/Icons'
 import { getReminders } from '../reminders'
 import { ReminderModal, type ReminderTab } from '../ui/ReminderModal'
+import { PlanServiceModal } from './PlansModal'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PaginationBar } from '../ui/PaginationBar'
 import { getPlansWithCalculatedParts } from '../partsCalc'
+import type { ServicePlan } from '../types'
 import { useIsMobile } from '../utils/useIsMobile'
 
 type TimeframeType = 'month' | 'year' | 'all'
@@ -102,6 +104,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const [syncingAll, setSyncingAll] = useState(false)
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('ALL')
   const [reminderModalTab, setReminderModalTab] = useState<ReminderTab | null>(null)
+  const [alertEditPlan, setAlertEditPlan] = useState<ServicePlan | null>(null)
   const [partViewMode, setPartViewMode] = useState<'units' | 'skus'>('skus')
   const [chartReadinessFilter, setChartReadinessFilter] = useState<string[]>([])
   const [chartCustomerFilter, setChartCustomerFilter] = useState<string[]>([])
@@ -373,7 +376,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     const terjadwal = timeframePlans.filter((p) => p.status !== 'done' && effDate(activeDb, p, today) >= today).length
     // Service Coverage = done / (done + overdue) (konsisten dengan standar rumus ServiceOps)
     const coverage = done + overdue > 0 ? Math.round((done / (done + overdue)) * 100) : done > 0 ? 100 : 0
-    // Kesehatan Servis = tingkat kepatuhan jadwal armada (proporsi jadwal yang on-time / tidak overdue)
+    // Kesehatan Servis = tingkat kepatuhan jadwal unit (proporsi jadwal yang on-time / tidak overdue)
     const kesehatanScore = total > 0 ? Math.round(((total - overdue) / total) * 100) : 100
     const totalRate = total > 0 ? Math.round((done / total) * 100) : 0
 
@@ -566,7 +569,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     return counts
   }, [timeframePlans])
 
-  // PIPELINE STATUS DISTRIBUTION (Funnel Servis)
+  // PIPELINE STATUS DISTRIBUTION (Funnel Servis) - fokus kesiapan spare part
   const servicePipeline = useMemo(() => {
     const total = timeframePlans.length
     const done = timeframePlans.filter((p) => p.status === 'done').length
@@ -581,6 +584,19 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     const partPendingPct = total > 0 ? Math.round((partPending / total) * 100) : 0
     const scheduledPct = total > 0 ? Math.max(0, 100 - donePct - inProgressPct - partPendingPct) : 0
 
+    const isPartPending = (p: { partReady?: boolean; partStatus?: string }) =>
+      p.partReady === false || p.partStatus === 'not-ready' || p.partStatus === 'partial'
+    const activePlans = timeframePlans.filter((p) => p.status !== 'done')
+    const activeTotal = activePlans.length
+    const activeOverdue = activePlans.filter((p) => effDate(activeDb, p, today) < today).length
+    const activePlanned = activeTotal - activeOverdue
+    const activeReady = activePlans.filter((p) => !isPartPending(p)).length
+    const activePartPending = activeTotal - activeReady
+    const activeReadyPct = activeTotal > 0 ? Math.round((activeReady / activeTotal) * 100) : 0
+    const activePartPendingPct = activeTotal > 0 ? Math.round((activePartPending / activeTotal) * 100) : 0
+    const activePlannedPct = activeTotal > 0 ? Math.round((activePlanned / activeTotal) * 100) : 0
+    const activeOverduePct = activeTotal > 0 ? Math.round((activeOverdue / activeTotal) * 100) : 0
+
     return {
       total,
       done,
@@ -591,8 +607,17 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
       partPendingPct,
       scheduled,
       scheduledPct,
+      activeTotal,
+      activeOverdue,
+      activeOverduePct,
+      activePlanned,
+      activePlannedPct,
+      activeReady,
+      activeReadyPct,
+      activePartPending,
+      activePartPendingPct,
     }
-  }, [timeframePlans])
+  }, [timeframePlans, activeDb, today])
 
   const monthlyTrend = useMemo(() => {
     const months = Array.from({ length: 12 }, (_, i) => {
@@ -1024,6 +1049,24 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     nav(`/plans?${params.toString()}`)
   }
 
+  const handleDrillDownReadiness = (readiness: 'ready' | 'not-ready') => {
+    const params = new URLSearchParams()
+    const isPartPending = (p: { partReady?: boolean; partStatus?: string }) =>
+      p.partReady === false || p.partStatus === 'not-ready' || p.partStatus === 'partial'
+    const target = timeframePlans
+      .filter((p) => p.status !== 'done')
+      .filter((p) => (readiness === 'ready' ? !isPartPending(p) : isPartPending(p)))
+    if (target.length > 0 && target.length <= 15) {
+      params.set('planIds', target.map((p) => p.id).join(','))
+    }
+    if (timeframe === 'month') {
+      params.set('month', targetMonthPrefix)
+    } else if (timeframe === 'year') {
+      params.set('year', targetYearPrefix)
+    }
+    nav(`/plans?${params.toString()}`)
+  }
+
   const handleDrillDownJob = (jobKey: string) => {
     const params = new URLSearchParams()
     params.set('job', jobKey)
@@ -1179,10 +1222,10 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                 display: 'flex',
                 alignItems: 'flex-end',
                 gap: isTvMode ? 9 : (isMobile ? 4 : 7),
-                height: isTvMode ? 'auto' : 135,
+                height: isTvMode ? 'auto' : 220,
                 flex: isTvMode ? 1 : 'none',
-                minHeight: isTvMode ? 280 : 135,
-                maxHeight: isTvMode ? 420 : 135,
+                minHeight: isTvMode ? 280 : 220,
+                maxHeight: isTvMode ? 420 : 220,
                 padding: isTvMode ? '14px 4px 4px' : '8px 2px 2px',
                 borderBottom: '1px solid var(--border)',
                 overflowX: isMobile ? 'auto' : 'visible',
@@ -1242,7 +1285,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     <div
                       style={{
                         width: '100%',
-                        maxWidth: isTvMode ? 44 : 22,
+                        maxWidth: isTvMode ? 44 : 34,
                         flex: 1,
                         background: m.total > 0 ? 'var(--panel-2)' : 'transparent',
                         borderRadius: isTvMode ? 5 : 3,
@@ -1544,7 +1587,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                       {kpiData.overdue > 0 ? `⚠️ ${kpiData.overdue} overdue (telat)` : '✨ 0 overdue (nihil)'}
                     </span>
                     <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                      Tingkat kepatuhan jadwal armada
+                      Tingkat kepatuhan jadwal unit
                     </span>
                   </div>
                 </div>
@@ -1625,59 +1668,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               </div>
             </div>
 
-            {/* STATUS PIPELINE ALUR KERJA SERVIS */}
-            <div style={{ background: 'var(--panel-2)', borderRadius: 8, border: '1px solid var(--border)', padding: isTvMode ? '11px 13px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: isTvMode ? 7 : 5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                  🔄 Distribusi Pipeline Alur Servis
-                </span>
-                <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700, color: 'var(--text)' }}>
-                  Total {servicePipeline.total} Plan
-                </span>
-              </div>
-
-              {/* Segmented multi-color bar */}
-              <div style={{ height: isTvMode ? 11 : 7, background: 'var(--border)', borderRadius: isTvMode ? 6 : 4, display: 'flex', overflow: 'hidden' }}>
-                {servicePipeline.donePct > 0 && (
-                  <div style={{ width: `${servicePipeline.donePct}%`, background: 'var(--good)' }} title={`Selesai: ${servicePipeline.done} unit (${servicePipeline.donePct}%)`} />
-                )}
-                {servicePipeline.inProgressPct > 0 && (
-                  <div style={{ width: `${servicePipeline.inProgressPct}%`, background: '#8b5cf6' }} title={`Sedang Dikerjakan: ${servicePipeline.inProgress} unit (${servicePipeline.inProgressPct}%)`} />
-                )}
-                {servicePipeline.partPendingPct > 0 && (
-                  <div style={{ width: `${servicePipeline.partPendingPct}%`, background: 'var(--warn)' }} title={`Menunggu Part: ${servicePipeline.partPending} unit (${servicePipeline.partPendingPct}%)`} />
-                )}
-                {servicePipeline.scheduledPct > 0 && (
-                  <div style={{ width: `${servicePipeline.scheduledPct}%`, background: 'rgba(37, 99, 235, 0.4)' }} title={`Terjadwal / Siap: ${servicePipeline.scheduled} unit (${servicePipeline.scheduledPct}%)`} />
-                )}
-              </div>
-
-              {/* Legend chips */}
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: isMobile ? 6 : 4, marginTop: 1, fontSize: isTvMode ? 10.5 : 9.5 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--good)' }} />
-                  <span style={{ color: 'var(--muted)' }}>Selesai:</span> <strong>{servicePipeline.done}</strong>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: '#8b5cf6' }} />
-                  <span style={{ color: 'var(--muted)' }}>Proses:</span> <strong>{servicePipeline.inProgress}</strong>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--warn)' }} />
-                  <span style={{ color: 'var(--muted)' }}>Tunggu Part:</span> <strong>{servicePipeline.partPending}</strong>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'rgba(37, 99, 235, 0.4)' }} />
-                  <span style={{ color: 'var(--muted)' }}>Terjadwal:</span> <strong>{servicePipeline.scheduled}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* BREAKDOWN PAKET PEKERJAAN (2x2 GRID COMPACT) */}
+            {/* BREAKDOWN PEKERJAAN SERVIS (2x2 GRID COMPACT) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 7 : 5, paddingTop: isTvMode ? 6 : 4, borderTop: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  📦 Rincian Paket Servis
+                  📦 Rincian Pekerjaan Servis
                 </span>
                 <span style={{ fontSize: isTvMode ? 10.5 : 10, color: 'var(--muted)' }}>
                   Klik tipe untuk filter
@@ -1727,6 +1722,90 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                 })}
               </div>
             </div>
+
+            {/* KESIAPAN SPARE PART TERHADAP PLAN SERVICE */}
+            <div style={{ background: 'var(--panel-2)', borderRadius: 8, border: '1px solid var(--border)', padding: isTvMode ? '11px 13px' : '8px 10px', display: 'flex', flexDirection: 'column', gap: isTvMode ? 7 : 5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                  📦 Kesiapan Spare Part vs Plan Service
+                </span>
+                <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap' }}>
+                  {servicePipeline.activeTotal} Pekerjaan
+                </span>
+              </div>
+
+              {servicePipeline.activeTotal === 0 ? (
+                <span style={{ fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--good)', padding: '4px 0' }}>
+                  🎉 Tidak ada pekerjaan tertunda — seluruh plan pada periode ini sudah selesai.
+                </span>
+              ) : (
+                <>
+                  {/* Ringkasan utama: % kesiapan part + planned/overdue */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: isTvMode ? 10 : 8, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: isTvMode ? 22 : 19,
+                        fontWeight: 850,
+                        lineHeight: 1,
+                        color: servicePipeline.activeReadyPct >= 70 ? 'var(--good)' : servicePipeline.activeReadyPct >= 40 ? 'var(--warn)' : 'var(--danger)',
+                      }}
+                      title="Persentase pekerjaan tertunda yang spare part-nya sudah siap"
+                    >
+                      {servicePipeline.activeReadyPct}%
+                    </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                      <span style={{ fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.25 }}>
+                        Kesiapan material dari <strong style={{ color: 'var(--text)' }}>{servicePipeline.activeTotal}</strong> pekerjaan belum selesai
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 10 : 9, color: 'var(--muted)', lineHeight: 1.25 }}>
+                        {servicePipeline.activePlanned} planned · {servicePipeline.activeOverdue} overdue
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Stacked bar komposisi pekerjaan tertunda */}
+                  <div style={{ display: 'flex', height: isTvMode ? 11 : 7, background: 'var(--border)', borderRadius: isTvMode ? 6 : 4, overflow: 'hidden' }}>
+                    {servicePipeline.activeReadyPct > 0 && (
+                      <div
+                        style={{ width: `${servicePipeline.activeReadyPct}%`, background: 'var(--good)' }}
+                        title={`Part Ready: ${servicePipeline.activeReady} pekerjaan (${servicePipeline.activeReadyPct}%)`}
+                      />
+                    )}
+                    {servicePipeline.activePartPendingPct > 0 && (
+                      <div
+                        style={{ width: `${servicePipeline.activePartPendingPct}%`, background: 'var(--warn)' }}
+                        title={`Tunggu Part: ${servicePipeline.activePartPending} pekerjaan (${servicePipeline.activePartPendingPct}%)`}
+                      />
+                    )}
+                  </div>
+
+                  {/* Legend chips kompak */}
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: isMobile ? 6 : 4, marginTop: 1, fontSize: isTvMode ? 10.5 : 9.5 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer' }} onClick={() => handleDrillDownReadiness('ready')} title="Lihat daftar pekerjaan dengan part siap">
+                      <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--good)' }} />
+                      <span style={{ color: 'var(--muted)' }}>Ready:</span> <strong style={{ color: 'var(--good)' }}>{servicePipeline.activeReady}</strong>
+                      <span style={{ color: 'var(--muted)' }}>({servicePipeline.activeReadyPct}%)</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3, cursor: 'pointer' }} onClick={() => handleDrillDownReadiness('not-ready')} title="Lihat daftar pekerjaan yang menunggu part">
+                      <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--warn)' }} />
+                      <span style={{ color: 'var(--muted)' }}>Tunggu Part:</span> <strong style={{ color: 'var(--warn)' }}>{servicePipeline.activePartPending}</strong>
+                      <span style={{ color: 'var(--muted)' }}>({servicePipeline.activePartPendingPct}%)</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: 'var(--accent)' }} />
+                      <span style={{ color: 'var(--muted)' }}>Planned:</span> <strong>{servicePipeline.activePlanned}</strong>
+                      <span style={{ color: 'var(--muted)' }}>({servicePipeline.activePlannedPct}%)</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <span style={{ width: isTvMode ? 8 : 6, height: isTvMode ? 8 : 6, borderRadius: 2, background: servicePipeline.activeOverdue > 0 ? 'var(--danger)' : 'var(--border)' }} />
+                      <span style={{ color: 'var(--muted)' }}>Overdue:</span> <strong style={{ color: servicePipeline.activeOverdue > 0 ? 'var(--danger)' : 'var(--text)' }}>{servicePipeline.activeOverdue}</strong>
+                      <span style={{ color: 'var(--muted)' }}>({servicePipeline.activeOverduePct}%)</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
           </section>
         </div>
     </div>
@@ -2402,7 +2481,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           </div>
           <div
             style={{ background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}
-            title={`Total beban armada riil: ${capacityOverview.totalActivePlans} plan aktif ÷ ${capacityOverview.totalMechanics} teknisi = ${capacityOverview.avgLoadPerMech} plan/orang (${capacityOverview.avgAssignedLoad} sudah dialokasikan)`}
+            title={`Total beban unit riil: ${capacityOverview.totalActivePlans} plan aktif ÷ ${capacityOverview.totalMechanics} teknisi = ${capacityOverview.avgLoadPerMech} plan/orang (${capacityOverview.avgAssignedLoad} sudah dialokasikan)`}
           >
             <span style={{ fontSize: 9.5, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>Rata Beban Riil</span>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap' }}>
@@ -2834,7 +2913,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
                 }}
-                title="Tampilkan rincian per unit armada yang butuh suku cadang"
+                title="Tampilkan rincian per unit yang butuh suku cadang"
               >
                 <span>🚜</span>
                 <span>Per Unit</span>

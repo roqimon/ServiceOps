@@ -4199,7 +4199,7 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
 }
 
 /**
- * Sinkronisasi cepat 13 unit rental armada Palembang ke database lokal & cloud
+ * Sinkronisasi cepat 13 unit rental unit Palembang ke database lokal & cloud
  */
 export function quickSyncRentalPalembang(): { unitsAdded: number; plansAdded: number; partsAdded: number } {
   const generated = buildRentalEntities(PALEMBANG_RENTAL_RAW_DATA, 'PLB')

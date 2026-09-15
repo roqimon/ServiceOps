@@ -45,7 +45,7 @@ export const SDP_PALEMBANG_HUB = CABANG_PALEMBANG
 
 /**
  * Titik awal keberangkatan (Origin) teknisi:
- * - Default seluruh armada: Cabang Palembang (Jl. Soekarno-Hatta)
+ * - Default seluruh unit: Cabang Palembang (Jl. Soekarno-Hatta)
  * - Khusus Catur (Nova Catur Irianto): Kota Bandar Lampung (karena backup area Lampung)
  */
 export function getTechnicianOrigin(mechanicNameOrId?: string): {

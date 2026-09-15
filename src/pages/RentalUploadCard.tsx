@@ -124,7 +124,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
                 Import Rencana Servis &amp; Unit Rental Fleet (Excel)
               </h3>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                <Badge tone="blue">Armada Rental Multi-Cabang</Badge>
+                <Badge tone="blue">Unit Rental Multi-Cabang</Badge>
                 <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#059669', fontWeight: 700, fontSize: 11, padding: '2px 8px', borderRadius: 4 }}>
                   Cabang Aktif: {normalizeBranchCode(currentBranch) || 'PLB'}
                 </span>
@@ -137,7 +137,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
 
           <p className="faint" style={{ margin: '8px 0 0 0', fontSize: 12.5, lineHeight: 1.5, maxWidth: 820 }}>
             Upload file <code>00. Plan PS Sept 2026.xlsx</code> (sheet <em>PLAN PS Rental 2026</em>).
-            Sistem otomatis memfilter unit armada cabang <strong>{normalizeBranchCode(currentBranch) || 'PLB'}</strong>,
+            Sistem otomatis memfilter unit cabang <strong>{normalizeBranchCode(currentBranch) || 'PLB'}</strong>,
             menetapkan <strong>Customer Rental</strong>, basis servis ganda (<strong>HM / Waktu 3 Bulan</strong>),
             window <strong>3 plan servis</strong> terakhir, serta breakdown part fisik (termasuk <strong>12 pcs Air Demineral</strong> untuk unit forklift baterai).
           </p>

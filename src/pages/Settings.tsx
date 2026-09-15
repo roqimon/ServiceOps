@@ -3049,6 +3049,41 @@ export default function Settings() {
                       {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
                     </span>
                   </div>
+
+                  {/* Info Webhook Eksternal Cloud 24 Jam */}
+                  <div
+                    style={{
+                      background: 'rgba(59, 130, 246, 0.08)',
+                      border: '1px solid rgba(59, 130, 246, 0.25)',
+                      borderRadius: 6,
+                      padding: '8px 12px',
+                      fontSize: 11,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      marginTop: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 750, color: '#3b82f6', display: 'flex', alignItems: 'center', gap: 5 }}>
+                        ☁️ Pemicu Cloud 24 Jam Otomatis (Tanpa Perlu Buka Web/Laptop)
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => {
+                          navigator.clipboard.writeText('https://service-ops-ten.vercel.app/api/cron/wa-alert')
+                          notify('📋 URL Webhook Cloud berhasil disalin!')
+                        }}
+                        style={{ fontSize: 10, padding: '2px 8px', height: 'auto', fontWeight: 700 }}
+                      >
+                        📋 Salin Webhook URL
+                      </button>
+                    </div>
+                    <span style={{ color: 'var(--muted)', lineHeight: 1.4 }}>
+                      Agar jadwal berjalan tepat menit meski web ditutup, pasang URL <code>https://service-ops-ten.vercel.app/api/cron/wa-alert</code> di layanan cron gratis seperti <strong>cron-job.org</strong> (set interval tiap 5–10 menit).
+                    </span>
+                  </div>
                 </div>
 
                 {/* BOTTOM ACTION & SUMMARY STRIP */}

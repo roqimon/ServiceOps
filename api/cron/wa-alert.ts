@@ -165,12 +165,12 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // Jika sudah lewat lebih dari 15 menit dari jam jadwal (misal server cron sempat delay berjam-jam):
-      if (!isForce && diffMinutes > 15) {
+      // Jika sudah lewat lebih dari 30 menit dari jam jadwal (misal server cron sempat delay):
+      if (!isForce && diffMinutes > 30) {
         results.push({
           branch: branchCode,
           status: 'skipped',
-          reason: `Jadwal ${targetSendTime} WIB sudah terlewat (${diffMinutes} menit lalu > batas 15 menit). Pengiriman otomatis dibatalkan demi keamanan.`,
+          reason: `Jadwal ${targetSendTime} WIB sudah terlewat (${diffMinutes} menit lalu > batas 30 menit). Pengiriman otomatis dibatalkan demi keamanan.`,
         })
         continue
       }

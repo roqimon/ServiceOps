@@ -22,7 +22,7 @@ export function periodBucketOf(d: string, today: string, status?: string): Exclu
 }
 
 /** Evaluasi apakah suatu tanggal/plan memenuhi filter periode aktif (mendukung preset & rentang tanggal A - B) */
-export function matchPeriodFilter(d: string, filterValues: string[], today: string, status?: string): boolean {
+export function matchPeriodFilter(d: string, filterValues: string[], today: string, status?: string, urgentPlanIds?: Set<string>, planId?: string): boolean {
   if (!filterValues || filterValues.length === 0 || filterValues.includes('all')) return true
 
   const isDone = status === 'done'
@@ -57,6 +57,9 @@ export function matchPeriodFilter(d: string, filterValues: string[], today: stri
     }
     return true
   }
+
+  // 3b. Jika filter 'urgent' dipilih, cek apakah plan ID ada di set urgent
+  if (filterValues.includes('urgent') && planId && urgentPlanIds?.has(planId)) return true
 
   // 4. Untuk plan aktif (BUKAN 'done'), evaluasi kecocokan dengan filterValues (selain 'done')
   const b = periodBucketOf(d, today, status)

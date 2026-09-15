@@ -134,9 +134,10 @@ export function PeriodFilterPicker({
   }, [isOpen])
 
   // Presets definition with live counts
-  const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean; isDone?: boolean }[] = [
+  const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean; isDone?: boolean; isUrgent?: boolean }[] = [
     { key: 'done', label: '✅ Done', sub: 'Servis selesai', isDone: true },
     { key: 'overdue', label: '🔴 Overdue', sub: 'Lewat jadwal', isOverdue: true },
+    { key: 'urgent', label: '⚠️ Urgent', sub: 'Prioritas alert', isUrgent: true },
     { key: 'w1', label: 'W1', sub: 'Minggu ini' },
     { key: 'w2', label: 'W2', sub: 'Minggu 2' },
     { key: 'w3', label: 'W3', sub: 'Minggu 3' },
@@ -285,6 +286,7 @@ export function PeriodFilterPicker({
     m3: 'M3',
     nextmonth: 'M+',
     done: 'Done',
+    urgent: 'Urgent',
   }
 
   // Format trigger label (supports single preset with count, multi-choice combination, and range)
@@ -303,7 +305,8 @@ export function PeriodFilterPicker({
 
     const hasOverdue = cleanVals.includes('overdue')
     const hasDone = cleanVals.includes('done')
-    const prefix = hasOverdue ? '🔴 ' : hasDone ? '✅ ' : '📅 '
+    const hasUrgent = cleanVals.includes('urgent')
+    const prefix = hasOverdue ? '🔴 ' : hasUrgent ? '⚠️ ' : hasDone ? '✅ ' : '📅 '
 
     if (cleanVals.length === 1) {
       const v = cleanVals[0]
@@ -507,16 +510,16 @@ export function PeriodFilterPicker({
                 </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {/* Baris 1: Done + Overdue */}
+                {/* Baris 1: Done + Overdue + Urgent */}
                 <div style={{ display: 'flex', gap: 5 }}>
-                  {PRESETS.filter((p) => p.isDone || p.isOverdue).map((p) => {
+                  {PRESETS.filter((p) => p.isDone || p.isOverdue || p.isUrgent).map((p) => {
                     const active = isPresetActive(p.key)
                     const cnt = p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key]
                     return (
                       <button
                         key={p.key}
                         type="button"
-                        className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${p.isDone ? 'pill-done' : ''} ${active ? 'active' : ''}`}
+                        className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${p.isDone ? 'pill-done' : ''} ${p.isUrgent ? 'pill-urgent' : ''} ${active ? 'active' : ''}`}
                         onClick={() => handleTogglePreset(p.key)}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
                         title={`${p.label} · ${p.sub}`}

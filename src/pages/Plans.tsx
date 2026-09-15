@@ -26,6 +26,7 @@ import { getCustomerAliases, getCustomerCode, getCustomerTheme } from '../custom
 import { SearchableSelect, type Option } from '../ui/SearchableSelect'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { matchPeriodFilter } from '../partsCalc'
+import { getReminders } from '../reminders'
 import CalendarView from '../ui/CalendarView'
 import { PaginationBar } from '../ui/PaginationBar'
 
@@ -710,6 +711,28 @@ export default function Plans() {
   const [mapCorridorId, setMapCorridorId] = useState<string | null>(null)
   const today = todayISO()
 
+  const urgentReminders = useMemo(() => getReminders(db, today), [db, today])
+  /** Filter Urgent: plan yang masuk Pusat Alert (overdue + H-7 + H-30 + End Warranty) tanpa MOM. */
+  const urgentPlanIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const it of urgentReminders.overdue) ids.add(it.plan.id)
+    for (const it of urgentReminders.upcoming7d) ids.add(it.plan.id)
+    for (const it of urgentReminders.upcoming30d) ids.add(it.plan.id)
+    for (const it of urgentReminders.endWarrantyAlerts) {
+      for (const p of it.openPlans) ids.add(p.id)
+      for (const p of it.exceededPlans ?? []) ids.add(p.id)
+    }
+    return ids
+  }, [urgentReminders])
+  /** Unit yang masuk End Warranty alert — untuk tanda peringatan di kolom Periode. */
+  const endWarrantyByUnitId = useMemo(() => {
+    const result = new Map<string, string>()
+    for (const item of urgentReminders.endWarrantyAlerts) {
+      result.set(item.unit.id, item.warrantyEndDate)
+    }
+    return result
+  }, [urgentReminders])
+
   const toggleZoneExpand = (zoneName: string) => {
     setExpandedZoneNames((prev) => {
       const next = new Set(prev)
@@ -785,7 +808,7 @@ export default function Plans() {
                 .filter((p) => {
                   if (periodFilter.length === 0 || periodFilter.includes('all')) return true
                   const d = effDate(db, p, today)
-                  return matchPeriodFilter(d, periodFilter, today, p.status)
+                  return matchPeriodFilter(d, periodFilter, today, p.status, urgentPlanIds, p.id)
                 })
       .filter((p) => {
         if (jobFilter.length === 0 || jobFilter.includes('all')) return true
@@ -926,7 +949,7 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter])
+  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter, urgentPlanIds])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
@@ -1152,7 +1175,7 @@ export default function Plans() {
         }
         if (exclude !== 'bucket' && periodFilter.length > 0 && !periodFilter.includes('all')) {
           const d = effDate(db, p, today)
-          if (!matchPeriodFilter(d, periodFilter, today, p.status)) return false
+          if (!matchPeriodFilter(d, periodFilter, today, p.status, urgentPlanIds, p.id)) return false
         }
         if (exclude !== 'customer' && customerFilter.length > 0 && !customerFilter.includes('all')) {
           const u = resolvePlanUnit(db, p)
@@ -1462,6 +1485,7 @@ export default function Plans() {
     const base = plansExcluding('bucket')
     const counts: Record<string, number> = {
       all: base.length,
+      urgent: 0,
       overdue: 0,
       w1: 0,
       w2: 0,
@@ -1474,8 +1498,9 @@ export default function Plans() {
       done: 0,
     }
     for (const p of base) {
-      if (p.status === 'done') counts.done++
-      const b = bucketOf(p, today, db)
+          if (p.status === 'done') counts.done++
+          if (urgentPlanIds.has(p.id) && p.status !== 'done') counts.urgent++
+          const b = bucketOf(p, today, db)
       if (b === 'overdue') counts.overdue++
       else if (b === 'w1' || b === 'thisWeek' || b === 'beli') counts.w1++
       else if (b === 'w2') counts.w2++
@@ -1487,8 +1512,8 @@ export default function Plans() {
     }
     // M1 = Bulan ini = jumlah dari W1 sampai W4
     counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
-    return counts
-  }, [plansExcluding, today, db])
+        return counts
+      }, [plansExcluding, today, db])
 
   // Opsi Periode — format ringkas sederhana sesuai urutan: Semua, Overdue, W1, W2, W3, W4, M1, M2, M3, Done
   const periodOptions: Option[] = useMemo(() => {
@@ -1496,6 +1521,7 @@ export default function Plans() {
     const orderedBuckets: { key: string; label: string }[] = [
       { key: 'done', label: 'Done' },
       { key: 'overdue', label: 'Overdue' },
+      { key: 'urgent', label: 'Urgent' },
       { key: 'w1', label: 'W1 (Minggu 1)' },
       { key: 'w2', label: 'W2 (Minggu 2)' },
       { key: 'w3', label: 'W3 (Minggu 3)' },
@@ -3102,6 +3128,7 @@ export default function Plans() {
                           </div>
                         )}
 
+
                         {/* VIEW 2: FLAT TIMELINE TABLE */}
                         {viewMode === 'timeline' && !isMobile && (
               <div className="table-card desktop-only">
@@ -3169,33 +3196,40 @@ export default function Plans() {
                               </td>
                             )}
                             <td className="nowrap">
-                              {(() => {
-                                const dStr = effDate(db, p, today)
-                                let fullDateHint = dStr
-                                if (dStr && dStr.includes('-')) {
-                                  const [y, m, d] = dStr.split('-').map(Number)
-                                  if (y && m && d) {
-                                    fullDateHint = `${d} ${MONTHS[m - 1] || m} ${y}`
-                                  }
-                                }
-                                return (
-                                  <span
-                                    style={{ fontWeight: 450, fontSize: '11.5px' }}
-                                    title={`Periode Servis: ${fullDateHint} (Format: DD/MM/YYYY)`}
-                                  >
-                                    {fmt(dStr)}
-                                  </span>
-                                )
-                              })()}
-                              {checkWarrantyWindow(u, p).isExceeded && p.status !== 'done' && (
-                                <span
-                                  style={{ marginLeft: 4, fontSize: '11px', cursor: 'help' }}
-                                  title={`Perhatian Garansi: Tanggal rencana servis melewati 1 tahun sejak serah terima unit (${fmt(u?.deliveryDate)})`}
-                                >
-                                  ⚠️
-                                </span>
-                              )}
-                            </td>
+                                                          {(() => {
+                                                            const dStr = effDate(db, p, today)
+                                                            const isEndWarrantyAlert = endWarrantyByUnitId.has(u?.id ?? '') && p.status !== 'done'
+                                                            let fullDateHint = dStr
+                                                            if (dStr && dStr.includes('-')) {
+                                                              const [y, m, d] = dStr.split('-').map(Number)
+                                                              if (y && m && d) {
+                                                                fullDateHint = `${d} ${MONTHS[m - 1] || m} ${y}`
+                                                              }
+                                                            }
+                                                            return (
+                                                              <span
+                                                                style={{
+                                                                  fontWeight: isEndWarrantyAlert ? 750 : 450,
+                                                                  fontSize: '11.5px',
+                                                                  color: isEndWarrantyAlert ? '#be185d' : undefined,
+                                                                }}
+                                                                title={isEndWarrantyAlert
+                                                                  ? `End Warranty: masa garansi berakhir ${fmt(endWarrantyByUnitId.get(u?.id ?? ''))}. Jadwal servis: ${fullDateHint}.`
+                                                                  : `Periode Servis: ${fullDateHint} (Format: DD/MM/YYYY)`}
+                                                              >
+                                                                {fmt(dStr)}{isEndWarrantyAlert && ' ⚠️'}
+                                                              </span>
+                                                            )
+                                                          })()}
+                                                          {checkWarrantyWindow(u, p).isExceeded && p.status !== 'done' && !endWarrantyByUnitId.has(u?.id ?? '') && (
+                                                            <span
+                                                              style={{ marginLeft: 4, fontSize: '11px', cursor: 'help' }}
+                                                              title={`Perhatian Garansi: Tanggal rencana servis melewati 1 tahun sejak serah terima unit (${fmt(u?.deliveryDate)})`}
+                                                            >
+                                                              ⚠️
+                                                            </span>
+                                                          )}
+                                                        </td>
                             <td>
                               {(() => {
                                 const uCust = u?.customerId ? customerName(db, u.customerId) : ''

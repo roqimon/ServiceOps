@@ -172,7 +172,9 @@ export function buildAlertQueue(
   redirectPhone: string,
   redirectName?: string,
   customTemplates?: Partial<WATemplatesStore>,
-  categoryLimits?: Partial<Record<AlertCategoryKey, number>>
+  categoryLimits?: Partial<Record<AlertCategoryKey, number>>,
+  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>,
+  onlyPending?: boolean
 ): {
   queue: WaQueueItem[]
   categoryCounts: Record<AlertCategoryKey, number>
@@ -403,12 +405,26 @@ export function buildAlertQueue(
     const items = grouped[catKey] || []
     if (items.length === 0) continue
 
-    let limit = items.length
+    // Jika mode Kirim Data Riil dan opsi hanya kirim yang belum di-WA aktif,
+    // saring item yang belum terkirim terlebih dahulu SEBELUM dipotong oleh batas limit harian.
+    let candidateItems = items
+    if (targetRouting === 'real' && onlyPending && waSentMap) {
+      candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
+      // Urutkan item yang memiliki no HP valid di depan agar tidak membuang slot kuota harian
+      candidateItems.sort((a, b) => {
+        const aHasPhone = Boolean(a.targetPhone && a.targetPhone.replace(/\D/g, '').length >= 8)
+        const bHasPhone = Boolean(b.targetPhone && b.targetPhone.replace(/\D/g, '').length >= 8)
+        if (aHasPhone === bHasPhone) return 0
+        return aHasPhone ? -1 : 1
+      })
+    }
+
+    let limit = candidateItems.length
     if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey]! > 0) {
       limit = categoryLimits[catKey]!
     }
 
-    queue.push(...items.slice(0, limit))
+    queue.push(...candidateItems.slice(0, limit))
   }
 
   const allItems: WaQueueItem[] = [

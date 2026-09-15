@@ -230,7 +230,7 @@ export default async function handler(req: any, res: any) {
         const finalMsg = msg
 
         grouped[catKey].push({
-          id: `plan_${p.id}`,
+          id: `plan_${p.id}_${catKey}`,
           category: catKey,
           phone: finalPhone,
           name: finalName,
@@ -311,17 +311,31 @@ export default async function handler(req: any, res: any) {
 
       // D. Buat antrean berdasarkan kategori yang dipilih dan batas pesan per hari
       const categoryLimits = cfg.categoryLimits || {}
+      const waSentMap = cfg.waSentMap || {}
       const queue: any[] = []
       for (const catKey of selectedCats) {
         const items = grouped[catKey] || []
         if (items.length === 0) continue
 
-        let limit = items.length
+        let candidateItems = items
+        if (targetRouting === 'real') {
+          // Hanya ambil item yang belum pernah dikirim
+          candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
+          // Prioritaskan yang memiliki nomor telepon valid
+          candidateItems.sort((a, b) => {
+            const aHasPhone = Boolean(a.phone && a.phone.replace(/\D/g, '').length >= 8)
+            const bHasPhone = Boolean(b.phone && b.phone.replace(/\D/g, '').length >= 8)
+            if (aHasPhone === bHasPhone) return 0
+            return aHasPhone ? -1 : 1
+          })
+        }
+
+        let limit = candidateItems.length
         if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey] > 0) {
           limit = categoryLimits[catKey]
         }
 
-        queue.push(...items.slice(0, limit))
+        queue.push(...candidateItems.slice(0, limit))
       }
 
       if (queue.length === 0) {
@@ -336,7 +350,6 @@ export default async function handler(req: any, res: any) {
 
       // E. Eksekusi Pengiriman ke Fonnte
       const logs: any[] = []
-      const waSentMap = cfg.waSentMap || {}
       let sentCount = 0
       let failCount = 0
 
@@ -356,7 +369,9 @@ export default async function handler(req: any, res: any) {
 
         if (sendRes.ok) {
           sentCount++
-          waSentMap[item.id] = { sent: true, sentAt: new Date().toISOString() }
+          if (targetRouting === 'real') {
+            waSentMap[item.id] = { sent: true, sentAt: new Date().toISOString() }
+          }
         } else {
           failCount++
         }

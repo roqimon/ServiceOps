@@ -3811,13 +3811,13 @@
       "specialty": "OFFICE BOY"
     }
   ],
-  "updatedAt": "2026-09-14T23:53:48.806Z",
+  "updatedAt": "2026-09-15T00:48:41.452Z",
   "momActions": [
     {
       "id": "ma3",
       "job": "PS2 · MU5702",
       "pic": [
-        "ANDRE PRANATA"
+        "ANDRI BATUBARA"
       ],
       "momId": "mom2",
       "hidden": false,
@@ -3833,7 +3833,7 @@
       "id": "ma5",
       "job": "PS1 · WPG1400B7",
       "pic": [
-        "ANDRE PRANATA"
+        "ANDRI BATUBARA"
       ],
       "momId": "mom3",
       "hidden": false,
@@ -3849,7 +3849,7 @@
       "id": "ma6",
       "job": "FGC · MX5100",
       "pic": [
-        "ANDRE PRANATA"
+        "ANDRI BATUBARA"
       ],
       "momId": "mom3",
       "hidden": false,
@@ -3929,7 +3929,7 @@
       "id": "4594e559-5819-46bc-a2ef-1f59add76ef1",
       "job": "PS1 · M9540",
       "pic": [
-        "ANDRE PRANATA"
+        "ANDRI BATUBARA"
       ],
       "momId": "mom2",
       "hidden": false,
@@ -3972,7 +3972,7 @@
     {
       "id": "cc9d6225-935f-443d-8ba7-7e5b1cc4b1e1",
       "pic": [
-        "ANDRE PRANATA"
+        "ANDRI BATUBARA"
       ],
       "momId": "af40930b-1220-4213-a1af-47f970455a44",
       "hidden": false,
@@ -7342,14 +7342,11 @@
       "location": "Sekayu",
       "createdAt": "2026-09-13T15:56:45.528Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T14:13:07.843Z",
+      "updatedAt": "2026-09-15T00:42:28.384Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
-      "mechanicId": "8395a53c-9cbd-4ac4-ac1b-d25df6453782",
       "partStatus": "not-ready",
-      "mechanicIds": [
-        "8395a53c-9cbd-4ac4-ac1b-d25df6453782"
-      ],
+      "mechanicIds": [],
       "plannedDate": "2026-08-15",
       "customerName": "PT KIRANA MUSI PERSADA",
       "importedFrom": "import"
@@ -9850,11 +9847,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T16:02:32.501Z",
+      "updatedAt": "2026-09-15T00:42:25.057Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -9934,11 +9934,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T16:02:32.515Z",
+      "updatedAt": "2026-09-15T00:42:25.075Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10018,11 +10021,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": false,
-      "updatedAt": "2026-09-14T16:02:32.531Z",
+      "updatedAt": "2026-09-15T00:42:25.095Z",
       "autoFilled": true,
       "basisLabel": "WO REL",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "not-ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-08-30",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10102,11 +10108,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": true,
-      "updatedAt": "2026-09-14T23:10:36.385Z",
+      "updatedAt": "2026-09-15T00:42:25.125Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10186,11 +10195,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": true,
-      "updatedAt": "2026-09-14T23:10:36.385Z",
+      "updatedAt": "2026-09-15T00:42:25.139Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10270,11 +10282,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.531Z",
       "partReady": true,
-      "updatedAt": "2026-09-14T23:10:36.385Z",
+      "updatedAt": "2026-09-15T00:42:25.153Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-06",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -10354,11 +10369,14 @@
       "location": "Belitung",
       "createdAt": "2026-09-13T15:56:45.532Z",
       "partReady": true,
-      "updatedAt": "2026-09-14T23:10:36.385Z",
+      "updatedAt": "2026-09-15T00:42:25.110Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
+      "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
       "partStatus": "ready",
-      "mechanicIds": [],
+      "mechanicIds": [
+        "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
+      ],
       "plannedDate": "2026-09-04",
       "customerName": "PT STEELINDO WAHANA PERKASA",
       "importedFrom": "import"
@@ -11780,11 +11798,12 @@
       "baseDate": "2027-03-15",
       "location": "Tanjung Enim",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T16:18:26.432Z",
+      "partReady": true,
+      "updatedAt": "2026-09-15T00:48:41.451Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "ad44ec9a-de1b-42ae-90cf-50eb0973ed68",
-      "partStatus": "not-ready",
+      "partStatus": "ready",
       "mechanicIds": [
         "ad44ec9a-de1b-42ae-90cf-50eb0973ed68"
       ],
@@ -11924,11 +11943,12 @@
       "baseDate": "2027-03-26",
       "location": "Lampung",
       "createdAt": "2026-09-14T06:13:26.591Z",
-      "updatedAt": "2026-09-14T16:18:34.093Z",
+      "partReady": true,
+      "updatedAt": "2026-09-15T00:48:41.451Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "mechanicId": "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd",
-      "partStatus": "not-ready",
+      "partStatus": "ready",
       "mechanicIds": [
         "6c2a72aa-ca21-4d4e-b472-6b7e66b516bd"
       ],
@@ -19397,11 +19417,11 @@
     }
   ],
   "waAlertConfig": {
-    "isLocked": false,
+    "isLocked": true,
     "testName": "Rohim",
-    "alertMode": "test",
+    "alertMode": "active",
     "testPhone": "082189682825",
-    "updatedAt": "2026-09-14T23:45:33.027Z",
+    "updatedAt": "2026-09-15T01:05:28.466Z",
     "waSentMap": {
       "mom_ma3": {
         "sent": true,
@@ -19413,20 +19433,28 @@
       },
       "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1": {
         "sent": true,
-        "sentAt": "2026-09-14T23:22:48.094Z"
+        "sentAt": "2026-09-15T00:35:22.419Z"
       },
       "plan_c07475a9-a076-4d8c-8655-f67451f5b6f0": {
         "sent": true,
         "sentAt": "2026-09-14T23:22:49.379Z"
       },
+      "warranty_a9347c32-d905-4fff-9e3b-5ebd728c6e65": {
+        "sent": true,
+        "sentAt": "2026-09-15T00:40:57.299Z"
+      },
       "warranty_b994b580-f185-41b7-83fc-b7acd91f9918": {
         "sent": true,
-        "sentAt": "2026-09-14T23:22:52.122Z"
+        "sentAt": "2026-09-15T00:35:23.886Z"
+      },
+      "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1_overdue": {
+        "sent": true,
+        "sentAt": "2026-09-15T00:40:26.990Z"
       }
     },
     "fonnteToken": "njaQKQZrMSkQ6P2YxgUN",
-    "dailySendTime": "06:35",
-    "targetRouting": "test",
+    "dailySendTime": "08:10",
+    "targetRouting": "real",
     "categoryLimits": {
       "h7": 1,
       "h30": 1,
@@ -19434,61 +19462,43 @@
       "overdue": 1,
       "warranty30": 1
     },
-    "lastDispatchedAt": "2026-09-14T23:22:53.843Z",
+    "lastDispatchedAt": "2026-09-15T00:35:23.886Z",
     "dispatchDelaySecs": 30,
     "lastDispatchedLog": [
       {
         "id": "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1",
         "ok": true,
-        "time": "2026-09-14T23:22:48.094Z",
+        "time": "2026-09-15T00:35:22.419Z",
         "title": "Servis OVERDUE (FD50AYT-10 140863)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "plan_c07475a9-a076-4d8c-8655-f67451f5b6f0",
-        "ok": true,
-        "time": "2026-09-14T23:22:49.379Z",
-        "title": "Servis H7 (MX5100 KBUL7BDRET8A74586)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "plan_43cb8035-7003-4847-a090-d941e785cc3c",
-        "ok": true,
-        "time": "2026-09-14T23:22:50.803Z",
-        "title": "Servis H30 (MX5100 KBUL7BDRVP8G73956)",
         "recipient": "Rohim (Test Mode) (082189682825)"
       },
       {
         "id": "warranty_b994b580-f185-41b7-83fc-b7acd91f9918",
         "ok": true,
-        "time": "2026-09-14T23:22:52.122Z",
+        "time": "2026-09-15T00:35:23.886Z",
         "title": "Garansi H-30 (DC35-PRO KBHE1100ASCG13581)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "mom_ma3",
-        "ok": true,
-        "time": "2026-09-14T23:22:53.843Z",
-        "title": "Follow-up MOM (Update matrix HM sesuai spec O)",
         "recipient": "Rohim (Test Mode) (082189682825)"
       }
     ],
-    "lastDispatchedDate": "2026-09-15",
+    "lastDispatchedDate": "",
     "selectedCategories": [
       "overdue",
-      "h7",
-      "h30",
-      "warranty30",
-      "mom"
-    ]
+      "warranty30"
+    ],
+    "lastDispatchedSchedule": ""
   },
-  "_cloudUpdatedAt": "2026-09-15T00:08:17.545+00:00",
+  "_waAlertConfig": {
+    "lastDispatchedAt": "",
+    "lastDispatchedDate": "",
+    "lastDispatchedSchedule": ""
+  },
+  "_cloudUpdatedAt": "2026-09-15T01:05:28.466+00:00",
   "waAlertSettings": {
-    "isLocked": false,
+    "isLocked": true,
     "testName": "Rohim",
-    "alertMode": "test",
+    "alertMode": "active",
     "testPhone": "082189682825",
-    "updatedAt": "2026-09-14T23:45:33.027Z",
+    "updatedAt": "2026-09-15T01:05:28.466Z",
     "waSentMap": {
       "mom_ma3": {
         "sent": true,
@@ -19500,20 +19510,28 @@
       },
       "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1": {
         "sent": true,
-        "sentAt": "2026-09-14T23:22:48.094Z"
+        "sentAt": "2026-09-15T00:35:22.419Z"
       },
       "plan_c07475a9-a076-4d8c-8655-f67451f5b6f0": {
         "sent": true,
         "sentAt": "2026-09-14T23:22:49.379Z"
       },
+      "warranty_a9347c32-d905-4fff-9e3b-5ebd728c6e65": {
+        "sent": true,
+        "sentAt": "2026-09-15T00:40:57.299Z"
+      },
       "warranty_b994b580-f185-41b7-83fc-b7acd91f9918": {
         "sent": true,
-        "sentAt": "2026-09-14T23:22:52.122Z"
+        "sentAt": "2026-09-15T00:35:23.886Z"
+      },
+      "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1_overdue": {
+        "sent": true,
+        "sentAt": "2026-09-15T00:40:26.990Z"
       }
     },
     "fonnteToken": "njaQKQZrMSkQ6P2YxgUN",
-    "dailySendTime": "06:35",
-    "targetRouting": "test",
+    "dailySendTime": "08:10",
+    "targetRouting": "real",
     "categoryLimits": {
       "h7": 1,
       "h30": 1,
@@ -19521,53 +19539,30 @@
       "overdue": 1,
       "warranty30": 1
     },
-    "lastDispatchedAt": "2026-09-14T23:22:53.843Z",
+    "lastDispatchedAt": "2026-09-15T00:35:23.886Z",
     "dispatchDelaySecs": 30,
     "lastDispatchedLog": [
       {
         "id": "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1",
         "ok": true,
-        "time": "2026-09-14T23:22:48.094Z",
+        "time": "2026-09-15T00:35:22.419Z",
         "title": "Servis OVERDUE (FD50AYT-10 140863)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "plan_c07475a9-a076-4d8c-8655-f67451f5b6f0",
-        "ok": true,
-        "time": "2026-09-14T23:22:49.379Z",
-        "title": "Servis H7 (MX5100 KBUL7BDRET8A74586)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "plan_43cb8035-7003-4847-a090-d941e785cc3c",
-        "ok": true,
-        "time": "2026-09-14T23:22:50.803Z",
-        "title": "Servis H30 (MX5100 KBUL7BDRVP8G73956)",
         "recipient": "Rohim (Test Mode) (082189682825)"
       },
       {
         "id": "warranty_b994b580-f185-41b7-83fc-b7acd91f9918",
         "ok": true,
-        "time": "2026-09-14T23:22:52.122Z",
+        "time": "2026-09-15T00:35:23.886Z",
         "title": "Garansi H-30 (DC35-PRO KBHE1100ASCG13581)",
-        "recipient": "Rohim (Test Mode) (082189682825)"
-      },
-      {
-        "id": "mom_ma3",
-        "ok": true,
-        "time": "2026-09-14T23:22:53.843Z",
-        "title": "Follow-up MOM (Update matrix HM sesuai spec O)",
         "recipient": "Rohim (Test Mode) (082189682825)"
       }
     ],
-    "lastDispatchedDate": "2026-09-15",
+    "lastDispatchedDate": "",
     "selectedCategories": [
       "overdue",
-      "h7",
-      "h30",
-      "warranty30",
-      "mom"
-    ]
+      "warranty30"
+    ],
+    "lastDispatchedSchedule": ""
   },
   "partRequirements": [
     {

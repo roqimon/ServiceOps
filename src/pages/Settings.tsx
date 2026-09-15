@@ -592,9 +592,11 @@ export default function Settings() {
       waTestPhone,
       selectedEmpName,
       undefined,
-      categoryLimits
+      categoryLimits,
+      waSentMap,
+      onlyPendingAlerts
     )
-  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, categoryLimits])
+  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, categoryLimits, waSentMap, onlyPendingAlerts])
 
   // Otomatis isi teks uji coba dengan template resmi (Overdue atau item antrean pertama) jika masih kosong
   useEffect(() => {
@@ -604,13 +606,8 @@ export default function Settings() {
     }
   }, [grouped, rawQueue, waTestText])
 
-  // Antrean final: pada mode Kirim Data Riil, saring item jika opsi "Hanya kirim yang belum di-WA" dicentang
-  const previewQueue = useMemo(() => {
-    if (targetRouting === 'real' && onlyPendingAlerts) {
-      return rawQueue.filter((item) => !waSentMap[item.id]?.sent)
-    }
-    return rawQueue
-  }, [rawQueue, targetRouting, onlyPendingAlerts, waSentMap])
+  // Antrean final: rawQueue sudah disaring dan dibatasi dengan benar oleh buildAlertQueue
+  const previewQueue = rawQueue
 
   // Perhitungan Rangkuman Status Alert
   const summaryCounts = useMemo(() => {
@@ -684,6 +681,15 @@ export default function Settings() {
       [id]: { sent: !isCurrentlySent, sentAt: !isCurrentlySent ? new Date().toISOString() : undefined },
     }
     saveWaSentMap(next)
+  }
+
+  const handleResetAllSentStatus = () => {
+    if (!window.confirm('Apakah Anda yakin ingin mereset seluruh status pengiriman WhatsApp cabang ini menjadi Belum Di-WA?')) return
+    saveWaSentMap({})
+    setWaFeedback({
+      type: 'ok',
+      message: '✓ Seluruh riwayat status pengiriman telah direset. Semua data kembali berstatus Belum Di-WA.',
+    })
   }
 
   const toggleCategory = (key: AlertCategoryKey) => {
@@ -861,7 +867,8 @@ export default function Settings() {
 
   const handleSaveAlertSettings = handleLockAndSaveSettings
 
-  const handleStartDispatch = async () => {
+  const handleStartDispatch = async (isAutoTrigger: boolean | React.MouseEvent = false) => {
+    const isAuto = typeof isAutoTrigger === 'boolean' ? isAutoTrigger : false
     if (previewQueue.length === 0) {
       setWaFeedback({
         type: 'err',
@@ -870,7 +877,7 @@ export default function Settings() {
       return
     }
 
-    if (targetRouting === 'real') {
+    if (targetRouting === 'real' && !isAuto) {
       const ok = window.confirm(
         `⚠️ KONFIRMASI PENGIRIMAN DATA RIIL\n\n` +
         `Sebanyak ${previewQueue.length} pesan WhatsApp akan dikirimkan LANGSUNG ke nomor HP Customer dan Mekanik asli.\n\n` +
@@ -1000,8 +1007,8 @@ export default function Settings() {
 
       fetchWaHistory()
 
-      // Jika berhasil terkirim, otomatis tandai item sebagai Sudah Di-WA
-      if (success) {
+      // Jika berhasil terkirim dan berada pada Mode Kirim Data Riil, otomatis tandai item sebagai Sudah Di-WA
+      if (success && targetRouting === 'real') {
         setWaSentMap((prev) => {
           const next = {
             ...prev,
@@ -1134,7 +1141,7 @@ export default function Settings() {
       if (currentHM >= dailySendTime && lastSentSchedule !== scheduleKey) {
         console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
         localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
-        handleStartDispatch()
+        handleStartDispatch(true)
       }
     }
 
@@ -2528,7 +2535,7 @@ export default function Settings() {
                     <button
                       type="button"
                       className="btn primary small"
-                      onClick={handleStartDispatch}
+                      onClick={() => handleStartDispatch(false)}
                       disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
                       style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 16px' }}
                     >
@@ -3030,7 +3037,7 @@ export default function Settings() {
                     <button
                       type="button"
                       className="btn primary small"
-                      onClick={handleStartDispatch}
+                      onClick={() => handleStartDispatch(false)}
                       disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
                       style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 16px' }}
                     >
@@ -3166,6 +3173,18 @@ export default function Settings() {
                       onChange={(e) => setSummarySearch(e.target.value)}
                       style={{ fontSize: 11.5, padding: '3px 8px', height: 28, width: 170 }}
                     />
+
+                    {/* Reset All Sent Status Button */}
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={handleResetAllSentStatus}
+                      title="Reset seluruh riwayat status pengiriman agar semua item kembali berstatus Belum Di-WA"
+                      style={{ fontSize: 11, padding: '3px 8px', height: 28, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <span>🔄</span>
+                      <span>Reset Status</span>
+                    </button>
                   </div>
                 </div>
 

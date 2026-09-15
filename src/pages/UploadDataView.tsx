@@ -131,10 +131,81 @@ const ALIASES: Record<keyof ColumnMapping, string[]> = {
   job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
   planDate: ['plan ps', 'plan date', 'tanggal plan', 'tgl plan', 'planned date', 'tanggal servis', 'jadwal', 'plan', 'target date', 'tgl servis', 'schedule date'],
   completionDate: ['completion date', 'actual date', 'tanggal aktual', 'tgl aktual', 'tanggal selesai', 'tgl selesai', 'completion', 'act date', 'actual completion', 'closed date'],
-  deliveryDate: ['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'invoice date', 'tgl faktur', 'delivery', 'kirim', 'fgc date'],
+  deliveryDate: ['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'good issue date', 'goods issue date', 'gi date', 'actual gi date', 'shipment start', 'last goods mov', 'last goods movement', 'invoice date', 'tgl faktur', 'delivery', 'kirim', 'fgc date'],
   woStatus: ['pending wo', 'wo status', 'order status', 'status wo', 'wo', 'no wo', 'order', 'notif', 'notification', 'work order', 'status wo ps1', 'status wo ps2', 'status wo ps3'],
   hm: ['hm', 'hour meter', 'hourmeter', 'running hours', 'jam kerja', 'hm saat ini', 'current hm'],
   mechanic: ['mechanic', 'mekanik', 'pic mekanik', 'teknisi', 'assigned to', 'teknisi lapangan'],
+}
+
+/** Helper untuk membersihkan serial number dari prefix umum seperti S/N:, SN:, Serial: */
+function cleanSerial(val: unknown): string {
+  if (!val && val !== 0) return ''
+  let s = String(val).trim()
+  s = s.replace(/^(s\/?n\s*[:#-]?\s*|serial\s*(no|number)?\s*[:#-]?\s*)/i, '').trim()
+  return s.toUpperCase()
+}
+
+/** Helper parsing tanggal super-fleksibel:
+ * Mendukung angka serial Excel (46218), teks angka ("46218"), objek Date,
+ * format YYYY-MM-DD, DD-MM-YYYY, teks bulan Indonesia (13 Juli 2026, 13-Agu-2026) dan Inggris.
+ */
+function parseDateFlexible(val: unknown): string {
+  if (!val && val !== 0) return ''
+  if (val instanceof Date) {
+    if (!isNaN(val.getTime())) {
+      return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}-${String(val.getDate()).padStart(2, '0')}`
+    }
+    return ''
+  }
+  let numVal = typeof val === 'number' ? val : null
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (/^\d{5}(\.\d+)?$/.test(trimmed)) {
+      numVal = parseFloat(trimmed)
+    }
+  }
+  if (numVal !== null && !isNaN(numVal) && numVal > 20000 && numVal < 80000) {
+    const utcDays = Math.floor(numVal - 25569)
+    const d = new Date(utcDays * 86400 * 1000)
+    if (!isNaN(d.getTime())) {
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+    }
+  }
+  const s = String(val).trim()
+  if (!s) return ''
+  const ymd = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+  if (ymd) {
+    return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`
+  }
+  const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/)
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`
+  }
+  const monthMap: Record<string, string> = {
+    jan: '01', januari: '01', january: '01',
+    feb: '02', februari: '02', february: '02',
+    mar: '03', maret: '03', march: '03',
+    apr: '04', april: '04',
+    may: '05', mei: '05',
+    jun: '06', juni: '06', june: '06',
+    jul: '07', juli: '07', july: '07',
+    aug: '08', agu: '08', agustus: '08', august: '08',
+    sep: '09', september: '09',
+    okt: '10', oct: '10', oktober: '10', october: '10',
+    nov: '11', november: '11',
+    des: '12', dec: '12', desember: '12', december: '12',
+  }
+  const textMatch = s.match(/^(\d{1,2})[\s./-]+([A-Za-z]+)[\s./-]+(\d{4})/)
+  if (textMatch) {
+    const day = textMatch[1].padStart(2, '0')
+    const monStr = textMatch[2].toLowerCase()
+    const year = textMatch[3]
+    const mon = monthMap[monStr] || monthMap[monStr.substring(0, 3)]
+    if (mon) {
+      return `${year}-${mon}-${day}`
+    }
+  }
+  return ''
 }
 
 /** Batasi dan amankan dimensi worksheet agar tidak membaca jutaan baris kosong (A1:C1048576) */
@@ -223,25 +294,7 @@ export function UploadDataView({
   const [errorMsg, setErrorMsg] = useState<string>('')
 
   // Helper date parser
-    const parseDateStr = (val: unknown): string => {
-      if (!val) return ''
-      if (typeof val === 'number' && !isNaN(val)) {
-      const d = new Date(Math.round((val - 25569) * 86400 * 1000))
-      if (!isNaN(d.getTime())) {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      }
-    }
-    const s = String(val).trim()
-    const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
-    if (ddmmyyyy) {
-      return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
-    }
-    const yyyymmdd = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/)
-    if (yyyymmdd) {
-      return `${yyyymmdd[1]}-${yyyymmdd[2].padStart(2, '0')}-${yyyymmdd[3].padStart(2, '0')}`
-    }
-    return ''
-      }
+  const parseDateStr = (val: unknown): string => parseDateFlexible(val)
 
       // Label status untuk filter & tabel: default (bukan done/planned/in-progress) = Overdue
             const statusLabel = (s?: string): string => {
@@ -356,9 +409,9 @@ export function UploadDataView({
 
     for (const r of rawRows) {
       const serialCol = columnMapping.serial
-      const serial = serialCol ? String(r[serialCol] ?? '').trim() : ''
+      const serial = serialCol ? cleanSerial(r[serialCol]) : ''
 
-      if (!serial || serial.toLowerCase() === 'serial number' || serial.toLowerCase() === 'null') continue
+      if (!serial || ['SERIAL', 'SERIAL NUMBER', 'SN', 'NULL', 'UNDEFINED', '-', 'TOTAL', 'GRAND TOTAL'].includes(serial) || serial.length < 3) continue
 
       const modelCol = columnMapping.model
       const rawModel = modelCol ? String(r[modelCol] ?? 'Unit').trim() : 'Unit'
@@ -487,8 +540,8 @@ export function UploadDataView({
       const today = todayISO()
       for (const r of rows) {
         const serialCol = mapping.serial
-        const serial = serialCol ? String(r[serialCol] ?? '').trim() : ''
-        if (!serial || serial.toLowerCase() === 'serial number' || serial.toLowerCase() === 'null') continue
+        const serial = serialCol ? cleanSerial(r[serialCol]) : ''
+        if (!serial || ['SERIAL', 'SERIAL NUMBER', 'SN', 'NULL', 'UNDEFINED', '-', 'TOTAL', 'GRAND TOTAL'].includes(serial) || serial.length < 3) continue
         const modelCol = mapping.model
         const rawModel = modelCol ? String(r[modelCol] ?? 'Unit').trim() : 'Unit'
         const model = cleanModel(rawModel) || rawModel || 'Unit'
@@ -645,21 +698,7 @@ export function UploadDataView({
 
     const cellDate = (row: unknown[], idx: number): string => {
       if (idx < 0 || !row) return ''
-      const v = row[idx]
-      if (v === null || v === undefined || v === '') return ''
-      if (typeof v === 'number' && v > 20000) {
-        const utcDays = Math.floor(v - 25569)
-        const d = new Date(utcDays * 86400 * 1000)
-        if (!isNaN(d.getTime())) {
-          return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
-        }
-      }
-      const s = String(v).trim()
-      const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
-      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
-      const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
-      if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
-      return ''
+      return parseDateFlexible(row[idx])
     }
 
     let headerRow = -1
@@ -712,8 +751,8 @@ export function UploadDataView({
       const row = aoa[r]
       if (!row || !Array.isArray(row)) continue
 
-      const serial = snIdx >= 0 ? cell(row, snIdx) : ''
-      if (!serial || ['serial', 'sn', 'total', 'grand total'].includes(serial.toLowerCase())) continue
+      const serial = snIdx >= 0 ? cleanSerial(cell(row, snIdx)) : ''
+      if (!serial || ['SERIAL', 'SN', 'TOTAL', 'GRAND TOTAL', 'NULL', 'UNDEFINED', '-'].includes(serial) || serial.length < 3) continue
 
       const rawModel = modelIdx >= 0 ? cell(row, modelIdx) : ''
       const model = cleanModel(rawModel) || rawModel || 'Unit'
@@ -820,28 +859,18 @@ export function UploadDataView({
     }
     const cellDate = (row: unknown[], idx: number): string => {
       if (idx < 0 || !row) return ''
-      const v = row[idx]
-      if (v === null || v === undefined || v === '') return ''
-      // Excel serial date number
-      if (typeof v === 'number' && v > 20000) {
-        const utcDays = Math.floor(v - 25569)
-        const d = new Date(utcDays * 86400 * 1000)
-        if (!isNaN(d.getTime())) {
-          return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
-        }
-      }
-      const s = String(v).trim()
-      const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
-      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
-      const ddmmyyyy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)
-      if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`
-      return ''
+      return parseDateFlexible(row[idx])
     }
 
     // Deteksi letak baris header secara dinamis (misal baris 0 pada EXPORT.XLSX atau baris 12 pada SAP klasik)
     let headerRow = -1
     let serialIdx = 24
+    let equipIdx = -1
     let delivIdx = 5
+    let giIdx = -1
+    let shipStartIdx = -1
+    let lastMovIdx = -1
+    let invDateIdx = -1
     let wsIdx = 22
     let weIdx = 23
     let fgcIdx = -1
@@ -849,6 +878,7 @@ export function UploadDataView({
     let custIdx = 9
     let matIdx = 19
     let mDescIdx = 17
+    let matGroupIdx = -1
     let plantIdx = 15
     let routeIdx = -1
     let picIdx = 14
@@ -895,6 +925,13 @@ export function UploadDataView({
           if (dIdx >= 0) delivIdx = dIdx
         }
 
+        giIdx = findCol(['good issue date', 'goods issue date', 'actual gi date', 'gi date', 'tgl gi'])
+        shipStartIdx = findCol(['shipment start', 'shipping start', 'shipment date', 'tgl pengiriman'])
+        lastMovIdx = findCol(['last goods mov', 'last goods movement', 'last movement date', 'last movement'])
+        invDateIdx = findCol(['tanggal invoice', 'invoice date', 'tgl invoice', 'tgl faktur', 'faktur date'])
+        equipIdx = findCol(['equipment', 'equip', 'no equipment', 'equipment no'])
+        matGroupIdx = findCol(['material group', 'matgroup', 'mat group', 'kelompok material', 'grup material'])
+
         const cIdx = findCol(['customer name', 'customer', 'pelanggan'])
         if (cIdx >= 0) custIdx = cIdx
         const pIdx = findCol(['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang'])
@@ -934,7 +971,7 @@ export function UploadDataView({
         // 3. Kolom delivery field guidance (seperti di EXPORTPS.XLSX col 21), abaikan kolom kendala (PICA / Reason)
         if (fgcIdx < 0) {
           const dfgCol = strRow.findIndex((c) =>
-            (c === 'delivery field guidance' || c === 'field guidance' || c === 'fgc date' || c === 'tgl fgc') &&
+            (c === 'delivery field guidance' || c === 'field guidance' || c === 'fgc date' || c === 'tgl fgc' || c === 'commissioning' || c === 'comm date' || c === 'bast date' || c === 'tgl bast' || c === 'serah terima') &&
             !c.includes('pica') && !c.includes('reason') && !c.includes('alasan') && !c.includes('group')
           )
           if (dfgCol >= 0) {
@@ -990,16 +1027,38 @@ export function UploadDataView({
     for (let r = startRow; r < aoa.length; r++) {
       const row = aoa[r]
       if (!row) continue
-      const serial = cell(row, serialIdx)
+      let serial = cell(row, serialIdx)
+      serial = cleanSerial(serial)
+      if (!serial && equipIdx >= 0) {
+        serial = cleanSerial(cell(row, equipIdx))
+      }
       // Validasi serial: alfanumerik beserta karakter umum serial seperti -, ., /
-      if (!serial || !/^[A-Za-z0-9][A-Za-z0-9-./]*$/.test(serial)) continue
-      if (['serial', 'serial number', 'sn', 'total', 'grand total'].includes(serial.toLowerCase())) continue
+      if (!serial || ['SERIAL', 'SERIAL NUMBER', 'SN', 'TOTAL', 'GRAND TOTAL', 'NULL', 'UNDEFINED', '-'].includes(serial) || serial.length < 3) continue
 
-      const delivery = (delivIdx >= 0 ? cellDate(row, delivIdx) : '') || getEquipmentDeliveryDate(serial)
-      // Filter: hanya unit delivery 2 tahun terakhir (jika tanggal delivery tercantum)
+      const delivery = (delivIdx >= 0 ? cellDate(row, delivIdx) : '') ||
+        (giIdx >= 0 ? cellDate(row, giIdx) : '') ||
+        (shipStartIdx >= 0 ? cellDate(row, shipStartIdx) : '') ||
+        (lastMovIdx >= 0 ? cellDate(row, lastMovIdx) : '') ||
+        (invDateIdx >= 0 ? cellDate(row, invDateIdx) : '') ||
+        (wsIdx >= 0 ? cellDate(row, wsIdx) : '') ||
+        getEquipmentDeliveryDate(serial)
+
+      // Filter: jangan proses unit yang delivery lebih dari 2 tahun lalu,
+      // KECUALI jika unit masih dalam masa garansi atau ada jadwal PS baru dalam 2 tahun terakhir
       if (delivery) {
         const d = new Date(delivery)
-        if (d < cutoff) continue
+        if (d < cutoff) {
+          const rawWEnd = weIdx >= 0 ? cellDate(row, weIdx) : ''
+          const isUnderWarranty = rawWEnd ? rawWEnd >= today : false
+          if (!isUnderWarranty) {
+            const hasRecentPs = psConfigs.some(({ planIdx, compIdx }) => {
+              const p = cellDate(row, planIdx)
+              const c = cellDate(row, compIdx)
+              return (p && new Date(p) >= cutoff) || (c && new Date(c) >= cutoff)
+            })
+            if (!hasRecentPs) continue
+          }
+        }
       }
 
       const customerName = cell(row, custIdx) || 'Customer Umum'
@@ -1063,9 +1122,13 @@ export function UploadDataView({
         else if (shipmentRoute.includes('SPT') || shipmentRoute.includes('SAMPIT')) rawBranch = 'SPT'
       }
 
+      const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
+      const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
+
       const rawMat = matIdx >= 0 ? cell(row, matIdx) : ''
       const rawDesc = mDescIdx >= 0 ? cell(row, mDescIdx) : ''
-      const model = cleanModel(rawMat) || cleanModel(rawDesc) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || 'Unit'
+      const rawMatGroup = matGroupIdx >= 0 ? cell(row, matGroupIdx) : ''
+      const model = cleanModel(rawDesc) || cleanModel(rawMat) || cleanModel(rawMatGroup) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || rawUnit?.model || 'Unit'
 
       // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta jika di luar JKT), gunakan.
       const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
@@ -1079,8 +1142,6 @@ export function UploadDataView({
         return false
       }
 
-      const rawCust = db.customers.find((c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase())
-      const rawUnit = db.units.find((u) => u.serial.trim().toUpperCase() === serial.toUpperCase())
       let location = isExportOrHoniara ? 'Honiara, Solomon Islands' : rawCust?.location && !isInvalidLoc(rawCust.location) ? simplifyLocation(rawCust.location, rawBranch, customerName) : undefined
       if (!location && rawUnit?.location && !isInvalidLoc(rawUnit.location)) {
         location = simplifyLocation(rawUnit.location, rawBranch, customerName)
@@ -1102,8 +1163,12 @@ export function UploadDataView({
         }
       }
 
-      const warrantyStartDate = (wsIdx >= 0 ? cellDate(row, wsIdx) : '') || getEquipmentWarrantyStart(serial) || rawUnit?.warrantyStartDate
-      const warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
+      const warrantyStartDate = (wsIdx >= 0 ? cellDate(row, wsIdx) : '') || getEquipmentWarrantyStart(serial) || rawUnit?.warrantyStartDate || delivery
+      let warrantyEndDate = (weIdx >= 0 ? cellDate(row, weIdx) : '') || getEquipmentWarrantyEnd(serial) || rawUnit?.warrantyEndDate
+      // Estimasi masa garansi standar 1 tahun jika belum tercantum
+      if (!warrantyEndDate && (delivery || warrantyStartDate)) {
+        warrantyEndDate = addMonths(delivery || warrantyStartDate, 12)
+      }
       const cachedContact = sheetCustContactMap.get(customerName.trim().toUpperCase())
       const customerContact = (picIdx >= 0 ? cell(row, picIdx) : '') || cachedContact?.pic || undefined
       const customerPhone = (phoneIdx >= 0 ? cell(row, phoneIdx) : '') || cachedContact?.phone || undefined
@@ -1111,6 +1176,7 @@ export function UploadDataView({
       // Cek FGC (Field Guidance & Commissioning)
       let isFgcDone = false
       let fgcDate = delivery || warrantyStartDate || today
+      const hasFgcCol = (fgcIdx >= 0 || summFgcIdx >= 0)
 
       // A. Cek kolom akumulasi / summary (Summ FGC / Summ DFG)
       if (summFgcIdx >= 0) {
@@ -1181,6 +1247,13 @@ export function UploadDataView({
         if (psNum === 3) ps3Item = item
       }
 
+      // MITIGASI: Jika TIDAK ADA kolom FGC di sheet sama sekali:
+      // Jika PS1 sudah selesai (done), maka FGC pasti sudah selesai di waktu delivery.
+      if (!hasFgcCol && ps1Item && ps1Item.status === 'done') {
+        isFgcDone = true
+        fgcDate = delivery || warrantyStartDate || today
+      }
+
       // Cek FGC (Field Guidance & Commissioning):
       // 1. Jika FGC selesai -> buat item FGC (status: 'done')
       // 2. Jika FGC belum selesai dan PS1 belum selesai (atau belum ada PS sama sekali):
@@ -1224,20 +1297,41 @@ export function UploadDataView({
       // Masukkan item PS
       items.push(...rowPsItems)
 
-      // Aturan: Jika PS1 done, dan belum ada plan PS2 dan PS3, maka otomatis dibuatkan plan sesuai bulan interval:
-      // - PS2: 3 bulan setelah PS1 (status: 'planned')
-      // - PS3: 6 bulan setelah PS2 (status: 'planned')
-      // Proteksi: Hanya buat plan jika unit MASIH dalam masa garansi atau baru lewat (>= 6 bulan lalu)
-      const sixMonthsAgo = addMonths(today, -6)
+      // Auto-schedule missing warranty maintenance plans (PS1, PS2, PS3) for units within warranty
+      // Memastikan unit baru yang belum dibuatkan maintenance plan di SAP (misal KBUMAEDRHT8BA0816)
+      // langsung memiliki estimasi jadwal servis 1 tahun lengkap.
+      const eighteenMonthsAgo = addMonths(today, -18)
       const isUnitWarrantyExpired = Boolean(warrantyEndDate && warrantyEndDate < today)
 
-      if (ps1Item && ps1Item.status === 'done' && !isUnitWarrantyExpired) {
-        if (!ps2Item) {
+      if (!isUnitWarrantyExpired || (delivery && delivery >= eighteenMonthsAgo)) {
+        // 1. Jika PS1 belum ada dalam file tapi unit sudah delivered / garansi berjalan
+        if (!ps1Item && (delivery || warrantyStartDate)) {
+          const ps1Date = addMonths(delivery || warrantyStartDate, 1)
+          ps1Item = {
+            serial,
+            model,
+            customerName,
+            customerContact: customerContact || undefined,
+            customerPhone: customerPhone || undefined,
+            branch: finalBranch,
+            job: 'PS1',
+            deliveryDate: delivery || undefined,
+            warrantyStartDate: warrantyStartDate || undefined,
+            warrantyEndDate: warrantyEndDate || undefined,
+            planDate: ps1Date,
+            status: 'planned',
+            location,
+          }
+          items.push(ps1Item)
+        }
+
+        // 2. Jika PS2 belum ada dalam file
+        if (!ps2Item && ps1Item) {
           let ps2Date = addMonths(ps1Item.planDate, 3)
           if (warrantyEndDate && ps2Date > warrantyEndDate) {
             ps2Date = warrantyEndDate
           }
-          if (ps2Date >= sixMonthsAgo) {
+          if (ps2Date >= eighteenMonthsAgo) {
             ps2Item = {
               serial,
               model,
@@ -1256,13 +1350,14 @@ export function UploadDataView({
             items.push(ps2Item)
           }
         }
+
+        // 3. Jika PS3 belum ada dalam file
         if (!ps3Item && ps2Item) {
           let ps3Date = addMonths(ps2Item.planDate, 6)
-          // PROTEKSI KETAT: PS3 dalam masa garansi tidak boleh melewati batas akhir garansi!
           if (warrantyEndDate && ps3Date > warrantyEndDate) {
             ps3Date = warrantyEndDate
           }
-          if (ps3Date >= sixMonthsAgo && (!warrantyEndDate || ps2Item.planDate <= warrantyEndDate)) {
+          if (ps3Date >= eighteenMonthsAgo && (!warrantyEndDate || ps2Item.planDate <= warrantyEndDate)) {
             ps3Item = {
               serial,
               model,
@@ -1283,7 +1378,17 @@ export function UploadDataView({
         }
       }
     }
-    return items
+
+    // Anti-duplikasi di dalam satu sheet (misal baris invoice ganda untuk serial yang sama)
+    const seenJobKey = new Set<string>()
+    const dedupedItems: BulkImportItem[] = []
+    for (const item of items) {
+      const key = `${item.serial}_${item.job}`
+      if (seenJobKey.has(key)) continue
+      seenJobKey.add(key)
+      dedupedItems.push(item)
+    }
+    return dedupedItems
   }
 
   // Handle uploaded binary file
@@ -1317,6 +1422,17 @@ export function UploadDataView({
         // Sheet SAP 'FGC_PS' atau file export SAP monitoring → parser khusus SAP
         if (isSapMonitoringSheet(ws, lower)) {
           const items = parseSapSheet(ws)
+          if (items.length > 0) {
+            perSheet[s] = items
+            selections[s] = true
+            totalItems += items.length
+          }
+          continue
+        }
+
+        // Sheet Rental Plan PS → parser khusus rental
+        if (isRentalPlanSheet(ws, s)) {
+          const items = parseRentalPlanSheet(ws)
           if (items.length > 0) {
             perSheet[s] = items
             selections[s] = true

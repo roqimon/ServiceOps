@@ -18,6 +18,7 @@ import { PaginationBar } from '../ui/PaginationBar'
 import { Modal } from '../ui/Modal'
 import { notify } from '../export'
 import { getPlansWithCalculatedParts, type PlanWithParts, matchPeriodFilter } from '../partsCalc'
+import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { useIsMobile } from '../utils/useIsMobile'
@@ -589,13 +590,27 @@ export default function Parts() {
     return getPlansWithCalculatedParts(db, today)
   }, [db, today])
 
+  // Filter Urgent: plan yang masuk Pusat Alert (overdue + H-7 + H-30 + End Warranty)
+  const urgentPlanIds = useMemo(() => {
+    const ids = new Set<string>()
+    const rem = getReminders(db, today)
+    for (const it of rem.overdue) ids.add(it.plan.id)
+    for (const it of rem.upcoming7d) ids.add(it.plan.id)
+    for (const it of rem.upcoming30d) ids.add(it.plan.id)
+    for (const it of rem.endWarrantyAlerts) {
+      for (const p of it.openPlans) ids.add(p.id)
+      for (const p of it.exceededPlans ?? []) ids.add(p.id)
+    }
+    return ids
+  }, [db, today])
+
   // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
   const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job') => {
     return plansWithCalculatedParts.filter((item) => {
       const { unit, customerDisplayName } = item
 
       if (exclude !== 'period' && periodFilter.length > 0) {
-        if (!matchPeriodFilter(item.effectiveDate, periodFilter, today, item.plan.status)) return false
+        if (!matchPeriodFilter(item.effectiveDate, periodFilter, today, item.plan.status, urgentPlanIds, item.plan.id)) return false
       }
 
       if (exclude !== 'customer' && customerFilter.length > 0) {
@@ -636,7 +651,7 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery, monthFilter, yearFilter])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
 
   const filteredPlans = useMemo(() => plansExcluding('none'), [plansExcluding])
 
@@ -661,9 +676,11 @@ export default function Parts() {
       m3: 0,
       m4: 0,
       done: 0,
+      urgent: 0,
     }
     for (const p of base) {
       if (p.plan.status === 'done') counts.done++
+      if (urgentPlanIds.has(p.plan.id)) counts.urgent++
       const b = p.periodBucket === 'beli' ? 'w1' : p.periodBucket
       if (b === 'overdue') counts.overdue++
       else if (b === 'w1' || b === 'thisWeek') counts.w1++
@@ -677,7 +694,7 @@ export default function Parts() {
     // M1 = Bulan ini = jumlah dari W1 sampai W4
     counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
     return counts
-  }, [plansExcluding])
+  }, [plansExcluding, urgentPlanIds])
 
   // Opsi Periode Waktu — Overdue, W1, W2, W3, W4, M1, M2, M3
   const periodOptions = useMemo<DropdownOption[]>(() => {

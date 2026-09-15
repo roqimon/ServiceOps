@@ -38,6 +38,9 @@ data/wa_history*.json
 # Local Runtime Database & Backups
 data/db.json
 data/*.bak
-data/*.bak.*
 backups/
 !data/.gitkeep
+
+# PDF Documentation & Assets
+*.pdf
+docs_assets/

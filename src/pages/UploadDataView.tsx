@@ -793,7 +793,7 @@ export function UploadDataView({
       const row = aoa[r]
       if (!row || !Array.isArray(row)) continue
       const rowStr = row.map((c) => String(c).toLowerCase().trim())
-      const hasPs = rowStr.some((c) => c.includes('ps1 plan') || c.includes('ps 1 plan') || c.includes('plan ps 1'))
+      const hasPs = rowStr.some((c) => c.includes('ps1 plan') || c.includes('ps 1 plan') || c.includes('plan ps 1') || c.includes('plan ps1') || c.includes('ps1 completion') || c.includes('ps 1 completion') || c.includes('actual ps1'))
       const hasSerial = rowStr.some((c) => c.includes('serial') || c === 'sn' || c === 'equipment')
       if (hasPs && hasSerial) return true
       if (rowStr.some((c) => c.includes('maintenance plan ps') || c.includes('standard ps'))) return true
@@ -912,21 +912,26 @@ export function UploadDataView({
           if (fCol >= 0) fgcIdx = fCol
         }
 
-        const p1Plan = findCol(['ps1 plan date', 'ps 1 plan date', 'plan ps 1'])
-        const p1Comp = findCol(['ps1 completion date', 'ps 1 completion date'])
-        const p1Wo = findCol(['ps1 wo status', 'ps 1 wo status'])
-        const p2Plan = findCol(['ps2 plan date', 'ps 2 plan date'])
-        const p2Comp = findCol(['ps2 completion date', 'ps 2 completion date'])
-        const p2Wo = findCol(['ps2 wo status', 'ps 2 wo status'])
-        const p3Plan = findCol(['ps3 plan date', 'ps 3 plan date'])
-        const p3Comp = findCol(['ps3 completion date', 'ps 3 completion date'])
-        const p3Wo = findCol(['ps3 wo status', 'ps 3 wo status'])
+        const p1Plan = findCol(['ps1 plan date', 'ps 1 plan date', 'plan ps 1', 'plan ps1 date'])
+        const p1Comp = findCol(['ps1 completion date', 'ps 1 completion date', 'actual ps1 date', 'actual ps 1 date'])
+        const p1Wo = findCol(['ps1 wo status', 'ps 1 wo status', 'status wo ps1', 'status wo ps 1'])
+        const p2Plan = findCol(['ps2 plan date', 'ps 2 plan date', 'plan ps 2', 'plan ps2 date'])
+        const p2Comp = findCol(['ps2 completion date', 'ps 2 completion date', 'actual ps2 date', 'actual ps 2 date'])
+        const p2Wo = findCol(['ps2 wo status', 'ps 2 wo status', 'status wo ps2', 'status wo ps 2'])
+        const p3Plan = findCol(['ps3 plan date', 'ps 3 plan date', 'plan ps 3', 'plan ps3 date'])
+        const p3Comp = findCol(['ps3 completion date', 'ps 3 completion date', 'actual ps3 date', 'actual ps 3 date'])
+        const p3Wo = findCol(['ps3 wo status', 'ps 3 wo status', 'status wo ps3', 'status wo ps 3'])
 
         if (p1Plan >= 0 || p2Plan >= 0 || p3Plan >= 0) {
+          // Fallback hanya dipakai bila header tidak ketemu sama sekali.
+          // Offset antar blok PS dihitung dari kolom PS1 yang berhasil dideteksi + 8 (Plan,HM,Actual,HM,NoWO,Status,PlanCost,ActCost).
+          const base1 = p1Plan >= 0 ? p1Plan : 29
+          const base2 = p2Plan >= 0 ? p2Plan : base1 + 8
+          const base3 = p3Plan >= 0 ? p3Plan : base2 + 8
           psConfigs = [
-            { planIdx: p1Plan >= 0 ? p1Plan : 29, compIdx: p1Comp >= 0 ? p1Comp : 30, woIdx: p1Wo >= 0 ? p1Wo : 33, psNum: 1 },
-            { planIdx: p2Plan >= 0 ? p2Plan : 36, compIdx: p2Comp >= 0 ? p2Comp : 37, woIdx: p2Wo >= 0 ? p2Wo : 40, psNum: 2 },
-            { planIdx: p3Plan >= 0 ? p3Plan : 43, compIdx: p3Comp >= 0 ? p3Comp : 44, woIdx: p3Wo >= 0 ? p3Wo : 47, psNum: 3 },
+            { planIdx: base1, compIdx: p1Comp >= 0 ? p1Comp : base1 + 2, woIdx: p1Wo >= 0 ? p1Wo : base1 + 4, psNum: 1 },
+            { planIdx: base2, compIdx: p2Comp >= 0 ? p2Comp : base2 + 2, woIdx: p2Wo >= 0 ? p2Wo : base2 + 4, psNum: 2 },
+            { planIdx: base3, compIdx: p3Comp >= 0 ? p3Comp : base3 + 2, woIdx: p3Wo >= 0 ? p3Wo : base3 + 4, psNum: 3 },
           ]
         }
         break

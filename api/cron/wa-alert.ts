@@ -137,9 +137,26 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // 2. Cek jam kirim (hanya eksekusi jika jam sekarang >= jam kirim yang diset)
+      // 2. Cek frekuensi hari pengiriman (Hari Kerja Senin–Jumat vs Setiap Hari)
+      const scheduleDays: 'daily' | 'workdays' = cfg.scheduleDays || 'workdays'
+      const wibDay = wibTime.getUTCDay() // 0 = Minggu, 6 = Sabtu (wibTime = UTC+7)
+      if (!isForce && scheduleDays === 'workdays' && (wibDay === 0 || wibDay === 6)) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Hari libur akhir pekan (${wibDay === 0 ? 'Minggu' : 'Sabtu'}) - Frekuensi diatur Hari Kerja Saja (Senin-Jumat)`,
+        })
+        continue
+      }
+
+      // 3. Cek jam kirim dan Jendela Toleransi Waktu (Maksimal 15 menit dari jam jadwal)
       const targetSendTime = cfg.dailySendTime || '06:00'
-      if (!isForce && currentHM < targetSendTime) {
+      const [targetH, targetM] = targetSendTime.split(':').map(Number)
+      const targetTotalMinutes = (isNaN(targetH) ? 6 : targetH) * 60 + (isNaN(targetM) ? 0 : targetM)
+      const currentTotalMinutes = wibTime.getUTCHours() * 60 + wibTime.getUTCMinutes()
+      const diffMinutes = currentTotalMinutes - targetTotalMinutes
+
+      if (!isForce && diffMinutes < 0) {
         results.push({
           branch: branchCode,
           status: 'skipped',
@@ -148,7 +165,17 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // 3. Cek apakah sudah terkirim untuk jadwal jam ini hari ini (Idempotensi)
+      // Jika sudah lewat lebih dari 15 menit dari jam jadwal (misal server cron sempat delay berjam-jam):
+      if (!isForce && diffMinutes > 15) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Jadwal ${targetSendTime} WIB sudah terlewat (${diffMinutes} menit lalu > batas 15 menit). Pengiriman otomatis dibatalkan demi keamanan.`,
+        })
+        continue
+      }
+
+      // 4. Cek apakah sudah terkirim untuk jadwal jam ini hari ini (Idempotensi)
       const scheduleKey = `${todayYMD}_${targetSendTime}`
       if (!isForce && (cfg.lastDispatchedSchedule === scheduleKey || cfg.lastDispatchedDate === scheduleKey)) {
         results.push({
@@ -216,12 +243,12 @@ export default async function handler(req: any, res: any) {
         let msg = ''
         if (catKey === 'overdue') {
           const sisaHari = Math.abs(diff) > 0 ? `Lewat ${Math.abs(diff)} hari` : 'Hari ini'
-          msg = `*PEMBERITAHUAN JATUH TEMPO SERVIS (OVERDUE)*\n\n${salam} ${pic},\n\nKami menginformasikan bahwa jadwal servis berkala unit Anda telah melewati tanggal jatuh tempo:\n\n• Unit: *${model}* (S/N: ${sn})\n• Pekerjaan: ${job} (${hm})\n• Tanggal Rencana: ${tanggal} (*${sisaHari}*)\n• Lokasi Unit: ${lokasi}\n\nMohon konfirmasi kesiapan unit agar tim teknisi kami dapat segera menjadwalkan kunjungan kerja.\n\nTerima kasih atas kerja samanya.\n*PT Bina Pertiwi - ${branchName}*`
+          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit yang telah melewati jadwal:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Tanggal Jadwal: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Status: Melewati jadwal servis rutin\n\nKira-kira kapan unit standby dan ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nTerima kasih banyak atas perhatian dan kerja samanya.`
         } else if (catKey === 'h7') {
           const sisaHari = diff === 0 ? 'Hari ini' : `H-${diff} hari lagi`
-          msg = `*PENGINGAT SERVIS BERKALA (H-7)*\n\n${salam} ${pic},\n\nJadwal servis berkala unit Anda akan jatuh tempo dalam waktu dekat:\n\n• Unit: *${model}* (S/N: ${sn})\n• Pekerjaan: ${job} (${hm})\n• Perkiraan Tanggal: ${tanggal} (*${sisaHari}*)\n• Lokasi Unit: ${lokasi}\n\nKami sarankan untuk mempersiapkan unit agar operasional tidak terganggu saat pelaksanaan servis.\n\nSalam hangat,\n*PT Bina Pertiwi - ${branchName}*`
+          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Target HM: ${hm}\n\nKira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nMohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`
         } else {
-          msg = `*PERENCANAAN SERVIS BULANAN (H-30)*\n\n${salam} ${pic},\n\nBerdasarkan monitoring jam kerja (HM) operasional, unit berikut dijadwalkan servis berkala dalam 30 hari ke depan:\n\n• Unit: *${model}* (S/N: ${sn})\n• Pekerjaan: ${job} (${hm})\n• Estimasi Tanggal: ${tanggal}\n• Lokasi: ${lokasi}\n\nTim kami saat ini sedang menyiapkan alokasi suku cadang resmi dan jadwal teknisi untuk unit Anda.\n\n*PT Bina Pertiwi - ${branchName}*`
+          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
         }
 
         const isRedirect = targetRouting === 'test'
@@ -256,8 +283,9 @@ export default async function handler(req: any, res: any) {
           const model = u.model || 'Unit'
           const sn = u.serial || '-'
           const garansi = fmtDMY(wEnd)
+          const lokasi = cust?.location || u?.location || branchCity
 
-          const msg = `*PEMBERITAHUAN MASA GARANSI UNIT (H-30)*\n\n${salam} ${pic},\n\nMasa garansi resmi untuk unit berikut akan segera berakhir:\n\n• Model Unit: *${model}*\n• Serial Number: *${sn}*\n• Batas Akhir Garansi: *${garansi}* (kurang dari ${diff} hari lagi)\n\nSegera hubungi tim kami apabila unit memerlukan inspeksi garansi akhir sebelum masa berlaku berakhir.\n\n*PT Bina Pertiwi - ${branchName}*`
+          const msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
 
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone
@@ -291,7 +319,7 @@ export default async function handler(req: any, res: any) {
           const tanggal = fmtDMY(act.dueDate)
           const rapat = mom?.title || 'Review Rapat Operasional'
 
-          const msg = `*TINDAK LANJUT ACTION ITEM MOM*\n\n${salam} Mas/Mba *${realName}*,\n\nMengingatkan follow-up action item rapat:\n\n• Tugas: *${tugas}*\n• Rapat Terkait: ${rapat}\n• Target Selesai: *${tanggal}*\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\n*Service Operations - ${branchName}*`
+          const msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
 
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone

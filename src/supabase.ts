@@ -542,6 +542,7 @@ export interface CloudWaAlertConfig {
   testName: string
   selectedCategories: string[]
   dailySendTime: string
+  scheduleDays?: 'daily' | 'workdays'
   dispatchDelaySecs: number
   fonnteToken?: string
   lastDispatchedDate?: string
@@ -601,6 +602,7 @@ export async function saveWaAlertConfigToSupabase(
       testName: config.testName || prevConfig.testName || 'Rohim',
       selectedCategories: config.selectedCategories || prevConfig.selectedCategories || ['overdue', 'h7', 'h30', 'warranty30', 'mom'],
       dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '06:00',
+      scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
       dispatchDelaySecs: config.dispatchDelaySecs || prevConfig.dispatchDelaySecs || 30,
       fonnteToken: config.fonnteToken || prevConfig.fonnteToken || '',
       lastDispatchedDate: config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate,

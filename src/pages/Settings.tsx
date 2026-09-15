@@ -158,6 +158,7 @@ const ALERT_CATEGORIES_META = [
 
 const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
 const MINUTES_5 = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55']
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 
 export function formatTime24(isoString?: string | null): string {
   if (!isoString) return '-'
@@ -498,6 +499,9 @@ export default function Settings() {
   const [dailySendTime, setDailySendTime] = useState<string>(() => {
     return localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`) || '08:30'
   })
+  const [scheduleDays, setScheduleDays] = useState<'daily' | 'workdays'>(() => {
+    return (localStorage.getItem(`serviceops_schedule_days_${currentBranch}`) as 'daily' | 'workdays') || 'workdays'
+  })
 
   // Batas maksimum pesan dikirim per hari untuk masing-masing kategori
   const [categoryLimits, setCategoryLimits] = useState<Record<AlertCategoryKey, number>>(() => {
@@ -732,6 +736,10 @@ export default function Settings() {
           localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(cloudCfg.categoryLimits))
         }
 
+        if (cloudCfg.scheduleDays) {
+          setScheduleDays(cloudCfg.scheduleDays)
+          localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, cloudCfg.scheduleDays)
+        }
         localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked))
         localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
         localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
@@ -768,6 +776,10 @@ export default function Settings() {
         if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
         if (s.waSentMap) setWaSentMap(s.waSentMap)
       }
+      const savedDays = localStorage.getItem(`serviceops_schedule_days_${currentBranch}`)
+      if (savedDays) {
+        setScheduleDays(savedDays as 'daily' | 'workdays')
+      }
       const savedLimits = localStorage.getItem(`serviceops_cat_limits_${currentBranch}`)
       if (savedLimits) {
         setCategoryLimits(JSON.parse(savedLimits))
@@ -797,13 +809,13 @@ export default function Settings() {
       localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, alertMode)
       localStorage.setItem(`serviceops_target_routing_${currentBranch}`, targetRouting)
       localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, dailySendTime)
+      localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, scheduleDays)
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
-      localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
       setIsSettingsLocked(true)
 
-      // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & GitHub Actions)
+      // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & Webhook)
       const cloudPayload: Partial<CloudWaAlertConfig> & { isLocked: boolean } = {
         isLocked: true,
         alertMode,
@@ -812,12 +824,11 @@ export default function Settings() {
         testName: selectedEmpName || 'Rohim',
         selectedCategories: selectedCategories as string[],
         dailySendTime,
+        scheduleDays,
         dispatchDelaySecs,
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
         categoryLimits,
-        lastDispatchedDate: '',
-        lastDispatchedSchedule: '',
       }
       const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
 
@@ -830,15 +841,16 @@ export default function Settings() {
         })
       } catch {}
 
+      const daysLabel = scheduleDays === 'workdays' ? 'Senin–Jumat' : 'Setiap Hari'
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
-          message: `🔒 Settingan berhasil dikunci & disinkronkan ke Cloud (Jadwal: ${dailySendTime} WIB). Auto-alert siap dieksekusi 24 jam.`,
+          message: `🔒 Settingan berhasil dikunci & disinkronkan ke Cloud (Jadwal: ${dailySendTime} WIB • ${daysLabel}). Auto-alert Fonnte siap dieksekusi 24 jam.`,
         })
       } else {
         setWaFeedback({
           type: 'ok',
-          message: `🔒 Settingan berhasil dikunci di browser (Jadwal: ${dailySendTime} WIB).`,
+          message: `🔒 Settingan berhasil dikunci di browser (Jadwal: ${dailySendTime} WIB • ${daysLabel}).`,
         })
       }
     } catch {
@@ -851,17 +863,14 @@ export default function Settings() {
   const handleUnlockSettings = async () => {
     setIsSettingsLocked(false)
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'false')
-    localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
     try {
       await saveWaAlertConfigToSupabase(currentBranch, {
         isLocked: false,
-        lastDispatchedDate: '',
-        lastDispatchedSchedule: '',
       })
     } catch {}
     setWaFeedback({
       type: 'ok',
-      message: '🔓 Kunci settingan dibuka. Auto-alert otomatis di cloud dinonaktifkan sementara.',
+      message: '🔓 Kunci settingan dibuka. Auto-alert otomatis dinonaktifkan sementara.',
     })
   }
 
@@ -1120,7 +1129,7 @@ export default function Settings() {
     }
   }, [activeTab, currentBranch])
 
-  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis begitu jam kirim harian tiba
+  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis HANYA jika jam kirim harian tiba dalam jendela 10 menit
   useEffect(() => {
     if (!isSettingsLocked) return
 
@@ -1130,6 +1139,13 @@ export default function Settings() {
       if (previewQueue.length === 0) return
 
       const now = new Date()
+
+      // 1. Cek opsi hari kerja (Senin - Jumat)
+      const dayOfWeek = now.getDay() // 0 = Minggu, 6 = Sabtu
+      if (scheduleDays === 'workdays' && (dayOfWeek === 0 || dayOfWeek === 6)) {
+        return // Hari libur akhir pekan, abaikan auto-dispatch
+      }
+
       const hh = String(now.getHours()).padStart(2, '0')
       const mm = String(now.getMinutes()).padStart(2, '0')
       const currentHM = `${hh}:${mm}`
@@ -1138,16 +1154,35 @@ export default function Settings() {
       const scheduleKey = `${todayStr}_${dailySendTime}`
       const lastSentSchedule = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
 
-      if (currentHM >= dailySendTime && lastSentSchedule !== scheduleKey) {
-        console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
+      // 2. Cek apakah jadwal jam ini sudah pernah dieksekusi hari ini
+      if (lastSentSchedule === scheduleKey) return
+
+      // 3. Jendela Toleransi Waktu Ketat (Maksimal 10 menit dari jam jadwal)
+      const [targetH, targetM] = dailySendTime.split(':').map(Number)
+      const targetTotalMinutes = (isNaN(targetH) ? 8 : targetH) * 60 + (isNaN(targetM) ? 30 : targetM)
+      const currentTotalMinutes = now.getHours() * 60 + now.getMinutes()
+      const diffMinutes = currentTotalMinutes - targetTotalMinutes
+
+      // Belum mencapai jam jadwal
+      if (diffMinutes < 0) return
+
+      // Sudah melewati batas toleransi 10 menit (misal buka web di siang/malam hari padahal jadwal pagi)
+      if (diffMinutes > 10) {
+        // Tandai jadwal hari ini agar tidak berulang kali log/cek
         localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
-        handleStartDispatch(true)
+        console.warn(`[Auto-Alert Watcher] Jadwal ${dailySendTime} WIB hari ini sudah terlewat (> 10 menit). Pengiriman otomatis dibatalkan demi keamanan dan etika komunikasi.`)
+        return
       }
+
+      // 4. Masuk dalam jendela aman (0 - 10 menit setelah jam jadwal)
+      console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif dalam jendela aman (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
+      localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
+      handleStartDispatch(true)
     }
 
     const clockTimer = setInterval(checkAutoClock, 15000)
     return () => clearInterval(clockTimer)
-  }, [isSettingsLocked, dailySendTime, runnerState.status, previewQueue.length, currentBranch])
+  }, [isSettingsLocked, dailySendTime, scheduleDays, runnerState.status, previewQueue.length, currentBranch])
 
   const handleWaConnect = async () => {
     setWaLoading(true)
@@ -2503,7 +2538,7 @@ export default function Settings() {
                         gap: 4,
                       }}
                     >
-                      {isSettingsLocked ? `🔒 Terkunci (${dailySendTime} WIB)` : '🔓 Mode Edit'}
+                      {isSettingsLocked ? `🔒 Terkunci (${dailySendTime} WIB • ${scheduleDays === 'workdays' ? 'Sen–Jum' : 'Tiap Hari'})` : '🔓 Mode Edit'}
                     </span>
                   </div>
 
@@ -2855,7 +2890,7 @@ export default function Settings() {
                     3. JADWAL PENGIRIMAN &amp; JEDA ANTAR PESAN:
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8 }}>
                     {/* Jam Kirim Format 24 Jam */}
                     <div
                       style={{
@@ -2872,7 +2907,7 @@ export default function Settings() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontSize: 14 }}>⏰</span>
                         <strong style={{ fontSize: 12, color: 'var(--text)' }}>
-                          Jam Kirim Harian:
+                          Jam Kirim:
                         </strong>
                       </div>
 
@@ -2886,6 +2921,7 @@ export default function Settings() {
                             setDailySendTime(`${e.target.value}:${m}`)
                           }}
                           style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
+                          title="Pilih Jam (00 - 23 WIB)"
                         >
                           {HOURS_24.map((h) => (
                             <option key={h} value={h}>{h}</option>
@@ -2901,13 +2937,47 @@ export default function Settings() {
                             setDailySendTime(`${h}:${e.target.value}`)
                           }}
                           style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
+                          title="Pilih Menit (00 - 59)"
                         >
-                          {MINUTES_5.map((m) => (
+                          {MINUTES_60.map((m) => (
                             <option key={m} value={m}>{m}</option>
                           ))}
                         </select>
                         <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>WIB</span>
                       </div>
+                    </div>
+
+                    {/* Frekuensi Hari Pengiriman (Senin - Jumat vs Setiap Hari) */}
+                    <div
+                      style={{
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 14 }}>📅</span>
+                        <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                          Frekuensi Hari:
+                        </strong>
+                      </div>
+
+                      <select
+                        className="input"
+                        value={scheduleDays}
+                        disabled={isSettingsLocked}
+                        onChange={(e) => setScheduleDays(e.target.value as 'daily' | 'workdays')}
+                        style={{ fontSize: 11.5, fontWeight: 750, padding: '2px 8px' }}
+                        title="Pilih frekuensi hari pengiriman otomatis"
+                      >
+                        <option value="workdays">🏢 Senin – Jumat (Hari Kerja)</option>
+                        <option value="daily">🌐 Setiap Hari (Senin – Minggu)</option>
+                      </select>
                     </div>
 
                     {/* Jeda Antar Pesan Manual (Default 60 Detik / 1 Menit) */}
@@ -2969,6 +3039,15 @@ export default function Settings() {
                         </div>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Catatan Keamanan Jadwal */}
+                  <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                    <span>🛡️</span>
+                    <span>
+                      Jendela toleransi otomatis maksimal <strong>10 menit</strong> dari jam jadwal.
+                      {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
+                    </span>
                   </div>
                 </div>
 

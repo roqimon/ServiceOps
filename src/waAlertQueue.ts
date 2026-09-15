@@ -260,9 +260,7 @@ export function buildAlertQueue(
     const isRedirect = targetRouting === 'test'
     const finalPhone = isRedirect ? redirectPhone : realRecipientPhone
     const finalName = isRedirect ? (redirectName || 'Pengalihan Karyawan') : realRecipientName
-    const finalMsg = isRedirect
-      ? `[MODE UJI COBA - ALIH KE: ${finalName}]\n[Penerima Asli: ${customerName} (${realRecipientPhone || 'No HP Kosong'})]\n\n${msg}`
-      : msg
+    const finalMsg = msg
 
     grouped[catKey].push({
       id: `plan_${plan.id}_${catKey}`,
@@ -316,9 +314,7 @@ export function buildAlertQueue(
     const isRedirect = targetRouting === 'test'
     const finalPhone = isRedirect ? redirectPhone : realRecipientPhone
     const finalName = isRedirect ? (redirectName || 'Pengalihan Karyawan') : realRecipientName
-    const finalMsg = isRedirect
-      ? `[MODE UJI COBA - ALIH KE: ${finalName}]\n[Penerima Asli: ${customerName} (${realRecipientPhone || 'No HP Kosong'})]\n\n${msg}`
-      : msg
+    const finalMsg = msg
 
     grouped.warranty30.push({
       id: `warranty_${unit.id}`,
@@ -369,9 +365,7 @@ export function buildAlertQueue(
     const isRedirect = targetRouting === 'test'
     const finalPhone = isRedirect ? redirectPhone : realRecipientPhone
     const finalName = isRedirect ? (redirectName || 'Pengalihan Karyawan') : realRecipientName
-    const finalMsg = isRedirect
-      ? `[MODE UJI COBA - ALIH KE: ${finalName}]\n[Penerima Asli: ${realRecipientName} (${realRecipientPhone || 'Belum ada No HP'})]\n\n${msg}`
-      : msg
+    const finalMsg = msg
 
     grouped.mom.push({
       id: `mom_${act.id}`,
@@ -403,7 +397,7 @@ export function buildAlertQueue(
   }
   const totalPending = Object.values(categoryCounts).reduce((a, b) => a + b, 0)
 
-  // Buat antrean berdasarkan mode dan kategori yang dipilih (dengan dukungan batas maks per kategori)
+  // Buat antrean berdasarkan kategori yang dipilih dan batas maks per kategori
   const queue: WaQueueItem[] = []
   for (const catKey of selectedCategories) {
     const items = grouped[catKey] || []
@@ -412,12 +406,6 @@ export function buildAlertQueue(
     let limit = items.length
     if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey]! > 0) {
       limit = categoryLimits[catKey]!
-    } else if (mode === 'test') {
-      // 1 pesan per model alert
-      limit = 1
-    } else if (mode === 'trial') {
-      // 5 pesan per model alert
-      limit = 5
     }
 
     queue.push(...items.slice(0, limit))

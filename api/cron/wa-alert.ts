@@ -226,9 +226,7 @@ export default async function handler(req: any, res: any) {
         const isRedirect = targetRouting === 'test'
         const finalPhone = isRedirect ? redirectPhone : realPhone
         const finalName = isRedirect ? `${redirectName} (Test Mode)` : pic
-        const finalMsg = isRedirect
-          ? `[AUTO-ALERT 24 JAM CLOUD - UJI COBA: ${redirectName}]\n[Tujuan Asli: ${customerName} (${realPhone || 'No HP Kosong'})]\n\n${msg}`
-          : msg
+        const finalMsg = msg
 
         grouped[catKey].push({
           id: `plan_${p.id}`,
@@ -263,9 +261,7 @@ export default async function handler(req: any, res: any) {
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone
           const finalName = isRedirect ? `${redirectName} (Test Mode)` : pic
-          const finalMsg = isRedirect
-            ? `[AUTO-ALERT 24 JAM CLOUD - UJI COBA: ${redirectName}]\n[Tujuan Asli: ${customerName} (${realPhone || 'No HP Kosong'})]\n\n${msg}`
-            : msg
+          const finalMsg = msg
 
           grouped.warranty30.push({
             id: `warranty_${u.id}`,
@@ -299,9 +295,7 @@ export default async function handler(req: any, res: any) {
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone
           const finalName = isRedirect ? `${redirectName} (Test Mode)` : realName
-          const finalMsg = isRedirect
-            ? `[AUTO-ALERT 24 JAM CLOUD - UJI COBA: ${redirectName}]\n[Tujuan Asli PIC: ${realName} (${realPhone || 'No HP Kosong'})]\n\n${msg}`
-            : msg
+          const finalMsg = msg
 
           grouped.mom.push({
             id: `mom_${act.id}`,
@@ -314,7 +308,7 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      // D. Buat Antrean Final Sesuai Mode & Limit per Kategori
+      // D. Buat antrean berdasarkan kategori yang dipilih dan batas pesan per hari
       const categoryLimits = cfg.categoryLimits || {}
       const queue: any[] = []
       for (const catKey of selectedCats) {
@@ -324,10 +318,6 @@ export default async function handler(req: any, res: any) {
         let limit = items.length
         if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey] > 0) {
           limit = categoryLimits[catKey]
-        } else if (mode === 'test') {
-          limit = 1
-        } else if (mode === 'trial') {
-          limit = 5
         }
 
         queue.push(...items.slice(0, limit))

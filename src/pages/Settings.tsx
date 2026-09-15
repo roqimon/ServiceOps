@@ -487,10 +487,8 @@ export default function Settings() {
   const [savingAlertSettings, setSavingAlertSettings] = useState(false)
   const [dispatchingAlerts, setDispatchingAlerts] = useState<string | null>(null)
 
-  // Console state: 3 Modes, Routing, Multi-choice Categories, and 24h Time
-  const [alertMode, setAlertMode] = useState<AlertMode>(() => {
-    return (localStorage.getItem(`serviceops_alert_mode_${currentBranch}`) as AlertMode) || 'test'
-  })
+  // Console state: Routing, Multi-choice Categories, and 24h Time
+  const alertMode: AlertMode = 'active'
   const [targetRouting, setTargetRouting] = useState<TargetRouting>(() => {
     return (localStorage.getItem(`serviceops_target_routing_${currentBranch}`) as TargetRouting) || 'test'
   })
@@ -606,13 +604,13 @@ export default function Settings() {
     }
   }, [grouped, rawQueue, waTestText])
 
-  // Antrean final: pada mode aktif data riil, saring item jika opsi "Hanya kirim yang belum di-WA" dicentang
+  // Antrean final: pada mode Kirim Data Riil, saring item jika opsi "Hanya kirim yang belum di-WA" dicentang
   const previewQueue = useMemo(() => {
-    if (alertMode === 'active' && targetRouting === 'real' && onlyPendingAlerts) {
+    if (targetRouting === 'real' && onlyPendingAlerts) {
       return rawQueue.filter((item) => !waSentMap[item.id]?.sent)
     }
     return rawQueue
-  }, [rawQueue, alertMode, targetRouting, onlyPendingAlerts, waSentMap])
+  }, [rawQueue, targetRouting, onlyPendingAlerts, waSentMap])
 
   // Perhitungan Rangkuman Status Alert
   const summaryCounts = useMemo(() => {
@@ -716,7 +714,6 @@ export default function Settings() {
       const cloudCfg = await loadWaAlertConfigFromSupabase(currentBranch)
       if (cloudCfg) {
         setIsSettingsLocked(Boolean(cloudCfg.isLocked))
-        if (cloudCfg.alertMode) setAlertMode(cloudCfg.alertMode)
         if (cloudCfg.targetRouting) setTargetRouting(cloudCfg.targetRouting)
         if (cloudCfg.dailySendTime) setDailySendTime(cloudCfg.dailySendTime)
         if (cloudCfg.dispatchDelaySecs) setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
@@ -869,7 +866,6 @@ export default function Settings() {
       const ok = window.confirm(
         `⚠️ KONFIRMASI PENGIRIMAN DATA RIIL\n\n` +
         `Sebanyak ${previewQueue.length} pesan WhatsApp akan dikirimkan LANGSUNG ke nomor HP Customer dan Mekanik asli.\n\n` +
-        `Mode pengiriman: ${alertMode === 'test' ? 'Uji Coba (1 per kategori)' : alertMode === 'trial' ? 'Trial (maks 5 per kategori)' : 'Aktif Penuh (semua alert hari ini)'}\n\n` +
         `Jeda antar pesan: ${dispatchDelaySecs} detik\n\n` +
         `Apakah Anda yakin ingin memulai pengiriman sekarang?`
       )
@@ -2532,122 +2528,11 @@ export default function Settings() {
                   </div>
                 </div>
 
-                {/* LANGKAH 1: PILIH MODE PENGIRIMAN */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
-                    1. MODE PENGIRIMAN:
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
-                    {/* Mode 1: Test */}
-                    <div
-                      onClick={() => !isSettingsLocked && setAlertMode('test')}
-                      style={{
-                        borderRadius: 8,
-                        border: alertMode === 'test' ? '2px solid var(--accent)' : '1px solid var(--border)',
-                        background: alertMode === 'test' ? 'rgba(37, 99, 235, 0.08)' : 'var(--panel-2)',
-                        padding: '9px 12px',
-                        cursor: isSettingsLocked ? 'default' : 'pointer',
-                        opacity: isSettingsLocked && alertMode !== 'test' ? 0.6 : 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 16 }}>🧪</span>
-                        <div>
-                          <strong style={{ fontSize: 12.5, color: alertMode === 'test' ? 'var(--accent)' : 'var(--text)', display: 'block' }}>
-                            Mode 1: Test
-                          </strong>
-                          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>1 Pesan / Kat • Jeda {dispatchDelaySecs}s</span>
-                        </div>
-                      </div>
-                      <input
-                        type="radio"
-                        name="alert_mode_radio"
-                        checked={alertMode === 'test'}
-                        disabled={isSettingsLocked}
-                        onChange={() => setAlertMode('test')}
-                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
-                      />
-                    </div>
-
-                    {/* Mode 2: Trial */}
-                    <div
-                      onClick={() => !isSettingsLocked && setAlertMode('trial')}
-                      style={{
-                        borderRadius: 8,
-                        border: alertMode === 'trial' ? '2px solid #f59e0b' : '1px solid var(--border)',
-                        background: alertMode === 'trial' ? 'rgba(245, 158, 11, 0.08)' : 'var(--panel-2)',
-                        padding: '9px 12px',
-                        cursor: isSettingsLocked ? 'default' : 'pointer',
-                        opacity: isSettingsLocked && alertMode !== 'trial' ? 0.6 : 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 16 }}>⏱️</span>
-                        <div>
-                          <strong style={{ fontSize: 12.5, color: alertMode === 'trial' ? '#f59e0b' : 'var(--text)', display: 'block' }}>
-                            Mode 2: Trial
-                          </strong>
-                          <span style={{ fontSize: 10.5, color: '#f59e0b', fontWeight: 650 }}>5 Pesan / Kat • Jeda {dispatchDelaySecs}s</span>
-                        </div>
-                      </div>
-                      <input
-                        type="radio"
-                        name="alert_mode_radio"
-                        checked={alertMode === 'trial'}
-                        disabled={isSettingsLocked}
-                        onChange={() => setAlertMode('trial')}
-                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
-                      />
-                    </div>
-
-                    {/* Mode 3: Aktif */}
-                    <div
-                      onClick={() => !isSettingsLocked && setAlertMode('active')}
-                      style={{
-                        borderRadius: 8,
-                        border: alertMode === 'active' ? '2px solid #10b981' : '1px solid var(--border)',
-                        background: alertMode === 'active' ? 'rgba(16, 185, 129, 0.08)' : 'var(--panel-2)',
-                        padding: '9px 12px',
-                        cursor: isSettingsLocked ? 'default' : 'pointer',
-                        opacity: isSettingsLocked && alertMode !== 'active' ? 0.6 : 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 16 }}>🚀</span>
-                        <div>
-                          <strong style={{ fontSize: 12.5, color: alertMode === 'active' ? '#10b981' : 'var(--text)', display: 'block' }}>
-                            Mode 3: Aktif
-                          </strong>
-                          <span style={{ fontSize: 10.5, color: '#10b981', fontWeight: 650 }}>Semua Alert • Jeda {dispatchDelaySecs}s</span>
-                        </div>
-                      </div>
-                      <input
-                        type="radio"
-                        name="alert_mode_radio"
-                        checked={alertMode === 'active'}
-                        disabled={isSettingsLocked}
-                        onChange={() => setAlertMode('active')}
-                        style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* LANGKAH 2: TUJUAN RUTE PENGIRIMAN */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
-                    2. RUTE TUJUAN:
-                  </div>
+                {/* LANGKAH 1: TUJUAN RUTE PENGIRIMAN */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                                    1. RUTE TUJUAN:
+                                  </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
                     {/* Rute A: Pengalihan ke Karyawan */}
@@ -2816,11 +2701,11 @@ export default function Settings() {
                   </div>
                 </div>
 
-                {/* LANGKAH 3: KATEGORI ALERT & JAM 24 JAM */}
+                {/* LANGKAH 2: KATEGORI ALERT & BATAS MAKS PESAN */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                     <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
-                      3. KATEGORI ALERT ({selectedCategories.length}/5):
+                      2. KATEGORI ALERT &amp; BATAS PESAN PER HARI ({selectedCategories.length}/5):
                     </div>
 
                     {!isSettingsLocked && (
@@ -2949,7 +2834,11 @@ export default function Settings() {
                     })}
                   </div>
 
-                  {/* Jam Pengiriman & Jeda Antar Pesan (Format 24 Jam & Setting Jeda) */}
+                  {/* LANGKAH 3: Jam Pengiriman & Jeda Antar Pesan */}
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px', marginTop: 4 }}>
+                    3. JADWAL PENGIRIMAN &amp; JEDA ANTAR PESAN:
+                  </div>
+
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
                     {/* Jam Kirim Format 24 Jam */}
                     <div
@@ -3087,14 +2976,14 @@ export default function Settings() {
                     </span>
                     <span style={{ color: 'var(--muted)' }}>•</span>
                     <span style={{ color: 'var(--text)' }}>
-                      Mode: <strong>{alertMode === 'test' ? 'Test' : alertMode === 'trial' ? `Trial (${dispatchDelaySecs}s)` : `Aktif (${dispatchDelaySecs}s)`}</strong>
+                      Jeda: <strong>{dispatchDelaySecs}s</strong>
                     </span>
                     <span style={{ color: 'var(--muted)' }}>•</span>
                     <span style={{ color: 'var(--text)' }}>
                       Tujuan: <strong>{targetRouting === 'test' ? (selectedEmpName || waTestPhone) : 'Data Riil'}</strong>
                     </span>
 
-                    {alertMode === 'active' && targetRouting === 'real' && (
+                    {targetRouting === 'real' && (
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', marginLeft: 6, fontWeight: 700, color: 'var(--text)' }}>
                         <input
                           type="checkbox"

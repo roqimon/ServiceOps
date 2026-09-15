@@ -113,7 +113,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const [skuPage, setSkuPage] = useState<number>(1)
   const [skuPageSize, setSkuPageSize] = useState<number | 'all'>(25)
   const [unitPage, setUnitPage] = useState<number>(1)
-  const [unitPageSize, setUnitPageSize] = useState<number | 'all'>(16)
+  const [unitPageSize, setUnitPageSize] = useState<number | 'all'>(3)
 
   // Reset pagination ke halaman 1 setiap kali filter berubah
   useEffect(() => {
@@ -3188,7 +3188,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
                     pageSize={effectiveUnitPageSize}
                     totalCount={sortedPlansForParts.length}
                     itemLabel="unit rencana servis"
-                    pageSizeOptions={[10, 16, 25, 50, 'all']}
+                    pageSizeOptions={[3, 10, 16, 25, 50, 'all']}
                     onPageChange={(p) => setUnitPage(p)}
                     onPageSizeChange={(s) => {
                       setUnitPageSize(s)

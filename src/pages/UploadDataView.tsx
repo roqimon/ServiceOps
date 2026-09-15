@@ -1136,28 +1136,10 @@ export function UploadDataView({
         }
       }
 
-      if (isFgcDone) {
-        items.push({
-          serial,
-          model,
-          customerName,
-          customerContact: customerContact || undefined,
-          customerPhone: customerPhone || undefined,
-          branch: finalBranch,
-          job: 'FGC',
-          deliveryDate: delivery || undefined,
-          warrantyStartDate: warrantyStartDate || undefined,
-          warrantyEndDate: warrantyEndDate || undefined,
-          planDate: fgcDate,
-          woStatus: 'DONE',
-          status: 'done',
-          location,
-        })
-      }
-
       let ps1Item: BulkImportItem | undefined
       let ps2Item: BulkImportItem | undefined
       let ps3Item: BulkImportItem | undefined
+      const rowPsItems: BulkImportItem[] = []
 
       for (const { planIdx, compIdx, woIdx, psNum } of psConfigs) {
         const rawPlanDate = cellDate(row, planIdx)
@@ -1193,11 +1175,54 @@ export function UploadDataView({
           status,
           location,
         }
-        items.push(item)
+        rowPsItems.push(item)
         if (psNum === 1) ps1Item = item
         if (psNum === 2) ps2Item = item
         if (psNum === 3) ps3Item = item
       }
+
+      // Cek FGC (Field Guidance & Commissioning):
+      // 1. Jika FGC selesai -> buat item FGC (status: 'done')
+      // 2. Jika FGC belum selesai dan PS1 belum selesai (atau belum ada PS sama sekali):
+      //    Unit baru delivered yang belum FGC adalah unit PENDING FGC (status: 'planned')!
+      //    Ini memastikan seluruh unit delivered (misal KBUMAEDRHT8BA0816) selalu terdaftar di sistem.
+      if (isFgcDone) {
+        items.push({
+          serial,
+          model,
+          customerName,
+          customerContact: customerContact || undefined,
+          customerPhone: customerPhone || undefined,
+          branch: finalBranch,
+          job: 'FGC',
+          deliveryDate: delivery || undefined,
+          warrantyStartDate: warrantyStartDate || undefined,
+          warrantyEndDate: warrantyEndDate || undefined,
+          planDate: fgcDate,
+          woStatus: 'DONE',
+          status: 'done',
+          location,
+        })
+      } else if (!ps1Item || ps1Item.status !== 'done') {
+        items.push({
+          serial,
+          model,
+          customerName,
+          customerContact: customerContact || undefined,
+          customerPhone: customerPhone || undefined,
+          branch: finalBranch,
+          job: 'FGC',
+          deliveryDate: delivery || undefined,
+          warrantyStartDate: warrantyStartDate || undefined,
+          warrantyEndDate: warrantyEndDate || undefined,
+          planDate: delivery || warrantyStartDate || today,
+          status: 'planned',
+          location,
+        })
+      }
+
+      // Masukkan item PS
+      items.push(...rowPsItems)
 
       // Aturan: Jika PS1 done, dan belum ada plan PS2 dan PS3, maka otomatis dibuatkan plan sesuai bulan interval:
       // - PS2: 3 bulan setelah PS1 (status: 'planned')

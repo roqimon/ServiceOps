@@ -122,17 +122,17 @@ const FIELD_LABELS: Record<keyof ColumnMapping, { label: string; icon: string; r
 
 const ALIASES: Record<keyof ColumnMapping, string[]> = {
   serial: ['serial number', 'serial', 'sn', 's/n', 'no seri', 'nomor seri', 'equipment', 'equip', 'no unit', 'asset', 'serial no', 'equipment number'],
-  model: ['material', 'material description', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'deskripsi unit', 'product', 'item', 'unit'],
+  model: ['material', 'material description', 'description unit', 'unit description', 'deskripsi unit', 'model', 'model unit', 'unit model', 'tipe unit', 'tipe', 'type', 'product', 'item', 'unit'],
   customer: ['customer name', 'customer', 'pelanggan', 'nama cust', 'nama customer', 'nama pelanggan', 'sold-to party', 'sold to', 'client', 'perusahaan', 'name 1'],
-  customerContact: ['pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan', 'nama pic', 'nama contact person', 'pic perwakilan'],
-  customerPhone: ['no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'whatsapp customer', 'no whatsapp', 'no hp', 'handphone', 'telepon customer', 'phone customer'],
+  customerContact: ['pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan', 'nama pic', 'nama contact person', 'pic perwakilan', 'sales employee', 'sales 1', 'sales 2'],
+  customerPhone: ['no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'whatsapp customer', 'no whatsapp', 'no hp', 'handphone', 'telepon customer', 'phone customer', 'tel number', 'telephone', 'telepon', 'telp', 'phone', 'contact number'],
   branch: ['plant', 'cabang', 'branch', 'kode cabang', 'lokasi cabang', 'depo', 'site', 'lokasi plant'],
   address: ['address', 'alamat', 'street', 'street 2', 'street 3', 'lokasi', 'site', 'lokasi unit', 'site project', 'kota', 'kabupaten'],
   job: ['job', 'pending', 'pekerjaan', 'activity', 'servis', 'service', 'service type', 'order description', 'jenis servis', 'ps', 'fgc', 'pm', 'keterangan'],
   planDate: ['plan ps', 'plan date', 'tanggal plan', 'tgl plan', 'planned date', 'tanggal servis', 'jadwal', 'plan', 'target date', 'tgl servis', 'schedule date'],
   completionDate: ['completion date', 'actual date', 'tanggal aktual', 'tgl aktual', 'tanggal selesai', 'tgl selesai', 'completion', 'act date', 'actual completion', 'closed date'],
   deliveryDate: ['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'invoice date', 'tgl faktur', 'delivery', 'kirim', 'fgc date'],
-  woStatus: ['pending wo', 'wo status', 'order status', 'status wo', 'wo', 'no wo', 'order', 'notif', 'notification', 'work order'],
+  woStatus: ['pending wo', 'wo status', 'order status', 'status wo', 'wo', 'no wo', 'order', 'notif', 'notification', 'work order', 'status wo ps1', 'status wo ps2', 'status wo ps3'],
   hm: ['hm', 'hour meter', 'hourmeter', 'running hours', 'jam kerja', 'hm saat ini', 'current hm'],
   mechanic: ['mechanic', 'mekanik', 'pic mekanik', 'teknisi', 'assigned to', 'teknisi lapangan'],
 }
@@ -793,10 +793,10 @@ export function UploadDataView({
       const row = aoa[r]
       if (!row || !Array.isArray(row)) continue
       const rowStr = row.map((c) => String(c).toLowerCase().trim())
-      const hasPs = rowStr.some((c) => c.includes('ps1 plan') || c.includes('ps 1 plan') || c.includes('plan ps 1') || c.includes('plan ps1') || c.includes('ps1 completion') || c.includes('ps 1 completion') || c.includes('actual ps1'))
+      const hasPs = rowStr.some((c) => c.includes('ps1 plan') || c.includes('ps 1 plan') || c.includes('plan ps 1') || c.includes('plan ps1') || c.includes('ps1 completion') || c.includes('ps 1 completion') || c.includes('actual ps1') || c.includes('standard ps') || c.includes('standar ps'))
       const hasSerial = rowStr.some((c) => c.includes('serial') || c === 'sn' || c === 'equipment')
       if (hasPs && hasSerial) return true
-      if (rowStr.some((c) => c.includes('maintenance plan ps') || c.includes('standard ps'))) return true
+      if (rowStr.some((c) => c.includes('maintenance plan ps') || c.includes('standard ps') || c.includes('standar ps'))) return true
     }
     return false
   }
@@ -844,7 +844,8 @@ export function UploadDataView({
     let delivIdx = 5
     let wsIdx = 22
     let weIdx = 23
-    let fgcIdx = 64
+    let fgcIdx = -1
+    let summFgcIdx = -1
     let custIdx = 9
     let matIdx = 19
     let mDescIdx = 17
@@ -852,6 +853,7 @@ export function UploadDataView({
     let routeIdx = -1
     let picIdx = 14
     let phoneIdx = 13
+    let addrIndices: number[] = []
 
     let psConfigs = [
       { planIdx: 29, compIdx: 30, woIdx: 33, psNum: 1 },
@@ -863,19 +865,33 @@ export function UploadDataView({
       const row = aoa[r]
       if (!row || !Array.isArray(row)) continue
       const strRow = row.map((c) => String(c).toLowerCase().trim())
-      const sIdx = strRow.findIndex((c) => c === 'serial number' || c === 'serial' || c === 'sn')
-      if (sIdx >= 0) {
+      const sIdx = strRow.findIndex((c) => c === 'serial number' || c === 'serial' || c === 'sn' || c === 'equipment')
+      if (sIdx >= 0 && strRow.some((c) => c.includes('customer') || c.includes('delivery') || c.includes('ps') || c.includes('material') || c.includes('plant') || c.includes('branch'))) {
         headerRow = r
-        serialIdx = sIdx
+        // Prioritaskan 'serial number', 'serial', 'sn' jika ada daripada 'equipment'
+        const exactSerial = strRow.findIndex((c) => c === 'serial number' || c === 'serial' || c === 'sn' || c === 's/n')
+        serialIdx = exactSerial >= 0 ? exactSerial : sIdx
 
         const findCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n || c.includes(n)))
         const findExactCol = (names: string[]) => strRow.findIndex((c) => names.some((n) => c === n))
+
+        // Deteksi dinamis kolom alamat / site
+        addrIndices = []
+        strRow.forEach((c, idx) => {
+          if (
+            (c === 'address' || c === 'alamat' || c.includes('street') || c.includes('lokasi') || c.includes('site') || c.includes('kabupaten') || c.includes('kota')) &&
+            !c.includes('ip') && !c.includes('email') && !c.includes('status')
+          ) {
+            addrIndices.push(idx)
+          }
+        })
+
         // PENTING: Prioritaskan pencocokan 'delivery date' agar tidak tertukar dengan nomor dokumen SAP 'delivery' (kolom 3)
         const exactDelivDate = findCol(['delivery date', 'tgl delivery', 'tanggal delivery', 'tgl kirim', 'tanggal kirim'])
         if (exactDelivDate >= 0) {
           delivIdx = exactDelivDate
         } else {
-          const dIdx = strRow.findIndex((c) => (c === 'delivery' || c.includes('delivery')) && !c.includes('item') && !c.includes('status') && !c.includes('pica'))
+          const dIdx = strRow.findIndex((c) => (c === 'delivery' || c.includes('delivery')) && !c.includes('item') && !c.includes('status') && !c.includes('pica') && !c.includes('guidance'))
           if (dIdx >= 0) delivIdx = dIdx
         }
 
@@ -886,16 +902,16 @@ export function UploadDataView({
         const rIdx = findCol(['shipment route', 'shipping route', 'route', 'rute pengiriman', 'rute'])
         if (rIdx >= 0) routeIdx = rIdx
         const picCol = findCol([
-          'pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan',
+          'pic customer', 'pic cust', 'nama pic customer', 'kontak customer', 'contact person', 'pic client', 'kontak cust', 'pic pelanggan', 'sales employee', 'sales 1', 'sales 2',
         ])
         if (picCol >= 0) picIdx = picCol
         const phoneCol = findCol([
-          'no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'no whatsapp customer', 'no whatsapp', 'telepon customer',
+          'no hp customer', 'no hp pic', 'hp customer', 'no wa customer', 'no whatsapp customer', 'no whatsapp', 'telepon customer', 'tel number', 'telephone', 'telepon', 'telp', 'phone',
         ])
         if (phoneCol >= 0) phoneIdx = phoneCol
         const exactMat = findExactCol(['material', 'kode material'])
         if (exactMat >= 0) matIdx = exactMat
-        const descCol = findCol(['material description', 'deskripsi unit', 'model unit', 'tipe unit', 'model'])
+        const descCol = findCol(['material description', 'deskripsi unit', 'description unit', 'unit description', 'model unit', 'tipe unit', 'model'])
         if (descCol >= 0) mDescIdx = descCol
 
         const wStartCol = findCol(['equipment warranty start', 'warranty start', 'start warranty', 'awal warranty', 'mulai garansi'])
@@ -904,12 +920,26 @@ export function UploadDataView({
         const wEndCol = findCol(['equipment warranty end', 'warranty end', 'akhir warranty', 'selesai garansi'])
         if (wEndCol >= 0) weIdx = wEndCol
 
+        // FGC:
+        // 1. Teks status 'fgc'
         const exactFgc = strRow.findIndex((c) => c === 'fgc')
         if (exactFgc >= 0) {
           fgcIdx = exactFgc
-        } else {
-          const fCol = findCol(['field guidance', 'summ fgc'])
-          if (fCol >= 0) fgcIdx = fCol
+        }
+        // 2. Summary/akumulasi 'summ fgc' atau 'summ dfg' (seperti di Copy of Performance Monitoring col 62)
+        const summCol = strRow.findIndex((c) => c === 'summ fgc' || c === 'summ dfg' || c === 'summ delivery field guidance' || c === 'dfg')
+        if (summCol >= 0) {
+          summFgcIdx = summCol
+        }
+        // 3. Kolom delivery field guidance (seperti di EXPORTPS.XLSX col 21), abaikan kolom kendala (PICA / Reason)
+        if (fgcIdx < 0) {
+          const dfgCol = strRow.findIndex((c) =>
+            (c === 'delivery field guidance' || c === 'field guidance' || c === 'fgc date' || c === 'tgl fgc') &&
+            !c.includes('pica') && !c.includes('reason') && !c.includes('alasan') && !c.includes('group')
+          )
+          if (dfgCol >= 0) {
+            fgcIdx = dfgCol
+          }
         }
 
         const p1Plan = findCol(['ps1 plan date', 'ps 1 plan date', 'plan ps 1', 'plan ps1 date'])
@@ -975,7 +1005,9 @@ export function UploadDataView({
       const customerName = cell(row, custIdx) || 'Customer Umum'
       let rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim().toUpperCase()
       const shipmentRoute = (routeIdx >= 0 ? cell(row, routeIdx) : '').trim().toUpperCase()
-      const rawAddr = [cell(row, 10), cell(row, 11), cell(row, 12)].filter(Boolean).join(' ')
+      const rawAddr = addrIndices.length > 0
+        ? addrIndices.map((idx) => cell(row, idx)).filter(Boolean).join(' ')
+        : [cell(row, 10), cell(row, 11), cell(row, 12)].filter(Boolean).join(' ')
       const upperAddr = rawAddr.toUpperCase()
       const upperCust = customerName.toUpperCase()
       const isExportOrHoniara = upperCust.includes('NEW BRITAIN') || upperAddr.includes('HONIARA') || upperAddr.includes('SOLOMON')
@@ -1077,10 +1109,34 @@ export function UploadDataView({
       const customerPhone = (phoneIdx >= 0 ? cell(row, phoneIdx) : '') || cachedContact?.phone || undefined
 
       // Cek FGC (Field Guidance & Commissioning)
-      const fgcVal = (fgcIdx >= 0 ? cell(row, fgcIdx) : '').toUpperCase()
-      const isFgcDone = fgcVal === 'FGC' || fgcVal === 'DONE' || fgcVal === 'TECO' || fgcVal === '1' || fgcVal === 'V' || fgcVal === 'TRUE'
+      let isFgcDone = false
+      let fgcDate = delivery || warrantyStartDate || today
+
+      // A. Cek kolom akumulasi / summary (Summ FGC / Summ DFG)
+      if (summFgcIdx >= 0) {
+        const sVal = cell(row, summFgcIdx).trim()
+        if (sVal === '1' || sVal.toUpperCase() === 'DONE' || sVal.toUpperCase() === 'TECO' || sVal.toUpperCase() === 'FGC') {
+          isFgcDone = true
+        }
+      }
+
+      // B. Cek kolom FGC / Delivery Field Guidance
+      if (fgcIdx >= 0) {
+        const fgcVal = cell(row, fgcIdx).trim()
+        const fgcUp = fgcVal.toUpperCase()
+        if (fgcUp === 'FGC' || fgcUp === 'DONE' || fgcUp === 'TECO' || fgcUp === '1' || fgcUp === 'V' || fgcUp === 'TRUE' || fgcUp === 'YA') {
+          isFgcDone = true
+        } else {
+          // Tanggal serial Excel atau teks tanggal pada Delivery Field Guidance (misal EXPORTPS.XLSX col 21)
+          const parsedFgcDate = cellDate(row, fgcIdx)
+          if (parsedFgcDate) {
+            isFgcDone = true
+            fgcDate = parsedFgcDate
+          }
+        }
+      }
+
       if (isFgcDone) {
-        const fgcDate = delivery || warrantyStartDate || today
         items.push({
           serial,
           model,
@@ -1271,20 +1327,32 @@ export function UploadDataView({
         }
       }
 
-            // Jika ada sheet relevan → tampilkan multi-sheet
-            if (Object.keys(perSheet).length > 0) {
-              setSheetItems(perSheet)
-              setSheetSelections(selections)
-              // Gabungkan semua data untuk preview & import
-              const all = Object.values(perSheet).flat()
-                            setSapItems(all)
-                            setActiveSheet(Object.keys(perSheet)[0])
-                            setErrorMsg('')
-                            setIsParsing(false)
-                            // Buka modal lebar untuk filter & preview data
-                            setShowFilterModal(true)
-                            return
+      // Jika ada sheet relevan → tampilkan multi-sheet
+      if (Object.keys(perSheet).length > 0) {
+        const sheetKeys = Object.keys(perSheet)
+        // PERLINDUNGAN ANTI-DUPLIKASI: Jika sheet utama FGC_PS (data komprehensif 2020 s/d 2026) ada,
+        // jangan centang sheet 'Pending' secara default, karena sheet Pending adalah subset dari FGC_PS.
+        const hasMasterSheet = sheetKeys.some((s) => s.toLowerCase().includes('fgc_ps') || s.toLowerCase().includes('2020sd2026'))
+        if (hasMasterSheet) {
+          for (const s of sheetKeys) {
+            if (s.toLowerCase().includes('pending')) {
+              selections[s] = false
             }
+          }
+        }
+        setSheetItems(perSheet)
+        setSheetSelections(selections)
+        // Gabungkan data dari sheet yang terpilih untuk preview & import
+        const selected = Object.keys(perSheet).filter((s) => selections[s])
+        const all = (selected.length > 0 ? selected : sheetKeys).flatMap((s) => perSheet[s] || [])
+        setSapItems(all)
+        setActiveSheet(selected[0] || sheetKeys[0])
+        setErrorMsg('')
+        setIsParsing(false)
+        // Buka modal lebar untuk filter & preview data
+        setShowFilterModal(true)
+        return
+      }
 
             // Fallback: sheet pertama (tidak ada sheet relevan terdeteksi)
             const prefSheet = wb.SheetNames[0]

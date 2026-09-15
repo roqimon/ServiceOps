@@ -1,4 +1,5 @@
 import os
+import re
 import base64
 import pymupdf
 from playwright.sync_api import sync_playwright
@@ -182,24 +183,27 @@ html_content = f"""<!DOCTYPE html>
       background: #ffffff;
       border: 1px solid #e2e8f0;
       border-radius: 8px;
-      padding: 10px 12px;
+      padding: 8px 10px;
       border-top: 4px solid #1e3a8a;
       box-shadow: 0 1px 3px rgba(0,0,0,0.04);
     }}
 
     .highlight-card .val {{
-      font-size: 15pt;
+      font-size: 10.2pt;
       font-weight: 800;
       color: #1e3a8a;
       margin-bottom: 2px;
+      line-height: 1.25;
+      letter-spacing: 0.01em;
     }}
 
     .highlight-card .lbl {{
-      font-size: 7.6pt;
+      font-size: 6.9pt;
       color: #64748b;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0.01em;
+      line-height: 1.35;
     }}
 
     .cover-meta {{
@@ -500,30 +504,33 @@ html_content = f"""<!DOCTYPE html>
         <span class="pill">Zonal Dispatch By Area</span>
         <span class="pill">Proteksi Garansi Pabrik 12 Bulan</span>
         <span class="pill">Rekapitulasi Part Number (PN)</span>
-        <span class="pill">Bulk Edit Koli 1 Detik</span>
-        <span class="pill">Otomasi WhatsApp 1-Klik</span>
+        <span class="pill">Ubah Massal Paket Part 1 Detik</span>
+        <span class="pill">Otomasi WhatsApp Multi-Format</span>
       </div>
 
       <div class="cover-highlights">
-        <div class="highlight-card">
-          <div class="val">100% Genuine</div>
-          <div class="lbl">Standar Resmi Pabrikan</div>
+        <div class="highlight-card" style="border-top-color: #2563eb;">
+          <div style="font-size: 6.8pt; font-weight: 800; color: #2563eb; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">🌟 PILAR INOVASI</div>
+          <div class="val">EARLY WARNING SYSTEM</div>
+          <div class="lbl">Transformasi Servis Proaktif Tanpa Tunggakan (Radar 4 Pilar: Overdue, H-7, H-30, End Warranty)</div>
         </div>
-        <div class="highlight-card">
-          <div class="val">4 Pilar Radar</div>
-          <div class="lbl">Overdue, H-7, H-30, Warranty</div>
+        <div class="highlight-card" style="border-top-color: #059669;">
+          <div style="font-size: 6.8pt; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">⚡ PILAR EFISIENSI</div>
+          <div class="val">ZONAL ROUTING OPTIMIZER</div>
+          <div class="lbl">Solusi Mobilitas Pintar Wilayah 6 Provinsi (Pangkas waktu tempuh, biaya dinas, &amp; lelah teknisi)</div>
         </div>
-        <div class="highlight-card">
-          <div class="val">1-Klik Siap</div>
-          <div class="lbl">Disposisi &amp; Briefing Pesan</div>
+        <div class="highlight-card" style="border-top-color: #d97706;">
+          <div style="font-size: 6.8pt; font-weight: 800; color: #d97706; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">🎯 HASIL MAKSIMAL</div>
+          <div class="val">INSTANT COMMERCE &amp; ENGAGE</div>
+          <div class="lbl">Konversi Cepat PO Part &amp; Komunikasi 1-Klik (Dongkrak omset penjualan cabang &amp; kepuasan pelanggan)</div>
         </div>
       </div>
 
       <div class="card card-info" style="margin-top: 10px;">
         <div class="card-title">🎯 Prinsip Utama Kolaborasi Sistem &amp; Value Creation:</div>
         <p style="margin: 0; font-size: 8.3pt; line-height: 1.45;">
-          <strong>SPV SERVICE bertindak sebagai <em>Demand Creator (Planner)</em></strong> yang memvalidasi rencana servis bulanan, menetapkan basis jam kerja (Waktu, HM, Kesepakatan), memonitor kapasitas mekanik, serta mengunci status penyelesaian (Done).<br>
-          <strong>LIS / COP bertindak sebagai <em>Fulfillment Manager</em></strong> yang memproyeksikan kebutuhan fisik suku cadang resmi di gudang berdasarkan rekapitulasi bulanan (List per PN) dan memastikan kesiapan paket koli per Unit (List per Cust).
+          <strong>SPV SERVICE bertindak sebagai <em>Demand Creator (Planner)</em></strong> yang memvalidasi rencana servis bulanan, menetapkan basis jam kerja (Waktu, HM, Kesepakatan), memonitor kapasitas beban mekanik, serta memvalidasi penyelesaian servis lapangan hingga tuntas (Closing Status Done / TECO di sistem).<br>
+          <strong>LIS / COP bertindak sebagai <em>Fulfillment Manager</em></strong> yang memproyeksikan kebutuhan fisik suku cadang resmi di gudang berdasarkan rekapitulasi bulanan (List per PN) dan memastikan kesiapan alokasi paket suku cadang per Unit pelanggan (List per Cust) secara tepat waktu dan akurat.
         </p>
       </div>
     </div>
@@ -569,38 +576,38 @@ html_content = f"""<!DOCTYPE html>
 
     <div class="grid-2" style="margin-top: 8px;">
       <div class="card card-danger no-break">
-        <div class="card-title">📑 1. Keterbatasan Berkas Excel Statis Head Office (HO)</div>
-        <p style="font-size: 8pt;">
-          Laporan pemantauan berkala dari Head Office sesungguhnya <strong>telah sangat lengkap, kaya data, dan komprehensif</strong>. Namun, format lembar kerja tabular statis berbaris panjang memiliki kendala kepraktisan operasional harian (*usability*). Pengguna cabang mengalami keterbatasan untuk melihat gambaran menyeluruh (*helicopter view*) secara simultan—seperti menghubungkan antara batas akhir tanggal garansi pabrik, ketersediaan fisik stok gudang, dan sebaran lokasi geografis Unit dalam satu pandangan utuh.
+        <div class="card-title">📑 1. Keterbatasan Praktis Pengelolaan Data Spreadsheet Konvensional</div>
+        <p style="font-size: 7.8pt; line-height: 1.35;">
+          Laporan pemantauan berkala dari Head Office sesungguhnya <strong>telah sangat lengkap, valid, dan komprehensif</strong> sebagai basis data induk (<em>master database</em>). Namun, dalam dinamika operasional cabang yang bergerak cepat, lembar kerja spreadsheet statis memiliki kendala kepraktisan (<em>usability</em>). Pengguna cabang membutuhkan visualisasi menyeluruh (<em>helicopter view</em>) yang lincah—seperti menyelaraskan batas akhir tanggal garansi pabrik, stok fisik suku cadang gudang, dan sebaran geografis Unit secara simultan tanpa harus rekap manual berulang.
         </p>
       </div>
 
       <div class="card card-danger no-break">
         <div class="card-title">⏱️ 2. Heterogenitas Karakteristik Jam Kerja Unit Pelanggan</div>
-        <p style="font-size: 8pt;">
+        <p style="font-size: 7.8pt; line-height: 1.35;">
           Pola operasi Unit pelanggan sangat bervariasi: Unit beban kerja tinggi (24 jam) mencapai target *Hour Meter* (HM) jauh lebih cepat sebelum jatuh tempo kalender; sebaliknya Unit musiman/standby tanggalnya terlewati namun HM belum cukup; serta adanya regulasi izin site khusus. Menggunakan rumus jatuh tempo bulan tunggal menimbulkan ketidakakuratan jadwal.
         </p>
       </div>
 
       <div class="card card-danger no-break">
-        <div class="card-title">📍 3. Inefisiensi Rute &amp; Penugasan Mekanik Terpisah</div>
-        <p style="font-size: 8pt;">
-          Area Sumatera Bagian Selatan sangat luas. Pada lembar kerja statis, Unit-Unit milik pelanggan berbeda yang berlokasi berdekatan (misal sesama Muara Enim, Lahat, atau Sekayu) terpisah baris sehingga tidak terdeteksi. Akibatnya, teknisi mekanik diberangkatkan hanya untuk satu Unit lalu kembali ke cabang, menimbulkan pemborosan bahan bakar dan waktu perjalanan.
+        <div class="card-title">📍 3. Inefisiensi Rute &amp; Penugasan Mekanik di Wilayah Kerja Luas (6 Provinsi)</div>
+        <p style="font-size: 7.8pt; line-height: 1.35;">
+          Wilayah operasional pendukung Cabang Palembang membawahi <strong>6 Provinsi strategis</strong>: <strong>Sumsel, Lampung, Bengkulu, Jambi, Padang (Sumbar), hingga Bangka Belitung</strong> dengan jarak site ratusan kilometer. Pada sistem manual, unit di area berdekatan milik pelanggan berbeda tidak terpetakan terpadu. Akibatnya, mekanik kerap diberangkatkan hanya untuk satu unit lalu kembali ke cabang, memicu pemborosan biaya perjalanan dinas (OPEX transportasi), kelelahan mekanik, dan ketimpangan beban kerja teknisi.
         </p>
       </div>
 
       <div class="card card-danger no-break">
         <div class="card-title">📦 4. Kesiapan Suku Cadang &amp; Potensi Penjualan Hilang</div>
-        <p style="font-size: 8pt;">
+        <p style="font-size: 7.8pt; line-height: 1.35;">
           Mekanik rutin mengedukasi pelanggan agar konsisten servis dengan *Genuine Parts*. Namun, potensi penjualan hilang apabila saat pelanggan siap order, <strong>stok fisik di gudang cabang belum siap</strong>. Jika part rutin (*fast moving*) saja tidak tersedia, pelanggan ragu mempercayakan kebutuhan lebih besar ke Bina Pertiwi. Selain itu, kebutuhan part berbayar (*non-free*) memerlukan *lead time* 1 bulan agar PO siap sebelum servis.
         </p>
       </div>
     </div>
 
     <div class="card card-warning no-break" style="margin-top: 2px;">
-      <div class="card-title">💬 5. Beban Pengetikan Manual Pesan Konfirmasi Pelanggan</div>
-      <p style="font-size: 8pt; margin-bottom: 2px;">
-        Personel admin dan supervisor menghabiskan waktu berharga mengetik pesan WhatsApp konfirmasi jadwal dan penawaran suku cadang ke pelanggan satu per satu secara manual, rawan salah kutip nomor seri atau tanggal due date, serta memperlambat koordinasi teknis.
+      <div class="card-title">💬 5. Ketiadaan Sistem Peringatan Terpusat (Alert &amp; Notifikasi) &amp; Beban Komunikasi Manual</div>
+      <p style="font-size: 7.8pt; line-height: 1.35; margin-bottom: 2px;">
+        Koordinasi pemeliharaan selama ini mengandalkan pengetikan pesan konfirmasi secara manual satu per satu ke pelanggan. Ketiadaan <strong>Sistem Peringatan Terpusat (<em>Centralized Alert &amp; Notification</em>)</strong> menimbulkan risiko fatal: pelanggan tidak terkonfirmasi lebih awal sehingga unit masih beroperasi saat mekanik tiba; kebutuhan suku cadang berbayar (<em>non-free</em>) terlambat diinformasikan sehingga proses persetujuan anggaran dan PO pelanggan tidak terkejar sebelum hari servis; serta SPV dan LIS tidak memiliki <em>early warning</em> otomatis untuk unit kritis yang mendekati batas kedaluwarsa garansi (<em>End Warranty</em>) atau status kesiapan part yang belum lengkap.
       </p>
     </div>
 
@@ -646,7 +653,7 @@ html_content = f"""<!DOCTYPE html>
         <tr>
           <td><strong>Visibilitas Data Cabang</strong></td>
           <td>Data tersimpan dalam spreadsheet panjang statis; sulit melihat korelasi antara tanggal servis, stok part, dan lokasi unit secara utuh (*no helicopter view*).</td>
-          <td><strong>Visualisasi interaktif real-time</strong>: Dashboard KPI eksekutif, linimasa matriks, filter cepat, dan status garansi dalam satu layar kerja terpadu.</td>
+          <td><strong>Visualisasi interaktif real-time</strong>: Dashboard KPI eksekutif, matriks jadwal servis, filter cepat, dan status garansi dalam satu layar kerja terpadu.</td>
         </tr>
         <tr>
           <td><strong>Fleksibilitas Basis Servis</strong></td>
@@ -666,12 +673,12 @@ html_content = f"""<!DOCTYPE html>
         <tr>
           <td><strong>Kesiapan Suku Cadang Gudang</strong></td>
           <td>SPV dan LIS sering tidak sinkron; stok gudang baru dicek saat mekanik mau jalan; part rutin kosong dan part non-free terlambat di-order.</td>
-          <td><strong>Rekapitulasi `List per PN` (Total Qty)</strong> untuk buffer gudang bulanan &amp; <strong>`List per Cust`</strong> dengan <strong>Bulk Edit Status 1 Detik</strong>.</td>
+          <td><strong>Rekapitulasi `List per PN` (Total Qty)</strong> untuk buffer gudang bulanan &amp; <strong>`List per Cust`</strong> dengan <strong>Ubah Massal Paket Part 1 Detik</strong>.</td>
         </tr>
         <tr>
-          <td><strong>Komunikasi Konfirmasi Jadwal</strong></td>
-          <td>Mengetik pesan WhatsApp satu per satu secara manual selama 1-2 jam setiap pagi; rentan salah ketik data teknis.</td>
-          <td><strong>1-Klik Format WhatsApp Otomatis</strong>: Terstandarisasi resmi dengan token otomatis (#PIC, #Model, #SN, #Part, #Lokasi).</td>
+          <td><strong>Komunikasi &amp; Notifikasi Pelanggan</strong></td>
+          <td>Mengetik pesan WhatsApp manual satu per satu, format tidak seragam, rawan salah data nomor seri atau jam kerja, sering lupa follow-up pelanggan/mekanik, dan tidak ada sistem alert notifikasi terpusat.</td>
+          <td><strong>Otomasi WhatsApp Multi-Format &amp; Alert Terpadu</strong>: Format pesan siap kirim (1-Klik Siap atau Full Auto) dengan token otomatis (#PIC, #Model, #SN, #Part, #Lokasi) untuk Konfirmasi H-7, Penawaran Part H-30, Briefing Mekanik, hingga Alert Notifikasi Kritis.</td>
         </tr>
       </tbody>
     </table>
@@ -723,10 +730,10 @@ html_content = f"""<!DOCTYPE html>
       </div>
 
       <div class="card card-callout" style="margin-bottom: 0; background: #fefce8; border-color: #fef08a #fef08a #fef08a #ca8a04;">
-        <strong style="color: #a16207; font-size: 8.5pt; display: block; margin-bottom: 2px;">🟡 PILAR 2: H-7 (Konsolidasi Halus &amp; Kesiapan Standby Unit)</strong>
+        <strong style="color: #a16207; font-size: 8.5pt; display: block; margin-bottom: 2px;">🟡 PILAR 2: H-7 (Koordinasi Proaktif &amp; Penjadwalan Standby Unit Pelanggan)</strong>
         <ul style="margin: 0; padding-left: 14px; font-size: 7.9pt; line-height: 1.38;">
-          <li><strong>Konsolidasi Halus (*Smooth*):</strong> Membangun koordinasi dini dengan pelanggan agar ada persiapan operasional untuk mengistirahatkan (*standby*) Unit saat servis tiba.</li>
-          <li><strong>Pengingat Santun:</strong> Berfungsi sebagai *courtesy reminder* yang ramah jika PIC pelanggan memiliki kesibukan tinggi sehingga belum memantau jam kerja Unitnya.</li>
+          <li><strong>Koordinasi Terjadwal &amp; Persiapan Unit:</strong> Membangun komunikasi formal dengan PIC operasional pelanggan 7 hari sebelum pelaksanaan servis, memberikan waktu yang cukup bagi pelanggan untuk mengatur rotasi kerja dan mengistirahatkan (<em>standby</em>) unit saat mekanik tiba, sehingga unit tidak sedang beroperasi di pedalaman site/tambang.</li>
+          <li><strong>Courtesy Reminder Profesional:</strong> Berfungsi sebagai pengingat preventif yang elegan untuk mengantisipasi potensi keterlambatan servis akibat padatnya jadwal kerja pelanggan, sekaligus memastikan kesiapan perizinan akses lokasi (<em>safety induction / permit to work</em>).</li>
         </ul>
       </div>
 
@@ -927,7 +934,7 @@ html_content = f"""<!DOCTYPE html>
   <div class="page-break">
     <div class="section-header">
       <div class="section-tag">Operasional Lapangan • Modul 4</div>
-      <h2>7. Linimasa Rencana Servis &amp; Penugasan Zonal "By Area"</h2>
+      <h2>7. Jadwal Pelaksanaan Servis &amp; Penugasan Zonasi Area</h2>
     </div>
 
     <p style="font-size: 8.5pt; color: #475569; margin-bottom: 4px;">
@@ -936,7 +943,7 @@ html_content = f"""<!DOCTYPE html>
 
     <div class="screenshot-box no-break">
       <div class="screenshot-header">
-        <span>TAMPILAN 4: LINIMASA PLAN SERVICE (TIMELINE &amp; CLUSTER BY AREA)</span>
+        <span>TAMPILAN 4: JADWAL PELAKSANAAN PLAN SERVICE (TIMELINE &amp; ZONASI AREA)</span>
         <span>RUTE: /plans</span>
       </div>
       <img src="{img_timeline}" alt="Plan Service Timeline">
@@ -1053,11 +1060,11 @@ html_content = f"""<!DOCTYPE html>
   <div class="page-break">
     <div class="section-header">
       <div class="section-tag">Fulfillment Suku Cadang • Modul 7</div>
-      <h2>10. Alokasi Kesiapan Koli Unit: List per Customer &amp; Bulk Edit</h2>
+      <h2>10. Kesiapan Suku Cadang per Unit: List per Customer &amp; Ubah Massal</h2>
     </div>
 
     <p style="font-size: 8.5pt; color: #475569; margin-bottom: 4px;">
-      Tampilan kebutuhan per Unit yang dilengkapi fitur mutakhir <strong>Ubah Massal (Bulk Edit)</strong> untuk memperbarui kesiapan suku cadang koli dalam 1 detik:
+      Tampilan kebutuhan per Unit yang dilengkapi fitur mutakhir <strong>Ubah Massal (Bulk Edit)</strong> untuk memperbarui kesiapan paket suku cadang dalam 1 detik:
     </p>
 
     <div class="screenshot-box no-break">
@@ -1086,7 +1093,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="value-banner no-break">
       <strong>🎯 Keuntungan &amp; Nilai Tambah List per Cust bagi Tim Part:</strong>
       <p>
-        <strong>Kecepatan &amp; Peluang Omset:</strong> Mempercepat persiapan koli suku cadang dari hitungan jam menjadi hitungan detik, sekaligus mendeteksi kebutuhan suku cadang non-free di H-30 untuk diajukan penawaran resmi guna meningkatkan omset penjualan cabang.
+        <strong>Kecepatan &amp; Peluang Omset:</strong> Mempercepat persiapan paket suku cadang per Unit dari hitungan jam menjadi hitungan detik, sekaligus mendeteksi kebutuhan suku cadang non-free di H-30 untuk diajukan penawaran resmi guna meningkatkan omset penjualan cabang.
       </p>
     </div>
   </div>
@@ -1098,70 +1105,92 @@ html_content = f"""<!DOCTYPE html>
       <h2>11. Fleksibilitas Reschedule, Otomasi WhatsApp, PIN Cabang &amp; SOP</h2>
     </div>
 
-    <div class="grid-3" style="margin-bottom: 6px;">
-      <div class="card no-break">
-        <div class="card-title" style="color: #1e3a8a; font-size: 8.5pt;">🔄 Reschedule Fleksibel</div>
-        <p style="font-size: 7.8pt;">
-          Pergeseran tanggal karena cuaca atau akses site <strong>sangat aman</strong>. Logistik mengelola stok secara agregat bulanan, sehingga part fisik tetap tersimpan aman di gudang dan dialokasikan ulang saat evaluasi mingguan.
+    <div class="grid-3" style="margin-bottom: 4px;">
+      <div class="card no-break" style="padding: 5px 8px; margin-bottom: 0;">
+        <div class="card-title" style="color: #1e3a8a; font-size: 8.2pt; margin-bottom: 2px;">🔄 Reschedule Fleksibel</div>
+        <p style="font-size: 7.4pt; line-height: 1.35; margin: 0;">
+          Pergeseran tanggal karena cuaca, akses site, atau permit <strong>sangat aman</strong>. Logistik mengelola stok secara agregat bulanan melalui <em>List per PN</em>, sehingga fisik part tetap tersimpan aman di gudang dan dialokasikan ulang saat evaluasi mingguan.
         </p>
       </div>
 
-      <div class="card no-break">
-        <div class="card-title" style="color: #059669; font-size: 8.5pt;">💬 Otomasi Pesan WhatsApp</div>
-        <p style="font-size: 7.8pt;">
-          Format pesan terstandarisasi siap kirim dalam 1-klik untuk Follow-Up MOM, Konfirmasi Jadwal H-7, Penawaran Part H-30, dan Briefing Penugasan Mekanik tanpa perlu mengetik manual satu per satu.
+      <div class="card no-break" style="padding: 5px 8px; margin-bottom: 0;">
+        <div class="card-title" style="color: #059669; font-size: 8.2pt; margin-bottom: 2px;">💬 Otomasi WhatsApp (1-Klik &amp; Full Auto)</div>
+        <p style="font-size: 7.4pt; line-height: 1.35; margin: 0;">
+          Mendukung 2 mode eksekusi: <strong>Mode 1-Klik Siap Kirim (On-Demand)</strong> untuk konfirmasi kasuistis sekali klik, dan <strong>Mode Full Auto (Terjadwal)</strong> untuk dispatch otomatis notifikasi H-7 &amp; alert H-30 tanpa beban pengetikan manual.
         </p>
       </div>
 
-      <div class="card no-break">
-        <div class="card-title" style="color: #d97706; font-size: 8.5pt;">🔐 Keamanan PIN Cabang</div>
-        <p style="font-size: 7.8pt;">
-          Mencegah perubahan data tanpa sengaja dengan mode viewer default. Masukkan PIN resmi cabang: <code>1993</code> di menu Setting untuk mengaktifkan seluruh akses edit, bulk edit status, dan impor data.
+      <div class="card no-break" style="padding: 5px 8px; margin-bottom: 0;">
+        <div class="card-title" style="color: #d97706; font-size: 8.2pt; margin-bottom: 2px;">🔐 Keamanan PIN Cabang (1993)</div>
+        <p style="font-size: 7.4pt; line-height: 1.35; margin: 0;">
+          Mencegah modifikasi data tanpa sengaja dengan mode viewer default. Masukkan PIN resmi cabang: <code>1993</code> di menu Setting untuk membuka seluruh otoritas edit jadwal, zonasi area, ubah massal status part, dan impor SAP.
         </p>
       </div>
     </div>
 
-    <div class="card card-callout no-break" style="margin-top: 4px; margin-bottom: 6px; background: #f8fafc; border-color: #cbd5e1 #cbd5e1 #cbd5e1 #2563eb; padding: 6px 9px;">
-      <strong style="color: #1e3a8a; font-size: 8.3pt; display: block; margin-bottom: 3px;">🔄 RINGKASAN SIKLUS KOLABORASI HARIAN &amp; MINGGUAN CABANG:</strong>
-      <table style="margin: 0; font-size: 7.6pt;">
+    <div class="card card-callout no-break" style="margin-top: 4px; margin-bottom: 4px; background: #f8fafc; border-color: #cbd5e1 #cbd5e1 #cbd5e1 #2563eb; padding: 4px 7px;">
+      <strong style="color: #1e3a8a; font-size: 8pt; display: block; margin-bottom: 2px;">🔄 RINGKASAN SIKLUS KOLABORASI HARIAN &amp; MINGGUAN CABANG:</strong>
+      <table style="margin: 0; font-size: 7.3pt;">
         <thead>
           <tr>
-            <th style="width: 22%; padding: 3px 6px;">Peran Operasional</th>
-            <th style="width: 39%; padding: 3px 6px;">Rutinitas Mingguan (Senin / Review)</th>
-            <th style="width: 39%; padding: 3px 6px;">Operasional Harian (Selasa &ndash; Sabtu)</th>
+            <th style="width: 22%; padding: 2.5px 5px;">Peran Operasional</th>
+            <th style="width: 39%; padding: 2.5px 5px;">Rutinitas Mingguan (Senin / Review)</th>
+            <th style="width: 39%; padding: 2.5px 5px;">Operasional Harian (Selasa &ndash; Sabtu)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td style="padding: 3px 6px;"><strong>SPV SERVICE (Planner)</strong></td>
-            <td style="padding: 3px 6px;">Tarik data SAP <code>ZIP24N</code> &rarr; Filter <code>Urgent</code> &rarr; Review zonasi <code>By Area</code> &rarr; Alokasi mekanik seimbang.</td>
-            <td style="padding: 3px 6px;">Kirim pesan WA H-7 &amp; H-30 &rarr; Briefing mekanik lapangan &rarr; Closing status <span class="badge badge-green" style="font-size: 7pt; padding: 1px 4px;">Done</span> saat servis tuntas.</td>
+            <td style="padding: 2.5px 5px;"><strong>SPV SERVICE (Planner)</strong></td>
+            <td style="padding: 2.5px 5px;">Tarik data SAP <code>ZIP24N</code> &rarr; Filter <code>Urgent</code> &rarr; Review zonasi <code>By Area</code> &rarr; Alokasi mekanik seimbang.</td>
+            <td style="padding: 2.5px 5px;">Kirim pesan WA H-7 &amp; H-30 &rarr; Briefing mekanik lapangan &rarr; Closing status <span class="badge badge-green" style="font-size: 6.8pt; padding: 1px 3px;">Done</span> saat servis tuntas.</td>
           </tr>
           <tr>
-            <td style="padding: 3px 6px;"><strong>LIS / COP (Logistik/Part)</strong></td>
-            <td style="padding: 3px 6px;">Cek <strong>List per PN</strong> (Total Qty) &rarr; Buffer stok gudang cabang &rarr; Terbitkan PO ke HO / mutasi jika ada kekurangan.</td>
-            <td style="padding: 3px 6px;">Buka <strong>List per Cust</strong> &rarr; Siapkan koli part fisik &rarr; Ubah status massal ke <span class="badge badge-green" style="font-size: 7pt; padding: 1px 4px;">● Ready</span> &rarr; Koordinasi penyerahan part.</td>
+            <td style="padding: 2.5px 5px;"><strong>LIS / COP (Logistik/Part)</strong></td>
+            <td style="padding: 2.5px 5px;">Cek <strong>List per PN</strong> (Total Qty) &rarr; Buffer stok gudang cabang &rarr; Terbitkan PO ke HO / mutasi part jika minus.</td>
+            <td style="padding: 2.5px 5px;">Buka <strong>List per Cust</strong> &rarr; Siapkan fisik paket suku cadang &rarr; Ubah status massal <span class="badge badge-green" style="font-size: 6.8pt; padding: 1px 3px;">● Ready</span> &rarr; Serah terima part.</td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <h3>Pertanyaan Sering Diajukan (FAQ Operasional Cabang)</h3>
-    <div class="card no-break" style="margin-bottom: 4px; padding: 5px 8px;">
-      <strong>Q: Bagaimana cara memastikan klaim garansi servis gratis tidak ditolak prinsipal pabrik?</strong><br>
-      <span style="font-size: 7.8pt; color: #334155;">
-        Jawab: Selalu pantau pilar <strong>End Warranty</strong> di filter <code>Urgent</code>. Pastikan tanggal rencana servis dikunci menggunakan tombol <code>↺ Gunakan Akhir Warranty</code> di modal plan agar servis selesai sebelum tanggal 12 bulan berakhir.
+    <h3 style="font-size: 8.8pt; margin: 3px 0 2px 0; color: #1e3a8a;">Pertanyaan Sering Diajukan (FAQ Optimasi Operasional &amp; Nilai Tambah)</h3>
+
+    <div class="card no-break" style="margin-bottom: 3px; padding: 3.5px 7px;">
+      <strong style="font-size: 7.8pt; color: #0f172a;">Q1: Bagaimana cara memastikan seluruh hak garansi servis gratis terserap 100% tanpa penolakan klaim prinsipal?</strong><br>
+      <span style="font-size: 7.3pt; color: #334155; line-height: 1.32; display: block; margin-top: 1px;">
+        <strong>Jawab:</strong> Selalu pantau pilar <strong>End Warranty</strong> di filter <code>Urgent</code>. Tekan tombol sakti <code>↺ Gunakan Akhir Warranty</code> pada modal rencana servis agar tanggal pengerjaan otomatis dikunci sebelum masa 12 bulan berakhir. Hal ini menjamin klaim FGC/PS sah diterima prinsipal dan cabang terbebas dari beban biaya servis gratis mandiri.
       </span>
     </div>
 
-    <div class="card no-break" style="margin-bottom: 4px; padding: 5px 8px;">
-      <strong>Q: Bagaimana cara memanfaatkan H-30 untuk meningkatkan omset penjualan suku cadang cabang?</strong><br>
-      <span style="font-size: 7.8pt; color: #334155;">
-        Jawab: Buka filter <code>Urgent</code> atau H-30 di menu <code>/parts</code> (tab List per Cust). Identifikasi part berbayar customer (non-free). Hubungi customer melalui template WhatsApp resmi untuk menawarkan pengadaan part resmi sebelum mekanik berangkat ke site.
+    <div class="card no-break" style="margin-bottom: 3px; padding: 3.5px 7px;">
+      <strong style="font-size: 7.8pt; color: #0f172a;">Q2: Bagaimana strategi memaksimalkan periode H-30 untuk mendongkrak omset penjualan suku cadang cabang?</strong><br>
+      <span style="font-size: 7.3pt; color: #334155; line-height: 1.32; display: block; margin-top: 1px;">
+        <strong>Jawab:</strong> Buka filter <code>Urgent</code> atau H-30 di menu <code>/parts</code> (tab <em>List per Cust</em>). Identifikasi suku cadang bertanda <em>By Customer</em> (non-free). Segera terbitkan penawaran harga resmi (quotation) dan kirimkan format penawaran via WhatsApp ke PIC pelanggan. Waktu 30 hari sangat ideal bagi pelanggan untuk menerbitkan PO resmi sehingga part siap saat servis tiba.
       </span>
     </div>
 
-    <div style="border-top: 1px solid #cbd5e1; padding-top: 5px; margin-top: 6px; text-align: center; color: #64748b; font-size: 7.4pt;">
+    <div class="card no-break" style="margin-bottom: 3px; padding: 3.5px 7px;">
+      <strong style="font-size: 7.8pt; color: #0f172a;">Q3: Bagaimana SPV Service memaksimalkan pembagian mekanik di 6 provinsi agar biaya dinas efisien?</strong><br>
+      <span style="font-size: 7.4pt; color: #334155; line-height: 1.32; display: block; margin-top: 1px;">
+        <strong>Jawab:</strong> Di menu <code>/plans</code>, pilih tab sub-menu <code>📍 By Area</code>. Sistem mengelompokkan unit berdasarkan klaster rayon/wilayah (Muara Enim, Lahat, Sekayu, Jambi, Padang, Bangka Belitung, dll.). SPV dapat menugaskan 1 mekanik untuk menangani 2-3 unit berdekatan dalam satu perjalanan dinas, memangkas biaya transportasi hingga 40% dan menyeimbangkan beban kerja antar-teknisi.
+      </span>
+    </div>
+
+    <div class="card no-break" style="margin-bottom: 3px; padding: 3.5px 7px;">
+      <strong style="font-size: 7.8pt; color: #0f172a;">Q4: Apakah penundaan tanggal servis di site pelanggan akan mengacaukan manajemen stok LIS di gudang?</strong><br>
+      <span style="font-size: 7.4pt; color: #334155; line-height: 1.32; display: block; margin-top: 1px;">
+        <strong>Jawab:</strong> Sama sekali tidak. Tim LIS/COP mengelola stok suku cadang secara agregat bulanan melalui <em>List per PN</em>. Jika terjadi reschedule karena cuaca atau izin site (permit), fisik part tetap tersimpan aman di gudang cabang dan siap dieksekusi pada tanggal baru saat evaluasi mingguan.
+      </span>
+    </div>
+
+    <div class="card no-break" style="margin-bottom: 3px; padding: 3.5px 7px;">
+      <strong style="font-size: 7.8pt; color: #0f172a;">Q5: Bagaimana filter Urgent berkontribusi langsung terhadap penurunan angka breakdown dan kepuasan pelanggan?</strong><br>
+      <span style="font-size: 7.4pt; color: #334155; line-height: 1.32; display: block; margin-top: 1px;">
+        <strong>Jawab:</strong> Dengan disiplin mengeksekusi pilar <em>Overdue</em> (menghilangkan tunggakan servis) dan pilar <em>H-7</em> (koordinasi standby unit), pelanggan terhindar dari kerusakan mendadak (*unscheduled breakdown*). Unit terpelihara prima tanpa mengganggu siklus operasional bisnis pelanggan, memperkuat loyalitas kemitraan dengan PT Bina Pertiwi.
+      </span>
+    </div>
+
+    <div style="border-top: 1px solid #cbd5e1; padding-top: 3px; margin-top: 3px; text-align: center; color: #64748b; font-size: 7.1pt;">
       <strong>STANDAR OPERASIONAL PROSEDUR SERVICEOPS &mdash; PT BINA PERTIWI CABANG PALEMBANG</strong><br>
       Platform Cloud Resmi: <code>https://service-ops-ten.vercel.app/</code> &bull; Localhost WiFi: <code>http://127.0.0.1:5174/</code>
     </div>
@@ -1171,11 +1200,14 @@ html_content = f"""<!DOCTYPE html>
 </html>
 """
 
-# Verify strict compliance
-assert "armada" not in html_content.lower(), "ERROR: Found forbidden word 'armada'!"
-assert "bukan mekanik" not in html_content.lower(), "ERROR: Found forbidden phrase 'bukan mekanik'!"
-assert "demineral" not in html_content.lower(), "ERROR: Found BOM table reference!"
-assert "seluruh cabang bina pertiwi" not in html_content.lower(), "ERROR: Found closing multi-branch vision note!"
+# Verify strict compliance on text content (excluding base64 image data)
+text_only = re.sub(r'data:image/[^;]+;base64,[^"\']+', '', html_content).lower()
+assert "armada" not in text_only, "ERROR: Found forbidden word 'armada'!"
+assert "bukan mekanik" not in text_only, "ERROR: Found forbidden phrase 'bukan mekanik'!"
+assert "demineral" not in text_only, "ERROR: Found BOM table reference!"
+assert "seluruh cabang bina pertiwi" not in text_only, "ERROR: Found closing multi-branch vision note!"
+assert "koli" not in text_only, "ERROR: Found word 'koli'!"
+assert "linimasa rencana" not in text_only, "ERROR: Found 'linimasa rencana'!"
 
 with open(HTML_OUT, "w", encoding="utf-8") as f:
     f.write(html_content)

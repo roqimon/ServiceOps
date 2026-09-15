@@ -305,6 +305,19 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   const reminders = useMemo(() => getReminders(activeDb, today), [activeDb, today])
 
+  // Filter Urgent: plan yang masuk Pusat Alert (overdue + H-7 + H-30 + End Warranty)
+  const urgentPlanIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const it of reminders.overdue) ids.add(it.plan.id)
+    for (const it of reminders.upcoming7d) ids.add(it.plan.id)
+    for (const it of reminders.upcoming30d) ids.add(it.plan.id)
+    for (const it of reminders.endWarrantyAlerts) {
+      for (const p of it.openPlans) ids.add(p.id)
+      for (const p of it.exceededPlans ?? []) ids.add(p.id)
+    }
+    return ids
+  }, [reminders])
+
   /* Hitung jumlah item daftar alert yang muat di mode TV (tinggi area / tinggi baris),
      supaya tidak ada baris terpotong separuh di bagian bawah. */
   useLayoutEffect(() => {
@@ -2780,6 +2793,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
               onJobFilterChange={setChartJobFilter}
               onResetFilters={handleResetChartFilters}
               hasActiveFilters={hasActiveChartFilters}
+              urgentPlanIds={urgentPlanIds}
             />
           </div>
         </section>

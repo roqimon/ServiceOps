@@ -21,6 +21,7 @@ interface PartsDashboardChartsProps {
   /** Isi penuh tinggi parent (dipakai di dashboard agar bawahnya sejajar panel sebelah). */
   fillHeight?: boolean
   today?: string
+  urgentPlanIds?: Set<string>
 }
 
 type CalculationBasis = 'units' | 'qty'
@@ -55,6 +56,7 @@ export function PartsDashboardCharts({
   isCompact = false,
   fillHeight = false,
   today = new Date().toISOString().slice(0, 10),
+  urgentPlanIds,
 }: PartsDashboardChartsProps) {
   const isMobile = useIsMobile(768)
   const [basis, setBasis] = useState<CalculationBasis>('units')
@@ -71,7 +73,7 @@ export function PartsDashboardCharts({
     }
 
     if (periodFilter.length > 0) {
-      res = res.filter((p) => matchPeriodFilter(p.effectiveDate, periodFilter, today, p.plan.status))
+      res = res.filter((p) => matchPeriodFilter(p.effectiveDate, periodFilter, today, p.plan.status, urgentPlanIds, p.plan.id))
     }
 
     if (jobFilter.length > 0) {
@@ -82,7 +84,7 @@ export function PartsDashboardCharts({
     }
 
     return res
-  }, [plans, customerFilter, periodFilter, jobFilter])
+  }, [plans, customerFilter, periodFilter, jobFilter, urgentPlanIds])
 
   // 1. STATISTIK KESIAPAN (TERSINKRONISASI DENGAN FILTER BREAKDOWN)
   const stats = useMemo(() => {

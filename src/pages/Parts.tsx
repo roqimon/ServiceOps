@@ -1779,6 +1779,7 @@ export default function Parts() {
             onResetFilters={resetAllFilters}
             hasActiveFilters={activeFiltersCount > 0}
             today={today}
+            urgentPlanIds={urgentPlanIds}
           />
         )}
 

@@ -9,6 +9,7 @@ import {
   type WATemplatesStore,
   type WATokenData,
 } from '../src/waTemplates.ts'
+import { formatMatrixPartsForWhatsApp } from '../src/rules.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -171,12 +172,7 @@ function getPartsTextForPlan(dbData: any, plan: any): string {
   const planParts = (dbData.partRequirements || []).filter(
     (pr: any) => (plan.id && pr.servicePlanId === plan.id) || pr.planId === plan?.id,
   )
-  if (planParts.length > 0) {
-    return planParts
-      .map((pr: any) => `• ${pr.description || pr.material} (${pr.qty} ${pr.uom || 'pcs'})`)
-      .join('\n')
-  }
-  return '• Filter Oli Mesin (1 pcs)\n• Filter Solar (1 pcs)\n• Oli Mesin Kubota Genuine (10 L)'
+  return formatMatrixPartsForWhatsApp(undefined, planParts, plan?.job || plan?.serviceType)
 }
 
 export function typeLabel(type: AlertType): string {

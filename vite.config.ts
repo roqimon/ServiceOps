@@ -990,6 +990,18 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     host: '0.0.0.0',
+    watch: {
+      ignored: [
+        '**/*.pdf',
+        '**/*.docx',
+        '**/*.xlsx',
+        '**/*.xls',
+        '**/ServiceOps_*.pdf',
+        '**/docs_assets/**',
+        '**/backups/**',
+        '**/data/**',
+      ],
+    },
   },
   preview: {
     port: 5174,

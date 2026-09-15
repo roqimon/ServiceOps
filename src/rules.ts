@@ -480,11 +480,15 @@ export function getPartSupportTag(support?: string, job?: string, description?: 
   // 2. Fallback cerdas jika support tidak ditentukan di matriks:
   // Selama servis garansi / rutin (PS1, PS2, PS3):
   const isWarrantyPS = j.includes('PS1') || j.includes('PS2') || j.includes('PS3') || j.includes('INITIAL')
-  if (d.includes('oil') || d.includes('oli') || d.includes('lubricant') || d.includes('coolant') || d.includes('solar')) {
-    return '(Disediakan user)'
-  }
+
+  // Prioritaskan komponen filter / element / cartridge (termasuk Cartridge Oil Filter, Fuel Filter, Hydraulic Filter, dsb):
   if (d.includes('filter') || d.includes('element') || d.includes('cartridge')) {
     return isWarrantyPS ? '(Free)' : '(Disediakan user)'
+  }
+
+  // Cairan pelumas / oli / coolant / solar / grease disediakan oleh customer / user:
+  if (d.includes('oil') || d.includes('oli') || d.includes('lubricant') || d.includes('coolant') || d.includes('solar') || d.includes('grease')) {
+    return '(Disediakan user)'
   }
 
   return '(Disediakan user)'
@@ -496,6 +500,7 @@ export function getPartSupportTag(support?: string, job?: string, description?: 
 export function formatCleanPartName(desc: string): string {
   if (!desc) return 'Spare Part'
   let clean = desc
+    .replace(/,([^\s])/g, ', $1')
     .replace(/\s+/g, ' ')
     .trim()
 
@@ -519,18 +524,18 @@ export function formatCleanPartName(desc: string): string {
  */
 export function formatMatrixPartsForWhatsApp(
   matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[],
-  planParts?: { material?: string; description?: string; qty?: number; support?: string }[],
+  planParts?: { material?: string; description?: string; qty?: number; support?: string; uom?: string }[],
   job: string = 'PS1'
 ): string {
   // 1. Ambil dari hasil Service Matrix jika tersedia
   if (matrixParts && matrixParts.length > 0) {
     const items = matrixParts.map((p) => {
       const tag = getPartSupportTag(p.support, job, p.description)
-      const uom = (p.uom && (p.uom.toLowerCase() === 'liter' || p.uom.toLowerCase() === 'l')) ? 'L' : 'pcs'
+      const uom = (p.uom && (p.uom.toLowerCase() === 'liter' || p.uom.toLowerCase() === 'l')) ? 'L' : (p.uom || 'pcs')
       const qtyStr = p.qty > 0 ? ` (${p.qty} ${uom})` : ''
       const name = formatCleanPartName(p.description || p.material)
       return {
-        text: `- ${name}${qtyStr} ${tag}`,
+        text: `• ${name}${qtyStr} ${tag}`,
         isFree: tag === '(Free)',
       }
     })
@@ -545,10 +550,11 @@ export function formatMatrixPartsForWhatsApp(
     const items = planParts.map((p) => {
       const tag = getPartSupportTag(p.support, job, p.description)
       const qty = p.qty ?? 0
-      const qtyStr = qty > 0 ? ` (${qty} pcs)` : ''
+      const uom = (p as any).uom ? (p as any).uom : 'pcs'
+      const qtyStr = qty > 0 ? ` (${qty} ${uom})` : ''
       const name = formatCleanPartName(p.description || p.material || 'Part')
       return {
-        text: `- ${name}${qtyStr} ${tag}`,
+        text: `• ${name}${qtyStr} ${tag}`,
         isFree: tag === '(Free)',
       }
     })
@@ -560,23 +566,23 @@ export function formatMatrixPartsForWhatsApp(
   const j = job.toUpperCase()
   if (j.includes('PS3')) {
     return [
-      '- Cartridge Oil Filter (1 pcs) (Free)',
-      '- Filter Hydraulic (1 pcs) (Free)',
-      '- Cartridge Fuel (1 pcs) (Free)',
-      '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
-      '- Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
+      '• Cartridge Oil Filter (1 pcs) (Free)',
+      '• Filter Hydraulic (1 pcs) (Free)',
+      '• Cartridge Fuel (1 pcs) (Free)',
+      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+      '• Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
     ].join('\n')
   }
   if (j.includes('PS2')) {
     return [
-      '- Cartridge Oil Filter (1 pcs) (Free)',
-      '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+      '• Cartridge Oil Filter (1 pcs) (Free)',
+      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
     ].join('\n')
   }
   return [
-    '- Cartridge Oil Filter (1 pcs) (Free)',
-    '- Filter Hydraulic (1 pcs) (Free)',
-    '- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+    '• Cartridge Oil Filter (1 pcs) (Free)',
+    '• Filter Hydraulic (1 pcs) (Free)',
+    '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
   ].join('\n')
 }
 

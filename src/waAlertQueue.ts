@@ -1,5 +1,5 @@
 import type { DB, ServicePlan, Unit, Customer, Mechanic, MOMAction, MOMRecord } from './types'
-import { effDate } from './rules'
+import { effDate, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './rules'
 import { startOfWeek, addDays, todayISO, diffDays } from './dates'
 import {
   DEFAULT_WA_TEMPLATES,
@@ -151,16 +151,12 @@ function bucketOfDate(dStr: string, today: string): string {
   return 'nextmonth'
 }
 
-function getPartsTextForPlan(db: DB, plan: ServicePlan): string {
+function getPartsTextForPlan(db: DB, plan: ServicePlan, unit?: Unit): string {
+  const matrixParts = getMatrixPartsForPlan(db, plan, unit)
   const planParts = (db.partRequirements || []).filter(
     (pr) => (plan.id && pr.servicePlanId === plan.id) || (pr as any).planId === plan.id
   )
-  if (planParts.length > 0) {
-    return planParts
-      .map((pr) => `• ${pr.description || pr.material} (${pr.qty} ${pr.uom || 'pcs'})`)
-      .join('\n')
-  }
-  return '• Filter Oli Mesin (1 pcs)\n• Filter Solar (1 pcs)\n• Oli Mesin Kubota Genuine (10 L)'
+  return formatMatrixPartsForWhatsApp(matrixParts, planParts, plan.job)
 }
 
 export function buildAlertQueue(
@@ -254,7 +250,7 @@ export function buildAlertQueue(
       msg = applyWATokens(templates.serviceUpcoming, data)
     } else if (catKey === 'h30') {
       const sisaHari = `H-${diff} hari lagi`
-      const part = getPartsTextForPlan(db, plan)
+      const part = getPartsTextForPlan(db, plan, unit)
       const data: WATokenData = { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName }
       msg = applyWATokens(templates.serviceUpcoming30d, data)
     }

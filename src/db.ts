@@ -12,8 +12,32 @@ import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
 import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
-import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities } from './rentalImport'
+import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
 import { useEffect } from 'react'
+
+/**
+ * Interval standar (bulan) antar tahap servis untuk unit NON-RENTAL.
+ * PS1 = +3 bulan dari FGC, PS2 = +3 bulan dari PS1, PS3 = +6 bulan dari PS2.
+ * Satu sumber kebenaran: dipakai cascade rantai DAN generator plan.
+ */
+const STD_INTERVAL_MONTHS: Record<string, number> = { FGC: 0, PS1: 3, PS2: 3, PS3: 6 }
+
+/**
+ * Ritme servis unit RENTAL — 12 pekerjaan per tahun, tiap bulan ada pekerjaan.
+ * Bulan ke-3/6/9 memakai PS (servis berkala), bulan lainnya PM (perawatan bulanan).
+ * Contoh mulai dari PM:  PM PM PS1 PM PM PS2 PM PM PS3 PM PM PM
+ * Rental punya perhitungan SENDIRI dan tidak memakai STD_INTERVAL_MONTHS milik unit biasa.
+ */
+const RENTAL_MONTHLY_RHYTHM: readonly string[] = [
+  'PM', 'PM', 'PS1', 'PM', 'PM', 'PS2', 'PM', 'PM', 'PS3', 'PM', 'PM', 'PM',
+]
+
+/** True bila unit milik fleet RENTAL (customer khusus RENTAL) — hitungannya terpisah. */
+function isRentalUnit(d: DB, unit: Unit): boolean {
+  if (unit.customerId === RENTAL_CUSTOMER_ID) return true
+  if (unit.id?.startsWith('u-rtl-')) return true
+  return false
+}
 
 /** Hook: reseed otomatis ketika demo date bergeser (sidebar). */
 export function useDemoReseed(): void {
@@ -183,6 +207,12 @@ function ensureFullChain(d: DB, branchCode?: string, unitIds?: Set<ID>): boolean
       const ub = unit.branch ? (normalizeBranchCode(unit.branch) || unit.branch).toUpperCase() : undefined
       if (ub && ub !== scope) continue
     }
+    // Unit RENTAL: pakai generator ritme bulanan sendiri (12 pekerjaan/tahun),
+    // bukan rantai FGC → PS1 → PS2 → PS3 milik unit biasa.
+    if (isRentalUnit(d, unit)) {
+      if (ensureRentalYearOfPlans(d, unit)) changed = true
+      continue
+    }
     if (ensureChainForUnit(d, unit, plansByUnit.get(unit.id) || [], custMap, today, cutoff) > 0) changed = true
   }
   return changed
@@ -193,7 +223,122 @@ function ensureFullChain(d: DB, branchCode?: string, unitIds?: Set<ID>): boolean
  *  Satu pass atas semua plan (bukan .filter per unit) agar bulk edit tetap cepat. */
 export function ensureFullChainForUnit(unitId: ID): boolean {
   if (!db.units.some((u) => u.id === unitId)) return false
-  return ensureFullChain(db, undefined, new Set([unitId]))
+  const u = db.units.find((x) => x.id === unitId)!
+  // Unit RENTAL memakai generator ritme bulanan sendiri (12 pekerjaan/tahun), bukan
+  // rantai FGC→PS3 milik unit biasa.
+  return isRentalUnit(db, u) ? ensureRentalYearOfPlans(db, u) : ensureFullChain(db, undefined, new Set([unitId]))
+}
+
+/**
+ * Generator jadwal unit RENTAL: 12 pekerjaan per tahun mengikuti RENTAL_MONTHLY_RHYTHM.
+ * PM tiap bulan, PS1/PS2/PS3 di bulan ke-3/6/9. Contoh:
+ *   PM PM PS1 PM PM PS2 PM PM PS3 PM PM PM
+ *
+ * RENTAL TIDAK punya FGC — FGC adalah serah terima unit ke customer, sedangkan rental
+ * adalah unit milik perusahaan yang disewakan. Karena itu FGC pada unit rental selalu
+ * artefak rantai unit biasa dan dibersihkan di sini.
+ *
+ * ATURAN PERAPIAAN (mode "bersihkan lalu pasang ritme"):
+ * - Plan 'done' hasil pengerjaan nyata → TIDAK pernah diubah atau dihapus.
+ * - FGC artefak (autoFilled, tanpa part, tanpa eksekusi) → dihapus.
+ * - Plan belum selesai + tanpa part = rencana sistem yang belum dijanjikan → disusun ulang.
+ * - Plan yang sudah punya kebutuhan part = sudah dipesan/dijanjikan → TIDAK disentuh.
+ *
+ * Idempotent: pemanggilan kedua tidak mengubah apa pun.
+ */
+export function ensureRentalYearOfPlans(d: DB, unit: Unit): boolean {
+  const startRef = unit.deliveryDate || unit.warrantyStartDate || demoToday()
+  const cust = d.customers?.find((c) => c.id === unit.customerId)
+  let changed = false
+
+  const hasParts = new Set(
+    (d.partRequirements || []).filter((r) => r.servicePlanId).map((r) => r.servicePlanId!),
+  )
+  const hasExec = new Set(
+    (d.serviceExecutions || []).filter((e) => e.servicePlanId).map((e) => e.servicePlanId!),
+  )
+  const unitPlans = () => d.servicePlans.filter((p) => p.unitId === unit.id)
+  /** Plan yang tidak boleh disentuh: sudah dipesan (punya part) atau sudah dikerjakan. */
+  const isProtected = (p: ServicePlan) => hasParts.has(p.id) || hasExec.has(p.id)
+
+  // 1. Buang FGC artefak (rental tidak mengenal FGC). FGC yang sudah dikerjakan tetap aman.
+  const fgcArtifact = unitPlans().filter((p) => standardJobKey(p.job) === 'FGC' && !isProtected(p))
+  if (fgcArtifact.length > 0) {
+    const drop = new Set(fgcArtifact.map((p) => p.id))
+    d.servicePlans = d.servicePlans.filter((p) => !drop.has(p.id))
+    changed = true
+  }
+
+  const plans = unitPlans()
+  /** Plan terlindungi (sudah punya part / sudah dikerjakan) pada sebuah bulan. */
+  const protectedAt = (ym: string) => plans.some((p) => isProtected(p) && (p.plannedDate || '').slice(0, 7) === ym)
+  // Kursi yang boleh disusun ulang — dipakai ULANG, bukan dihapus lalu dibuat baru,
+  // agar ID plan stabil dan pemanggilan berulang tidak mengubah apa pun (idempotent).
+  const seats = plans
+    .filter((p) => !isProtected(p))
+    .sort((a, b) => (a.plannedDate || '').localeCompare(b.plannedDate || '') || a.id.localeCompare(b.id))
+  const usedSeats = new Set<ID>()
+  const takeSeat = () => seats.find((p) => !usedSeats.has(p.id))
+
+  // 2. Titik MULAI ritme ditentukan dari pekerjaan PERTAMA unit ini (impor rental memakai
+  //    job1 sebagai acuan, beserta kit BOM-nya). Rotasi ini bikin jarak PS1→PS2→PS3 tetap
+  //    3 bulan. Dasarnya plan paling awal — STABIL, tidak berubah saat part terlampir,
+  //    sehingga pemanggilan berulang tidak menggeser apa pun.
+  const earliest = plans
+    .filter((p) => standardJobKey(p.job) !== 'FGC' && p.plannedDate)
+    .sort((a, b) => (a.plannedDate || '').localeCompare(b.plannedDate || ''))[0]
+  const anchorIdx = earliest ? RENTAL_MONTHLY_RHYTHM.indexOf(standardJobKey(earliest.job)) : 0
+  const offset = anchorIdx >= 0 ? anchorIdx : 0
+
+  // 3. Isi 12 pekerjaan setahun. Bulan yang sudah ditempati plan terlindungi DILEWATI —
+  //    plan itu tidak diganggu dan tidak ditambah, supaya total tetap 12 dan tidak ada
+  //    pekerjaan dobel dalam satu bulan.
+  for (let m = 0; m < RENTAL_MONTHLY_RHYTHM.length; m++) {
+    const key = RENTAL_MONTHLY_RHYTHM[(offset + m) % RENTAL_MONTHLY_RHYTHM.length]
+    const plannedDate = addMonths(startRef, m)
+    if (protectedAt(plannedDate.slice(0, 7))) continue
+
+    const seat = takeSeat()
+    if (seat) {
+      usedSeats.add(seat.id)
+      if (seat.job !== key) { seat.job = key; seat.basisLabel = `${key} Rental`; changed = true }
+      if (seat.plannedDate !== plannedDate) { seat.plannedDate = plannedDate; changed = true }
+      if (seat.baseDate !== plannedDate) { seat.baseDate = plannedDate; changed = true }
+      continue
+    }
+
+    d.servicePlans.push({
+      id: newId(),
+      unitId: unit.id,
+      serial: unit.serial,
+      customerName: cust?.name || 'RENTAL',
+      job: key,
+      basis: 'dual',
+      basisLabel: `${key} Rental`,
+      baseDate: plannedDate,
+      plannedDate,
+      areaZone: unit.areaZone,
+      location: unit.location,
+      branch: unit.branch,
+      partStatus: 'not-ready',
+      status: 'planned',
+      importedFrom: 'import',
+      autoFilled: true,
+      createdAt: nowISO(),
+      updatedAt: nowISO(),
+    })
+    changed = true
+  }
+
+  // 4. Buang kursi sisa (plan lama yang tidak terpakai lagi) supaya tidak ada pekerjaan
+  //    nyasar di luar 12 ritme. Kursi terlindungi tidak pernah ikut terbuang.
+  const leftover = seats.filter((p) => !usedSeats.has(p.id))
+  if (leftover.length > 0) {
+    const drop = new Set(leftover.map((p) => p.id))
+    d.servicePlans = d.servicePlans.filter((p) => !drop.has(p.id))
+    changed = true
+  }
+  return changed
 }
 
 /** Bersihkan plan auto-filled lama (> 6 bulan lalu) yang masih planned agar tidak membebani daftar Overdue */
@@ -725,20 +870,41 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
   return changed
 }
 
-/** Penyelarasan Rantai Base Date (Chained Rolling Maintenance).
- *  Untuk unit dengan tahapan servis berurutan (PS1 → PS2 → PS3):
- *  - Plan 'done' = fakta aktual, plannedDate TIDAK pernah diubah.
- *  - baseDate PS2 mengambil plannedDate PS1; baseDate PS3 mengambil plannedDate PS2.
- *  - Plan 'planned' tanpa override manual dihitung ulang dari baseDate + interval bulan.
- *  - Tanggal tidak boleh melewati akhir garansi unit.
- *  Dipakai dua jalur: penyelarasan massal (syncPlansWithUnitsAndCustomers) DAN sesaat
- *  setelah user menyimpan/mengubah plan, supaya plan berikutnya ikut menyesuaikan tanpa
- *  perlu reload. Idempotent — hanya menulis bila tanggal benar-benar berubah.
- *  `unitIds` opsional membatasi ke unit tertentu agar hemat saat simpan satu plan. */
-export function cascadePlanChain(d: DB, unitIds?: Set<ID>): boolean {
+/** Urutan tahap servis untuk unit NON-RENTAL. */
+const CHAIN_ORDER = ['FGC', 'PS1', 'PS2', 'PS3']
+
+/**
+ * Selaraskan rantai plan sebuah unit: tiap plan mengikuti tanggal plan SEBELUMNYA
+ * ditambah interval tahapnya. Berlaku maju maupun mundur.
+ *
+ * Aturan:
+ * - Plan berstatus 'done' adalah fakta pengerjaan → tanggalnya TIDAK pernah diubah,
+ *   dan menjadi titik acuan baru untuk plan sesudahnya.
+ * - Unit RENTAL memakai ritme bulanan sendiri (+1 bulan tiap pekerjaan, 12x setahun),
+ *   terpisah dari interval standar unit biasa.
+ * - Unit biasa: FGC +0, PS1 +3, PS2 +3, PS3 +6 bulan (STD_INTERVAL_MONTHS).
+ * - Semua basis (time/hm/dual/manual) mengikuti tanggal, sesuai keputusan user.
+ * - Tanggal tidak melewati akhir garansi (unit biasa). Rental berjalan terus.
+ * - Idempotent: hanya menulis bila tanggal benar-benar berubah.
+ */
+export function cascadePlanChain(d: DB, unitIds?: Set<ID>, anchorPlanId?: ID): boolean {
+  return cascadePlanChainDetailed(d, unitIds, anchorPlanId).changed
+}
+
+/**
+ * Sama seperti cascadePlanChain, tapi juga melaporkan plan mana yang bergeser
+ * (dipakai untuk notifikasi + tombol batal). Lihat cascadePlanChain untuk aturannya.
+ *
+ * `anchorPlanId` = plan yang baru disimpan/diubah user. Tanggalnya TIDAK dihitung ulang
+ * (itu keputusan user), dan justru jadi titik awal perhitungan plan-plan sesudahnya.
+ */
+export function cascadePlanChainDetailed(
+  d: DB,
+  unitIds?: Set<ID>,
+  anchorPlanId?: ID,
+): { changed: boolean; moved: Array<{ planId: ID; job: string; from: string; to: string; serial: string }> } {
   let changed = false
-  // Satu pass untuk memetakan plan per unit (bukan .filter() per unit) supaya pemanggilan
-  // berulang pada batch tetap cepat di data besar (mis. agregat HO: 1000+ unit).
+  const moved: Array<{ planId: ID; job: string; from: string; to: string; serial: string }> = []
   const plansByUnit = new Map<string, ServicePlan[]>()
   for (const p of d.servicePlans) {
     if (!p.unitId) continue
@@ -746,53 +912,83 @@ export function cascadePlanChain(d: DB, unitIds?: Set<ID>): boolean {
     if (arr) arr.push(p)
     else plansByUnit.set(p.unitId, [p])
   }
+
   for (const u of d.units) {
     if (unitIds && !unitIds.has(u.id)) continue
     const unitPlans = plansByUnit.get(u.id) || []
     if (unitPlans.length < 2) continue
 
-    const ps1 = unitPlans.find((p) => standardJobKey(p.job) === 'PS1')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS1')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
-    const ps2 = unitPlans.find((p) => standardJobKey(p.job) === 'PS2')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS2')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
-    const ps3 = unitPlans.find((p) => standardJobKey(p.job) === 'PS3')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS3')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+    const rental = isRentalUnit(d, u)
 
-    if (ps2 && ps1 && ps1.plannedDate) {
-      if (ps2.baseDate !== ps1.plannedDate) {
-        ps2.baseDate = ps1.plannedDate
-        changed = true
-      }
-      if (ps2.status !== 'done' && !ps2.plannedDateManual && ps2.basis === 'time') {
-        let target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
-        if (u.warrantyEndDate && target > u.warrantyEndDate) {
-          target = u.warrantyEndDate
-        }
-        if (ps2.plannedDate !== target) {
-          ps2.plannedDate = target
-          changed = true
-        }
-      }
+    // Susun urutan rantai: rental urut tanggal (ritme bulanan), non-rental urut tahap.
+    let ordered: ServicePlan[]
+    if (rental) {
+      ordered = [...unitPlans].sort((a, b) => (a.plannedDate || '').localeCompare(b.plannedDate || ''))
+    } else {
+      ordered = [...unitPlans].sort((a, b) => {
+        const ra = CHAIN_ORDER.indexOf(standardJobKey(a.job))
+        const rb = CHAIN_ORDER.indexOf(standardJobKey(b.job))
+        const ka = ra < 0 ? 99 : ra
+        const kb = rb < 0 ? 99 : rb
+        if (ka !== kb) return ka - kb
+        return (a.plannedDate || '').localeCompare(b.plannedDate || '')
+      })
     }
 
-    if (ps3 && ps2 && ps2.plannedDate) {
-      if (ps3.baseDate !== ps2.plannedDate) {
-        ps3.baseDate = ps2.plannedDate
+    let prevDate: string | undefined
+    for (const p of ordered) {
+      const key = standardJobKey(p.job)
+
+      // Non-rental: job di luar rantai FGC→PS1→PS2→PS3 (mis. PM/Repair) BUKAN bagian rantai.
+      // Jangan digeser — kalau dipaksa, intervalnya 0 dan tanggalnya menempel ke plan sebelumnya.
+      if (!rental && CHAIN_ORDER.indexOf(key) < 0) continue
+
+      // Plan yang baru diubah user = ANCHOR: tanggalnya keputusan user, jangan dihitung ulang.
+      // Justru tanggal itu yang jadi acuan plan-plan sesudahnya.
+      if (p.id === anchorPlanId) {
+        if (p.plannedDate) prevDate = p.plannedDate
+        continue
+      }
+
+      // Plan selesai = fakta aktual. Jangan diubah, tapi jadi acuan berikutnya.
+      if (p.status === 'done') {
+        if (p.plannedDate) prevDate = p.plannedDate
+        continue
+      }
+      if (!p.plannedDate) continue
+
+      // Plan pertama rantai tanpa acuan sebelumnya → tanggalnya jadi titik awal.
+      if (!prevDate) {
+        p.baseDate = p.baseDate || p.plannedDate
+        prevDate = p.plannedDate
+        continue
+      }
+
+      // Rental: tiap pekerjaan berjarak tepat 1 bulan (ritme bulanan 12x/tahun).
+      // Non-rental: pakai interval standar tahapnya.
+      const months = rental ? 1 : (STD_INTERVAL_MONTHS[key] ?? 0)
+
+      if (p.baseDate !== prevDate) {
+        p.baseDate = prevDate
         changed = true
       }
-      if (ps3.status !== 'done' && !ps3.plannedDateManual && ps3.basis === 'time') {
-        let target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
-        if (u.warrantyEndDate && target > u.warrantyEndDate) {
-          target = u.warrantyEndDate
-        }
-        if (ps3.plannedDate !== target) {
-          ps3.plannedDate = target
-          changed = true
-        }
+
+      let target = addMonths(prevDate, months)
+
+      // Unit biasa tidak melewati akhir garansi. Rental berjalan terus (kontrak bulanan).
+      if (!rental && u.warrantyEndDate && target > u.warrantyEndDate) {
+        target = u.warrantyEndDate
       }
+
+      if (p.plannedDate !== target) {
+        moved.push({ planId: p.id, job: key, from: p.plannedDate, to: target, serial: u.serial })
+        p.plannedDate = target
+        changed = true
+      }
+      prevDate = p.plannedDate
     }
   }
-  return changed
+  return { changed, moved }
 }
 
 /**
@@ -2515,6 +2711,11 @@ export function subscribeDB(cb: () => void): () => void {
 export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   const arr = [...(db[table] as unknown as T[])]
   const i = arr.findIndex((x) => x.id === item.id)
+  // Simpan kondisi SEBELUM ditimpa — dipakai tombol "Batal" agar bisa mengembalikan
+  // plan yang diedit sekaligus plan pengikutnya, persis seperti semula.
+  const prevPlan = table === 'servicePlans' && i >= 0
+    ? { ...(arr[i] as unknown as ServicePlan) }
+    : undefined
   if (i >= 0) arr[i] = item
   else arr.push(item)
   ;(db as unknown as Record<string, unknown>)[table] = arr
@@ -2526,10 +2727,67 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   // pada unit yang sama SEKARANG juga — tanpa ini PS2/PS3 tetap memakai tanggal lama
   // sampai ada reload/sync. cascadePlanChain idempotent & menghormati plan 'done'.
   if (table === 'servicePlans') {
-    const unitId = (item as unknown as ServicePlan).unitId
-    if (unitId) cascadePlanChain(db, new Set([unitId]))
+    const saved = item as unknown as ServicePlan
+    if (saved.unitId) applyCascadeWithFeedback(new Set([saved.unitId]), saved.id, prevPlan)
   }
   persist()
+}
+
+/**
+ * Jalankan cascade untuk unit-unit terdampak, lalu beri tahu user plan mana yang bergeser
+ * beserta tombol "Batal" (undo). Dipakai jalur simpan plan dari UI.
+ */
+function applyCascadeWithFeedback(
+  unitIds: Set<ID>,
+  anchorPlanId?: ID,
+  prevPlan?: ServicePlan,
+): void {
+  // Snapshot SEMUA plan unit terdampak sebelum cascade (termasuk baseDate, karena cascade
+  // juga mengubahnya). Plan anchor sudah ditimpa di upsert → nilai aslinya dari prevPlan.
+  const before = new Map<ID, { plannedDate?: string; baseDate?: string }>()
+  for (const p of db.servicePlans) {
+    if (p.unitId && unitIds.has(p.unitId)) before.set(p.id, { plannedDate: p.plannedDate, baseDate: p.baseDate })
+  }
+  if (prevPlan && anchorPlanId) {
+    before.set(anchorPlanId, { plannedDate: prevPlan.plannedDate, baseDate: prevPlan.baseDate })
+  }
+
+  const { moved } = cascadePlanChainDetailed(db, unitIds, anchorPlanId)
+  if (moved.length === 0) return
+
+  lastCascadeUndo = before
+  const jobs = moved.map((m) => m.job).join(', ')
+  notify(
+    `Plan berikutnya ikut menyesuaikan: ${jobs} (${moved.length} plan)`,
+    'ok',
+    { label: 'Batal', onClick: () => { undoLastCascade() } },
+  )
+}
+
+/** Snapshot hasil cascade terakhir — dipakai untuk memulihkan bila user keliru. */
+let lastCascadeUndo: Map<ID, { plannedDate?: string; baseDate?: string }> | null = null
+
+/**
+ * Kembalikan plan ke kondisi sebelum cascade terakhir — termasuk plan yang tadi diedit,
+ * supaya rantai tidak tertinggal dalam keadaan pincang. Mengembalikan jumlah plan yang dipulihkan.
+ */
+export function undoLastCascade(): number {
+  if (!lastCascadeUndo || lastCascadeUndo.size === 0) return 0
+  let restored = 0
+  for (const p of db.servicePlans) {
+    const prev = lastCascadeUndo.get(p.id)
+    if (!prev) continue
+    if (prev.plannedDate !== undefined && p.plannedDate !== prev.plannedDate) {
+      p.plannedDate = prev.plannedDate
+      restored++
+    }
+    if (prev.baseDate !== undefined && p.baseDate !== prev.baseDate) {
+      p.baseDate = prev.baseDate
+    }
+  }
+  lastCascadeUndo = null
+  if (restored > 0) persist()
+  return restored
 }
 
 /** Perbarui atau tambahkan banyak data sekaligus (bulk upsert) dengan satu kali persist */
@@ -2548,8 +2806,17 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
   }
   ;(db as unknown as Record<string, unknown>)[table] = arr
   // Bulk unit: satu pass untuk semua unit yang tersimpan (bukan N pass) agar tetap cepat.
+  // Unit rental dapat generator ritme bulanan (12 pekerjaan/tahun) alih-alih rantai FGC→PS3.
   if (table === 'units' && items.length > 0) {
-    ensureFullChain(db, undefined, new Set(items.map((it) => it.id)))
+    const rentalUnits: Unit[] = []
+    const normalIds = new Set<string>()
+    for (const it of items) {
+      const u = it as unknown as Unit
+      if (isRentalUnit(db, u)) rentalUnits.push(u)
+      else normalIds.add(u.id)
+    }
+    if (normalIds.size > 0) ensureFullChain(db, undefined, normalIds)
+    for (const u of rentalUnits) ensureRentalYearOfPlans(db, u)
   }
   // Bulk plan (mis. "Kesepakatan"/referensi massal): selaraskan rantai tiap unit terdampak
   // dalam SATU pass, bukan satu pass per plan.

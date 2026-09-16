@@ -1271,6 +1271,20 @@ table.data td.link:hover { text-decoration: underline; }
   animation: popIn 0.16s ease;
 }
 .toast.err { border-left-color: var(--danger); }
+.toast { display: flex; align-items: center; gap: 12px; }
+.toast-action {
+  margin-left: auto;
+  flex: none;
+  background: transparent;
+  border: 1px solid currentColor;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.toast-action:hover { background: rgba(127, 127, 127, 0.18); }
 
 .search { position: relative; }
 .search input { padding-left: 28px; }

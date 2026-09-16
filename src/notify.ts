@@ -70,18 +70,27 @@ export function copyTsv(headers: string[], rows: string[][], successMsg = 'Disal
 
 // ---------------------------------------------------------------- toast (module-level, shown in layout)
 
-export type Toast = { id: number; message: string; tone: 'ok' | 'err' }
+export type Toast = { id: number; message: string; tone: 'ok' | 'err'; actionLabel?: string; onAction?: () => void }
 let toasts: Toast[] = []
 let listeners = new Set<() => void>()
 
-export function notify(message: string, tone: 'ok' | 'err' = 'ok') {
+export function notify(message: string, tone: 'ok' | 'err' = 'ok', action?: { label: string; onClick: () => void }) {
   const id = Date.now() + Math.random()
-  toasts = [...toasts, { id, message, tone }]
+  const item: Toast = { id, message, tone, actionLabel: action?.label, onAction: action?.onClick }
+  // Toast beraksi (mis. tombol Batal) bertahan lebih lama agar sempat diklik.
+  const life = action ? 12000 : 3200
+  toasts = [...toasts, item]
   listeners.forEach((l) => l())
   setTimeout(() => {
     toasts = toasts.filter((t) => t.id !== id)
     listeners.forEach((l) => l())
-  }, 3200)
+  }, life)
+}
+
+/** Tutup satu toast (dipakai setelah tombol aksinya diklik). */
+export function dismissToast(id: number): void {
+  toasts = toasts.filter((t) => t.id !== id)
+  listeners.forEach((l) => l())
 }
 
 export function getToasts(): Toast[] {

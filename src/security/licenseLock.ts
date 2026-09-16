@@ -9,6 +9,7 @@ export interface LicenseState {
   lastChecked: number
   unlockedCount: number
   locked: boolean
+  serverLocked?: boolean
 }
 
 // 7 days and 30 days in milliseconds
@@ -140,7 +141,7 @@ export function getLicenseState(): LicenseState {
  */
 export function isAppLocked(): boolean {
   const state = getLicenseState()
-  return Boolean(state.locked)
+  return Boolean(state.locked || state.serverLocked)
 }
 
 /**
@@ -182,16 +183,32 @@ export function unlockWithKey(inputKey: string): { success: boolean; message: st
   const durationDays = is30DayKey ? 30 : 7
 
   const now = Date.now()
-  const state = getLicenseState()
-  state.expiresAt = now + durationMs
-  state.locked = false
-  state.lastChecked = now
-  state.unlockedCount = (state.unlockedCount || 0) + 1
-  saveState(state)
+    const state = getLicenseState()
+    state.expiresAt = now + durationMs
+    state.locked = false
+    state.serverLocked = false
+    state.lastChecked = now
+    state.unlockedCount = (state.unlockedCount || 0) + 1
+    saveState(state)
 
   // Broadcast event agar UI langsung update seketika
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('serviceops_license_unlocked', { detail: state }))
+  }
+
+  // Jika unlock dilakukan saat login roqimon, push ke server agar semua perangkat terbuka.
+  // Hanya roqimon yang boleh membuka lock akun server; akun cabang tidak.
+  try {
+    const isRoqimon =
+      typeof window !== 'undefined' &&
+      (window.localStorage.getItem('serviceops_user') || '').trim().toLowerCase() === 'roqimon'
+    if (isRoqimon) {
+      void import('../supabase').then(({ setAccountLock }) => {
+        void setAccountLock(false, '', 'roqimon')
+      })
+    }
+  } catch {
+    // non-fatal — unlock lokal tetap berlaku
   }
 
   return {
@@ -219,6 +236,35 @@ export function testResetGrace(): void {
   state.expiresAt = Date.now() + SEVEN_DAYS_MS
   state.locked = false
   state.lastChecked = Date.now()
+  saveState(state)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('serviceops_license_unlocked', { detail: state }))
+  }
+}
+
+/**
+ * Lock/unlock dari server (akun roqimon lintas perangkat).
+ * Dipanggil oleh auth layer saat status lock server berubah.
+ * Memakai flag terpisah `serverLocked` agar tidak menimpa lock lisensi 7-hari.
+ */
+export function setServerLock(locked: boolean): void {
+  const state = getLicenseState()
+  state.serverLocked = locked
+  saveState(state)
+  if (typeof window !== 'undefined') {
+    const evt = locked ? 'serviceops_license_locked' : 'serviceops_license_unlocked'
+    window.dispatchEvent(new CustomEvent(evt, { detail: state }))
+  }
+}
+
+/**
+ * Hapus lock server (dipakai saat logout / berpindah ke akun non-roqimon)
+ * supaya lock akun roqimon tidak menulari akun cabang di perangkat yang sama.
+ */
+export function clearServerLock(): void {
+  const state = getLicenseState()
+  if (!state.serverLocked) return
+  state.serverLocked = false
   saveState(state)
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('serviceops_license_unlocked', { detail: state }))

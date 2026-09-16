@@ -138,19 +138,38 @@ export async function saveBranchDbToSupabase(branchCode: string, branchDb: any):
   if (!supabase || !branchCode) return false
   try {
     const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
-    const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
-    const nowIso = new Date().toISOString()
+        const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
+        const nowIso = new Date().toISOString()
 
-    const { error } = await supabase
-      .from('branch_databases')
-      .upsert({
-        branch_code: branchCode.toUpperCase(),
-        data: branchDb,
-        total_units: totalUnits,
-        total_plans: totalPlans,
-        last_sync: nowIso,
-        updated_at: nowIso,
-      }, { onConflict: 'branch_code' })
+        // Proteksi: jangan timpa accountLock (status kunci akun roqimon) saat menyimpan data HO.
+        // accountLock dikelola terpisah oleh setAccountLock; data cabang biasa tidak boleh menghapusnya.
+        let dataToSave = branchDb
+        if (branchCode.toUpperCase() === 'HO') {
+          try {
+            const { data: existing } = await supabase
+              .from('branch_databases')
+              .select('data->accountLock')
+              .eq('branch_code', 'HO')
+              .maybeSingle()
+            const existingLock = (existing as any)?.accountLock
+            if (existingLock && typeof existingLock === 'object') {
+              dataToSave = { ...(branchDb || {}), accountLock: existingLock }
+            }
+          } catch {
+            // non-fatal — simpan apa adanya
+          }
+        }
+
+        const { error } = await supabase
+          .from('branch_databases')
+          .upsert({
+            branch_code: branchCode.toUpperCase(),
+            data: dataToSave,
+            total_units: totalUnits,
+            total_plans: totalPlans,
+            last_sync: nowIso,
+            updated_at: nowIso,
+          }, { onConflict: 'branch_code' })
 
     if (error) {
       console.error('[Supabase] Error saving branch data:', error.message)
@@ -173,7 +192,108 @@ export interface MaintenanceStatus {
   updatedBy?: string
 }
 
+export interface AccountLockStatus {
+  locked: boolean
+  message: string
+  updatedAt?: string
+  updatedBy?: string
+}
+
 const DEFAULT_MAINTENANCE_MSG = 'Aplikasi sedang down karena token akses API telah expired dan kuota sistem gratis telah habis. Seluruh layanan cabang dihentikan sementara sampai lisensi diperbarui. Silakan lakukan perpanjangan token melalui https://opencode.ai/go'
+
+const DEFAULT_ACCOUNT_LOCK_MSG = 'Akun roqimon telah dikunci dari jarak jauh. Hubungi administrator untuk membuka kembali akses.'
+
+/**
+ * Get current account-lock status (roqimon) from Supabase HO row.
+ * Stored inside branch_databases.data.accountLock so no schema migration is needed.
+ */
+export async function getAccountLock(): Promise<AccountLockStatus> {
+  if (!supabase) {
+    return { locked: false, message: DEFAULT_ACCOUNT_LOCK_MSG }
+  }
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('data->accountLock, updated_at')
+      .eq('branch_code', 'HO')
+      .maybeSingle()
+
+    if (error || !data) {
+      return { locked: false, message: DEFAULT_ACCOUNT_LOCK_MSG }
+    }
+    const d = data as any
+    const lock = d.accountLock
+    if (!lock || typeof lock !== 'object') {
+      return { locked: false, message: DEFAULT_ACCOUNT_LOCK_MSG }
+    }
+    return {
+      locked: Boolean(lock.locked),
+      message: lock.message || DEFAULT_ACCOUNT_LOCK_MSG,
+      updatedAt: lock.updatedAt || data.updated_at,
+      updatedBy: lock.updatedBy,
+    }
+  } catch {
+    return { locked: false, message: DEFAULT_ACCOUNT_LOCK_MSG }
+  }
+}
+
+/**
+ * Set account-lock status (roqimon) in Supabase HO row.
+ * Only Super Admin (roqimon) should call this.
+ */
+export async function setAccountLock(
+  locked: boolean,
+  message: string = DEFAULT_ACCOUNT_LOCK_MSG,
+  updatedBy: string = 'roqimon'
+): Promise<boolean> {
+  if (!supabase) return false
+  try {
+    let currentData: any = {}
+    try {
+      const { data } = await supabase
+        .from('branch_databases')
+        .select('data')
+        .eq('branch_code', 'HO')
+        .maybeSingle()
+      if (data?.data && typeof data.data === 'object') {
+        currentData = data.data
+      }
+    } catch {
+      // ignore
+    }
+
+    const updatedData = {
+      ...currentData,
+      accountLock: {
+        locked,
+        message: message || DEFAULT_ACCOUNT_LOCK_MSG,
+        updatedAt: new Date().toISOString(),
+        updatedBy,
+      },
+    }
+
+    const nowIso = new Date().toISOString()
+    const { error } = await supabase
+      .from('branch_databases')
+      .upsert({
+        branch_code: 'HO',
+        data: updatedData,
+        last_sync: nowIso,
+        updated_at: nowIso,
+      }, { onConflict: 'branch_code' })
+
+    if (error) {
+      console.error('[Supabase] Error setting account lock:', error.message)
+      return false
+    }
+    // Broadcast instan ke seluruh perangkat roqimon
+    broadcastBranchSync('HO', nowIso)
+    return true
+  } catch (err) {
+    console.error('[Supabase] Network error setting account lock:', err)
+    return false
+  }
+}
 
 /**
  * Get current system-wide maintenance status from Supabase

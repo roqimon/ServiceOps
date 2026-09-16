@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useTransition, useCallback } from 'react'
 import { useApp } from './useApp'
-import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus } from './supabase'
+import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus, getAccountLock, setAccountLock, syncBroadcastChannel } from './supabase'
+import { setServerLock, clearServerLock } from './security/licenseLock'
 import { switchBranchDatabase } from './db'
 import { safeGetItem, safeSetItem } from './utils/storage'
 
@@ -16,6 +17,7 @@ interface AuthContextType {
   maintenanceMessage: string
   refreshMaintenanceStatus: () => Promise<void>
   setMaintenance: (active: boolean, message?: string) => Promise<boolean>
+  setAccountLock: (locked: boolean, message?: string) => Promise<boolean>
   login: (pin: string) => { ok: boolean; error?: string }
   logout: () => void
   switchBranch: (branchCode: string, pin?: string) => Promise<{ ok: boolean; error?: string }>
@@ -35,6 +37,7 @@ const AuthContext = createContext<AuthContextType>({
   maintenanceMessage: '',
   refreshMaintenanceStatus: async () => {},
   setMaintenance: async () => false,
+  setAccountLock: async () => false,
   login: () => ({ ok: false }),
   logout: () => {},
   switchBranch: async () => ({ ok: false }),
@@ -94,6 +97,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshMaintenanceStatus])
 
+  // ===== ACCOUNT LOCK (roqimon, lintas perangkat via Supabase) =====
+  const isSuperUser = currentUser.trim().toLowerCase() === 'roqimon'
+
+  const refreshAccountLock = useCallback(async () => {
+    try {
+      const status = await getAccountLock()
+      // Kunci/buka hanya berdampak pada perangkat yang login sebagai roqimon
+      setServerLock(Boolean(status.locked))
+    } catch {
+      // server tidak tersedia -> biarkan status lokal apa adanya
+    }
+  }, [])
+
+  useEffect(() => {
+    // Hanya perangkat dengan akun roqimon yang mengikuti status lock pusat
+    if (!isSuperUser) return
+
+    refreshAccountLock()
+
+    const interval = setInterval(refreshAccountLock, 30000)
+    const onFocus = () => refreshAccountLock()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshAccountLock()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+
+    // Sinyal realtime ketika status lock diubah dari perangkat lain
+    const channel = syncBroadcastChannel
+    if (channel) {
+      channel.on('broadcast', { event: 'branch_updated' }, (payload: any) => {
+        const code = String(payload?.payload?.branchCode || '').toUpperCase()
+        if (code === 'HO') refreshAccountLock()
+      })
+    }
+
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isSuperUser, refreshAccountLock])
+
   useEffect(() => {
     const token = safeGetItem(AUTH_KEY, '')
     if (token === 'viewer') {
@@ -142,6 +188,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return ok
   }
 
+  const updateAccountLock = async (locked: boolean, message?: string): Promise<boolean> => {
+    if (!isSuperUser) return false
+    const ok = await setAccountLock(locked, message, 'roqimon')
+    if (ok) {
+      setServerLock(locked)
+    }
+    return ok
+  }
+
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
     const p = pin.trim()
@@ -154,6 +209,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = () => {
+    clearServerLock()
     safeSetItem(AUTH_KEY, 'viewer')
     safeSetItem(USER_KEY, '')
     setCurrentUser('')
@@ -171,6 +227,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const targetCode = check.branchCode
     const userRole = check.isSuperUser ? 'roqimon' : (check.username || targetCode)
+
+    // Keluar dari konteks lock akun roqimon jika berpindah ke akun cabang
+    if (!check.isSuperUser) clearServerLock()
 
     // Jalankan pergantian database cabang di memori dan storage
     const success = await switchBranchDatabase(targetCode)
@@ -240,6 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         maintenanceMessage,
         refreshMaintenanceStatus,
         setMaintenance,
+        setAccountLock: updateAccountLock,
         login,
         logout,
         switchBranch,

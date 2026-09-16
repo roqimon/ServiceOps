@@ -318,9 +318,11 @@ function formatIntradayTime(name: string, mtime?: string): string {
 
 export default function Settings() {
   const { db } = useApp()
-  const { canEdit, isHost, login, logout, isSuperAdmin, currentBranch } = useAuth()
+  const { canEdit, isHost, login, logout, isSuperAdmin, currentBranch, setAccountLock } = useAuth()
   const { theme, setTheme } = useTheme()
   const [searchParams, setSearchParams] = useSearchParams()
+  const [acctLockBusy, setAcctLockBusy] = useState(false)
+  const [acctLockMsg, setAcctLockMsg] = useState<string | null>(null)
   const tabParam = searchParams.get('tab') as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (tabParam && ['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
@@ -4173,7 +4175,86 @@ export default function Settings() {
                 </div>
               </div>
 
-              {/* TABEL TRACKING HAK AKSES SELURUH CABANG */}
+                            {/* ===== ACCOUNT LOCK CONTROL (roqimon lintas perangkat) ===== */}
+                            <div
+                              style={{
+                                background: 'var(--panel)',
+                                border: '1px solid var(--border)',
+                                borderRadius: 'var(--radius-lg)',
+                                padding: '20px 22px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 14,
+                                boxShadow: 'var(--shadow-sm)',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                                <div>
+                                  <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
+                                    🔒 Kunci Akun roqimon (Lintas Perangkat)
+                                  </strong>
+                                  <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                                    Saat dikunci, semua perangkat yang login sebagai roqimon akan terkunci seketika. Berlaku sampai dibuka kembali.
+                                  </span>
+                                </div>
+                              </div>
+
+                              {acctLockMsg && (
+                                <div
+                                  style={{
+                                    fontSize: 12,
+                                    padding: '8px 12px',
+                                    borderRadius: 6,
+                                    background: acctLockMsg.includes('gagal') || acctLockMsg.includes('Error')
+                                      ? 'rgba(239, 68, 68, 0.12)'
+                                      : 'rgba(34, 197, 94, 0.12)',
+                                    border: acctLockMsg.includes('gagal') || acctLockMsg.includes('Error')
+                                      ? '1px solid rgba(239, 68, 68, 0.3)'
+                                      : '1px solid rgba(34, 197, 94, 0.3)',
+                                    color: acctLockMsg.includes('gagal') || acctLockMsg.includes('Error')
+                                      ? '#fca5a5' : '#86efac',
+                                  }}
+                                >
+                                  {acctLockMsg}
+                                </div>
+                              )}
+
+                              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn danger small"
+                                  disabled={acctLockBusy}
+                                  onClick={async () => {
+                                    setAcctLockBusy(true)
+                                    setAcctLockMsg(null)
+                                    const ok = await setAccountLock(true, 'Akun roqimon dikunci dari jarak jauh oleh administrator.')
+                                    setAcctLockMsg(ok ? '✓ Akun roqimon terkunci di semua perangkat.' : 'Gagal mengunci akun. Cek koneksi server.')
+                                    setAcctLockBusy(false)
+                                  }}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                                >
+                                  {acctLockBusy ? '⏳' : '🔒'} Kunci Akun Sekarang
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="btn primary small"
+                                  disabled={acctLockBusy}
+                                  onClick={async () => {
+                                    setAcctLockBusy(true)
+                                    setAcctLockMsg(null)
+                                    const ok = await setAccountLock(false, '')
+                                    setAcctLockMsg(ok ? '✓ Akun roqimon dibuka di semua perangkat.' : 'Gagal membuka akun. Cek koneksi server.')
+                                    setAcctLockBusy(false)
+                                  }}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                                >
+                                  {acctLockBusy ? '⏳' : '🔓'} Buka Kunci Akun
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* TABEL TRACKING HAK AKSES SELURUH CABANG */}
               <div
                 style={{
                   background: 'var(--panel)',

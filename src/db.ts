@@ -77,13 +77,94 @@ if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
   persist()
 }
 
+/** Jendela garansi efektif sebuah unit (eksplisit → data alat → delivery + 12 bulan). */
+function unitWarrantyWindow(unit: Unit): { end: string; active: boolean } {
+  const today = demoToday()
+  const startWarranty = unit.warrantyStartDate || getEquipmentWarrantyStart(unit.serial) || unit.deliveryDate || ''
+  const end = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (startWarranty ? addMonths(startWarranty, 12) : '')
+  return { end, active: Boolean(end && end >= today) }
+}
+
+/** Lengkapi job FGC → PS1 → PS2 → PS3 yang hilang untuk SATU unit.
+ *  Idempotent (guard `jobs.has`). Mengembalikan jumlah plan baru yang dibuat. */
+function ensureChainForUnit(
+  d: DB,
+  unit: Unit,
+  unitPlans: ServicePlan[],
+  custMap: Map<string, Customer>,
+  today: string,
+  cutoff: string,
+): number {
+  const { end: effectiveWarrantyEnd, active: isWarrantyActive } = unitWarrantyWindow(unit)
+
+  // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
+  if (!isWarrantyActive && effectiveWarrantyEnd && effectiveWarrantyEnd < cutoff) return 0
+
+  const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
+  const cust = unit.customerId ? custMap.get(unit.customerId) : undefined
+  let created = 0
+
+  // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
+  for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
+    const nextJob = JOB_SEQUENCE[idx]
+    if (jobs.has(nextJob)) continue
+    if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+    const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+
+    // Cari plan acuan sebelumnya yang logis
+    const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
+    const prevPlan = unitPlans.find((p) => standardJobKey(p.job) === prevJob)
+    const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today)
+    let plannedDate = addMonths(baseDate, months)
+
+    // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
+    if (effectiveWarrantyEnd && plannedDate > effectiveWarrantyEnd) {
+      plannedDate = effectiveWarrantyEnd
+    }
+
+    // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu),
+    // KECUALI jika unit masih dalam masa garansi aktif!
+    if (!isWarrantyActive && plannedDate < cutoff) continue
+
+    const newPlan: ServicePlan = {
+      id: newId(),
+      unitId: unit.id,
+      serial: unit.serial,
+      customerName: cust?.name || '',
+      job: nextJob,
+      basis: 'time',
+      basisLabel: `${nextJob} Plan`,
+      baseDate,
+      plannedDate,
+      areaZone: unit.areaZone,
+      location: unit.location,
+      branch: unit.branch,
+      partStatus: 'not-ready',
+      status: 'planned',
+      importedFrom: 'import',
+      autoFilled: true,
+      createdAt: nowISO(),
+      updatedAt: nowISO(),
+    }
+    d.servicePlans.push(newPlan)
+    unitPlans.push(newPlan)
+    jobs.add(nextJob)
+    created++
+  }
+  return created
+}
+
 /** Upgrade idempotent: lengkapi rantai plan FGC → PS1 → PS2 → PS3 untuk setiap unit.
  *  Jika sebuah unit punya plan PS2, otomatis buat PS3 (dan seterusnya) yang belum ada.
- *  Aman dipanggil berulang — guard `jobs.has` mencegah duplikat. */
-function ensureFullChain(d: DB): boolean {
+ *  Aman dipanggil berulang — guard `jobs.has` mencegah duplikat.
+ *  `branchCode` opsional membatasi ke unit cabang tsb agar tidak mempolusi cabang lain.
+ *  `unitIds` opsional membatasi ke unit tertentu (dipakai saat simpan unit agar hemat: satu pass). */
+function ensureFullChain(d: DB, branchCode?: string, unitIds?: Set<ID>): boolean {
   const today = demoToday()
   const cutoff = addMonths(today, -6)
-  let changed = false
+  const scope = branchCode && branchCode !== 'HO'
+    ? (normalizeBranchCode(branchCode) || branchCode.trim().toUpperCase())
+    : undefined
   // Map plan per unit agar tidak .filter() seluruh plan untuk setiap unit
   const plansByUnit = new Map<string, ServicePlan[]>()
   for (const p of d.servicePlans) {
@@ -95,68 +176,24 @@ function ensureFullChain(d: DB): boolean {
   const custMap = new Map<string, Customer>()
   for (const c of (d.customers || [])) custMap.set(c.id, c)
 
+  let changed = false
   for (const unit of d.units) {
-    // Cek status garansi aktif unit
-    const startWarranty = unit.warrantyStartDate || getEquipmentWarrantyStart(unit.serial) || unit.deliveryDate || ''
-    const effectiveWarrantyEnd = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (startWarranty ? addMonths(startWarranty, 12) : '')
-    const isWarrantyActive = Boolean(effectiveWarrantyEnd && effectiveWarrantyEnd >= today)
-
-    // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
-    if (!isWarrantyActive && effectiveWarrantyEnd && effectiveWarrantyEnd < cutoff) continue
-
-    const unitPlans = plansByUnit.get(unit.id) || []
-    const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
-    const cust = unit.customerId ? custMap.get(unit.customerId) : undefined
-
-    // Pastikan SEMUA job dalam rantai FGC → PS1 → PS2 → PS3 ada (isi yang hilang di tengah/bawah)
-    for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
-      const nextJob = JOB_SEQUENCE[idx]
-      if (jobs.has(nextJob)) continue
-      if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
-      const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
-
-      // Cari plan acuan sebelumnya yang logis
-      const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
-      const prevPlan = unitPlans.find((p) => standardJobKey(p.job) === prevJob)
-      const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today)
-      let plannedDate = addMonths(baseDate, months)
-
-      // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
-      if (effectiveWarrantyEnd && plannedDate > effectiveWarrantyEnd) {
-        plannedDate = effectiveWarrantyEnd
-      }
-
-      // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu),
-      // KECUALI jika unit masih dalam masa garansi aktif!
-      if (!isWarrantyActive && plannedDate < cutoff) continue
-
-      const newPlan: ServicePlan = {
-        id: newId(),
-        unitId: unit.id,
-        serial: unit.serial,
-        customerName: cust?.name || '',
-        job: nextJob,
-        basis: 'time',
-        basisLabel: `${nextJob} Plan`,
-        baseDate,
-        plannedDate,
-        areaZone: unit.areaZone,
-        location: unit.location,
-        branch: unit.branch,
-        partStatus: 'not-ready',
-        status: 'planned',
-        importedFrom: 'import',
-        autoFilled: true,
-        createdAt: nowISO(),
-        updatedAt: nowISO(),
-      }
-      d.servicePlans.push(newPlan)
-      unitPlans.push(newPlan)
-      jobs.add(nextJob)
-      changed = true
+    if (unitIds && !unitIds.has(unit.id)) continue
+    if (scope) {
+      const ub = unit.branch ? (normalizeBranchCode(unit.branch) || unit.branch).toUpperCase() : undefined
+      if (ub && ub !== scope) continue
     }
+    if (ensureChainForUnit(d, unit, plansByUnit.get(unit.id) || [], custMap, today, cutoff) > 0) changed = true
   }
   return changed
+}
+
+/** Perbaiki rantai plan untuk SATU unit pada `db` aktif — dipakai saat unit baru/berubah
+ *  disimpan supaya plan service langsung muncul tanpa perlu reload. Idempotent.
+ *  Satu pass atas semua plan (bukan .filter per unit) agar bulk edit tetap cepat. */
+export function ensureFullChainForUnit(unitId: ID): boolean {
+  if (!db.units.some((u) => u.id === unitId)) return false
+  return ensureFullChain(db, undefined, new Set([unitId]))
 }
 
 /** Bersihkan plan auto-filled lama (> 6 bulan lalu) yang masih planned agar tidak membebani daftar Overdue */
@@ -1603,6 +1640,10 @@ export async function pullBranchFromCloud(branchCode?: string): Promise<boolean>
       }
       cleanObsoleteAutoFilledPlans(db)
       syncPlansWithUnitsAndCustomers(db)
+      // WAJIB: sembuhkan rantai plan yang belum ada di data remote (mis. unit baru diinput di
+      // device lain) — kalau tidak, unit tsb tampil di Plan Service tanpa satu plan pun.
+      // Kalau ada yang disembuhkan, dorong balik ke cloud+disk agar semua device konvergen.
+      if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
       try {
         const serialized = JSON.stringify(db)
         safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -1677,6 +1718,7 @@ export function startNetworkSync(): () => void {
                 }
                 cleanObsoleteAutoFilledPlans(db)
                 syncPlansWithUnitsAndCustomers(db)
+                if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
                 try {
                   const serialized = JSON.stringify(db)
                   safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -1841,6 +1883,7 @@ export async function initDiskSync(): Promise<void> {
             }
             cleanObsoleteAutoFilledPlans(db)
             syncPlansWithUnitsAndCustomers(db)
+            if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
             try {
               const serialized = JSON.stringify(db)
               safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -1882,7 +1925,11 @@ export async function initDiskSync(): Promise<void> {
           if (currentBranch !== 'HO') {
             sanitizeBranchDatabase(db, currentBranch)
           }
+          // WAJIB: setelah menimpa dari cloud, lengkapi rantai plan unit yang belum ada di cloud
+          // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
+          cleanObsoleteAutoFilledPlans(db)
           syncPlansWithUnitsAndCustomers(db)
+          if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
           try {
             const serialized = JSON.stringify(db)
             safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2435,6 +2482,10 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   if (i >= 0) arr[i] = item
   else arr.push(item)
   ;(db as unknown as Record<string, unknown>)[table] = arr
+  // Unit baru/berubah: lengkapi rantai plan FGC → PS1 → PS2 → PS3 SEKARANG juga, agar
+  // plan service langsung muncul di menu Plan Service tanpa reload & tidak hilang saat
+  // sinkronisasi cloud menimpa data lokal. Idempotent — plan yang sudah ada tidak digandakan.
+  if (table === 'units') ensureFullChainForUnit(item.id)
   persist()
 }
 
@@ -2453,6 +2504,10 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
     arr.push(remaining)
   }
   ;(db as unknown as Record<string, unknown>)[table] = arr
+  // Bulk unit: satu pass untuk semua unit yang tersimpan (bukan N pass) agar tetap cepat.
+  if (table === 'units' && items.length > 0) {
+    ensureFullChain(db, undefined, new Set(items.map((it) => it.id)))
+  }
   persist()
 }
 

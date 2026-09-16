@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { MOMAction, MOMRecord, Mechanic, Customer } from '../types'
-import { newId, upsert, remove } from '../db'
+import { newId, upsert, remove, removeFromTwoTables } from '../db'
 import { fmt, todayISO, addDays, currentTimeStr, fmtDateTime, getNextWorkingDay } from '../dates'
 import { Badge } from '../ui/Badge'
 import { Modal, Field, DatePicker } from '../ui'
@@ -2234,8 +2234,11 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
 
   function delMom() {
     if (!canEdit || !mom) return
-    db.momActions.filter((a) => a.momId === mom.id).forEach((a) => remove('momActions', a.id))
-    remove('moms', mom.id)
+    // Hapus MOM + seluruh action item-nya dalam SATU persist atomik.
+    // Kalau dipanggil terpisah, dua push cloud async berjalan bersamaan dan snapshot
+    // yang menang bisa masih berisi MOM lama -> MOM muncul kembali setelah sync.
+    const actionIds = db.momActions.filter((a) => a.momId === mom.id).map((a) => a.id)
+    removeFromTwoTables('moms', [mom.id], 'momActions', actionIds)
     notify('Sesi rapat berhasil dihapus')
     onClose()
   }

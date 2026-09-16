@@ -725,6 +725,76 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
   return changed
 }
 
+/** Penyelarasan Rantai Base Date (Chained Rolling Maintenance).
+ *  Untuk unit dengan tahapan servis berurutan (PS1 → PS2 → PS3):
+ *  - Plan 'done' = fakta aktual, plannedDate TIDAK pernah diubah.
+ *  - baseDate PS2 mengambil plannedDate PS1; baseDate PS3 mengambil plannedDate PS2.
+ *  - Plan 'planned' tanpa override manual dihitung ulang dari baseDate + interval bulan.
+ *  - Tanggal tidak boleh melewati akhir garansi unit.
+ *  Dipakai dua jalur: penyelarasan massal (syncPlansWithUnitsAndCustomers) DAN sesaat
+ *  setelah user menyimpan/mengubah plan, supaya plan berikutnya ikut menyesuaikan tanpa
+ *  perlu reload. Idempotent — hanya menulis bila tanggal benar-benar berubah.
+ *  `unitIds` opsional membatasi ke unit tertentu agar hemat saat simpan satu plan. */
+export function cascadePlanChain(d: DB, unitIds?: Set<ID>): boolean {
+  let changed = false
+  // Satu pass untuk memetakan plan per unit (bukan .filter() per unit) supaya pemanggilan
+  // berulang pada batch tetap cepat di data besar (mis. agregat HO: 1000+ unit).
+  const plansByUnit = new Map<string, ServicePlan[]>()
+  for (const p of d.servicePlans) {
+    if (!p.unitId) continue
+    const arr = plansByUnit.get(p.unitId)
+    if (arr) arr.push(p)
+    else plansByUnit.set(p.unitId, [p])
+  }
+  for (const u of d.units) {
+    if (unitIds && !unitIds.has(u.id)) continue
+    const unitPlans = plansByUnit.get(u.id) || []
+    if (unitPlans.length < 2) continue
+
+    const ps1 = unitPlans.find((p) => standardJobKey(p.job) === 'PS1')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS1')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+    const ps2 = unitPlans.find((p) => standardJobKey(p.job) === 'PS2')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS2')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+    const ps3 = unitPlans.find((p) => standardJobKey(p.job) === 'PS3')
+      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS3')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
+
+    if (ps2 && ps1 && ps1.plannedDate) {
+      if (ps2.baseDate !== ps1.plannedDate) {
+        ps2.baseDate = ps1.plannedDate
+        changed = true
+      }
+      if (ps2.status !== 'done' && !ps2.plannedDateManual && ps2.basis === 'time') {
+        let target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
+        if (u.warrantyEndDate && target > u.warrantyEndDate) {
+          target = u.warrantyEndDate
+        }
+        if (ps2.plannedDate !== target) {
+          ps2.plannedDate = target
+          changed = true
+        }
+      }
+    }
+
+    if (ps3 && ps2 && ps2.plannedDate) {
+      if (ps3.baseDate !== ps2.plannedDate) {
+        ps3.baseDate = ps2.plannedDate
+        changed = true
+      }
+      if (ps3.status !== 'done' && !ps3.plannedDateManual && ps3.basis === 'time') {
+        let target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
+        if (u.warrantyEndDate && target > u.warrantyEndDate) {
+          target = u.warrantyEndDate
+        }
+        if (ps3.plannedDate !== target) {
+          ps3.plannedDate = target
+          changed = true
+        }
+      }
+    }
+  }
+  return changed
+}
+
 /**
  * Idempotent sync: Pastikan setiap ServicePlan tersinkronisasi sempurna dengan Unit & Customer master data.
  * 1. Plan yang belum punya unitId (misal dibuat manual via form) dicocokkan dengan db.units berdasarkan Serial Number.
@@ -854,57 +924,8 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
     }
   }
 
-  // 5. Penyelarasan Rantai Base Date (Chained Rolling Maintenance):
-  // Untuk unit yang memiliki tahapan servis berurutan (PS1 -> PS2 -> PS3):
-  // - Data yang sudah 'done' adalah aktual dan TIDAK DIUBAH tanggal plannedDate-nya.
-  // - Base Date untuk PS2 mengambil tanggal PS1.
-  // - Base Date untuk PS3 mengambil tanggal PS2.
-  // - Jika servis masih 'planned' dan tidak di-override manual, target tanggal dihitung dari baseDate + interval bulan.
-  for (const u of d.units) {
-    const unitPlans = d.servicePlans.filter((p) => p.unitId === u.id)
-    if (unitPlans.length < 2) continue
-
-    const ps1 = unitPlans.find((p) => standardJobKey(p.job) === 'PS1')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS1')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
-    const ps2 = unitPlans.find((p) => standardJobKey(p.job) === 'PS2')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS2')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
-    const ps3 = unitPlans.find((p) => standardJobKey(p.job) === 'PS3')
-      || unitPlans.filter((p) => (p.job || '').toUpperCase().includes('PS3')).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))[0]
-
-    if (ps2 && ps1 && ps1.plannedDate) {
-      if (ps2.baseDate !== ps1.plannedDate) {
-        ps2.baseDate = ps1.plannedDate
-        changed = true
-      }
-      if (ps2.status !== 'done' && !ps2.plannedDateManual && ps2.basis === 'time') {
-        let target = addMonths(ps1.plannedDate, ps2.intervalMonths || 3)
-        if (u.warrantyEndDate && target > u.warrantyEndDate) {
-          target = u.warrantyEndDate
-        }
-        if (ps2.plannedDate !== target) {
-          ps2.plannedDate = target
-          changed = true
-        }
-      }
-    }
-
-    if (ps3 && ps2 && ps2.plannedDate) {
-      if (ps3.baseDate !== ps2.plannedDate) {
-        ps3.baseDate = ps2.plannedDate
-        changed = true
-      }
-      if (ps3.status !== 'done' && !ps3.plannedDateManual && ps3.basis === 'time') {
-        let target = addMonths(ps2.plannedDate, ps3.intervalMonths || 6)
-        if (u.warrantyEndDate && target > u.warrantyEndDate) {
-          target = u.warrantyEndDate
-        }
-        if (ps3.plannedDate !== target) {
-          ps3.plannedDate = target
-          changed = true
-        }
-      }
-    }
-  }
+  // 5. Penyelarasan Rantai Base Date (Chained Rolling Maintenance) — lihat cascadePlanChain()
+  if (cascadePlanChain(d)) changed = true
 
   // 5b. Bersihkan plan 'planned' usang jika sudah ada servis 'done' pada unit & tahap servis yang sama
   const doneStagesByUnit = new Map<string, Set<string>>()
@@ -1517,6 +1538,8 @@ export const isLocalServer = typeof window !== 'undefined' && (
 )
 
 let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
+let lastLocalMutationAt = 0
+let lastCloudPersistedMutationAt = 0
 
 export function scheduleDiskSync(currentDb: DB, immediate = false): void {
   if (typeof window === 'undefined') return
@@ -1528,6 +1551,7 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
   const syncFn = async () => {
     try {
       const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+      const snapshotMutationAt = lastLocalMutationAt
       if (isLocalServer) {
         try {
           const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
@@ -1556,19 +1580,22 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
       }
 
       // Sinkronisasi otomatis ke cloud database Supabase per cabang
-      if (isSupabaseConfigured) {
-        try {
-          const ok = await saveBranchDbToSupabase(currentBranch, currentDb)
-          if (ok) {
-            lastCloudSyncTimestamp = Date.now()
-            if (lastSavedCloudTimestamp) {
-              lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
+            if (isSupabaseConfigured) {
+              try {
+                const ok = await saveBranchDbToSupabase(currentBranch, currentDb)
+                if (ok) {
+                  lastCloudSyncTimestamp = Date.now()
+                  // Tandai bahwa snapshot yang berisi mutasi ini sudah aman di cloud,
+                  // sehingga pull berikutnya boleh menimpa lokal tanpa menghidupkan data lama.
+                  lastCloudPersistedMutationAt = snapshotMutationAt
+                  if (lastSavedCloudTimestamp) {
+                    lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
+                  }
+                }
+              } catch (err) {
+                console.warn('[Supabase Sync Error]', err)
+              }
             }
-          }
-        } catch (err) {
-          console.warn('[Supabase Sync Error]', err)
-        }
-      }
     } finally {
       diskSyncTimer = null
     }
@@ -1619,6 +1646,12 @@ let isPullingFromCloud = false
 export async function pullBranchFromCloud(branchCode?: string): Promise<boolean> {
   if (isPullingFromCloud || typeof window === 'undefined') return false
   if (diskSyncTimer !== null) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
+  // Jangan hidupkan kembali data cloud lama ketika mutasi lokal belum berhasil tersimpan.
+  // Pull akan dicoba lagi oleh polling/realtime setelah push selesai.
+  // Batas 60 detik: jika push gagal terus (offline), jangan blokir pull selamanya.
+  const pendingMutation = lastLocalMutationAt > lastCloudPersistedMutationAt
+  const pendingAgeMs = Date.now() - lastLocalMutationAt
+  if (pendingMutation && pendingAgeMs < 60000) return false
 
   isPullingFromCloud = true
   try {
@@ -2411,6 +2444,9 @@ if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
 }
 
 function persist(immediate = false) {
+  // Catat timestamp mutasi lokal SEBELUM snapshot, agar pull cloud tahu
+  // bahwa ada perubahan lokal yang belum ter-persist ke cloud.
+  lastLocalMutationAt = Date.now()
   // PENTING: Buat referensi object baru (immutable clone) agar useSyncExternalStore
   // mendeteksi snapshot berubah (Object.is(prevSnapshot, newSnapshot) === false)
   // sehingga seluruh komponen React merender ulang secara REAL-TIME tanpa perlu refresh!
@@ -2486,6 +2522,13 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   // plan service langsung muncul di menu Plan Service tanpa reload & tidak hilang saat
   // sinkronisasi cloud menimpa data lokal. Idempotent — plan yang sudah ada tidak digandakan.
   if (table === 'units') ensureFullChainForUnit(item.id)
+  // Plan disimpan/diubah (termasuk "Kesepakatan" & ubah tanggal): selaraskan plan BERIKUTNYA
+  // pada unit yang sama SEKARANG juga — tanpa ini PS2/PS3 tetap memakai tanggal lama
+  // sampai ada reload/sync. cascadePlanChain idempotent & menghormati plan 'done'.
+  if (table === 'servicePlans') {
+    const unitId = (item as unknown as ServicePlan).unitId
+    if (unitId) cascadePlanChain(db, new Set([unitId]))
+  }
   persist()
 }
 
@@ -2507,6 +2550,16 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
   // Bulk unit: satu pass untuk semua unit yang tersimpan (bukan N pass) agar tetap cepat.
   if (table === 'units' && items.length > 0) {
     ensureFullChain(db, undefined, new Set(items.map((it) => it.id)))
+  }
+  // Bulk plan (mis. "Kesepakatan"/referensi massal): selaraskan rantai tiap unit terdampak
+  // dalam SATU pass, bukan satu pass per plan.
+  if (table === 'servicePlans' && items.length > 0) {
+    const unitIds = new Set<string>()
+    for (const it of items) {
+      const uid = (it as unknown as ServicePlan).unitId
+      if (uid) unitIds.add(uid)
+    }
+    if (unitIds.size > 0) cascadePlanChain(db, unitIds)
   }
   persist()
 }
@@ -2561,6 +2614,15 @@ export function removeMany(table: Table, ids: ID[]): number {
   ;(db as unknown as Record<string, unknown>)[table] = arr
   persist(true)
   return prevLen - arr.length
+}
+
+/** Hapus dari dua tabel sekaligus dalam satu persist atomik. */
+export function removeFromTwoTables(tableA: Table, idsA: ID[], tableB: Table, idsB: ID[]): void {
+  const setA = new Set(idsA)
+  const setB = new Set(idsB)
+  ;(db as unknown as Record<string, unknown>)[tableA] = (db[tableA] as unknown as { id: ID }[]).filter((x) => !setA.has(x.id))
+  ;(db as unknown as Record<string, unknown>)[tableB] = (db[tableB] as unknown as { id: ID }[]).filter((x) => !setB.has(x.id))
+  persist(true)
 }
 
 /** Bersihkan dan normalkan format nomor telepon ke standar lokal (awalan 08...) */

@@ -12,6 +12,7 @@ import { IconTruck } from '../ui/Icons'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildGoogleMapsRouteUrl } from '../corridors'
+import AutoCompleteInput from '../ui/AutoCompleteInput'
 import XLSX from 'xlsx-js-style'
 
 type UnitSortField =
@@ -598,7 +599,7 @@ export default function Units() {
       hm: unit.hm || 0,
       hmUpdatedAt: unit.hmUpdatedAt || today,
       location: getActualSiteLocation(unit, cust),
-      areaZone: unit.areaZone || '',
+      areaZone: unit.location || unit.areaZone || '',
       status: unit.status || 'active',
       notes: unit.notes || '',
       serviceBasis: unit.serviceBasis || '',
@@ -632,7 +633,7 @@ export default function Units() {
       hm: target.hm || 0,
       hmUpdatedAt: target.hmUpdatedAt || today,
       location: getActualSiteLocation(target, cust),
-      areaZone: target.areaZone || '',
+      areaZone: target.location || target.areaZone || '',
       status: target.status || 'active',
       notes: target.notes || '',
       serviceBasis: target.serviceBasis || '',
@@ -702,7 +703,7 @@ export default function Units() {
       hm: unit.hm || 0,
       hmUpdatedAt: unit.hmUpdatedAt || today,
       location: getActualSiteLocation(unit, cust),
-      areaZone: unit.areaZone || '',
+      areaZone: unit.location || unit.areaZone || '',
       status: unit.status || 'active',
       notes: unit.notes || '',
       serviceBasis: unit.serviceBasis || '',
@@ -712,10 +713,8 @@ export default function Units() {
 
   // Open Add New Unit (Modal 2)
   const handleStartNew = () => {
-    const defaultLoc = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : ''
-    const defaultZone = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.zone || `Zona ${currentBranch}`) : ''
     setUnitForm({
-      customerId: db.customers[0]?.id || '',
+      customerId: '',
       model: '',
       serial: '',
       productFamily: '',
@@ -724,8 +723,8 @@ export default function Units() {
       warrantyEndDate: addMonths(today, 12),
       hm: 0,
       hmUpdatedAt: today,
-      location: defaultLoc,
-      areaZone: defaultZone,
+      location: '',
+      areaZone: '',
       status: 'active',
       notes: '',
       serviceBasis: 'dual',
@@ -761,7 +760,7 @@ export default function Units() {
         hm: Number(unitForm.hm) || 0,
         hmUpdatedAt: unitForm.hmUpdatedAt || today,
         location: unitForm.location.trim(),
-        areaZone: unitForm.areaZone.trim(),
+        areaZone: unitForm.location.trim(),
         status: unitForm.status || 'active',
         notes: unitForm.notes.trim(),
         serviceBasis: (unitForm.serviceBasis as PlanBasis) || undefined,
@@ -1712,46 +1711,15 @@ export default function Units() {
               )}
             </div>
           )}
-        </div>
+                  </div>
+                </div>
+              )
+            }
 
-        {/* Quick Select Chips */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
-          <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>Akses Cepat:</span>
-          {['Muara Enim', 'Tanjung Enim', 'Sekayu', 'Lahat', 'Palembang'].map((site) => {
-            const isActive = value.toLowerCase() === site.toLowerCase()
-            return (
-              <button
-                key={site}
-                type="button"
-                onClick={() => selectSite(site)}
-                style={{
-                  fontSize: 11,
-                  padding: '3px 9px',
-                  borderRadius: 14,
-                  border: isActive ? '1.5px solid var(--accent, #2563eb)' : '1px solid var(--border)',
-                  background: isActive ? 'var(--accent, #2563eb)' : 'var(--panel-2)',
-                  color: isActive ? '#ffffff' : 'var(--text)',
-                  fontWeight: isActive ? 700 : 500,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <span>📍</span> {site}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    )
-  }
-
-  // =========================================================================
-  // SUBKOMPONEN: SMART DATE FIELD WITH RECOMMENDATION CARDS
-  // =========================================================================
-  interface DateRecCardItem {
+            // =========================================================================
+            // SUBKOMPONEN: SMART DATE FIELD WITH RECOMMENDATION CARDS
+            // =========================================================================
+            interface DateRecCardItem {
     id: string
     title: string
     date: string
@@ -2272,15 +2240,17 @@ export default function Units() {
             statusBadge={endWarrantyStatusBadge}
           />
 
-          {/* 4. Lokasi Site Operasional */}
-          <SmartLocationPicker
-            value={formValues.location}
-            onChange={(val) => setFormValue('location', val)}
-            customerLocation={custLocation}
-            geoSiteLocation={siteGeoLoc}
-            allSuggestions={locationSuggestions}
-            placeholder="Cari atau ketik site operasional..."
-          />
+          {/* 4. Lokasi / Zona Operasional */}
+                    <AutoCompleteInput
+                      value={formValues.location}
+                      suggestions={[
+                        ...[custLocation, siteGeoLoc].filter((x): x is string => !!x && !locationSuggestions.some((s) => s.toLowerCase() === x.toLowerCase())),
+                        ...locationSuggestions,
+                      ]}
+                      onChange={(val) => setFormValue('location', val)}
+                      placeholder="Cari atau ketik site operasional..."
+                      style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                    />
 
           {/* 5. Basis Perhitungan Servis */}
           <div style={{ gridColumn: isMobile ? 'span 1' : 'span 2', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -4494,34 +4464,28 @@ export default function Units() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                                Lokasi Site Operasional
-                              </label>
-                              <SmartLocationPicker
-                                value={unitForm.location}
-                                onChange={(val) => setUnitForm((prev) => ({ ...prev, location: val }))}
-                                customerLocation={undefined}
-                                geoSiteLocation={undefined}
-                                allSuggestions={locationSuggestions}
-                                placeholder="Pilih atau ketik site operasional..."
-                              />
-                            </div>
-                            <div>
-                              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                                Zona Wilayah / Cluster Rute
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                                  Lokasi Site Operasional
+                                </label>
+                                <AutoCompleteInput
+                                  value={unitForm.location}
+                                  suggestions={locationSuggestions}
+                                  onChange={(val) => setUnitForm((prev) => ({ ...prev, location: val }))}
+                                  placeholder="Pilih atau ketik site operasional..."
+                                  style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                                />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                  Zona Wilayah / Cluster Rute
                 </label>
-                <input
-                  type="text"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="e.g. Zona Muara Enim, Zona Palembang"
-                  value={unitForm.areaZone}
-                  list="zone-suggestions"
-                  onChange={(e) => setUnitForm({ ...unitForm, areaZone: e.target.value })}
-                />
-                <datalist id="zone-suggestions">
-                  {areaZoneSuggestions.map((z) => (<option key={z} value={z} />))}
-                </datalist>
+                <AutoCompleteInput
+                                  value={unitForm.areaZone}
+                                  suggestions={areaZoneSuggestions.map((z) => cleanZoneName(z) || z)}
+                                  onChange={(val) => setUnitForm({ ...unitForm, areaZone: val.trim() })}
+                                  placeholder="Pilih zona / ketik manual..."
+                                  style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                                />
               </div>
             </div>
 
@@ -4938,13 +4902,14 @@ export default function Units() {
                       helpText="Terapkan batas akhir garansi resmi"
                     />
 
-                    {/* 4. Lokasi Site Operasional */}
-                    <SmartLocationPicker
-                      value={bulkEditForm.location}
-                      onChange={(val) => setBulkEditForm((p) => ({ ...p, location: val }))}
-                      allSuggestions={locationSuggestions}
-                      placeholder="Cari atau ketik site operasional..."
-                    />
+                    {/* 4. Lokasi / Zona Operasional */}
+                                        <AutoCompleteInput
+                                          value={bulkEditForm.location}
+                                          suggestions={locationSuggestions}
+                                          onChange={(val) => setBulkEditForm((p) => ({ ...p, location: val }))}
+                                          placeholder="Cari atau ketik site operasional..."
+                                          style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                                        />
                   </div>
 
                   {/* 5. Basis Perhitungan Servis */}

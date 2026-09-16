@@ -356,7 +356,7 @@ export function PlanServiceModal({
   )
 
   const [areaZone, setAreaZone] = useState<string>(
-    plan?.areaZone ?? (currentUnit?.location ? normalizeAreaZone(currentUnit.location) : undefined) ?? currentCust?.areaZone ?? 'Zona Palembang'
+    normalizeAreaZone(plan?.location || plan?.areaZone || currentUnit?.location || currentCust?.location || currentCust?.areaZone || '') || 'Zona Palembang'
   )
   const [location, setLocation] = useState<string>(() => {
     const raw = plan?.location ?? currentUnit?.location ?? currentCust?.location ?? currentCust?.areaZone ?? plan?.areaZone ?? 'PALEMBANG'

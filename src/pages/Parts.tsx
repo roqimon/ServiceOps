@@ -731,7 +731,7 @@ export default function Parts() {
           {
             value: c.id,
             label: c.name,
-            sublabel: `${initials} · ${c.areaZone || c.location || ''}`,
+            sublabel: `${initials} · ${c.location || c.areaZone || ''}`,
             keywords: `${aliasStr} ${c.code} ${c.name} ${c.areaZone || ''} ${c.location || ''}`,
           },
         ]

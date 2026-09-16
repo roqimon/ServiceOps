@@ -1839,7 +1839,7 @@ export default function Plans() {
       ...allActiveMechs.map((m) => ({
         value: m.id,
         label: m.name,
-        sublabel: `${mechCounts.get(m.id) || 0} plan · ${m.areaZone || m.location || 'PLB'}`,
+        sublabel: `${mechCounts.get(m.id) || 0} plan · ${m.location || m.areaZone || 'PLB'}`,
         keywords: `${m.name} ${m.areaZone || ''} ${m.location || ''} mekanik teknisi`,
       })),
     ]
@@ -2514,8 +2514,8 @@ export default function Plans() {
                         </span>
                         <span style={{ fontSize: '16px' }}>📍</span>
                         <span style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text)' }}>
-                          {zg.zoneName}
-                        </span>
+                                                  {cleanZoneName(zg.zoneName) || zg.zoneName}
+                                                </span>
                         <span style={{ fontSize: '11.5px', color: 'var(--muted)' }}>•</span>
                         <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--accent)' }}>
                           {zg.totalZonePlans} Job ({zg.customers.length} Customers)

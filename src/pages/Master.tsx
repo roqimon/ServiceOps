@@ -29,6 +29,7 @@ import {
 import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX, BRANCH_HUB_MAP } from '../rules'
 import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
+import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { UploadDataView } from './UploadDataView'
 import { WhatsAppTemplateView } from './WhatsAppTemplateView'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
@@ -133,7 +134,18 @@ export default function Master() {
   const [mechPasteText, setMechPasteText] = useState('')
   const [isProcessingMechFile, setIsProcessingMechFile] = useState(false)
 
-  // Pengaman Worksheet: batasi range ke baris/kolom aktual agar tidak membaca 1 juta baris kosong (A1:XFD1048576)
+    // Dynamic location suggestions untuk autocomplete: existing data + zona statis
+    const locationSuggestions = useMemo(() => {
+      const zones = new Set<string>()
+      const HARDCODED = ['Palembang','Sekayu','Muara Enim','Lampung','Lahat','Belitung','Bayung Lencir','Sungai Lilin','Bangka','Banyuasin','Ogan Ilir','Pali','Lubuk Linggau','Betung']
+      HARDCODED.forEach(z => zones.add(z))
+      db.customers.forEach(c => { if (c.location) zones.add(cleanZoneName(c.location)); if (c.areaZone) zones.add(cleanZoneName(c.areaZone)) })
+      db.mechanics.forEach(m => { if (m.location) zones.add(cleanZoneName(m.location)); if (m.areaZone) zones.add(cleanZoneName(m.areaZone)) })
+      db.units.forEach(u => { if (u.location) zones.add(cleanZoneName(u.location)) })
+      return Array.from(zones).sort()
+    }, [db])
+
+    // Pengaman Worksheet: batasi range ke baris/kolom aktual agar tidak membaca 1 juta baris kosong (A1:XFD1048576)
   const clampWorksheetRange = (ws: XLSX.WorkSheet | undefined, maxRows = 5000): void => {
     if (!ws || !ws['!ref']) return
     try {
@@ -560,13 +572,13 @@ export default function Master() {
 
                 // Unit
                 addSheet('Unit', ['Model', 'SN', 'Product Family', 'Tanggal Kirim', 'HM', 'Lokasi', 'Zona'], db.units.map((u) => [
-                  u.model ?? '', u.serial ?? '', u.productFamily ?? '', u.deliveryDate ?? '', String(u.hm ?? ''), u.location ?? '', u.areaZone ?? '',
+                  u.model ?? '', u.serial ?? '', u.productFamily ?? '', u.deliveryDate ?? '', String(u.hm ?? ''), u.location ?? '', u.location ?? u.areaZone ?? '',
                 ]))
 
                 // Plan Service
                 addSheet('Plan Service', ['Job', 'Basis', 'Tanggal Dasar', 'Tanggal Rencana', 'Interval Bulan', 'HM Interval', 'Customer', 'Model', 'SN', 'Lokasi', 'Zona', 'Mekanik', 'Status Part', 'Status', 'WO'], db.servicePlans.map((p) => [
                   p.job ?? '', p.basis ?? '', p.baseDate ?? '', p.plannedDate ?? '', String(p.intervalMonths ?? ''), String(p.hmInterval ?? ''),
-                  p.customerName ?? '', p.unitModel ?? '', p.serial ?? '', p.location ?? '', p.areaZone ?? '',
+                  p.customerName ?? '', p.unitModel ?? '', p.serial ?? '', p.location ?? '', p.location ?? p.areaZone ?? '',
                   (p.mechanicIds ?? (p.mechanicId ? [p.mechanicId] : [])).map((id) => db.mechanics.find((m) => m.id === id)?.name ?? id).join(', '),
                   p.partStatus ?? '', p.status ?? '', p.workOrderNo ?? '',
                 ]))
@@ -780,7 +792,7 @@ export default function Master() {
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
         normZone.includes(q) ||
-        (c.areaZone?.toLowerCase().includes(q) ?? false) ||
+        (c.location?.toLowerCase().includes(q) || c.areaZone?.toLowerCase().includes(q)) ||
         (c.location?.toLowerCase().includes(q) ?? false) ||
         (c.contact?.toLowerCase().includes(q) ?? false) ||
         phoneMatch
@@ -1160,25 +1172,7 @@ export default function Master() {
         <option value="Zona Betung" />
       </datalist>
 
-      {/* Employee Zone suggestions (Nama zona saja tanpa sebutan 'Zona') */}
-      <datalist id="employee-zone-options">
-        <option value="Palembang" />
-        <option value="Sekayu" />
-        <option value="Muara Enim" />
-        <option value="Lampung" />
-        <option value="Lahat" />
-        <option value="Belitung" />
-        <option value="Bayung Lencir" />
-        <option value="Sungai Lilin" />
-        <option value="Bangka" />
-        <option value="Banyuasin" />
-        <option value="Ogan Ilir" />
-        <option value="Pali" />
-        <option value="Lubuk Linggau" />
-        <option value="Betung" />
-      </datalist>
-
-      {/* Support suggestions datalist */}
+            {/* Support suggestions datalist */}
       <datalist id="support-options">
         <option value="Provide By Customer" />
         <option value="PS1-PS3 Support By Bina Pertiwi" />
@@ -1838,29 +1832,33 @@ export default function Master() {
                               </span>
                             </td>
                             <td>
-                              <input
-                                id={`cust-input-${c.id}-location`}
-                                className="input small"
-                                style={{ width: '100%' }}
-                                list="employee-zone-options"
-                                value={draftCust.location || cleanZoneName(draftCust.areaZone) || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value
-                                  const clean = cleanZoneName(val) || val
-                                  const norm = normalizeAreaZone(val)
-                                  setDraftCust({
-                                    ...draftCust,
-                                    location: clean,
-                                    areaZone: norm,
-                                  })
-                                }}
-                                placeholder="Pilih / ketik lokasi..."
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleSaveInlineCustomer()
-                                  if (e.key === 'Escape') handleCancelInlineCustomer()
-                                }}
-                              />
-                            </td>
+                                                          <AutoCompleteInput
+                                                                                          value={draftCust.location || cleanZoneName(draftCust.areaZone) || ''}
+                                                                                          suggestions={locationSuggestions}
+                                                                                          onChange={(val) => {
+                                                                                            const trimmed = val.trim()
+                                                                                            if (!trimmed) {
+                                                                                              // Bersih — jangan normalizeAreaZone (akan auto-fill fallback)
+                                                                                              setDraftCust({ ...draftCust, location: '', areaZone: '' })
+                                                                                              return
+                                                                                            }
+                                                                                            const clean = cleanZoneName(val) || val
+                                                                                            const norm = normalizeAreaZone(val)
+                                                                                            setDraftCust({
+                                                                                              ...draftCust,
+                                                                                              location: clean,
+                                                                                              areaZone: norm,
+                                                                                            })
+                                                                                          }}
+                                                                                          placeholder="Pilih / ketik lokasi..."
+                                                                                          isEditing={true}
+                                                                                          focusStyle={{ width: '100%', border: '1px solid var(--accent)', outline: 'none', borderRadius: 4, padding: '3px 6px', fontSize: 12.5, background: 'var(--panel)', color: 'var(--text)' }}
+                                                                                          onKeyDown={(e) => {
+                                                                                            if (e.key === 'Enter') handleSaveInlineCustomer()
+                                                                                            if (e.key === 'Escape') handleCancelInlineCustomer()
+                                                                                          }}
+                                                                                        />
+                                                        </td>
                             <td>
                               <input
                                 id={`cust-input-${c.id}-contact`}
@@ -2685,9 +2683,10 @@ export default function Master() {
       {/* Modal Edit / Tambah Karyawan */}
       {canEdit && editMechanic && (
         <EmployeeModal
-          mechanic={editMechanic === 'new' ? undefined : editMechanic}
-          onClose={() => setEditMechanic(null)}
-        />
+                  mechanic={editMechanic === 'new' ? undefined : editMechanic}
+                  onClose={() => setEditMechanic(null)}
+                  suggestions={locationSuggestions}
+                />
       )}
 
     {/* Modal Konfirmasi Clear Data */}
@@ -3378,17 +3377,18 @@ export default function Master() {
       {/* Modal Tambah / Edit Karyawan */}
       {canEdit && editMechanic && (
         <EmployeeModal
-          mechanic={editMechanic === 'new' ? undefined : editMechanic}
-          currentBranch={currentBranch}
-          onClose={() => setEditMechanic(null)}
-        />
+                  mechanic={editMechanic === 'new' ? undefined : editMechanic}
+                  currentBranch={currentBranch}
+                  onClose={() => setEditMechanic(null)}
+                  suggestions={locationSuggestions}
+                />
       )}
     </div>
   )
 }
 
 // ---------------------------------------------------------------- Modal Karyawan
-function EmployeeModal({ mechanic, currentBranch, onClose }: { mechanic?: Mechanic; currentBranch?: string; onClose: () => void }) {
+function EmployeeModal({ mechanic, currentBranch, onClose, suggestions }: { mechanic?: Mechanic; currentBranch?: string; onClose: () => void; suggestions: string[] }) {
   const create = !mechanic
   const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
   const defaultCity = currentBranch && currentBranch !== 'HO' ? (BRANCH_HUB_MAP[currentBranch]?.city || currentBranch) : 'Palembang'
@@ -3451,14 +3451,14 @@ function EmployeeModal({ mechanic, currentBranch, onClose }: { mechanic?: Mechan
           </p>
         </Field>
         <Field label="Lokasi / Site (Nama Zona Saja)">
-          <input
-            className="input"
-            list="employee-zone-options"
-            value={location}
-            onChange={(e) => setLocation(cleanZoneName(e.target.value))}
-            placeholder="mis. Palembang, Sekayu, Muara Enim, Lampung"
-          />
-        </Field>
+                  <AutoCompleteInput
+                    value={location}
+                    suggestions={suggestions}
+                    onChange={(v) => setLocation(cleanZoneName(v))}
+                    placeholder="mis. Palembang, Sekayu, Muara Enim, Lampung"
+                    style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                  />
+                </Field>
       </div>
       <div className="field-row">
         <Field label="No HP">

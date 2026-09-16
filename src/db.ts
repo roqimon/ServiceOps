@@ -133,7 +133,7 @@ function ensureChainForUnit(
     const nextJob = JOB_SEQUENCE[idx]
     if (jobs.has(nextJob)) continue
     if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
-    const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+    const months = STD_INTERVAL_MONTHS[nextJob] ?? 0
 
     // Cari plan acuan sebelumnya yang logis
     const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
@@ -606,7 +606,7 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
     'DINAS PEMADAM KEBAKARAN', 'ARUM MAKMUR', 'MUKTI JAYA', 'GUTHRIE PECCONINA',
     'DHIO WIRA ALANDA', 'BUKIT BINTANG SAWIT', 'BRAHMA BINABAKTI', 'HINDOLI',
     'KARYA SAWITINDO MAS', 'DASA ANUGRAH SEJATI', 'INTI INDOSAWIT SUBUR',
-    'SAWIT JUJUHAN ABADI', 'BINA SAINS CEMERLANG', 'PAMA PERSADA NUSANTARA',
+    'SAWIT JUJUHAN ABADI', 'BINA SAINS CEMERLANG',
     'A&T ENGINEERING', 'KUMALA JAMBI PRAKASA', 'DINAMIKA SELARAS JAYA',
     'PUTRA PERKASA ABADI', 'MUSI HUTAN PERSADA', 'KERETA API INDONESIA',
     'REZEKI BERSAMA ENERGY', 'PERTAMINA GEOTHERMAL',
@@ -3945,7 +3945,7 @@ export function importBulkData(
           jobs.add('FGC')
           continue
         }
-        const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+        const months = STD_INTERVAL_MONTHS[nextJob] ?? 0
         const prevJob = idx === 1 ? 'FGC' : idx === 2 ? 'PS1' : 'PS2'
         const prevPlan = unitPlans.find((p) => standardJobKey(p.job) === prevJob)
         const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today2)

@@ -863,14 +863,6 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
     "model": "M6040/S2"
   },
   {
-    "serial": "61528",
-    "warrantyEnd": "2025-03-26",
-    "warrantyStart": "2024-03-26",
-    "deliveryDate": "2022-01-31",
-    "customer": "PT PAMA PERSADA NUSANTARA",
-    "model": "EGS630-6/ST"
-  },
-  {
     "serial": "362756",
     "warrantyEnd": "2023-03-04",
     "warrantyStart": "2022-03-04",
@@ -1047,14 +1039,6 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
     "model": "L4018/S0K05"
   },
   {
-    "serial": "61536",
-    "warrantyEnd": "2024-08-30",
-    "warrantyStart": "2023-08-31",
-    "deliveryDate": "2022-05-27",
-    "customer": "PT PAMA PERSADA NUSANTARA",
-    "model": "EGS630-6/ST"
-  },
-  {
     "serial": "KBUL9DDRCN8C61473",
     "warrantyEnd": "2023-06-10",
     "warrantyStart": "2022-06-10",
@@ -1199,14 +1183,6 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
     "model": "FD50AYT-10/A2S3005"
   },
   {
-    "serial": "61543",
-    "warrantyEnd": "2023-09-30",
-    "warrantyStart": "2022-09-30",
-    "deliveryDate": "2022-09-22",
-    "customer": "PT PAMA PERSADA NUSANTARA",
-    "model": "EGS630-6/ST"
-  },
-  {
     "serial": "365032",
     "warrantyEnd": "2023-11-09",
     "warrantyStart": "2022-11-09",
@@ -1287,14 +1263,6 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
     "model": "MX5100/S2"
   },
   {
-    "serial": "61555",
-    "warrantyEnd": "2024-11-07",
-    "warrantyStart": "2023-11-08",
-    "deliveryDate": "2022-12-30",
-    "customer": "PT PAMA PERSADA NUSANTARA",
-    "model": "EGS630-6/ST"
-  },
-  {
     "serial": "KBUL7BDRAN8G73499",
     "warrantyEnd": "2023-12-31",
     "warrantyStart": "2022-12-31",
@@ -1373,14 +1341,6 @@ export const EQUIPMENT_WARRANTY_LIST: EquipmentWarrantyEntry[] = [
     "deliveryDate": "2023-02-17",
     "customer": "PT PUTRA PERKASA ABADI",
     "model": "FD50AYT-10/C2S5005"
-  },
-  {
-    "serial": "61561",
-    "warrantyEnd": "2024-11-08",
-    "warrantyStart": "2023-11-09",
-    "deliveryDate": "2023-02-21",
-    "customer": "PT PAMA PERSADA NUSANTARA",
-    "model": "EGS630-6/ST"
   },
   {
     "serial": "KBUL6BDRHL8M81094",

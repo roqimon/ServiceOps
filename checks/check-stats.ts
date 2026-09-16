@@ -25,3 +25,4 @@ const bucketSum = Object.values(s.byHorizon).reduce((a: number, b) => a + (b as 
 console.log('open plans:', openCount, '| bucket sum:', bucketSum)
 assert(bucketSum === openCount, 'horizon buckets partition all open plans')
 console.log('✅ SERVICE STATS CHECKS PASSED')
+process.exit(0)

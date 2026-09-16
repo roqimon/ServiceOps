@@ -20,6 +20,7 @@ import {
   bulkImportEmployees,
   restoreDefaultEmployees,
   restoreDefaultServiceMatrix,
+  syncAllOpenPlansWithMatrix,
   normalizePhoneNumber,
   type CustomerImportRow,
   type EmployeeImportRow,
@@ -52,7 +53,7 @@ interface MatrixGroup {
 export default function Master() {
   const isMobile = useIsMobile(768)
   const { db } = useApp()
-  const { canEdit, currentBranch } = useAuth()
+  const { canEdit, currentBranch, isHO, isSuperAdmin } = useAuth()
   const isMobileReadOnly = isMobile && !canEdit
   const [tab, setTab] = useState<Tab>('matrix')
   const [search, setSearch] = useState('')
@@ -1362,6 +1363,18 @@ export default function Master() {
                           >
                             <span>🔄</span> Pulihkan Matrix Bawaan
                           </button>
+                          <button
+                            className="btn ghost small"
+                            onClick={() => {
+                              if (confirm('Selaraskan suku cadang pada seluruh plan servis terbuka dengan definisi Service Matrix terkini?')) {
+                                syncAllOpenPlansWithMatrix()
+                              }
+                            }}
+                            title="Terapkan dan sinkronkan suku cadang matrix terbaru ke seluruh jadwal plan servis terbuka"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>⚡</span> Sinkronkan ke Plan
+                          </button>
                           <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
                         </>
                       )}
@@ -1382,9 +1395,9 @@ export default function Master() {
               />
             </div>
 
-            {canEdit && tab === 'customers' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="small muted" style={{ fontWeight: 700 }}>Filter Cabang:</span>
+            {canEdit && (isHO || isSuperAdmin) && tab === 'customers' && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className="small muted" style={{ fontWeight: 700 }}>Filter Cabang:</span>
                 <select
                   className="select small"
                   style={{ minWidth: 170, fontWeight: 650 }}

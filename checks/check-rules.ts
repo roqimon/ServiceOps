@@ -101,3 +101,4 @@ if (planPlanned) {
 }
 
 console.log('✅ ALL BUSINESS RULE CHECKS PASSED')
+process.exit(0)

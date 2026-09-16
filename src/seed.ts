@@ -72,7 +72,7 @@ function familyOfModel(model: string, serial: string): string {
   if (m.includes('WPG') || m.includes('EGS') || m.includes('KOMGENS')) return 'Komatsu Genset'
   if (m.includes('WS') || m.includes('KG') || m.includes('KIRLOS')) return 'Kirloskar Genset'
   if (m.includes('LTFH') || m.includes('TOWER')) return 'Towerlamp'
-  if (m.includes('BP') || m.includes('ATEX') || m.includes('TRANSPORTER')) return 'ATEX Transporter'
+  if (m.includes('BP') || m.includes('ATEX') || m.includes('ATX') || m.includes('TRANSPORTER')) return 'ATEX Transporter'
   return FAMILY_CYCLE[hashOf(serial) % FAMILY_CYCLE.length]
 }
 
@@ -409,12 +409,12 @@ export function seedDB(): DB {
     createdAt: moms[momIdx].date,
   })
   const momActions: DB['momActions'] = [
-    act('ma1', 0, 0, 'PS1', 'Follow-up filter fuel ke logistik', ['ANDRE PRANATA'], relativeDate(today, -4), 'done'),
+    act('ma1', 0, 0, 'PS1', 'Follow-up filter fuel ke logistik', ['ANDRE PRANATA', 'WIRA ADMAJAYA'], relativeDate(today, -4), 'done'),
     act('ma2', 0, 1, 'FGC', 'Konfirmasi jadwal mekanik untuk unit baru', ['ANDRE PRANATA'], relativeDate(today, -2), 'done'),
-    act('ma3', 1, 2, 'PS2', 'Update matrix HM sesuai spec OEM', ['ANDRE PRANATA'], relativeDate(today, 2), 'open'),
+    act('ma3', 1, 2, 'PS2', 'Update matrix HM sesuai spec OEM', ['ANDRE PRANATA', 'ROHIM'], relativeDate(today, 2), 'open'),
     act('ma4', 1, 3, 'PS3', 'Pesanan brake pad qty 4', ['ANDRE PRANATA'], relativeDate(today, 5), 'open'),
     act('ma5', 2, 5, 'PS1', 'Cek ketersediaan oil filter minggu ini', ['ANDRE PRANATA'], relativeDate(today, 1), 'open'),
-    act('ma6', 2, 7, 'FGC', 'Kirim reminder FGC ke customer', ['ANDRE PRANATA'], relativeDate(today, 3), 'open'),
+    act('ma6', 2, 7, 'FGC', 'Kirim reminder FGC ke customer', ['ANDRE PRANATA', 'REZA'], relativeDate(today, 3), 'open'),
     act('ma7', 0, 4, 'PS2', 'Klaim garansi filter element ke principal', ['ANDRE PRANATA'], relativeDate(today, -6), 'done'),
     act('ma8', 1, 6, 'PS1', 'Konfirmasi jam operasional site (shift malam)', ['ANDRE PRANATA'], relativeDate(today, 4), 'open'),
     act('ma9', 2, 8, 'FGC', 'Siapkan pre-filter untuk unit baru', ['ANDRE PRANATA'], relativeDate(today, 2), 'open'),

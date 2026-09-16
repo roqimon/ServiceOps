@@ -11,8 +11,8 @@ import { getEquipmentWarrantyEnd } from './warrantyData'
 export function cleanModel(m?: string | null): string {
   if (!m) return ''
   let s = m.split('/')[0].trim()
-  // Model ATEX Crawler Transporter (BP521LADE-MOD / BP521 / ATEX -> "ATEX")
-  if (/BP521|BP511|ATEX/i.test(s)) return 'ATEX'
+  // Model ATEX Crawler Transporter (BP521LADE-MOD / BP521 / ATEX / ATX -> "ATEX")
+  if (/BP521|BP511|ATEX|ATX/i.test(s)) return 'ATEX'
   s = s.replace(/^(KUBOTA|KOMATSU|ALLMAKES|WECHAI|KIRLOSKAR)\s+/i, '')
   s = s.replace(/^(FARM TRACTOR|TRACTOR|TRAKTOR|FORKLIFT DIESEL|FORKLIFT BATTERY|FORKLIFT|CRAWLER TRANSPORTER|LIGHT TOWER|COMBINE HARVESTER|GENSET CAP|GENSET)\s+/i, '')
   s = s.replace(/\s*\+\s*2CV$/i, '')
@@ -183,7 +183,7 @@ export function inferProductFamily(model: string, serial: string = '', customerN
     if (m.includes('WPG') || m.includes('EGS') || m.includes('KOMGENS') || s.includes('EGS') || s.includes('WPG')) return 'Komatsu Genset'
     if (m.includes('WS') || m.includes('KG') || m.includes('KIRLOS') || s.includes('KG')) return 'Kirloskar Genset'
     if (m.includes('LTFH') || m.includes('TOWER') || m.includes('LTM') || m.includes('AM-LT') || s.includes('LT')) return 'Towerlamp'
-    if (m.includes('BP') || m.includes('ATEX') || m.includes('TRANSPORTER') || s.includes('BP')) return 'ATEX Transporter'
+    if (m.includes('BP') || m.includes('ATEX') || m.includes('ATX') || m.includes('TRANSPORTER') || s.includes('BP') || s.includes('ATEX') || s.includes('ATX')) return 'ATEX Transporter'
     if (m.includes('AUTOLUBE') || m.includes('AUTOFIRE') || m.includes('HIAB') || m.includes('JG')) return 'Non-Periodic'
     return 'Komatsu Forklift'
 }
@@ -358,8 +358,13 @@ export function getMatrixPartsForPlan(
     'BP521LADE-MOD': 'BP511',
     'BP521LADE-W': 'BP511',
     'BP521': 'BP511',
+    'ATEX': 'BP511',
+    'ATX': 'BP511',
   }
-  const resolvedModel = MODEL_ALIAS[modelStr] || modelStr
+  let resolvedModel = MODEL_ALIAS[modelStr] || modelStr
+  if (resolvedModel.includes('ATEX') || resolvedModel.includes('ATX')) {
+    resolvedModel = 'BP511'
+  }
   const jobStr = (plan.serviceType || plan.job || '').toUpperCase().trim()
 
   // FGC tidak memiliki spare part (ikuti matrix) — langsung kosong

@@ -238,6 +238,35 @@ export default function Units() {
     serviceBasis: '',
   })
 
+  // Customer search text untuk autocomplete di Tambah Unit Baru
+  const [customerSearchText, setCustomerSearchText] = useState('')
+  const [customerSuggestOpen, setCustomerSuggestOpen] = useState(false)
+
+  // Suggestions for autocomplete fields
+  const modelSuggestions = useMemo(() => {
+    const set = new Set<string>()
+    for (const u of db.units) if (u.model?.trim()) set.add(u.model.trim())
+    return Array.from(set).sort()
+  }, [db.units])
+
+  const productFamilySuggestions = useMemo(() => {
+    const set = new Set<string>()
+    for (const u of db.units) if (u.productFamily?.trim()) set.add(u.productFamily.trim())
+    return Array.from(set).sort()
+  }, [db.units])
+
+  const areaZoneSuggestions = useMemo(() => {
+    const set = new Set<string>()
+    for (const u of db.units) if (u.areaZone?.trim()) set.add(u.areaZone.trim())
+    for (const c of db.customers) if (c.areaZone?.trim()) set.add(c.areaZone.trim())
+    return Array.from(set).sort()
+  }, [db.units, db.customers])
+
+  const serialSuggestions = useMemo(() => {
+    const set = new Set<string>()
+    for (const u of db.units) if (u.serial?.trim()) set.add(u.serial.trim())
+    return Array.from(set).sort()
+  }, [db.units])
   // Quick Plan Creation from Detail Modal
   const [showAddPlanModal, setShowAddPlanModal] = useState(false)
   const [newPlanJob, setNewPlanJob] = useState('PS1')
@@ -702,6 +731,8 @@ export default function Units() {
       serviceBasis: 'dual',
     })
     setEditingUnit('new')
+    setCustomerSearchText('')
+    setCustomerSearchText('')
   }
 
   // Save Unit (Modal 2)
@@ -4222,18 +4253,80 @@ export default function Units() {
               <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
                 Customer Pemilik Unit *
               </label>
-              <select
-                className="select small"
-                style={{ width: '100%' }}
-                value={unitForm.customerId}
-                onChange={(e) => setUnitForm({ ...unitForm, customerId: e.target.value })}
-              >
-                {db.customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({getCustomerCode(c.name, c.code)})
-                  </option>
-                ))}
-              </select>
+                            <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  className="input small"
+                  style={{ width: '100%' }}
+                  placeholder="Ketik nama customer"
+                  value={customerSearchText}
+                  onChange={(e) => {
+                    const txt = e.target.value
+                    setCustomerSearchText(txt)
+                    const match = db.customers.find((c) =>
+                      c.name.toLowerCase().includes(txt.toLowerCase()) ||
+                      getCustomerCode(c.name, c.code).toLowerCase().includes(txt.toLowerCase())
+                    )
+                    setUnitForm((prev) => ({ ...prev, customerId: match ? match.id : "" }))
+                  }}
+                  onFocus={() => setCustomerSuggestOpen(true)}
+                  onBlur={() => setTimeout(() => setCustomerSuggestOpen(false), 200)}
+                />
+                {customerSuggestOpen && customerSearchText && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      maxHeight: 200,
+                      overflowY: 'auto',
+                      background: 'var(--card, #fff)',
+                      border: '1px solid var(--border, #ddd)',
+                      borderRadius: 6,
+                      zIndex: 100,
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+                    }}
+                  >
+                    {db.customers
+                      .filter(
+                        (c) =>
+                          c.name.toLowerCase().includes(customerSearchText.toLowerCase()) ||
+                          getCustomerCode(c.name, c.code).toLowerCase().includes(customerSearchText.toLowerCase()),
+                      )
+                      .slice(0, 15)
+                      .map((c) => (
+                        <div
+                          key={c.id}
+                          style={{
+                            padding: '6px 10px',
+                            cursor: 'pointer',
+                            fontSize: 13,
+                            background: unitForm.customerId === c.id ? 'var(--accent-bg, #eef2ff)' : 'transparent',
+                          }}
+                          onMouseDown={() => {
+                            setCustomerSearchText(c.name)
+                            setUnitForm((prev) => ({ ...prev, customerId: c.id }))
+                          }}
+                        >
+                          {c.name} <span style={{ color: 'var(--muted, #888)', fontSize: 11 }}>({getCustomerCode(c.name, c.code)})</span>
+                        </div>
+                      ))}
+                    {db.customers.filter(
+                      (c) =>
+                        c.name.toLowerCase().includes(customerSearchText.toLowerCase()) ||
+                        getCustomerCode(c.name, c.code).toLowerCase().includes(customerSearchText.toLowerCase()),
+                    ).length === 0 && (
+                      <div style={{ padding: '6px 10px', color: 'var(--muted, #888)', fontSize: 12 }}>Customer tidak ditemukan</div>
+                    )}
+                  </div>
+                )}
+              </div>
+              {unitForm.customerId && (
+                <div style={{ fontSize: 11, color: 'var(--accent, #2563eb)', marginTop: 4 }}>
+                  {(db.customers.find((c) => c.id === unitForm.customerId)?.name || '') + ' (' + (db.customers.find((c) => c.id === unitForm.customerId)?.code || '') + ')'}
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
@@ -4247,8 +4340,12 @@ export default function Units() {
                   style={{ width: '100%' }}
                   placeholder="e.g. M8540, L4018, U50"
                   value={unitForm.model}
+                  list="model-suggestions"
                   onChange={(e) => setUnitForm({ ...unitForm, model: e.target.value })}
                 />
+                <datalist id="model-suggestions">
+                  {modelSuggestions.map((m) => (<option key={m} value={m} />))}
+                </datalist>
               </div>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
@@ -4260,8 +4357,12 @@ export default function Units() {
                   style={{ width: '100%', fontFamily: 'var(--mono, monospace)' }}
                   placeholder="e.g. 52189, M8540-1092"
                   value={unitForm.serial}
+                  list="serial-suggestions"
                   onChange={(e) => setUnitForm({ ...unitForm, serial: e.target.value })}
                 />
+                <datalist id="serial-suggestions">
+                  {serialSuggestions.map((s) => (<option key={s} value={s} />))}
+                </datalist>
               </div>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
@@ -4273,8 +4374,12 @@ export default function Units() {
                   style={{ width: '100%' }}
                   placeholder="e.g. TRAKTOR, EXCAVATOR"
                   value={unitForm.productFamily}
+                  list="pf-suggestions"
                   onChange={(e) => setUnitForm({ ...unitForm, productFamily: e.target.value })}
                 />
+                <datalist id="pf-suggestions">
+                  {productFamilySuggestions.map((p) => (<option key={p} value={p} />))}
+                </datalist>
               </div>
             </div>
 
@@ -4389,21 +4494,21 @@ export default function Units() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Lokasi Site Operasional
-                </label>
-                <input
-                  type="text"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="e.g. Muara Enim, Sekayu, Sungai Lilin, Bayung Lencir"
-                  value={unitForm.location}
-                  onChange={(e) => setUnitForm({ ...unitForm, location: e.target.value })}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Zona Wilayah / Cluster Rute
+                              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                                Lokasi Site Operasional
+                              </label>
+                              <SmartLocationPicker
+                                value={unitForm.location}
+                                onChange={(val) => setUnitForm((prev) => ({ ...prev, location: val }))}
+                                customerLocation={undefined}
+                                geoSiteLocation={undefined}
+                                allSuggestions={locationSuggestions}
+                                placeholder="Pilih atau ketik site operasional..."
+                              />
+                            </div>
+                            <div>
+                              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                                Zona Wilayah / Cluster Rute
                 </label>
                 <input
                   type="text"
@@ -4411,8 +4516,12 @@ export default function Units() {
                   style={{ width: '100%' }}
                   placeholder="e.g. Zona Muara Enim, Zona Palembang"
                   value={unitForm.areaZone}
+                  list="zone-suggestions"
                   onChange={(e) => setUnitForm({ ...unitForm, areaZone: e.target.value })}
                 />
+                <datalist id="zone-suggestions">
+                  {areaZoneSuggestions.map((z) => (<option key={z} value={z} />))}
+                </datalist>
               </div>
             </div>
 

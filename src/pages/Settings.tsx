@@ -1013,6 +1013,7 @@ export default function Settings() {
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
         categoryLimits,
+        onlyPendingAlerts,
         lastDispatchedSchedule: '',
       }
       if (db && typeof db === 'object') {

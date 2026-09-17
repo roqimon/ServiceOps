@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 
+export const maxDuration = 60
+
 const FEMALE_NAMES = new Set([
   'maya', 'ratna', 'sari', 'dewi', 'putri', 'ayu', 'dian', 'siti', 'nur', 'rini', 'rina',
   'wati', 'fitri', 'ani', 'indah', 'lestari', 'novi', 'novita', 'linda', 'mega', 'wulandari',
@@ -360,7 +362,7 @@ export default async function handler(req: any, res: any) {
       // A. Kumpulkan Service Plans
       for (const p of plans) {
         if (p.status === 'done') continue
-        const eff = p.plannedDate || p.effectiveDate || ''
+        const eff = p.plannedDate || p.effectiveDate || p.baseDate || ''
         if (!eff) continue
 
         const diff = diffDays(eff, todayYMD)
@@ -403,9 +405,11 @@ export default async function handler(req: any, res: any) {
             msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Target HM: ${hm}\n\nKira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nMohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`
           }
         } else {
+          const sisaHari = `H-${diff} hari lagi`
+          const part = p.partSummary || p.part || 'Paket filter & oli standar'
           const tpl_h30 = pickTemplate(waTpl, 'h30', '')
           if (tpl_h30) {
-            msg = applyWATokens(tpl_h30, { salam, pic, customer: customerName, model, sn, job, tanggal, lokasi, hm, cabang: branchName })
+            msg = applyWATokens(tpl_h30, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName })
           } else {
             msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
           }
@@ -519,9 +523,16 @@ export default async function handler(req: any, res: any) {
 
         let candidateItems = items
         if (targetRouting === 'real') {
-          // Hanya ambil item yang belum pernah dikirim
-          candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
-          // Prioritaskan yang memiliki nomor telepon valid
+          // Hanya ambil item yang belum pernah dikirim jika onlyPendingAlerts aktif (default true)
+          const onlyPending = cfg.onlyPendingAlerts !== false
+          if (onlyPending) {
+            candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
+          }
+          // Prioritaskan dan saring hanya yang memiliki nomor telepon valid (minimal 8 digit angka)
+          candidateItems = candidateItems.filter((it) => {
+            const clean = (it.phone || '').replace(/\D/g, '')
+            return clean.length >= 8
+          })
           candidateItems.sort((a, b) => {
             const aHasPhone = Boolean(a.phone && a.phone.replace(/\D/g, '').length >= 8)
             const bHasPhone = Boolean(b.phone && b.phone.replace(/\D/g, '').length >= 8)
@@ -553,6 +564,10 @@ export default async function handler(req: any, res: any) {
       let sentCount = 0
       let failCount = 0
 
+      // Jeda antar pesan sesuai konfigurasi di UI Settings (default 5 detik, batas maksimal 20s agar aman dari timeout)
+      const configuredDelay = typeof cfg.dispatchDelaySecs === 'number' ? cfg.dispatchDelaySecs : 5
+      const delayMs = Math.min(Math.max(0, configuredDelay), 20) * 1000
+
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i]
         const sendRes = await sendFonnteMessage(fonnteToken, item.phone, item.text)
@@ -576,9 +591,9 @@ export default async function handler(req: any, res: any) {
           failCount++
         }
 
-        // Delay kecil antar request (1.2 detik) jika masih ada item berikutnya
-        if (i < queue.length - 1) {
-          await new Promise((r) => setTimeout(r, 1200))
+        // Delay antar request sesuai konfigurasi di UI Settings jika masih ada item berikutnya
+        if (i < queue.length - 1 && delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs))
         }
       }
 

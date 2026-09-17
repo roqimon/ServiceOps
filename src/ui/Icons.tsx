@@ -158,8 +158,13 @@ export function IconSend({ size = 16, className }: P) {
 export function IconCopy({ size = 16, className }: P) {
   return (
     <svg {...base(size)} className={className} aria-hidden>
-      <rect width="13" height="13" x="8" y="8" rx="2" ry="2" />
-      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+      {/* Lembar dokumen belakang */}
+      <path d="M4 16V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
+      {/* Lembar dokumen depan */}
+      <rect x="8" y="8" width="13" height="13" rx="2.5" />
+      {/* Garis detail dokumen */}
+      <line x1="12" y1="12.5" x2="17" y2="12.5" strokeWidth="1.6" />
+      <line x1="12" y1="16.5" x2="15.5" y2="16.5" strokeWidth="1.6" />
     </svg>
   )
 }

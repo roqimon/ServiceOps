@@ -921,20 +921,21 @@ export function PartsFormatPreview({
                             }}
                             className="icon-btn"
                             style={{
-                              padding: '2px 6px',
-                              fontSize: '11px',
+                              padding: '2px 7px',
+                              fontSize: '10.5px',
                               lineHeight: 1,
-                              borderRadius: '4px',
-                              gap: '3px',
+                              borderRadius: '5px',
+                              gap: '4px',
                               cursor: 'pointer',
                               color: copiedPnTarget === 'row1' ? '#10b981' : undefined,
                               borderColor: copiedPnTarget === 'row1' ? '#10b981' : undefined,
                               background: copiedPnTarget === 'row1' ? 'rgba(16, 185, 129, 0.12)' : undefined,
+                              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                             }}
                             title={`Salin PN No. 1 ini saja (${it.material}) untuk cek stok SAP`}
                           >
-                            {copiedPnTarget === 'row1' ? <IconCheckCircle size={12} /> : <IconCopy size={12} />}
-                            <span style={{ fontSize: '10px', fontWeight: 700 }}>
+                            {copiedPnTarget === 'row1' ? <IconCheckCircle size={14} /> : <IconCopy size={14} />}
+                            <span style={{ fontSize: '10.5px', fontWeight: 700 }}>
                               {copiedPnTarget === 'row1' ? 'Tersalin' : 'PN 1'}
                             </span>
                           </button>
@@ -948,20 +949,21 @@ export function PartsFormatPreview({
                             }}
                             className="icon-btn"
                             style={{
-                              padding: '2px 6px',
-                              fontSize: '11px',
+                              padding: '2px 7px',
+                              fontSize: '10.5px',
                               lineHeight: 1,
-                              borderRadius: '4px',
-                              gap: '3px',
+                              borderRadius: '5px',
+                              gap: '4px',
                               cursor: 'pointer',
                               color: copiedPnTarget === 'remaining' ? '#10b981' : undefined,
                               borderColor: copiedPnTarget === 'remaining' ? '#10b981' : undefined,
                               background: copiedPnTarget === 'remaining' ? 'rgba(16, 185, 129, 0.12)' : undefined,
+                              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                             }}
                             title={`Salin semua ${sortedAggPn.length - 1} PN sisanya (PN No. 2 dst, tanpa PN No. 1) untuk Multiple Selection SAP`}
                           >
-                            {copiedPnTarget === 'remaining' ? <IconCheckCircle size={12} /> : <IconCopy size={12} />}
-                            <span style={{ fontSize: '10px', fontWeight: 700 }}>
+                            {copiedPnTarget === 'remaining' ? <IconCheckCircle size={14} /> : <IconCopy size={14} />}
+                            <span style={{ fontSize: '10.5px', fontWeight: 700 }}>
                               {copiedPnTarget === 'remaining' ? 'Tersalin' : `Sisa (${sortedAggPn.length - 1})`}
                             </span>
                           </button>

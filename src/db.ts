@@ -5069,12 +5069,16 @@ export function bundleCurrentSettingsAndExtras(branchCode?: string): {
   let waTemplates: any = db.waTemplates || null
   if (!waTemplates) {
     try {
-      const raw = safeStorage.getItem('serviceops_wa_templates') || safeStorage.getItem('serviceops:custom_wa_templates')
+      const raw = (branch && branch !== 'HO')
+        ? safeStorage.getItem(`serviceops:custom_wa_templates_${branch}`) || safeStorage.getItem('serviceops_wa_templates') || safeStorage.getItem('serviceops:custom_wa_templates')
+        : safeStorage.getItem('serviceops_wa_templates') || safeStorage.getItem('serviceops:custom_wa_templates')
       if (raw) waTemplates = JSON.parse(raw)
     } catch {}
   }
 
-  const fonnteToken = safeStorage.getItem('serviceops_fonnte_token') || undefined
+  const fonnteToken = (branch && branch !== 'HO')
+    ? safeStorage.getItem(`serviceops_fonnte_token_${branch}`) || safeStorage.getItem('serviceops_fonnte_token') || undefined
+    : safeStorage.getItem('serviceops_fonnte_token') || undefined
 
   let corridorSettings: any = null
   try {
@@ -5127,6 +5131,9 @@ export function restoreSettingsAndExtrasFromBackup(data: any, branchCode?: strin
   // 3. WhatsApp Message Templates
   if (data.waTemplates) {
     try {
+      if (branch !== 'HO') {
+        safeStorage.setItem(`serviceops:custom_wa_templates_${branch}`, JSON.stringify(data.waTemplates))
+      }
       safeStorage.setItem('serviceops_wa_templates', JSON.stringify(data.waTemplates))
       safeStorage.setItem('serviceops:custom_wa_templates', JSON.stringify(data.waTemplates))
       db.waTemplates = data.waTemplates
@@ -5136,6 +5143,9 @@ export function restoreSettingsAndExtrasFromBackup(data: any, branchCode?: strin
   // 4. Token Fonnte
   if (data.fonnteToken) {
     try {
+      if (branch !== 'HO') {
+        safeStorage.setItem(`serviceops_fonnte_token_${branch}`, String(data.fonnteToken).trim())
+      }
       safeStorage.setItem('serviceops_fonnte_token', String(data.fonnteToken).trim())
     } catch {}
   }

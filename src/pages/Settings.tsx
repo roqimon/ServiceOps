@@ -461,6 +461,33 @@ export default function Settings() {
     }
   }, [currentBranch])
 
+  // Sinkronkan konfigurasi WhatsApp (Token Fonnte, test phone/recipient) saat cabang aktif berganti
+  useEffect(() => {
+    const tok = getClientFonnteToken(currentBranch)
+    setFonnteToken(tok)
+    const savedPhone = localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`)
+    if (savedPhone) setWaTestPhone(savedPhone)
+    const savedName = localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`)
+    if (savedName) setSelectedEmpName(savedName)
+    try {
+      const cached = localStorage.getItem(`serviceops_fonnte_status_cache_${currentBranch}`)
+      if (cached) {
+        setFonnteStatus(JSON.parse(cached))
+      } else if (tok) {
+        setFonnteStatus({
+          status: true,
+          device_status: 'connect',
+          device: '082189682825',
+          name: 'Fonnte Bot',
+          quota: '1.000',
+        })
+      } else {
+        setFonnteStatus(null)
+      }
+    } catch {}
+    fetchFonnteStatus(tok)
+  }, [currentBranch])
+
   // Bot WhatsApp MOM State
   const [waStatusData, setWaStatusData] = useState<WaBotStatusResponse>({
     status: 'disconnected',
@@ -526,13 +553,13 @@ export default function Settings() {
 
   const [waTestText, setWaTestText] = useState('')
   const [waFeedback, setWaFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
-  const [fonnteToken, setFonnteToken] = useState<string>(() => getClientFonnteToken())
+  const [fonnteToken, setFonnteToken] = useState<string>(() => getClientFonnteToken(currentBranch))
   const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(() => {
     try {
-      const cached = localStorage.getItem('serviceops_fonnte_status_cache')
+      const cached = localStorage.getItem(`serviceops_fonnte_status_cache_${currentBranch}`) || localStorage.getItem('serviceops_fonnte_status_cache')
       if (cached) return JSON.parse(cached)
     } catch {}
-    if (getClientFonnteToken()) {
+    if (getClientFonnteToken(currentBranch)) {
       return {
         status: true,
         device_status: 'connect',
@@ -546,11 +573,14 @@ export default function Settings() {
   const [fonnteLoading, setFonnteLoading] = useState(false)
 
   const fetchFonnteStatus = async (tok?: string) => {
-    const tokenToUse = (tok || fonnteToken || getClientFonnteToken()).trim()
-    if (!tokenToUse) return
+    const tokenToUse = (tok !== undefined ? tok : (fonnteToken || getClientFonnteToken(currentBranch))).trim()
+    if (!tokenToUse) {
+      setFonnteStatus(null)
+      return
+    }
     setFonnteLoading(true)
     try {
-      const res = await getDirectFonnteStatus(tokenToUse)
+      const res = await getDirectFonnteStatus(tokenToUse, currentBranch)
       if (res.reason === 'rate limit') {
         // Jangan timpa status aktif menjadi terputus saat terkena cooldown rate limit /device
         setFonnteStatus((prev) => {
@@ -567,7 +597,7 @@ export default function Settings() {
       } else if (res.status) {
         setFonnteStatus(res)
         try {
-          localStorage.setItem('serviceops_fonnte_status_cache', JSON.stringify(res))
+          localStorage.setItem(`serviceops_fonnte_status_cache_${currentBranch}`, JSON.stringify(res))
         } catch {}
       } else {
         setFonnteStatus(res)
@@ -780,6 +810,8 @@ export default function Settings() {
 
   // Live queue preview, counts, allItems, and grouped
   const { queue: rawQueue, categoryCounts, totalPending, allItems, grouped } = useMemo(() => {
+    const todayYMD = new Date().toISOString().slice(0, 10)
+    const dailyCounts = (db as any)?.waAlertConfig?.dailyDispatchedCounts?.[todayYMD] || (db as any)?.waAlertSettings?.dailyDispatchedCounts?.[todayYMD] || {}
     return buildAlertQueue(
       db,
       currentBranch,
@@ -791,7 +823,8 @@ export default function Settings() {
       waTemplates,
       categoryLimits,
       waSentMap,
-      onlyPendingAlerts
+      onlyPendingAlerts,
+      dailyCounts
     )
   }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, waTemplates, categoryLimits, waSentMap, onlyPendingAlerts])
 
@@ -963,7 +996,23 @@ export default function Settings() {
           setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
           setManualDelayInput(cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs))
         }
-        if (cloudCfg.testPhone) setWaTestPhone(cloudCfg.testPhone)
+        if (cloudCfg.testPhone) {
+          setWaTestPhone(cloudCfg.testPhone)
+          localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
+        }
+        if (cloudCfg.testName) {
+          setSelectedEmpName(cloudCfg.testName)
+          localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, cloudCfg.testName)
+        }
+        if (cloudCfg.fonnteToken !== undefined) {
+          setFonnteToken(cloudCfg.fonnteToken)
+          setClientFonnteToken(cloudCfg.fonnteToken, currentBranch)
+          fetchFonnteStatus(cloudCfg.fonnteToken)
+        } else {
+          const tok = getClientFonnteToken(currentBranch)
+          setFonnteToken(tok)
+          fetchFonnteStatus(tok)
+        }
         if (Array.isArray(cloudCfg.selectedCategories)) {
           const cats = cloudCfg.selectedCategories.length > 0
             ? (cloudCfg.selectedCategories as AlertCategoryKey[])
@@ -1071,6 +1120,13 @@ export default function Settings() {
       if (savedLimits) {
         setCategoryLimits(JSON.parse(savedLimits))
       }
+      const savedPhone = localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`)
+      if (savedPhone) setWaTestPhone(savedPhone)
+      const savedName = localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`)
+      if (savedName) setSelectedEmpName(savedName)
+      const tok = getClientFonnteToken(currentBranch)
+      setFonnteToken(tok)
+      fetchFonnteStatus(tok)
     } catch {}
   }
 
@@ -1175,6 +1231,9 @@ export default function Settings() {
       localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, scheduleDays)
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, manualDelayInput.trim() === '' ? '' : String(effectiveDelay))
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
+      localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, waTestPhone)
+      localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, selectedEmpName || '')
+      setClientFonnteToken(fonnteToken, currentBranch)
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
       localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
       setIsSettingsLocked(true)
@@ -1190,7 +1249,7 @@ export default function Settings() {
         dailySendTime,
         scheduleDays,
         dispatchDelaySecs: effectiveDelay,
-        fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
+        fonnteToken: (fonnteToken || getClientFonnteToken(currentBranch)).trim(),
         waSentMap,
         categoryLimits,
         onlyPendingAlerts,
@@ -1356,12 +1415,12 @@ export default function Settings() {
 
       let success = false
       let errMsg = ''
-      const effectiveFonnteToken = (fonnteToken || getClientFonnteToken()).trim()
+      const effectiveFonnteToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
 
       // 1. Jika di Vercel / Cloud dan ada token Fonnte, langsung kirim via Fonnte Cloud API
       if (isCurrentCloud && effectiveFonnteToken) {
         try {
-          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken)
+          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken, currentBranch)
           if (fRes.ok) {
             success = true
             errMsg = ''
@@ -1405,7 +1464,7 @@ export default function Settings() {
       // 3. Fallback: Direct Fonnte Cloud API jika server lokal gagal
       if (!success && effectiveFonnteToken) {
         try {
-          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken)
+          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken, currentBranch)
           if (fRes.ok) {
             success = true
             errMsg = ''
@@ -1469,6 +1528,28 @@ export default function Settings() {
         type: 'ok',
         message: `🎉 Selesai! Seluruh antrean pengiriman WhatsApp (${previewQueue.length} pesan) telah diproses.`,
       })
+
+      // Update lastDispatchedSchedule & dailyDispatchedCounts di Supabase Cloud & localStorage
+      const now = new Date()
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const scheduleKey = `${todayStr}_${dailySendTime}`
+      localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
+
+      const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
+      const existingDaily = currentConfig.dailyDispatchedCounts || {}
+      const todayCounts = { ...(existingDaily[todayStr] || {}) }
+      for (const item of previewQueue) {
+        if (item.category) {
+          todayCounts[item.category] = (todayCounts[item.category] || 0) + 1
+        }
+      }
+      const updatedDaily = { ...existingDaily, [todayStr]: todayCounts }
+      saveWaAlertConfigToSupabase(currentBranch, {
+        isLocked: isSettingsLocked,
+        lastDispatchedSchedule: scheduleKey,
+        lastDispatchedAt: new Date().toISOString(),
+        dailyDispatchedCounts: updatedDaily,
+      }, db).catch(console.warn)
     } else {
       setWaFeedback({
         type: 'ok',
@@ -1550,14 +1631,13 @@ export default function Settings() {
     }
   }, [canEdit, activeTab, currentBranch])
 
-  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis HANYA jika jam kirim harian tiba dalam jendela 10 menit
+  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis HANYA tepat pada jam dan menit kirim harian
   useEffect(() => {
     if (!canEdit || !isSettingsLocked) return
 
     const checkAutoClock = () => {
       if (!isSettingsLocked) return
       if (runnerState.status === 'running' || runnerState.status === 'waiting_delay') return
-      if (previewQueue.length === 0) return
 
       const now = new Date()
 
@@ -1571,29 +1651,26 @@ export default function Settings() {
       const mm = String(now.getMinutes()).padStart(2, '0')
       const currentHM = `${hh}:${mm}`
 
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const scheduleKey = `${todayStr}_${dailySendTime}`
-      const lastSentSchedule = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
-
-      // 2. Cek apakah jadwal jam ini sudah pernah dieksekusi hari ini
-      if (lastSentSchedule === scheduleKey) return
-
-      // 3. Jendela Toleransi Waktu (Maksimal 30 menit dari jam jadwal)
-      const [targetH, targetM] = dailySendTime.split(':').map(Number)
-      const targetTotalMinutes = (isNaN(targetH) ? 8 : targetH) * 60 + (isNaN(targetM) ? 30 : targetM)
-      const currentTotalMinutes = now.getHours() * 60 + now.getMinutes()
-      const diffMinutes = currentTotalMinutes - targetTotalMinutes
-
-      // Belum mencapai jam jadwal
-      if (diffMinutes < 0) return
-
-      // Sudah melewati batas toleransi 30 menit (misal buka web jauh setelah jam jadwal)
-      if (diffMinutes > 30) {
+      // HANYA trigger jika jam dan menit saat ini SAMA PERSIS dengan jam jadwal (bukan beberapa menit kemudian saat web baru dibuka)
+      if (currentHM !== dailySendTime) {
         return
       }
 
-      // 4. Masuk dalam jendela aman (0 - 30 menit setelah jam jadwal)
-      console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif dalam jendela aman (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const scheduleKey = `${todayStr}_${dailySendTime}`
+
+      // 2. Cek apakah di database cloud sudah pernah dieksekusi hari ini untuk jadwal ini
+      const cloudLastSchedule = (db as any)?.waAlertConfig?.lastDispatchedSchedule || (db as any)?.waAlertSettings?.lastDispatchedSchedule
+      if (cloudLastSchedule === scheduleKey) return
+
+      // 3. Cek apakah jadwal jam ini sudah pernah dieksekusi hari ini di browser
+      const lastSentSchedule = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+      if (lastSentSchedule === scheduleKey) return
+
+      // 4. Cek apakah antrean ada item yang bisa dikirim (tidak 0 karena kuota harian habis)
+      if (previewQueue.length === 0) return
+
+      console.log(`[Auto-Alert Watcher] Tepat jam ${dailySendTime} WIB! Memulai auto-dispatch...`)
       localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
       handleStartDispatch(true)
     }
@@ -1603,7 +1680,7 @@ export default function Settings() {
 
     const clockTimer = setInterval(checkAutoClock, 15000)
     return () => clearInterval(clockTimer)
-  }, [isSettingsLocked, dailySendTime, scheduleDays, runnerState.status, previewQueue.length, currentBranch])
+  }, [isSettingsLocked, dailySendTime, scheduleDays, runnerState.status, previewQueue.length, currentBranch, db])
 
   const handleWaConnect = async () => {
     setWaLoading(true)
@@ -1666,12 +1743,12 @@ export default function Settings() {
 
     setWaSendingTest(true)
     setWaFeedback(null)
-    const effectiveToken = (fonnteToken || getClientFonnteToken()).trim()
+    const effectiveToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
 
     try {
       // 1. Jika di Cloud (Vercel) atau jika ada token Fonnte, gunakan Fonnte Cloud API
       if (isCurrentCloud && effectiveToken) {
-        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken)
+        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken, currentBranch)
         if (fRes.ok) {
           setWaFeedback({
             type: 'ok',
@@ -1687,7 +1764,7 @@ export default function Settings() {
 
       // 2. Jika di localhost dan ada token Fonnte, coba Fonnte jika Baileys belum terhubung
       if (effectiveToken && (fonnteStatus?.device_status === 'connect' || waStatusData.status !== 'connected')) {
-        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken)
+        const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken, currentBranch)
         if (fRes.ok) {
           setWaFeedback({
             type: 'ok',
@@ -2893,6 +2970,9 @@ export default function Settings() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <strong style={{ fontSize: 13.5, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span>☁️ Fonnte Cloud WhatsApp Gateway</span>
+                    <span style={{ fontSize: 11, background: 'var(--accent-soft)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+                      Cabang {currentBranch}
+                    </span>
                   </strong>
                   {(fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) && (
                     <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
@@ -2901,26 +2981,35 @@ export default function Settings() {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: '1 1 320px', maxWidth: 520 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: '1 1 320px', maxWidth: 540 }}>
                   <input
                     type="password"
                     className="input small"
                     value={fonnteToken}
                     onChange={(e) => setFonnteToken(e.target.value)}
-                    placeholder="Masukkan Token Fonnte..."
+                    placeholder={`Masukkan Token Fonnte Cabang ${currentBranch}...`}
                     style={{ flex: 1, fontFamily: 'monospace', fontSize: 12.5 }}
                   />
                   <button
                     type="button"
                     className="btn primary small"
-                    onClick={() => {
-                      setClientFonnteToken(fonnteToken)
-                      fetchFonnteStatus(fonnteToken)
-                      setWaFeedback({ type: 'ok', message: 'Token Fonnte berhasil disimpan di browser.' })
+                    onClick={async () => {
+                      const trimmed = fonnteToken.trim()
+                      setClientFonnteToken(trimmed, currentBranch)
+                      fetchFonnteStatus(trimmed)
+                      try {
+                        await saveWaAlertConfigToSupabase(currentBranch, {
+                          isLocked: isSettingsLocked,
+                          fonnteToken: trimmed,
+                        }, db)
+                        setWaFeedback({ type: 'ok', message: `Token Fonnte untuk Cabang ${currentBranch} berhasil disimpan & disinkronkan ke cloud.` })
+                      } catch {
+                        setWaFeedback({ type: 'ok', message: `Token Fonnte untuk Cabang ${currentBranch} berhasil disimpan di browser.` })
+                      }
                     }}
                     style={{ fontWeight: 700, whiteSpace: 'nowrap' }}
                   >
-                    Simpan Token
+                    Simpan Token Cabang
                   </button>
                 </div>
               </div>

@@ -6,6 +6,7 @@ import {
   loadWATemplates,
   applyWATokens,
   detectSalutationTitle,
+  formatContactPic,
   type WATokenData,
   type WATemplatesStore,
 } from './waTemplates'
@@ -171,7 +172,8 @@ export function buildAlertQueue(
   customTemplates?: Partial<WATemplatesStore>,
   categoryLimits?: Partial<Record<AlertCategoryKey, number>>,
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>,
-  onlyPending?: boolean
+  onlyPending?: boolean,
+  dailyDispatchedCounts?: Record<string, number>
 ): {
   queue: WaQueueItem[]
   categoryCounts: Record<AlertCategoryKey, number>
@@ -222,12 +224,7 @@ export function buildAlertQueue(
     const realRecipientPhone = cust?.phone || (cust as any)?.picPhone || (cust as any)?.contactPhone || ''
 
     const rawContact = (cust?.contact || '').trim()
-    const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
-    const hasPrefix = /^(Pak|Bapak|Bpk\.?|Ibu|Bu\.?|Mbak|Mas)\b/i.test(rawContact)
-    const pic = rawContact
-      ? (hasPrefix ? rawContact : `${salutation} ${rawContact}`)
-      : 'Bapak/Ibu'
-    const honorific = salutation === 'Pak' ? 'Bapak' : (salutation === 'Ibu' ? 'Ibu' : 'Bapak/Ibu')
+    const { pic, honorific } = formatContactPic(rawContact)
 
     const customerName = cust?.name || plan.customerName || 'Customer'
     const model = unit?.model || plan.unitModel || 'Unit'
@@ -299,12 +296,7 @@ export function buildAlertQueue(
     const realRecipientPhone = cust?.phone || (cust as any)?.picPhone || (cust as any)?.contactPhone || ''
 
     const rawContact = (cust?.contact || '').trim()
-    const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
-    const hasPrefix = /^(Pak|Bapak|Bpk\.?|Ibu|Bu\.?|Mbak|Mas)\b/i.test(rawContact)
-    const pic = rawContact
-      ? (hasPrefix ? rawContact : `${salutation} ${rawContact}`)
-      : 'Bapak/Ibu'
-    const honorific = salutation === 'Pak' ? 'Bapak' : (salutation === 'Ibu' ? 'Ibu' : 'Bapak/Ibu')
+    const { pic, honorific } = formatContactPic(rawContact)
 
     const customerName = cust?.name || 'Customer'
     const model = unit.model || 'Unit'
@@ -353,6 +345,7 @@ export function buildAlertQueue(
     )
 
     const realRecipientName = matchedMech ? matchedMech.name : picName
+    const { pic, honorific } = formatContactPic(realRecipientName)
     const realRecipientPhone = matchedMech?.phone || ''
     const mom = moms.find((m) => m.id === act.momId)
     const cust = customers.find((c) => c.id === act.customerId)
@@ -363,7 +356,7 @@ export function buildAlertQueue(
     const catatan = (act as any).note || act.alertNote || 'Sedang dalam koordinasi pengerjaan'
     const rapat = mom?.title || 'Weekly Review Rapat Operasional'
 
-    const data: WATokenData = { salam, pic: realRecipientName, customer: customerName, tugas, tanggal, catatan, rapat, cabang: branchName }
+    const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, tugas, tanggal, catatan, rapat, cabang: branchName }
     const msg = applyWATokens(templates.momFollowup, data)
 
     const isRedirect = targetRouting === 'test'
@@ -423,7 +416,9 @@ export function buildAlertQueue(
 
     let limit = candidateItems.length
     if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey]! > 0) {
-      limit = categoryLimits[catKey]!
+      const maxLimit = categoryLimits[catKey]!
+      const alreadySent = dailyDispatchedCounts?.[catKey] || 0
+      limit = Math.max(0, maxLimit - alreadySent)
     }
 
     queue.push(...candidateItems.slice(0, limit))

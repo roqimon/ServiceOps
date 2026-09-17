@@ -6,6 +6,7 @@ import {
   DEFAULT_WA_TEMPLATES,
   applyWATokens,
   detectSalutationTitle,
+  formatContactPic,
   type WATemplatesStore,
   type WATokenData,
 } from '../src/waTemplates.ts'
@@ -213,10 +214,7 @@ export function buildOfficialTemplateMessage(
     const diffDays = Math.round((d.getTime() - today.getTime()) / 86400000)
 
     const rawContact = (cust?.contact || '').trim()
-    const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
-    const pic = rawContact
-      ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Mas') ? rawContact : `${salutation} ${rawContact}`)
-      : 'Bapak/Ibu'
+    const { pic, honorific } = formatContactPic(rawContact)
 
     const customerName = cust?.name || plan.customerName || 'Customer'
     const model = unit?.model || plan.unitModel || 'Unit'
@@ -232,6 +230,7 @@ export function buildOfficialTemplateMessage(
       const data: WATokenData = {
         salam,
         pic,
+        panggilan: honorific,
         customer: customerName,
         model,
         sn,
@@ -248,6 +247,7 @@ export function buildOfficialTemplateMessage(
       const data: WATokenData = {
         salam,
         pic,
+        panggilan: honorific,
         customer: customerName,
         model,
         sn,
@@ -265,6 +265,7 @@ export function buildOfficialTemplateMessage(
       const data: WATokenData = {
         salam,
         pic,
+        panggilan: honorific,
         customer: customerName,
         model,
         sn,
@@ -282,10 +283,7 @@ export function buildOfficialTemplateMessage(
     const unit = item.unit
     const cust = item.customer
     const rawContact = (cust?.contact || '').trim()
-    const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
-    const pic = rawContact
-      ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Mas') ? rawContact : `${salutation} ${rawContact}`)
-      : 'Bapak/Ibu'
+    const { pic, honorific } = formatContactPic(rawContact)
 
     const customerName = cust?.name || 'Customer'
     const model = unit?.model || 'Unit'
@@ -296,6 +294,7 @@ export function buildOfficialTemplateMessage(
     const data: WATokenData = {
       salam,
       pic,
+      panggilan: honorific,
       customer: customerName,
       model,
       sn,
@@ -309,6 +308,7 @@ export function buildOfficialTemplateMessage(
     const mom = item.mom
     const cust = item.customer
     const picName = Array.isArray(act.pic) && act.pic[0] ? act.pic[0] : 'PIC'
+    const { pic, honorific } = formatContactPic(picName)
     const customerName = cust?.name || `Internal ${branchName}`
     const tugas = act.description || 'Task'
     const tanggal = fmtDMY(act.dueDate)
@@ -317,7 +317,8 @@ export function buildOfficialTemplateMessage(
 
     const data: WATokenData = {
       salam,
-      pic: picName,
+      pic,
+      panggilan: honorific,
       customer: customerName,
       tugas,
       tanggal,

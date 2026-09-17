@@ -220,7 +220,7 @@ Kira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan
 Terima kasih atas kepercayaan Bapak/Ibu kepada PT Bina Pertiwi.`,
 
   momFollowup:
-`#Salam Mas #PIC
+`#Salam #PIC
 
 Izin follow-up action item rapat #Rapat:
 
@@ -229,7 +229,7 @@ Izin follow-up action item rapat #Rapat:
 • Target Selesai: #Tanggal
 • Catatan: #Catatan
 
-Gimana progres pengerjaannya Mas, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!`,
+Gimana progres pengerjaannya #Panggilan, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!`,
 
   mechanicDispatch:
 `#Salam Mas #Teknisi
@@ -278,13 +278,12 @@ export function formatSafeWhatsAppText(text: string): string {
 /** Memuat template WhatsApp dari localStorage dengan fallback ke default serta migrasi otomatis dari emoji ke bullet */
 export function loadWATemplates(branch?: string): WATemplatesStore {
   try {
-    const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
+    const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
     let raw: string | null = null
     if (typeof window !== 'undefined') {
       if (bCode) {
         raw = localStorage.getItem(`${STORAGE_KEY}_${bCode}`)
-      }
-      if (!raw) {
+      } else {
         raw = localStorage.getItem(STORAGE_KEY)
       }
     }
@@ -336,9 +335,10 @@ export function loadWATemplates(branch?: string): WATemplatesStore {
       loaded.mechanicDispatch !== parsed.mechanicDispatch
     )) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded))
         if (bCode) {
           localStorage.setItem(`${STORAGE_KEY}_${bCode}`, JSON.stringify(loaded))
+        } else {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded))
         }
       } catch {
         /* non-fatal */
@@ -355,10 +355,11 @@ export function loadWATemplates(branch?: string): WATemplatesStore {
 export function saveWATemplates(templates: WATemplatesStore, branch?: string): void {
   try {
     if (typeof window !== 'undefined') {
-      const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(templates))
+      const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
       if (bCode) {
         localStorage.setItem(`${STORAGE_KEY}_${bCode}`, JSON.stringify(templates))
+      } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(templates))
       }
 
       // Siarkan event sinkronisasi real-time agar seluruh komponen dan tab langsung terupdate
@@ -383,10 +384,11 @@ export function saveWATemplates(templates: WATemplatesStore, branch?: string): v
 export function resetWATemplates(branch?: string): WATemplatesStore {
   try {
     if (typeof window !== 'undefined') {
-      const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
-      localStorage.removeItem(STORAGE_KEY)
+      const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
       if (bCode) {
         localStorage.removeItem(`${STORAGE_KEY}_${bCode}`)
+      } else {
+        localStorage.removeItem(STORAGE_KEY)
       }
       window.dispatchEvent(
         new CustomEvent('serviceops:wa-templates-changed', {
@@ -432,10 +434,27 @@ export const FEMALE_NAMES = new Set([
   'rachel', 'maria', 'anisa', 'annisa', 'safitri', 'nurhayati', 'kartika', 'utami',
   'kusuma', 'fatimah', 'aisyah', 'zahrana', 'zahra', 'tiara', 'mira', 'nadira', 'marina',
   'selvi', 'sheila', 'sherly', 'tari', 'cahya', 'yulia', 'yuliana', 'fani', 'fanny',
-  'marlina', 'triana', 'suci', 'dwi', 'pratiwi', 'anggraini', 'kusumawati', 'handayani'
+  'marlina', 'triana', 'suci', 'pratiwi', 'anggraini', 'kusumawati', 'handayani',
+  'sri', 'vina', 'vivi', 'erna', 'erni', 'enny', 'eni', 'lis', 'lilis', 'liza', 'lisa',
+  'ika', 'ida', 'ita', 'eva', 'evi', 'eka', 'ely', 'eli', 'endang', 'erlina', 'fatma',
+  'farida', 'fitriani', 'fitria', 'marini', 'sukma', 'sukmawati', 'mimin', 'nunung',
+  'titin', 'tuti', 'yanti', 'asri', 'astrid', 'adinda', 'aulia', 'cantika', 'chandra',
+  'citra', 'damayanti', 'farah', 'febri', 'febby', 'gina', 'grace', 'helena', 'herlina',
+  'jessica', 'kartini', 'karina', 'lidya', 'meilani', 'monica', 'oktavia', 'paramita',
+  'puput', 'rahmi', 'reski', 'rezky', 'sabrina', 'silvi', 'syarifah', 'tania', 'wulan',
+  'nabila', 'nabilah', 'nabilla', 'syifa', 'salma', 'alya', 'keysha', 'keisha', 'tasya',
+  'bella', 'salsabila', 'khadijah', 'khansa', 'nayla', 'naylah', 'nadya', 'safira',
+  'saphira', 'tarisa', 'thalita', 'fathia', 'hanifah', 'isti', 'fauziah', 'hasanah',
+  'khotimah', 'fitriah', 'nuraini', 'wahyuni', 'triastuti', 'widyastuti', 'rahmawati',
+  'sulistiawati', 'sulastri', 'sumarni', 'suparni', 'srimulyani', 'komariah', 'rohmah',
+  'maryam', 'munawaroh', 'khoirunnisa', 'nurjanah', 'nurbaeti', 'halimah', 'juminten',
+  'jumiatun', 'aminah', 'zubaidah', 'ainun', 'tri', 'rara', 'mutiah', 'zahro', 'zulaikha',
+  'fauziyah', 'alawiyah', 'khoiriyah', 'masitoh', 'nurulhuda', 'marwah', 'khumairoh',
+  'azizah', 'faradila', 'faradillah', 'atika', 'atik', 'atikah', 'anita', 'renny', 'reni',
+  'dini', 'dinny', 'widia', 'yulita', 'puspa', 'maharani', 'hapsari', 'larasati', 'sekar'
 ])
 
-// Daftar nama umum pria Indonesia untuk auto-detect panggilan 'Pak'
+// Daftar nama umum pria Indonesia untuk auto-detect panggilan 'Bapak'
 export const MALE_NAMES = new Set([
   'hendra', 'dedi', 'andi', 'yanto', 'budi', 'agus', 'anton', 'joko', 'bambang', 'rohim',
   'wira', 'dimas', 'ahmad', 'achmad', 'suratman', 'reza', 'richard', 'sugiono', 'wahidin',
@@ -446,34 +465,87 @@ export const MALE_NAMES = new Set([
   'deni', 'deny', 'ferry', 'feri', 'firman', 'gunawan', 'hari', 'haryanto', 'hasan',
   'herman', 'irfan', 'iwan', 'rudy', 'rudi', 'sigit', 'triyono', 'widodo', 'yoga',
   'yusuf', 'zulkifli', 'fadli', 'ridwan', 'suhendra', 'supri', 'supriyadi', 'hidayat',
-  'muhammad', 'mohamad', 'muh', 'syamsul', 'umar', 'ali', 'chairul', 'faisal', 'heru'
+  'muhammad', 'mohamad', 'muh', 'syamsul', 'umar', 'ali', 'chairul', 'faisal', 'heru',
+  'kingly', 'hakim', 'dhio', 'catur', 'irianto', 'pranata', 'yulvendri', 'setiawan',
+  'efendi', 'batubara', 'admajaya', 'prasetyo', 'ramadani', 'rimanto', 'abdul', 'abdullah',
+  'aziz', 'faizal', 'habib', 'iqbal', 'ilham', 'lukas', 'marcus', 'nathan', 'panji',
+  'rendy', 'randy', 'rio', 'roy', 'satria', 'surya', 'teguh', 'tommy', 'tomy', 'vicky'
 ])
 
-/** Prediksi sapaan Pak / Ibu secara otomatis berdasarkan nama kontak */
-export function detectSalutationTitle(name: string): 'Pak' | 'Ibu' | 'Bapak/Ibu' {
+/** Prediksi sapaan Bapak / Ibu secara otomatis berdasarkan nama kontak */
+export function detectSalutationTitle(name: string): 'Bapak' | 'Ibu' | 'Bapak/Ibu' {
   const clean = name.trim().toLowerCase()
   if (!clean) return 'Bapak/Ibu'
+
+  // 1. Cek bila diawali awalan honorifik / gelar
+  if (/^(ibu|bu\.?|mbak|ny\.?|nyonya|sdri\.?)\b/i.test(clean)) return 'Ibu'
+  if (/^(bapak|pak|bpk\.?|mas|tn\.?|tuan|sdr\.?)\b/i.test(clean)) return 'Bapak'
 
   const words = clean.split(/[\s._-]+/).filter(Boolean)
   const first = words[0] || ''
 
-  // 1. Cek suku kata pertama
+  // 2. Cek kata pertama
   if (FEMALE_NAMES.has(first)) return 'Ibu'
-  if (MALE_NAMES.has(first)) return 'Pak'
+  if (MALE_NAMES.has(first)) return 'Bapak'
 
-  // 2. Cek seluruh kata dan akhiran umum wanita
+  // 3. Cek seluruh kata dan akhiran umum wanita
   for (const w of words) {
     if (FEMALE_NAMES.has(w)) return 'Ibu'
-    if (w.endsWith('wati') || w.endsWith('nita') || w.endsWith('tuti') || w.endsWith('astuti') || w.endsWith('dini')) {
+    if (
+      w.endsWith('wati') ||
+      w.endsWith('nita') ||
+      w.endsWith('tuti') ||
+      w.endsWith('astuti') ||
+      w.endsWith('dini') ||
+      w.endsWith('ningsih') ||
+      w.endsWith('lestari') ||
+      w.endsWith('safitri') ||
+      w.endsWith('rahayu') ||
+      w.endsWith('utami') ||
+      w.endsWith('kusuma') ||
+      w.endsWith('putri') ||
+      w.endsWith('anggraeni') ||
+      w.endsWith('anggraini') ||
+      w.endsWith('susanti') ||
+      w.endsWith('indri') ||
+      w.endsWith('agustina') ||
+      w.endsWith('yunita') ||
+      w.endsWith('sari') ||
+      w.endsWith('mayang') ||
+      w.endsWith('novita') ||
+      w.endsWith('permata') ||
+      w.endsWith('fauziah') ||
+      w.endsWith('hasanah') ||
+      w.endsWith('khotimah') ||
+      w.endsWith('fitriah') ||
+      w.endsWith('wahyuni') ||
+      w.endsWith('maharani') ||
+      w.endsWith('hapsari') ||
+      w.endsWith('larasati') ||
+      w.endsWith('damayanti') ||
+      w.endsWith('wulandari')
+    ) {
       return 'Ibu'
     }
   }
 
-  // 3. Cek seluruh kata dan akhiran umum pria
+  // 4. Cek seluruh kata dan akhiran umum pria
   for (const w of words) {
-    if (MALE_NAMES.has(w)) return 'Pak'
-    if (w.endsWith('yanto') || w.endsWith('yono') || w.endsWith('putro') || w.endsWith('saputra')) {
-      return 'Pak'
+    if (MALE_NAMES.has(w)) return 'Bapak'
+    if (
+      w.endsWith('yanto') ||
+      w.endsWith('yono') ||
+      w.endsWith('putro') ||
+      w.endsWith('saputra') ||
+      w.endsWith('pratama') ||
+      w.endsWith('hidayat') ||
+      w.endsWith('nugroho') ||
+      w.endsWith('setiawan') ||
+      w.endsWith('prasetyo') ||
+      w.endsWith('wibowo') ||
+      w.endsWith('susanto')
+    ) {
+      return 'Bapak'
     }
   }
 
@@ -496,18 +568,71 @@ export function getSalutationTitleFromPic(pic?: string): 'Bapak' | 'Ibu' | 'Bapa
   }
 
   // 2. Cek honorifik di awal atau kata
-  if (/\b(Pak|Bapak|Bpk\.?|Mas)\b/i.test(clean)) {
+  if (/\b(Pak|Bapak|Bpk\.?|Mas|Tn\.?|Tuan|Sdr\.?)\b/i.test(clean)) {
     return 'Bapak'
   }
-  if (/\b(Ibu|Bu\.?|Mbak)\b/i.test(clean)) {
+  if (/\b(Ibu|Bu\.?|Mbak|Ny\.?|Nyonya|Sdri\.?)\b/i.test(clean)) {
     return 'Ibu'
   }
 
   // 3. Gunakan pendeteksi nama
   const detected = detectSalutationTitle(clean)
-  if (detected === 'Pak') return 'Bapak'
+  if (detected === 'Bapak') return 'Bapak'
   if (detected === 'Ibu') return 'Ibu'
   return 'Bapak/Ibu'
+}
+
+/**
+ * Memformat nama kontak PIC menjadi format baku dan sopan:
+ * - Pria: "Bapak <Nama>" (mengubah 'Pak', 'Bpk.', 'Mas' menjadi 'Bapak')
+ * - Wanita: "Ibu <Nama>" (mengubah 'Bu', 'Mbak', 'Ny' menjadi 'Ibu')
+ * - Netral / tidak terdeteksi: "Bapak/Ibu <Nama>" (atau "Bapak/Ibu")
+ */
+export function formatContactPic(rawContact?: string): { pic: string; honorific: 'Bapak' | 'Ibu' | 'Bapak/Ibu' } {
+  if (!rawContact) return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+  const clean = rawContact.trim().replace(/\s+/g, ' ')
+  if (!clean || clean === '—' || clean === '-') return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+
+  // Bila sudah eksplisit Bapak/Ibu: cek apakah ada nama di belakangnya
+  if (/^bapak\s*[\/\\]\s*ibu\b/i.test(clean)) {
+    const personName = clean.replace(/^bapak\s*[\/\\]\s*ibu\s*/i, '').trim()
+    if (!personName) return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+    const detected = detectSalutationTitle(personName)
+    if (detected === 'Bapak') return { pic: `Bapak ${personName}`, honorific: 'Bapak' }
+    if (detected === 'Ibu') return { pic: `Ibu ${personName}`, honorific: 'Ibu' }
+    return { pic: `Bapak/Ibu ${personName}`, honorific: 'Bapak/Ibu' }
+  }
+
+  if (/^(customer|pelanggan|site|pic)\b/i.test(clean)) {
+    return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+  }
+
+  // Cek bila diawali sapaan pria (Bapak / Pak / Bpk / Mas / Tn / Tuan / Sdr)
+  const malePrefixMatch = clean.match(/^(bapak|pak|bpk\.?|mas|tn\.?|tuan|sdr\.?)\b\s*(.*)$/i)
+  if (malePrefixMatch) {
+    const personName = malePrefixMatch[2].trim()
+    const formatted = personName ? `Bapak ${personName}` : 'Bapak'
+    return { pic: formatted, honorific: 'Bapak' }
+  }
+
+  // Cek bila diawali sapaan wanita (Ibu / Bu / Mbak / Ny / Nyonya / Sdri)
+  const femalePrefixMatch = clean.match(/^(ibu|bu\.?|mbak|ny\.?|nyonya|sdri\.?)\b\s*(.*)$/i)
+  if (femalePrefixMatch) {
+    const personName = femalePrefixMatch[2].trim()
+    const formatted = personName ? `Ibu ${personName}` : 'Ibu'
+    return { pic: formatted, honorific: 'Ibu' }
+  }
+
+  // Belum ada honorifik: lakukan deteksi nama otomatis
+  const detected = detectSalutationTitle(clean)
+  if (detected === 'Bapak') {
+    return { pic: `Bapak ${clean}`, honorific: 'Bapak' }
+  }
+  if (detected === 'Ibu') {
+    return { pic: `Ibu ${clean}`, honorific: 'Ibu' }
+  }
+
+  return { pic: `Bapak/Ibu ${clean}`, honorific: 'Bapak/Ibu' }
 }
 
 /** Mengganti token #KODE (maupun {kode} / {{kode}}) pada template dengan data aktual */
@@ -557,21 +682,31 @@ export function applyWATokens(template: string, data: WATokenData): string {
     }
   }
 
-  // Sesuaikan otomatis sapaan penutup / kata Bapak/Ibu berdasarkan PIC di salam atas:
-  // Kalo di atas Bapak, di bawah cukup Bapak saja (hilangkan Ibu). Begitu juga sebaliknya.
+  // Sesuaikan otomatis sapaan penutup / kata Bapak/Ibu atau Pak/Bu berdasarkan PIC di salam atas:
   if (honorific === 'Bapak') {
     result = result
       .replace(/\bBapak\/Ibu\b/g, 'Bapak')
       .replace(/\bbapak\/ibu\b/g, 'bapak')
       .replace(/\bBpk\/Ibu\b/g, 'Bapak')
-      .replace(/\bPak\/Bu\b/g, 'Pak')
+      .replace(/\bPak\/Bu\b/g, 'Bapak')
+      .replace(/\bpak\/bu\b/g, 'bapak')
   } else if (honorific === 'Ibu') {
     result = result
       .replace(/\bBapak\/Ibu\b/g, 'Ibu')
       .replace(/\bbapak\/ibu\b/g, 'ibu')
       .replace(/\bBpk\/Ibu\b/g, 'Ibu')
-      .replace(/\bPak\/Bu\b/g, 'Bu')
+      .replace(/\bPak\/Bu\b/g, 'Ibu')
+      .replace(/\bpak\/bu\b/g, 'ibu')
   }
+
+  // Cegah duplikasi panggilan seperti 'Pak Bapak', 'Bapak Bapak', 'Mas Bapak', 'Ibu Ibu', 'Bapak/Ibu Bapak', dll.
+  result = result
+    .replace(/\b(Bapak|Pak|Bpk\.?|Mas)\s+(Bapak\s+)/gi, '$2')
+    .replace(/\b(Ibu|Bu\.?|Mbak)\s+(Ibu\s+)/gi, '$2')
+    .replace(/\b(Bapak\s*[\/\\]\s*Ibu)\s+(Bapak\s+)/gi, '$2')
+    .replace(/\b(Bapak\s*[\/\\]\s*Ibu)\s+(Ibu\s+)/gi, '$2')
+    .replace(/\b(Bapak|Pak|Bpk\.?|Mas)\s+(Ibu\s+)/gi, '$2')
+    .replace(/\b(Ibu|Bu\.?|Mbak)\s+(Bapak\s+)/gi, '$2')
 
   // Pastikan teks pesan aman dari emoji rentan rusak () dan berformat bullet rapi
   return formatSafeWhatsAppText(result)

@@ -40,7 +40,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   const [activeTab, setActiveTab] = useState<'fonnte' | 'baileys'>('fonnte')
 
   // Fonnte State
-  const [fonnteToken, setFonnteTokenState] = useState(getClientFonnteToken())
+  const [fonnteToken, setFonnteTokenState] = useState(() => getClientFonnteToken(currentBranch))
   const [fonnteStatus, setFonnteStatus] = useState<FonnteDeviceStatus | null>(null)
   const [fonnteLoading, setFonnteLoading] = useState(false)
   const [fonnteQR, setFonnteQR] = useState<string | null>(null)
@@ -59,18 +59,18 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   // Test send state
   const [testPhone, setTestPhone] = useState('0821-8968-2825')
   const [testText, setTestText] = useState(
-    `Selamat pagi Bapak/Ibu,\n\nSaya Planner dari PT Bina Pertiwi (Cabang Palembang).\nIzin konfirmasi dan koordinasi terkait servis berkala unit:\n\n• Unit: Kubota M8540 (SN: 52410)\n• Pekerjaan: Servis Berkala (PS1 - 250 HM)\n• Tanggal Jadwal: 15/09/2026\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kerja samanya.`
+    `Selamat pagi Bapak/Ibu,\n\nSaya Planner dari PT Bina Pertiwi (${currentBranch === 'HO' ? 'Kantor Pusat' : `Cabang ${currentBranch}`}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit:\n\n• Unit: Kubota M8540 (SN: 52410)\n• Pekerjaan: Servis Berkala (PS1 - 250 HM)\n• Tanggal Jadwal: 15/09/2026\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kerja samanya.`
   )
   const [sendingTest, setSendingTest] = useState(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null)
 
   // Fetch Fonnte Status
   const fetchFonnteStatus = async (tokenOverride?: string) => {
-    const tokenToUse = (tokenOverride || fonnteToken).trim()
+    const tokenToUse = (tokenOverride || fonnteToken || getClientFonnteToken(currentBranch)).trim()
     if (!tokenToUse) return
     setFonnteLoading(true)
     try {
-      const res = await getDirectFonnteStatus(tokenToUse)
+      const res = await getDirectFonnteStatus(tokenToUse, currentBranch)
       if (res.reason === 'rate limit') {
         setFonnteStatus((prev) => ({
           status: true,
@@ -93,17 +93,22 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
-  // Fetch Baileys status
+  // Sinkronkan token saat currentBranch berubah
+  useEffect(() => {
+    const tok = getClientFonnteToken(currentBranch)
+    setFonnteTokenState(tok)
+    fetchFonnteStatus(tok)
+  }, [currentBranch])
+
+  // Baileys status polling
   const fetchBaileysStatus = async () => {
     try {
       const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
-        const data: WaBotStatusResponse = await res.json()
+        const data = await res.json()
         setStatusData(data)
       }
-    } catch {
-      // non-fatal
-    }
+    } catch {}
   }
 
   const fetchHistory = async () => {
@@ -111,51 +116,42 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
       const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`)
       if (res.ok) {
         const data = await res.json()
-        if (data.ok && Array.isArray(data.history)) {
-          setHistory(data.history)
-        }
+        setHistory(data.history || [])
       }
-    } catch {
-      // non-fatal
-    }
+    } catch {}
   }
 
+  // Poll status & history saat modal dibuka
   useEffect(() => {
-    fetchFonnteStatus()
     fetchBaileysStatus()
     fetchHistory()
+    fetchFonnteStatus()
 
-    // Polling Baileys setiap 6 detik
     const timer = setInterval(() => {
-      if (activeTab !== 'fonnte') {
-        fetchBaileysStatus()
-      }
-    }, 6000)
+      if (activeTab === 'baileys') fetchBaileysStatus()
+    }, 5000)
 
-    // Polling Fonnte setiap 60 detik agar tidak terkena rate limit
     const fonnteTimer = setInterval(() => {
-      if (activeTab === 'fonnte') {
-        fetchFonnteStatus()
-      }
+      if (activeTab === 'fonnte') fetchFonnteStatus()
     }, 60000)
 
     return () => {
       clearInterval(timer)
       clearInterval(fonnteTimer)
     }
-  }, [activeTab])
+  }, [activeTab, currentBranch])
 
   const handleSaveFonnteToken = () => {
-    setClientFonnteToken(fonnteToken)
+    setClientFonnteToken(fonnteToken, currentBranch)
     fetchFonnteStatus(fonnteToken)
-    setFeedback({ type: 'ok', message: 'Token Fonnte berhasil disimpan di browser.' })
+    setFeedback({ type: 'ok', message: `Token Fonnte untuk Cabang ${currentBranch} berhasil disimpan di browser.` })
   }
 
   const handleLoadFonnteQR = async () => {
     setFonnteLoading(true)
     setFeedback(null)
     try {
-      const res = await getDirectFonnteQR(fonnteToken)
+      const res = await getDirectFonnteQR(fonnteToken, currentBranch)
       if (res.ok && res.qrDataUrl) {
         setFonnteQR(res.qrDataUrl)
         setFeedback({ type: 'ok', message: 'QR Code Fonnte berhasil dimuat. Silakan scan dengan WhatsApp.' })
@@ -231,7 +227,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     try {
       if (activeTab === 'fonnte' || isCurrentCloud) {
         // Kirim langsung via Fonnte Cloud API
-        const res = await sendDirectFonnteMessage(testPhone, testText, fonnteToken)
+        const res = await sendDirectFonnteMessage(testPhone, testText, fonnteToken, currentBranch)
         if (res.ok) {
           setFeedback({ type: 'ok', message: `✅ Pesan berhasil dikirim via Fonnte Cloud ke ${testPhone}! Silakan cek WhatsApp penerima.` })
           fetchHistory()

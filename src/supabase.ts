@@ -725,6 +725,7 @@ export interface CloudWaAlertConfig {
   lastDispatchedSchedule?: string
   lastDispatchedAt?: string
   lastDispatchedLog?: any[]
+  dailyDispatchedCounts?: Record<string, Record<string, number>>
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
   categoryLimits?: Record<string, number>
   onlyPendingAlerts?: boolean
@@ -899,11 +900,12 @@ export async function saveWaAlertConfigToSupabase(
       dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '08:30',
       scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
       dispatchDelaySecs: config.dispatchDelaySecs !== undefined ? config.dispatchDelaySecs : (prevConfig.dispatchDelaySecs !== undefined ? prevConfig.dispatchDelaySecs : 5),
-      fonnteToken: config.fonnteToken || prevConfig.fonnteToken || '',
+      fonnteToken: config.fonnteToken !== undefined ? config.fonnteToken : (prevConfig.fonnteToken || ''),
       lastDispatchedDate: isTimeChanged ? undefined : (config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate),
       lastDispatchedSchedule: isTimeChanged ? '' : (config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
+      dailyDispatchedCounts: config.dailyDispatchedCounts || prevConfig.dailyDispatchedCounts || {},
       waSentMap: config.waSentMap || prevConfig.waSentMap || {},
       categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
       onlyPendingAlerts: config.onlyPendingAlerts !== undefined ? config.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),

@@ -12,21 +12,48 @@ export interface FonnteDeviceStatus {
   reason?: string
 }
 
-export function getClientFonnteToken(): string {
-  return localStorage.getItem('serviceops_fonnte_token') || DEFAULT_FONNTE_TOKEN
+export function getClientFonnteToken(branch?: string): string {
+  if (typeof window === 'undefined') return DEFAULT_FONNTE_TOKEN
+  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  if (bCode) {
+    const branchToken = localStorage.getItem(`serviceops_fonnte_token_${bCode}`)
+    if (branchToken && branchToken.trim()) return branchToken.trim()
+  }
+  const globalToken = localStorage.getItem('serviceops_fonnte_token')
+  if (globalToken && globalToken.trim()) return globalToken.trim()
+  return DEFAULT_FONNTE_TOKEN
 }
 
-export function setClientFonnteToken(token: string): void {
-  localStorage.setItem('serviceops_fonnte_token', token.trim())
+export function setClientFonnteToken(token: string, branch?: string): void {
+  if (typeof window === 'undefined') return
+  const clean = token.trim()
+  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  if (bCode) {
+    localStorage.setItem(`serviceops_fonnte_token_${bCode}`, clean)
+  } else {
+    localStorage.setItem('serviceops_fonnte_token', clean)
+  }
 }
 
-export function isFonnteEnabled(): boolean {
+export function isFonnteEnabled(branch?: string): boolean {
+  if (typeof window === 'undefined') return true
+  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  if (bCode) {
+    const val = localStorage.getItem(`serviceops_fonnte_enabled_${bCode}`)
+    if (val !== null) return val === 'true'
+  }
   const val = localStorage.getItem('serviceops_fonnte_enabled')
   return val === null ? true : val === 'true'
 }
 
-export function setFonnteEnabled(enabled: boolean): void {
-  localStorage.setItem('serviceops_fonnte_enabled', String(enabled))
+export function setFonnteEnabled(enabled: boolean, branch?: string): void {
+  if (typeof window === 'undefined') return
+  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  if (bCode) {
+    localStorage.setItem(`serviceops_fonnte_enabled_${bCode}`, String(enabled))
+  } else {
+    localStorage.setItem('serviceops_fonnte_enabled', String(enabled))
+  }
 }
 
 /** Format timestamp strictly to 24-hour format HH:mm:ss */
@@ -41,8 +68,8 @@ export function formatTime24(isoString?: string | null): string {
 }
 
 /** Check device status directly from Fonnte Cloud (CORS enabled) */
-export async function getDirectFonnteStatus(tokenInput?: string): Promise<FonnteDeviceStatus> {
-  const token = (tokenInput || getClientFonnteToken()).trim()
+export async function getDirectFonnteStatus(tokenInput?: string, branch?: string): Promise<FonnteDeviceStatus> {
+  const token = (tokenInput || getClientFonnteToken(branch)).trim()
   if (!token) return { status: false, reason: 'Token Fonnte belum diisi' }
   try {
     const res = await fetch('https://api.fonnte.com/device', {
@@ -56,8 +83,8 @@ export async function getDirectFonnteStatus(tokenInput?: string): Promise<Fonnte
 }
 
 /** Fetch live QR code directly from Fonnte Cloud */
-export async function getDirectFonnteQR(tokenInput?: string): Promise<{ ok: boolean; qrDataUrl?: string; message?: string }> {
-  const token = (tokenInput || getClientFonnteToken()).trim()
+export async function getDirectFonnteQR(tokenInput?: string, branch?: string): Promise<{ ok: boolean; qrDataUrl?: string; message?: string }> {
+  const token = (tokenInput || getClientFonnteToken(branch)).trim()
   if (!token) return { ok: false, message: 'Token Fonnte belum diisi' }
   try {
     const res = await fetch('https://api.fonnte.com/qr', {
@@ -80,8 +107,9 @@ export async function sendDirectFonnteMessage(
   phone: string,
   message: string,
   tokenInput?: string,
+  branch?: string,
 ): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const token = (tokenInput || getClientFonnteToken()).trim()
+  const token = (tokenInput || getClientFonnteToken(branch)).trim()
   if (!token) return { ok: false, error: 'Token Fonnte belum diisi' }
 
   const clean = (phone || '').replace(/\D/g, '')

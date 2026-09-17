@@ -10,6 +10,7 @@ const configFile = path.resolve(dataDir, 'wa_fonnte_config.json')
 export interface FonnteConfig {
   enabled: boolean
   token: string
+  branchTokens?: Record<string, string>
 }
 
 export interface FonnteDeviceStatus {
@@ -29,31 +30,45 @@ const DEFAULT_FONNTE_CONFIG: FonnteConfig = {
   token: 'njaQKQZrMSkQ6P2YxgUN',
 }
 
-export function getFonnteConfig(): FonnteConfig {
+export function getFonnteConfig(branch?: string): FonnteConfig {
+  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  let base: FonnteConfig = { ...DEFAULT_FONNTE_CONFIG }
   try {
     if (fs.existsSync(configFile)) {
       const parsed = JSON.parse(fs.readFileSync(configFile, 'utf8'))
-      return { ...DEFAULT_FONNTE_CONFIG, ...parsed }
+      base = { ...base, ...parsed }
     }
   } catch {}
-  return { ...DEFAULT_FONNTE_CONFIG }
+  if (bCode && base.branchTokens && base.branchTokens[bCode]) {
+    return { ...base, token: base.branchTokens[bCode] }
+  }
+  return base
 }
 
-export function saveFonnteConfig(cfg: Partial<FonnteConfig>): FonnteConfig {
+export function saveFonnteConfig(cfg: Partial<FonnteConfig> & { branch?: string }): FonnteConfig {
   try {
+    const bCode = cfg.branch && cfg.branch !== 'HO' ? cfg.branch.trim().toUpperCase() : null
     const current = getFonnteConfig()
-    const updated = { ...current, ...cfg }
+    const branchTokens = { ...(current.branchTokens || {}) }
+    if (bCode && cfg.token) {
+      branchTokens[bCode] = cfg.token.trim()
+    }
+    const updated = {
+      ...current,
+      ...cfg,
+      branchTokens,
+    }
     if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true })
     fs.writeFileSync(configFile, JSON.stringify(updated, null, 2), 'utf8')
-    return updated
+    return bCode ? { ...updated, token: branchTokens[bCode] || updated.token } : updated
   } catch (err) {
     console.error('[FONNTE] Gagal simpan config:', err)
     return getFonnteConfig()
   }
 }
 
-export async function checkFonnteDevice(tokenInput?: string): Promise<FonnteDeviceStatus> {
-  const token = tokenInput || getFonnteConfig().token
+export async function checkFonnteDevice(tokenInput?: string, branch?: string): Promise<FonnteDeviceStatus> {
+  const token = tokenInput || getFonnteConfig(branch).token
   if (!token) {
     return { status: false, reason: 'Token Fonnte belum dikonfigurasi' }
   }
@@ -70,8 +85,8 @@ export async function checkFonnteDevice(tokenInput?: string): Promise<FonnteDevi
   }
 }
 
-export async function getFonnteQR(tokenInput?: string): Promise<{ ok: boolean; qrDataUrl?: string; message?: string }> {
-  const token = tokenInput || getFonnteConfig().token
+export async function getFonnteQR(tokenInput?: string, branch?: string): Promise<{ ok: boolean; qrDataUrl?: string; message?: string }> {
+  const token = tokenInput || getFonnteConfig(branch).token
   if (!token) return { ok: false, message: 'Token Fonnte belum dikonfigurasi' }
 
   try {
@@ -94,8 +109,9 @@ export async function sendFonnteMessage(
   phone: string,
   message: string,
   tokenInput?: string,
+  branch?: string,
 ): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const token = tokenInput || getFonnteConfig().token
+  const token = tokenInput || getFonnteConfig(branch).token
   if (!token) return { ok: false, error: 'Token Fonnte belum dikonfigurasi' }
 
   let clean = (phone || '').replace(/\D/g, '')

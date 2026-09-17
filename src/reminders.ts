@@ -9,11 +9,12 @@ import {
   formatSafeWhatsAppText,
   getSalutationTitleFromPic,
   detectSalutationTitle,
+  formatContactPic,
   FEMALE_NAMES,
   MALE_NAMES,
 } from './waTemplates'
 
-export { detectSalutationTitle, getSalutationTitleFromPic, FEMALE_NAMES, MALE_NAMES }
+export { detectSalutationTitle, getSalutationTitleFromPic, formatContactPic, FEMALE_NAMES, MALE_NAMES }
 import { isMechanic } from './selectors'
 
 const NON_PERIODIC_MAT_GROUPS = new Set(['OPT', 'IMPTRAC'])
@@ -525,7 +526,7 @@ export function cleanWhatsAppNumber(phone?: string): string {
   return cleaned
 }
 
-/** Rapikan sapaan customer/kontak dengan auto-detect Ibu/Pak agar natural dan tidak dobel seperti 'Pak/Bu Ibu Maya' */
+/** Rapikan sapaan customer/kontak dengan formatContactPic agar natural dan baku (Bapak/Ibu) */
 export function formatCustomerSalutation(contact?: string, customerName?: string): string {
   const cust = (customerName || '').trim()
   const raw = (contact || '').trim()
@@ -534,36 +535,8 @@ export function formatCustomerSalutation(contact?: string, customerName?: string
     return cust ? `Bapak/Ibu (${cust})` : 'Bapak/Ibu'
   }
 
-  // Bersihkan spasi ganda
-  const clean = raw.replace(/\s+/g, ' ')
-
-  // Deteksi bila sudah ada sapaan seperti Pak, Bapak, Bpk, Ibu, Bu, Mbak, Mas, dll.
-  const honorificMatch = clean.match(/^(Pak|Bapak|Bpk\.?|Ibu|Bu\.?|Mbak|Mas)\b\s*(.*)$/i)
-  if (honorificMatch) {
-    const rawHonorific = honorificMatch[1].toLowerCase()
-    const personName = honorificMatch[2].trim()
-
-    let normHonorific = 'Pak'
-    if (rawHonorific.startsWith('bu') || rawHonorific === 'ibu') {
-      normHonorific = 'Ibu'
-    } else if (rawHonorific === 'mbak') {
-      normHonorific = 'Mbak'
-    } else if (rawHonorific === 'mas') {
-      normHonorific = 'Mas'
-    } else {
-      normHonorific = 'Pak' // 'bpk.', 'bpk', 'pak', 'bapak' dinormalisasi jadi 'Pak' yang ramah & sopan
-    }
-
-    const displayName = personName ? `${normHonorific} ${personName}` : clean
-    return cust ? `${displayName} (${cust})` : displayName
-  }
-
-  // Jika nama kontak belum ada awalan honorifik (mis. 'Maya', 'Hendra', 'Ratna', 'Budi'):
-  // Lakukan auto-detect Ibu atau Pak secara cerdas
-  const detectedTitle = detectSalutationTitle(clean)
-  const titleName = `${detectedTitle} ${clean}`
-
-  return cust ? `${titleName} (${cust})` : titleName
+  const { pic } = formatContactPic(raw)
+  return cust ? `${pic} (${cust})` : pic
 }
 
 /** Salam otomatis sesuai jam lokal saat ini */
@@ -576,8 +549,9 @@ export function getTimeGreeting(now: Date = new Date()): string {
 }
 
 /** Generate format teks pesan WhatsApp siap kirim / broadcast per item reminder (bersih, rapi, minimal bintang) */
-export function formatWhatsAppMessage(item: ReminderItem, today: string = todayISO()): string {
-  const customTemplates = loadWATemplates()
+export function formatWhatsAppMessage(item: ReminderItem, today: string = todayISO(), branch?: string): string {
+  const branchCode = branch || item.unit?.branch || item.plan?.branch || item.customer?.branch
+  const customTemplates = loadWATemplates(branchCode)
   const greeting = getTimeGreeting()
   const recipient = formatCustomerSalutation(item.customer?.contact)
   const custName = item.customer?.name || item.plan.customerName || 'Customer'
@@ -595,7 +569,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   const validMechs = item.mechanics.filter(isMechanic)
   const mechs = validMechs.map((m) => m.name).join(', ') || 'Mekanik'
   const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
-  const branchName = item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
+  const branchName = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   // 1. OVERDUE (Mengingatkan unit sudah melewati waktu servis)
   if (item.category === 'overdue') {
@@ -704,8 +678,9 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
 }
 
 /** Generate format teks pesan WhatsApp untuk follow-up MOM Action Item (ke PIC Karyawan) */
-export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?: Mechanic): string {
-  const customTemplates = loadWATemplates()
+export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?: Mechanic, branch?: string): string {
+  const branchCode = branch || item.customer?.branch || targetEmployee?.branch
+  const customTemplates = loadWATemplates(branchCode)
   const shortName = targetEmployee
     ? getEmployeeShortName(targetEmployee.name)
     : item.action.pic && item.action.pic.length > 0
@@ -717,6 +692,7 @@ export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?:
   const noteStr = item.alertNote ? item.alertNote : 'Sedang dalam proses follow up'
   const momTitle = item.mom?.title || 'Rapat Operasional'
   const custName = item.customer?.name || 'Customer'
+  const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : 'Bina Pertiwi'
 
   if (customTemplates.momFollowup) {
     return applyWATokens(customTemplates.momFollowup, {
@@ -728,7 +704,7 @@ export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?:
       sisaHari: item.urgencyLabel || 'Segera',
       catatan: noteStr,
       rapat: momTitle,
-      cabang: 'Bina Pertiwi',
+      cabang: branchText,
     })
   }
 
@@ -749,8 +725,9 @@ export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?:
 }
 
 /** Generate format teks pesan WhatsApp briefing penugasan servis ke Mekanik / Karyawan - bersih tanpa icon emoji dan tanda bintang (*) */
-export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechanic: Mechanic, today: string = todayISO()): string {
-  const customTemplates = loadWATemplates()
+export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechanic: Mechanic, today: string = todayISO(), branch?: string): string {
+  const branchCode = branch || mechanic?.branch || item.unit?.branch || item.plan?.branch
+  const customTemplates = loadWATemplates(branchCode)
   const greeting = getTimeGreeting()
   const shortName = getEmployeeShortName(mechanic.name) || mechanic.name
   const model = cleanModel(item.unit?.model || item.plan.unitModel) || 'Unit'
@@ -764,6 +741,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
   const job = item.plan.job || 'Servis Berkala'
   const dateStr = item.plan.plannedDate === today ? 'Hari Ini' : fmt(item.plan.plannedDate)
   const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
+  const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   if (customTemplates.mechanicDispatch) {
     return applyWATokens(customTemplates.mechanicDispatch, {
@@ -778,7 +756,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
       lokasi: loc,
       teknisi: shortName,
       part: partsSummary,
-      cabang: item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
+      cabang: branchText,
     })
   }
 
@@ -798,8 +776,9 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
 }
 
 /** Generate format teks pesan WhatsApp siap kirim untuk notifikasi H-30 masa garansi berakhir */
-export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today: string = todayISO()): string {
-  const customTemplates = loadWATemplates()
+export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today: string = todayISO(), branch?: string): string {
+  const branchCode = branch || item.unit?.branch || item.customer?.branch
+  const customTemplates = loadWATemplates(branchCode)
   const greeting = getTimeGreeting()
   const recipient = formatCustomerSalutation(item.customer?.contact)
   const custName = item.customer?.name || 'Customer'
@@ -824,6 +803,8 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
     daysInfo = `Masa garansi akan berakhir ${daysLeft} hari lagi (${wEnd})`
   }
 
+  const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
+
   if (customTemplates.warrantyReminder) {
     return applyWATokens(customTemplates.warrantyReminder, {
       salam: greeting,
@@ -834,7 +815,7 @@ export function formatWarrantyWhatsAppMessage(item: WarrantyReminderItem, today:
       garansi: wEnd,
       sisaHari: daysLeft < 0 ? `Lewat ${Math.abs(daysLeft)} hari` : daysLeft === 0 ? 'Hari ini' : `${daysLeft} hari lagi`,
       lokasi: item.customer?.location || 'Site',
-      cabang: item.unit.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi',
+      cabang: branchText,
     })
   }
 

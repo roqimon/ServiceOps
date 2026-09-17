@@ -618,8 +618,10 @@ function diskStoragePlugin() {
     server.middlewares.use('/api/wa/fonnte/status', async (req: any, res: any, next: any) => {
       if (req.method === 'GET' || req.method === 'POST') {
         try {
-          const config = getFonnteConfig()
-          const deviceStatus = await checkFonnteDevice(config.token)
+          const url = new URL(req.url, 'http://localhost')
+          const branch = url.searchParams.get('branch') || undefined
+          const config = getFonnteConfig(branch)
+          const deviceStatus = await checkFonnteDevice(config.token, branch)
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ ok: true, config, device: deviceStatus }))
           return
@@ -634,8 +636,10 @@ function diskStoragePlugin() {
 
     server.middlewares.use('/api/wa/fonnte/config', (req: any, res: any, next: any) => {
       if (req.method === 'GET') {
+        const url = new URL(req.url, 'http://localhost')
+        const branch = url.searchParams.get('branch') || undefined
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, config: getFonnteConfig() }))
+        res.end(JSON.stringify({ ok: true, config: getFonnteConfig(branch) }))
         return
       }
       if (req.method === 'POST') {
@@ -660,7 +664,9 @@ function diskStoragePlugin() {
     server.middlewares.use('/api/wa/fonnte/qr', async (req: any, res: any, next: any) => {
       if (req.method === 'GET' || req.method === 'POST') {
         try {
-          const result = await getFonnteQR()
+          const url = new URL(req.url, 'http://localhost')
+          const branch = url.searchParams.get('branch') || undefined
+          const result = await getFonnteQR(undefined, branch)
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify(result))
           return
@@ -675,7 +681,11 @@ function diskStoragePlugin() {
 
     // API Template WhatsApp: GET & POST /api/wa/templates
     server.middlewares.use('/api/wa/templates', (req: any, res: any, next: any) => {
-      const templatesFile = path.resolve(dataDir, 'wa_templates.json')
+      const url = new URL(req.url, 'http://localhost')
+      const branchParam = url.searchParams.get('branch')
+      const bSuffix = branchParam && branchParam !== 'HO' ? `_${branchParam.toUpperCase()}` : ''
+      const templatesFile = path.resolve(dataDir, `wa_templates${bSuffix}.json`)
+
       if (req.method === 'GET') {
         try {
           if (fs.existsSync(templatesFile)) {
@@ -700,7 +710,9 @@ function diskStoragePlugin() {
         req.on('end', () => {
           try {
             const parsed = JSON.parse(body || '{}')
-            fs.writeFileSync(templatesFile, JSON.stringify(parsed, null, 2), 'utf8')
+            const postBranch = parsed.branch && parsed.branch !== 'HO' ? `_${parsed.branch.toUpperCase()}` : bSuffix
+            const targetFile = path.resolve(dataDir, `wa_templates${postBranch}.json`)
+            fs.writeFileSync(targetFile, JSON.stringify(parsed, null, 2), 'utf8')
             res.writeHead(200, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ ok: true }))
           } catch (err: any) {

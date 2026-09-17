@@ -8,11 +8,13 @@ interface Props {
   style?: React.CSSProperties
   focusStyle?: React.CSSProperties
   isEditing?: boolean
+  className?: string
+  onKeyDown?: (e: React.KeyboardEvent) => void
 }
 
 /** Input dengan autocomplete dropdown custom — menampilkan saran saat mengetik.
  *  Filter case-insensitive (contains), klik saran untuk mengisi. */
-export default function AutoCompleteInput({ value, suggestions, placeholder, onChange, style, focusStyle, isEditing }: Props) {
+export default function AutoCompleteInput({ value, suggestions, placeholder, onChange, style, focusStyle, isEditing, className, onKeyDown }: Props) {
   const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState(-1)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -38,7 +40,7 @@ export default function AutoCompleteInput({ value, suggestions, placeholder, onC
     setHighlight(-1)
   }
 
-  function onKeyDown(e: React.KeyboardEvent) {
+  function handleKeyDown(e: React.KeyboardEvent) {
     if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       setOpen(true)
       return
@@ -53,13 +55,16 @@ export default function AutoCompleteInput({ value, suggestions, placeholder, onC
       if (open && highlight >= 0 && filtered[highlight]) {
         e.preventDefault()
         pick(filtered[highlight])
+        return // Jangan trigger parent onKeyDown (mis. save)
       } else {
         setOpen(false)
       }
     } else if (e.key === 'Escape') {
       setOpen(false)
       setHighlight(-1)
+      return // Jangan trigger parent onKeyDown (Escape cancel)
     }
+    onKeyDown?.(e)
   }
 
   return (
@@ -74,7 +79,8 @@ export default function AutoCompleteInput({ value, suggestions, placeholder, onC
           setHighlight(-1)
         }}
         onFocus={() => setOpen(true)}
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
+        className={className}
         style={isEditing ? focusStyle : style}
       />
       {open && filtered.length > 0 && (
@@ -84,12 +90,12 @@ export default function AutoCompleteInput({ value, suggestions, placeholder, onC
             top: '100%',
             left: 0,
             right: 0,
-            zIndex: 50,
-            background: 'var(--panel-elevated)',
-            border: '1px solid var(--border-strong)',
+            zIndex: 100,
+            background: '#ffffff',
+            border: '1px solid #e2e8f0',
             borderRadius: 6,
-            boxShadow: 'var(--shadow-md)',
-            maxHeight: 180,
+            boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+            maxHeight: 200,
             overflowY: 'auto',
             marginTop: 2,
           }}
@@ -100,12 +106,14 @@ export default function AutoCompleteInput({ value, suggestions, placeholder, onC
               onMouseDown={(e) => { e.preventDefault(); pick(s) }}
               onMouseEnter={() => setHighlight(i)}
               style={{
-                padding: '6px 10px',
+                padding: '7px 12px',
                 fontSize: 12.5,
                 cursor: 'pointer',
-                background: i === highlight ? 'var(--accent-soft)' : 'transparent',
-                color: i === highlight ? 'var(--accent)' : 'var(--text)',
-                fontWeight: i === highlight ? 650 : 400,
+                background: i === highlight ? '#eff6ff' : '#ffffff',
+                color: '#1e293b',
+                fontWeight: i === highlight ? 600 : 400,
+                borderLeft: i === highlight ? '3px solid #2563eb' : '3px solid transparent',
+                borderBottom: i < filtered.length - 1 ? '1px solid #f1f5f9' : 'none',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',

@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import type { Unit, ServicePlan, Customer, PlanBasis } from '../types'
 import { upsert, upsertMany, remove, newId, updateUnitsServiceBasis } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
-import { cleanModel, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP } from '../rules'
+import { cleanModel, inferProductFamily, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP, buildLocationSuggestions, FAMILY_WORK_PROFILES, getFamilyWorkProfile, type FamilyWorkProfile } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
@@ -13,6 +13,7 @@ import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliver
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
+import { PlanServiceModal } from './PlansModal'
 import XLSX from 'xlsx-js-style'
 
 type UnitSortField =
@@ -32,6 +33,60 @@ type UnitSortField =
 
 type SortDir = 'asc' | 'desc'
 type DetailTab = 'plans' | 'executions' | 'parts'
+
+/**
+ * Bentuk nilai form edit unit — dipakai bersama oleh Detail Modal, Edit Unit, dan Edit Unit Terpilih
+ * supaya tidak ada lagi kolom yang bisa diedit di satu tempat tetapi tidak di tempat lain.
+ */
+export interface UnitFormValues {
+  customerId: string
+  model: string
+  serial: string
+  productFamily: string
+  deliveryDate: string
+  warrantyStartDate: string
+  warrantyEndDate: string
+  hm: number
+  hmUpdatedAt: string
+  location: string
+  areaZone?: string
+  status: string
+  notes: string
+  serviceBasis: PlanBasis | ''
+  hoursPerDay?: number | string
+  daysPerWeek?: number | string
+  customerName?: string
+  customerCode?: string
+  customerContact?: string
+  customerPhone?: string
+}
+
+/** Form unit kosong — satu sumber untuk semua jalur reset (multi-edit / tambah unit). */
+export function emptyUnitForm(overrides: Partial<UnitFormValues> = {}): UnitFormValues {
+  return {
+    customerId: '',
+    model: '',
+    serial: '',
+    productFamily: '',
+    deliveryDate: '',
+    warrantyStartDate: '',
+    warrantyEndDate: '',
+    hm: 0,
+    hmUpdatedAt: '',
+    location: '',
+    areaZone: '',
+    status: 'active',
+    notes: '',
+    serviceBasis: '',
+    hoursPerDay: '',
+    daysPerWeek: '',
+    customerName: '',
+    customerCode: '',
+    customerContact: '',
+    customerPhone: '',
+    ...overrides,
+  }
+}
 
 export const UNIT_STATUS_MAP: Record<string, { label: string; color: string; bg: string; border: string; icon: string }> = {
   active: {
@@ -82,6 +137,12 @@ const HO_JAKARTA_REGEX =
 export function getActualSiteLocation(unit: Unit, customer?: Customer, currentBranch?: string): string {
   const ub = normalizeBranchCode(unit.branch) || normalizeBranchCode(currentBranch)
   const isJktBranch = ub === 'JKT'
+
+  // 0a. Lokasi yang pernah diubah manual oleh user selalu menang — tanpa ini, hasil edit lokasi
+  // bisa tertutup kembali oleh peta lokasi customer dan user merasa editnya tidak tersimpan.
+  if (unit.locationManual && unit.location?.trim()) {
+    return cleanZoneName(unit.location) || unit.location.trim()
+  }
 
   // 0. Khusus Unit Ekspor (New Britain / Solomon Islands)
   const custUpper = (customer?.name || '').toUpperCase()
@@ -150,45 +211,20 @@ export default function Units() {
 
   // Bulk / Multi-Unit Edit Modal State
   const [showBulkEditModal, setShowBulkEditModal] = useState(false)
-  const [bulkEditForm, setBulkEditForm] = useState<{
-    deliveryDate: string
-    warrantyStartDate: string
-    warrantyEndDate: string
-    location: string
-    serviceBasis: PlanBasis | ''
-  }>({
-    deliveryDate: '',
-    warrantyStartDate: '',
-    warrantyEndDate: '',
-    location: '',
-    serviceBasis: '',
-  })
+  const [bulkEditForm, setBulkEditForm] = useState<UnitFormValues>(emptyUnitForm())
 
   // Multi-Edit Service Basis Modal State
   const [showBasisModal, setShowBasisModal] = useState(false)
-  const [batchServiceBasis, setBatchServiceBasis] = useState<PlanBasis>('dual')
+  const [batchServiceBasis, setBatchServiceBasis] = useState<'time' | 'hm'>('time')
+  const [batchHoursPerDay, setBatchHoursPerDay] = useState('7')
+  const [batchDaysPerWeek, setBatchDaysPerWeek] = useState('6')
   const [syncFuturePlans, setSyncFuturePlans] = useState(true)
 
   // Detail Modal State
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('plans')
   const [isEditingInModal, setIsEditingInModal] = useState(false)
-  const [modalEditForm, setModalEditForm] = useState<{
-    customerId: string
-    model: string
-    serial: string
-    productFamily: string
-    deliveryDate: string
-    warrantyStartDate: string
-    warrantyEndDate: string
-    hm: number
-    hmUpdatedAt: string
-    location: string
-    areaZone: string
-    status: string
-    notes: string
-    serviceBasis: PlanBasis | ''
-  }>({
+  const [modalEditForm, setModalEditForm] = useState<UnitFormValues>({
     customerId: '',
     model: '',
     serial: '',
@@ -203,26 +239,17 @@ export default function Units() {
     status: 'active',
     notes: '',
     serviceBasis: '',
+    hoursPerDay: '',
+    daysPerWeek: '',
+    customerName: '',
+    customerCode: '',
+    customerContact: '',
+    customerPhone: '',
   })
 
   // Add / Edit Modal State (Modal 2 terpisah)
   const [editingUnit, setEditingUnit] = useState<Unit | 'new' | null>(null)
-  const [unitForm, setUnitForm] = useState<{
-    customerId: string
-    model: string
-    serial: string
-    productFamily: string
-    deliveryDate: string
-    warrantyStartDate: string
-    warrantyEndDate: string
-    hm: number
-    hmUpdatedAt: string
-    location: string
-    areaZone: string
-    status: string
-    notes: string
-    serviceBasis: PlanBasis | ''
-  }>({
+  const [unitForm, setUnitForm] = useState<UnitFormValues>({
     customerId: '',
     model: '',
     serial: '',
@@ -237,11 +264,24 @@ export default function Units() {
     status: 'active',
     notes: '',
     serviceBasis: '',
+    hoursPerDay: '',
+    daysPerWeek: '',
+    customerName: '',
+    customerCode: '',
+    customerContact: '',
+    customerPhone: '',
   })
+
+  // Customer terakhir yang dipilih di form Tambah Unit — dipakai sebagai nilai awal berikutnya
+  const [lastCustomerId, setLastCustomerId] = useState('')
 
   // Customer search text untuk autocomplete di Tambah Unit Baru
   const [customerSearchText, setCustomerSearchText] = useState('')
   const [customerSuggestOpen, setCustomerSuggestOpen] = useState(false)
+  const [showCustExtra, setShowCustExtra] = useState(false)
+  const [modelSuggestOpen, setModelSuggestOpen] = useState(false)
+  const [serialSuggestOpen, setSerialSuggestOpen] = useState(false)
+  const [pfSuggestOpen, setPfSuggestOpen] = useState(false)
 
   // Suggestions for autocomplete fields
   const modelSuggestions = useMemo(() => {
@@ -253,8 +293,9 @@ export default function Units() {
   const productFamilySuggestions = useMemo(() => {
     const set = new Set<string>()
     for (const u of db.units) if (u.productFamily?.trim()) set.add(u.productFamily.trim())
+    for (const m of (db.serviceMatrix || [])) if (m.productFamily?.trim()) set.add(m.productFamily.trim())
     return Array.from(set).sort()
-  }, [db.units])
+  }, [db.units, db.serviceMatrix])
 
   const areaZoneSuggestions = useMemo(() => {
     const set = new Set<string>()
@@ -270,12 +311,6 @@ export default function Units() {
   }, [db.units])
   // Quick Plan Creation from Detail Modal
   const [showAddPlanModal, setShowAddPlanModal] = useState(false)
-  const [newPlanJob, setNewPlanJob] = useState('PS1')
-  const [newPlanDate, setNewPlanDate] = useState(today)
-  const [newPlanBasis, setNewPlanBasis] = useState<'time' | 'hm' | 'manual'>('time')
-  const [newPlanHmTarget, setNewPlanHmTarget] = useState<number>(250)
-  const [newPlanWo, setNewPlanWo] = useState('')
-  const [newPlanNotes, setNewPlanNotes] = useState('')
 
   // Map Customer by ID for fast lookup
   const customersById = useMemo(() => {
@@ -303,36 +338,8 @@ export default function Units() {
     return map
   }, [db.servicePlans])
 
-  // Unique location suggestions for autocomplete
-  const locationSuggestions = useMemo(() => {
-    const set = new Set<string>()
-    for (const u of db.units) {
-      if (u.location && u.location.trim()) set.add(u.location.trim())
-    }
-    for (const c of db.customers) {
-      if (c.location && c.location.trim()) set.add(c.location.trim())
-    }
-    const COMMON_SITES = [
-      'Muara Enim',
-      'Tanjung Enim',
-      'Sekayu',
-      'Sungai Lilin',
-      'Lahat',
-      'Palembang',
-      'Banyuasin',
-      'Prabumulih',
-      'Bayung Lencir',
-      'Lubuk Linggau',
-      'Batu Kajang',
-      'Banjarmasin',
-      'Sidrap',
-      'Jambi',
-      'Lampung',
-      'Honiara, Solomon Islands',
-    ]
-    for (const s of COMMON_SITES) set.add(s)
-    return Array.from(set).sort()
-  }, [db.units, db.customers])
+  // Rekomendasi lokasi: hanya dari data yang sudah ada (unit, customer, mekanik, plan)
+  const locationSuggestions = useMemo(() => buildLocationSuggestions(db), [db])
 
   // Helper to retrieve plans for a unit
   const getPlansForUnit = (unit: Unit): ServicePlan[] => {
@@ -361,6 +368,39 @@ export default function Units() {
     }
     setPage(1)
   }
+
+  // Hitung jumlah unit Warranty vs Not Warranty untuk dropdown filter
+  const warrantyCounts = useMemo(() => {
+    let sourceUnits = db.units
+    if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+      const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
+      sourceUnits = db.units.filter((u) => {
+        const ub = u.branch ? (normalizeBranchCode(u.branch) || u.branch).toUpperCase() : undefined
+        if (ub && ub !== curUpper) return false
+        if (!ub && curUpper !== 'PLB') return false
+        return true
+      })
+    }
+    let warranty = 0
+    let notWarranty = 0
+    for (const unit of sourceUnits) {
+      const startWarranty =
+        unit.warrantyStartDate ||
+        getEquipmentWarrantyStart(unit.serial) ||
+        unit.deliveryDate ||
+        ''
+      const endWarranty =
+        unit.warrantyEndDate ||
+        getEquipmentWarrantyEnd(unit.serial) ||
+        (startWarranty ? addMonths(startWarranty, 12) : '')
+      if (endWarranty && endWarranty >= today) {
+        warranty++
+      } else {
+        notWarranty++
+      }
+    }
+    return { all: sourceUnits.length, warranty, notWarranty }
+  }, [db.units, isSuperAdmin, currentBranch, today])
 
   // Processed, Filtered & Sorted Units
   const processedUnits = useMemo(() => {
@@ -430,11 +470,12 @@ export default function Units() {
       const q = search.toLowerCase()
       list = list.filter((item) => {
         const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
-        const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'tidak warranty non-warranty habis'
+        const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'not warranty tidak warranty non-warranty habis'
         return (
           item.custName.toLowerCase().includes(q) ||
           item.custCode.toLowerCase().includes(q) ||
           (item.unit.model || '').toLowerCase().includes(q) ||
+          cleanModel(item.unit.model || '').toLowerCase().includes(q) ||
           (item.unit.serial || '').toLowerCase().includes(q) ||
           item.location.toLowerCase().includes(q) ||
           (item.unit.deliveryDate || '').toLowerCase().includes(q) ||
@@ -456,7 +497,7 @@ export default function Units() {
           cmp = a.custName.localeCompare(b.custName)
           break
         case 'model':
-          cmp = (a.unit.model || '').localeCompare(b.unit.model || '')
+          cmp = cleanModel(a.unit.model || '').localeCompare(cleanModel(b.unit.model || ''))
           break
         case 'serial':
           cmp = (a.unit.serial || '').localeCompare(b.unit.serial || '')
@@ -574,70 +615,16 @@ export default function Units() {
 
   // Open Unit Detail Modal (Modal 1)
   const handleOpenUnitDetail = (unit: Unit) => {
-    const cust = customersById.get(unit.customerId)
     setSelectedUnit(unit)
     setIsEditingInModal(false)
-    setModalEditForm({
-      customerId: unit.customerId || '',
-      model: unit.model || '',
-      serial: unit.serial || '',
-      productFamily: unit.productFamily || '',
-      deliveryDate: unit.deliveryDate || '',
-      warrantyStartDate:
-        unit.warrantyStartDate ||
-        getEquipmentWarrantyStart(unit.serial) ||
-        unit.deliveryDate ||
-        '',
-      warrantyEndDate:
-        unit.warrantyEndDate ||
-        getEquipmentWarrantyEnd(unit.serial) ||
-        (unit.warrantyStartDate
-          ? addMonths(unit.warrantyStartDate, 12)
-          : unit.deliveryDate
-            ? addMonths(unit.deliveryDate, 12)
-            : ''),
-      hm: unit.hm || 0,
-      hmUpdatedAt: unit.hmUpdatedAt || today,
-      location: getActualSiteLocation(unit, cust),
-      areaZone: unit.location || unit.areaZone || '',
-      status: unit.status || 'active',
-      notes: unit.notes || '',
-      serviceBasis: unit.serviceBasis || '',
-    })
+    setModalEditForm(buildUnitFormValues(unit))
   }
 
   // Start Editing inside Detail Modal (Modal 1)
   const handleStartEditInModal = (unit?: Unit) => {
     const target = unit || selectedUnit
     if (!target) return
-    const cust = customersById.get(target.customerId)
-    setModalEditForm({
-      customerId: target.customerId || '',
-      model: target.model || '',
-      serial: target.serial || '',
-      productFamily: target.productFamily || '',
-      deliveryDate: target.deliveryDate || '',
-      warrantyStartDate:
-        target.warrantyStartDate ||
-        getEquipmentWarrantyStart(target.serial) ||
-        target.deliveryDate ||
-        '',
-      warrantyEndDate:
-        target.warrantyEndDate ||
-        getEquipmentWarrantyEnd(target.serial) ||
-        (target.warrantyStartDate
-          ? addMonths(target.warrantyStartDate, 12)
-          : target.deliveryDate
-            ? addMonths(target.deliveryDate, 12)
-            : ''),
-      hm: target.hm || 0,
-      hmUpdatedAt: target.hmUpdatedAt || today,
-      location: getActualSiteLocation(target, cust),
-      areaZone: target.location || target.areaZone || '',
-      status: target.status || 'active',
-      notes: target.notes || '',
-      serviceBasis: target.serviceBasis || '',
-    })
+    setModalEditForm(buildUnitFormValues(target))
     setIsEditingInModal(true)
   }
 
@@ -652,27 +639,7 @@ export default function Units() {
       notify('Mohon isi Serial Number Unit', 'err')
       return
     }
-
-    const updated: Unit = {
-      ...selectedUnit,
-      customerId: modalEditForm.customerId,
-      model: cleanModel(modalEditForm.model),
-      serial: modalEditForm.serial.trim().toUpperCase(),
-      productFamily: modalEditForm.productFamily.trim(),
-      deliveryDate: modalEditForm.deliveryDate,
-      warrantyStartDate: modalEditForm.warrantyStartDate || undefined,
-      warrantyEndDate: modalEditForm.warrantyEndDate || undefined,
-      hm: Number(modalEditForm.hm) || 0,
-      hmUpdatedAt: modalEditForm.hmUpdatedAt || today,
-      location: modalEditForm.location.trim(),
-      areaZone: modalEditForm.areaZone.trim(),
-      status: modalEditForm.status || 'active',
-      notes: modalEditForm.notes.trim(),
-      serviceBasis: (modalEditForm.serviceBasis as PlanBasis) || undefined,
-      branch: selectedUnit.branch || (currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'),
-    }
-
-    upsert('units', updated)
+    const updated = saveUnitEdit(selectedUnit, modalEditForm)
     setSelectedUnit(updated)
     setIsEditingInModal(false)
     notify(`✅ Data unit ${updated.model} (${updated.serial}) berhasil diperbarui!`)
@@ -680,13 +647,38 @@ export default function Units() {
 
   // Open Edit Unit (Modal 2 terpisah)
   const handleStartEdit = (unit: Unit) => {
+    setUnitForm(buildUnitFormValues(unit))
+    setEditingUnit(unit)
+  }
+
+  // Open Add New Unit (Modal 2)
+  const handleStartNew = () => {
+    const defaultCust = lastCustomerId ? db.customers.find((c) => c.id === lastCustomerId) : undefined
+    setUnitForm(emptyUnitForm({
+      customerId: defaultCust ? defaultCust.id : '',
+      location: defaultCust?.location || '',
+      deliveryDate: today,
+      warrantyStartDate: today,
+      warrantyEndDate: addMonths(today, 12),
+      hmUpdatedAt: today,
+      serviceBasis: 'time',
+      hoursPerDay: 6,
+      daysPerWeek: 6,
+    }))
+    setCustomerSearchText(defaultCust ? defaultCust.name : '')
+    setShowCustExtra(false)
+    setEditingUnit('new')
+  }
+
+  /** Susun nilai awal form edit unit dari data unit + master customer-nya (satu sumber untuk semua jalur edit). */
+  const buildUnitFormValues = (unit: Unit): UnitFormValues => {
     const cust = customersById.get(unit.customerId)
-    setUnitForm({
+    return {
       customerId: unit.customerId || '',
       model: unit.model || '',
       serial: unit.serial || '',
       productFamily: unit.productFamily || '',
-      deliveryDate: unit.deliveryDate || '',
+      deliveryDate: unit.deliveryDate || getEquipmentDeliveryDate(unit.serial) || '',
       warrantyStartDate:
         unit.warrantyStartDate ||
         getEquipmentWarrantyStart(unit.serial) ||
@@ -702,36 +694,114 @@ export default function Units() {
             : ''),
       hm: unit.hm || 0,
       hmUpdatedAt: unit.hmUpdatedAt || today,
-      location: getActualSiteLocation(unit, cust),
-      areaZone: unit.location || unit.areaZone || '',
+      location: unit.locationManual && unit.location ? unit.location : getActualSiteLocation(unit, cust),
+      areaZone: unit.areaZone || '',
       status: unit.status || 'active',
       notes: unit.notes || '',
-      serviceBasis: unit.serviceBasis || '',
-    })
-    setEditingUnit(unit)
+      serviceBasis: (unit.serviceBasis as PlanBasis) || 'time',
+      hoursPerDay: unit.hoursPerDay ?? '',
+      daysPerWeek: unit.daysPerWeek ?? '',
+      customerName: cust?.name || '',
+      customerCode: cust?.code || '',
+      customerContact: cust?.contact || '',
+      customerPhone: cust?.phone || '',
+    }
   }
 
-  // Open Add New Unit (Modal 2)
-  const handleStartNew = () => {
-    setUnitForm({
-      customerId: '',
-      model: '',
-      serial: '',
-      productFamily: '',
-      deliveryDate: today,
-      warrantyStartDate: today,
-      warrantyEndDate: addMonths(today, 12),
-      hm: 0,
-      hmUpdatedAt: today,
-      location: '',
-      areaZone: '',
-      status: 'active',
-      notes: '',
-      serviceBasis: 'dual',
-    })
-    setEditingUnit('new')
-    setCustomerSearchText('')
-    setCustomerSearchText('')
+  /**
+   * Simpan perubahan master customer yang diedit dari form unit (nama, kode/alias, PIC, telepon,
+   * lokasi site). Field ini milik customer, bukan unit, jadi perubahannya berlaku untuk SEMUA unit
+   * milik customer tersebut. Mengembalikan data terbaru bila ada yang berubah.
+   */
+  const syncCustomerFromForm = (
+    cust: Customer | undefined,
+    form: UnitFormValues,
+    siteLocation?: string,
+  ): Customer | undefined => {
+    if (!cust) return undefined
+    const nameVal = (form.customerName ?? '').trim().toUpperCase() || cust.name
+    const codeInput = (form.customerCode ?? '').trim().toUpperCase()
+    const contactVal = (form.customerContact ?? '').trim()
+    const phoneVal = (form.customerPhone ?? '').trim()
+    const locVal = (siteLocation ?? '').trim()
+    const updated: Customer = {
+      ...cust,
+      name: nameVal,
+      code: codeInput && !/^CUST-\d+$/i.test(codeInput) ? codeInput : getCustomerCode(nameVal, cust.code),
+      contact: contactVal || undefined,
+      phone: phoneVal || undefined,
+      location: locVal || cust.location,
+    }
+    const changed =
+      updated.name !== cust.name ||
+      updated.code !== cust.code ||
+      (updated.contact || '') !== (cust.contact || '') ||
+      (updated.phone || '') !== (cust.phone || '') ||
+      (updated.location || '') !== (cust.location || '')
+    if (!changed) return undefined
+    upsert('customers', updated)
+    return updated
+  }
+
+  /**
+   * Satu-satunya jalur simpan hasil form edit unit — dipakai Detail Modal, Edit Unit, dan Edit Unit
+   * Terpilih (1 unit). Menyimpan SELURUH kolom: spesifikasi mesin, HM, tanggal, status, catatan,
+   * lokasi site + zona, basis servis & laju jam kerja, sekaligus master customer terkait. Basis
+   * servis yang berubah langsung disinkronkan ke rencana servis mendatang.
+   */
+  const saveUnitEdit = (target: Unit, form: UnitFormValues): Unit => {
+    const cust = customersById.get(form.customerId || target.customerId)
+    const locVal = form.location.trim()
+    const zoneVal = (form.areaZone ?? '').trim()
+    const basisVal = (form.serviceBasis as PlanBasis) || undefined
+
+    // Lokasi otomatis (dari master/peta customer) vs lokasi yang benar-benar diubah user:
+    // hanya tandai manual bila hasilnya berbeda dari hasil resolusi otomatis.
+    const autoLoc = getActualSiteLocation({ ...target, location: '', locationManual: false }, cust)
+
+    const updated: Unit = {
+      ...target,
+      customerId: form.customerId || target.customerId,
+      model: cleanModel(form.model.trim()) || target.model,
+      serial: form.serial.trim().toUpperCase() || target.serial,
+      productFamily: form.productFamily.trim(),
+      deliveryDate: form.deliveryDate || target.deliveryDate,
+      warrantyStartDate: form.warrantyStartDate || undefined,
+      warrantyEndDate: form.warrantyEndDate || undefined,
+      hm: Number(form.hm) || 0,
+      hmUpdatedAt: form.hmUpdatedAt || today,
+      location: locVal,
+      locationManual: Boolean(locVal) && locVal.toLowerCase() !== autoLoc.toLowerCase(),
+      areaZone: locVal || zoneVal,
+      status: form.status || 'active',
+      notes: form.notes.trim(),
+      serviceBasis: basisVal ?? target.serviceBasis,
+    }
+    if (form.hoursPerDay !== undefined && String(form.hoursPerDay).trim() !== '') {
+      updated.hoursPerDay = Number(form.hoursPerDay) || undefined
+    }
+    if (form.daysPerWeek !== undefined && String(form.daysPerWeek).trim() !== '') {
+      updated.daysPerWeek = Number(form.daysPerWeek) || undefined
+    }
+
+    upsert('units', updated)
+    if (basisVal) {
+      updateUnitsServiceBasis([target.id], basisVal, true, {
+        hoursPerDay: updated.hoursPerDay,
+        daysPerWeek: updated.daysPerWeek,
+      })
+    }
+    // Lokasi site hanya ikut disinkronkan ke master customer bila user benar-benar mengubahnya
+    // di form ini. Tanpa syarat itu, sekadar mengedit HM bisa menimpa lokasi master customer.
+    const locationEdited = locVal.toLowerCase() !== buildUnitFormValues(target).location.trim().toLowerCase()
+    const custUpdated = syncCustomerFromForm(cust, form, locationEdited ? locVal : undefined)
+    if (custUpdated) {
+      const affected = db.units.filter((u) => u.customerId === custUpdated.id).length
+      if (affected > 1) {
+        notify(`ℹ️ Data customer ${custUpdated.name} ikut diperbarui untuk ${affected} unit miliknya.`, 'ok')
+      }
+    }
+    return updated
   }
 
   // Save Unit (Modal 2)
@@ -739,46 +809,125 @@ export default function Units() {
     const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
 
     if (editingUnit === 'new') {
-      if (!unitForm.model.trim()) {
+      const modelVal = cleanModel(unitForm.model.trim())
+      const serialVal = unitForm.serial.trim().toUpperCase()
+
+      if (!modelVal) {
         notify('Mohon isi Model Unit', 'err')
         return
       }
-      if (!unitForm.serial.trim()) {
+      if (!serialVal) {
         notify('Mohon isi Serial Number Unit', 'err')
         return
       }
 
+      // Cek apakah serial number sudah pernah terdaftar
+      const existingSameSerial = db.units.find(
+        (u) => u.serial.trim().toUpperCase() === serialVal,
+      )
+      if (existingSameSerial) {
+        notify(`⚠️ Serial number "${serialVal}" sudah terdaftar pada unit ${existingSameSerial.model}! Mohon gunakan serial number lain.`, 'err')
+        return
+      }
+
+      // 1. Resolusi / Pembuatan Otomatis Master Data Customer
+      const rawCustName = (customerSearchText || unitForm.customerName || '').trim()
+      if (!rawCustName && !unitForm.customerId) {
+        notify('Mohon isi Customer Pemilik Unit', 'err')
+        return
+      }
+
+      let custId = unitForm.customerId
+      let cust = db.customers.find((c) => c.id === custId)
+
+      // Bila custId kosong atau tidak cocok, cari berdasarkan nama atau kode
+      if (!cust && rawCustName) {
+        cust = db.customers.find(
+          (c) =>
+            c.name.trim().toLowerCase() === rawCustName.toLowerCase() ||
+            (c.code && c.code.trim().toLowerCase() === rawCustName.toLowerCase()),
+        )
+        if (cust) custId = cust.id
+      }
+
+      const branchForCust = activeBranch || (cust?.branch || 'PLB')
+      let createdNewCust = false
+
+      // Jika customer BELUM terdaftar, otomatis buat record Customer baru!
+      if (!cust && rawCustName) {
+        const newCustId = newId()
+        const cleanName = rawCustName.toUpperCase()
+        const code = unitForm.customerCode?.trim().toUpperCase() || getCustomerCode(cleanName)
+        const newCust: Customer = {
+          id: newCustId,
+          code,
+          name: cleanName,
+          contact: unitForm.customerContact?.trim() || undefined,
+          phone: unitForm.customerPhone?.trim() || undefined,
+          location: unitForm.location.trim() || undefined,
+          areaZone: unitForm.location.trim() || (unitForm.areaZone ?? '').trim() || undefined,
+          branch: branchForCust,
+          isManual: true,
+          importedFrom: 'manual',
+        }
+        upsert('customers', newCust)
+        custId = newCustId
+        cust = newCust
+        createdNewCust = true
+        setLastCustomerId(newCustId)
+      } else if (cust) {
+        // Customer lama — sinkronkan kontak/telepon/lokasi jika ada masukan baru
+        const locVal = unitForm.location.trim()
+        const updatedCust = syncCustomerFromForm(cust, unitForm, locVal || undefined)
+        if (updatedCust) cust = updatedCust
+      }
+
+      // 2. Siapkan Data Unit
+      const delivery = unitForm.deliveryDate || today
+      const startW = unitForm.warrantyStartDate || delivery
+      const endW = unitForm.warrantyEndDate || (startW ? addMonths(startW, 12) : undefined)
+      const pf = unitForm.productFamily.trim() || inferProductFamily(modelVal, serialVal, cust?.name || '')
+
       const newUnit: Unit = {
         id: newId(),
-        customerId: unitForm.customerId,
-        model: cleanModel(unitForm.model),
-        serial: unitForm.serial.trim().toUpperCase(),
-        productFamily: unitForm.productFamily.trim(),
-        deliveryDate: unitForm.deliveryDate || today,
-        warrantyStartDate: unitForm.warrantyStartDate || undefined,
-        warrantyEndDate: unitForm.warrantyEndDate || undefined,
+        customerId: custId,
+        model: modelVal,
+        serial: serialVal,
+        productFamily: pf,
+        deliveryDate: delivery,
+        warrantyStartDate: startW || undefined,
+        warrantyEndDate: endW || undefined,
         hm: Number(unitForm.hm) || 0,
         hmUpdatedAt: unitForm.hmUpdatedAt || today,
         location: unitForm.location.trim(),
-        areaZone: unitForm.location.trim(),
+        areaZone: unitForm.location.trim() || (unitForm.areaZone ?? '').trim(),
         status: unitForm.status || 'active',
         notes: unitForm.notes.trim(),
-        serviceBasis: (unitForm.serviceBasis as PlanBasis) || undefined,
+        serviceBasis: (unitForm.serviceBasis as PlanBasis) || 'time',
+        hoursPerDay: unitForm.serviceBasis === 'hm' ? (Number(unitForm.hoursPerDay) || 6) : (unitForm.hoursPerDay ? Number(unitForm.hoursPerDay) || undefined : undefined),
+        daysPerWeek: unitForm.serviceBasis === 'hm' ? (Number(unitForm.daysPerWeek) || 6) : (unitForm.daysPerWeek ? Number(unitForm.daysPerWeek) || undefined : undefined),
         importedFrom: 'manual',
-        branch: activeBranch,
+        branch: branchForCust,
       }
+
+      // 3. Simpan Unit (otomatis men-trigger ensureFullChainForUnit -> FGC, PS1, PS2, PS3 + partRequirements)
       upsert('units', newUnit)
-      notify(`✅ Unit baru ${newUnit.model} (${newUnit.serial}) berhasil ditambahkan!`)
+
+      // Hitung plan dan kebutuhan sparepart yang terbuat
+      const createdPlans = db.servicePlans.filter((p) => p.unitId === newUnit.id)
+      const planIds = new Set(createdPlans.map((p) => p.id))
+      const createdParts = (db.partRequirements || []).filter((r) => r.servicePlanId && planIds.has(r.servicePlanId))
+
+      const custMsg = createdNewCust ? ` dan customer "${cust?.name}" otomatis didaftarkan` : ''
+      notify(
+        `✅ Unit ${newUnit.model} (${newUnit.serial}) berhasil ditambahkan${custMsg}! Dibuat ${createdPlans.length} Plan Servis & ${createdParts.length} Kebutuhan Sparepart.`,
+        'ok',
+      )
+      setEditingUnit(null)
+      setSelectedUnit(newUnit)
+      return
     } else if (editingUnit) {
-      const updated: Unit = {
-        ...editingUnit,
-        deliveryDate: unitForm.deliveryDate,
-        warrantyStartDate: unitForm.warrantyStartDate || undefined,
-        warrantyEndDate: unitForm.warrantyEndDate || undefined,
-        location: unitForm.location.trim(),
-        serviceBasis: (unitForm.serviceBasis as PlanBasis) || undefined,
-      }
-      upsert('units', updated)
+      const updated = saveUnitEdit(editingUnit, unitForm)
       if (selectedUnit && selectedUnit.id === updated.id) {
         setSelectedUnit(updated)
       }
@@ -809,29 +958,81 @@ export default function Units() {
     return db.units.filter((u) => selectedUnitIds.has(u.id))
   }, [db.units, selectedUnitIds])
 
-  // Open Bulk Edit Modal for Selected Units (Hanya 4 kolom: Delivery, Start Warranty, End Warranty, Lokasi)
+  // Summary of selected units grouped by detected family
+  const selectedUnitsFamilySummary = useMemo(() => {
+    const map = new Map<string, { count: number; units: Unit[]; profile: FamilyWorkProfile }>()
+    for (const u of selectedUnits) {
+      const fam = u.productFamily || inferProductFamily(u.model, u.serial)
+      const existing = map.get(fam) || { count: 0, units: [], profile: getFamilyWorkProfile(fam) }
+      existing.count += 1
+      existing.units.push(u)
+      map.set(fam, existing)
+    }
+    return Array.from(map.entries()).map(([family, data]) => ({ family, ...data }))
+  }, [selectedUnits])
+
+  // Count of future planned service plans that will be updated
+  const affectedFuturePlansCount = useMemo(() => {
+    if (selectedUnitIds.size === 0) return 0
+    return db.servicePlans.filter(
+      (p) => p.unitId && selectedUnitIds.has(p.unitId) && p.status === 'planned' && !p.plannedDateManual,
+    ).length
+  }, [db.servicePlans, selectedUnitIds])
+
+  // Open Service Basis Modal with Auto Defaults from Family Unit
+  const handleOpenBasisModal = () => {
+    if (selectedUnits.length === 0) {
+      notify('Pilih minimal 1 unit untuk mengatur basis servis', 'err')
+      return
+    }
+
+    const basisSet = new Set(selectedUnits.map((u) => u.serviceBasis || 'time'))
+    const initialBasis = basisSet.size === 1 && basisSet.has('hm') ? 'hm' : 'time'
+    setBatchServiceBasis(initialBasis)
+
+    const sortedSummary = [...selectedUnitsFamilySummary].sort((a, b) => b.count - a.count)
+    const dominant = sortedSummary[0]
+    const defProfile = dominant?.profile || getFamilyWorkProfile('Komatsu Forklift')
+
+    const firstCustomHours = selectedUnits.find((u) => Number(u.hoursPerDay) > 0)?.hoursPerDay
+    const firstCustomDays = selectedUnits.find((u) => Number(u.daysPerWeek) > 0)?.daysPerWeek
+
+    setBatchHoursPerDay(String(firstCustomHours || defProfile.hoursPerDay))
+    setBatchDaysPerWeek(String(firstCustomDays || defProfile.daysPerWeek))
+    setSyncFuturePlans(true)
+    setShowBasisModal(true)
+  }
+
+  // Save Service Basis for Selected Units
+  const handleSaveBatchBasis = () => {
+    if (selectedUnits.length === 0) return
+
+    const hDay = Math.max(1, Math.min(24, Number(batchHoursPerDay) || 7))
+    const dWeek = Math.max(1, Math.min(7, Number(batchDaysPerWeek) || 6))
+
+    updateUnitsServiceBasis(
+      Array.from(selectedUnitIds),
+      batchServiceBasis,
+      syncFuturePlans,
+      batchServiceBasis === 'hm' ? { hoursPerDay: hDay, daysPerWeek: dWeek } : undefined,
+    )
+
+    const label = batchServiceBasis === 'hm' ? `Jam Kerja (${hDay}j/hari • ${dWeek}h/mgg)` : 'Waktu (Bulan)'
+    notify(`✅ Berhasil memperbarui basis servis ${selectedUnits.length} unit ke "${label}"!`)
+    setShowBasisModal(false)
+    clearSelection()
+  }
+
+  // Open Bulk Edit Modal for Selected Units (1 unit = form lengkap; banyak unit = kolom aman massal)
   const handleOpenBulkEdit = () => {
     if (selectedUnitIds.size === 0) {
       notify('Pilih minimal 1 unit untuk diedit', 'err')
       return
     }
     if (selectedUnits.length === 1) {
-      const u = selectedUnits[0]
-      setBulkEditForm({
-        deliveryDate: u.deliveryDate || '',
-        warrantyStartDate: u.warrantyStartDate || '',
-        warrantyEndDate: u.warrantyEndDate || '',
-        location: u.location || '',
-        serviceBasis: u.serviceBasis || '',
-      })
+      setBulkEditForm(buildUnitFormValues(selectedUnits[0]))
     } else {
-      setBulkEditForm({
-        deliveryDate: '',
-        warrantyStartDate: '',
-        warrantyEndDate: '',
-        location: '',
-        serviceBasis: '',
-      })
+      setBulkEditForm(emptyUnitForm())
     }
     setShowBulkEditModal(true)
   }
@@ -845,18 +1046,7 @@ export default function Units() {
 
     if (selectedUnits.length === 1) {
       const target = selectedUnits[0]
-      const updated: Unit = {
-        ...target,
-        deliveryDate: bulkEditForm.deliveryDate || target.deliveryDate,
-        warrantyStartDate: bulkEditForm.warrantyStartDate || undefined,
-        warrantyEndDate: bulkEditForm.warrantyEndDate || undefined,
-        location: bulkEditForm.location.trim(),
-        serviceBasis: (bulkEditForm.serviceBasis as PlanBasis) || target.serviceBasis,
-      }
-      upsert('units', updated)
-      if (bulkEditForm.serviceBasis) {
-        updateUnitsServiceBasis([target.id], bulkEditForm.serviceBasis as PlanBasis, true)
-      }
+      const updated = saveUnitEdit(target, bulkEditForm)
       if (selectedUnit && selectedUnit.id === updated.id) {
         setSelectedUnit(updated)
       }
@@ -879,6 +1069,7 @@ export default function Units() {
       return
     }
 
+    const locBulk = bulkEditForm.location.trim()
     const updatedUnits: Unit[] = selectedUnits.map((u) => {
       const updated: Unit = { ...u }
       if (bulkEditForm.deliveryDate) {
@@ -890,8 +1081,10 @@ export default function Units() {
       if (bulkEditForm.warrantyEndDate) {
         updated.warrantyEndDate = bulkEditForm.warrantyEndDate
       }
-      if (bulkEditForm.location.trim()) {
-        updated.location = bulkEditForm.location.trim()
+      if (locBulk) {
+        updated.location = locBulk
+        updated.locationManual = true
+        updated.areaZone = locBulk
       }
       if (bulkEditForm.serviceBasis) {
         updated.serviceBasis = bulkEditForm.serviceBasis as PlanBasis
@@ -909,44 +1102,6 @@ export default function Units() {
   }
 
   // Add Plan for Unit from Detail Modal
-  const handleCreatePlanForUnit = () => {
-    if (!selectedUnit) return
-    if (!newPlanDate) {
-      notify('Mohon tentukan tanggal rencana servis', 'err')
-      return
-    }
-
-    const cust = customersById.get(selectedUnit.customerId)
-    const siteLoc = getActualSiteLocation(selectedUnit, cust)
-
-    const newPlan: ServicePlan = {
-      id: newId(),
-      unitId: selectedUnit.id,
-      job: newPlanJob,
-      basis: newPlanBasis,
-      baseDate: selectedUnit.deliveryDate || today,
-      plannedDate: newPlanDate,
-      status: 'planned',
-      currentHm: selectedUnit.hm || 0,
-      hmInterval: newPlanBasis === 'hm' ? newPlanHmTarget : undefined,
-      workOrderNo: newPlanWo.trim() || undefined,
-      notes: newPlanNotes.trim() || undefined,
-      customerName: cust?.name,
-      unitModel: selectedUnit.model,
-      serial: selectedUnit.serial,
-      location: siteLoc,
-      areaZone: selectedUnit.areaZone || cust?.areaZone,
-      createdAt: today,
-      updatedAt: today,
-    }
-
-    upsert('servicePlans', newPlan)
-    notify(`✅ Plan ${newPlanJob} untuk unit ${selectedUnit.model} berhasil dibuat!`)
-    setShowAddPlanModal(false)
-    setNewPlanWo('')
-    setNewPlanNotes('')
-  }
-
   // Copy Visible Units to TSV
   const handleCopyTsv = () => {
     if (processedUnits.length === 0) {
@@ -987,7 +1142,7 @@ export default function Units() {
         item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
         item.startWarranty ? fmt(item.startWarranty) : '-',
         item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Tidak Warranty',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
@@ -1039,7 +1194,7 @@ export default function Units() {
         item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
         item.startWarranty ? fmt(item.startWarranty) : '-',
         item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Tidak Warranty',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
@@ -1717,23 +1872,13 @@ export default function Units() {
             }
 
             // =========================================================================
-            // SUBKOMPONEN: SMART DATE FIELD WITH RECOMMENDATION CARDS
+            // SUBKOMPONEN: INPUT TANGGAL POLOS (langsung isi tanggal, tanpa rekomendasi)
             // =========================================================================
-            interface DateRecCardItem {
-    id: string
-    title: string
-    date: string
-    badge: string
-    icon: string
-    subtext?: string
-  }
-
-  const SmartDateEditor = ({
+  const DateField = ({
     label,
     icon,
     value,
     onChange,
-    recommendations,
     statusBadge,
     helpText,
   }: {
@@ -1741,7 +1886,6 @@ export default function Units() {
     icon: string
     value: string
     onChange: (val: string) => void
-    recommendations: DateRecCardItem[]
     statusBadge?: React.ReactNode
     helpText?: string
   }) => {
@@ -1809,83 +1953,6 @@ export default function Units() {
         {statusBadge && <div>{statusBadge}</div>}
         {helpText && <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: -2 }}>{helpText}</div>}
 
-        {/* Smart Recommendation Cards */}
-        {recommendations.length > 0 && (
-          <div style={{ marginTop: 2 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 5 }}>
-              💡 Rekomendasi Cerdas:
-            </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                gap: 6,
-              }}
-            >
-              {recommendations.map((rec) => {
-                const isSelected = value === rec.date
-                return (
-                  <button
-                    key={rec.id}
-                    type="button"
-                    onClick={() => onChange(rec.date)}
-                    style={{
-                      padding: '6px 9px',
-                      borderRadius: 8,
-                      border: isSelected ? '1.5px solid var(--accent, #2563eb)' : '1px solid var(--border)',
-                      background: isSelected ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'var(--panel-2)',
-                      color: isSelected ? 'var(--accent, #2563eb)' : 'var(--text)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 3,
-                      transition: 'all 0.15s ease',
-                    }}
-                    title={`Gunakan ${rec.title}`}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 800,
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          background: isSelected ? 'var(--accent, #2563eb)' : 'var(--panel)',
-                          color: isSelected ? '#ffffff' : 'var(--muted)',
-                        }}
-                      >
-                        {rec.icon} {rec.badge}
-                      </span>
-                      {isSelected && (
-                        <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent, #2563eb)' }}>
-                          ✓
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--mono, monospace)' }}>
-                      {fmt(rec.date)}
-                    </div>
-                    {rec.subtext && (
-                      <div
-                        style={{
-                          fontSize: 10,
-                          color: 'var(--muted)',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          maxWidth: '100%',
-                        }}
-                      >
-                        {rec.subtext}
-                      </div>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
       </div>
     )
   }
@@ -1899,113 +1966,38 @@ export default function Units() {
       warrantyStartDate: string
       warrantyEndDate: string
       location: string
+      areaZone?: string
       serviceBasis?: PlanBasis | string
+      hoursPerDay?: number | string
+      daysPerWeek?: number | string
+      model?: string
+      serial?: string
+      productFamily?: string
+      hm?: number | string
+      hmUpdatedAt?: string
+      status?: string
+      notes?: string
+      customerName?: string
+      customerCode?: string
+      customerContact?: string
+      customerPhone?: string
     },
     setFormValue: (field: string, val: string) => void,
     unitModel: string,
     unitSerial: string,
     customerId?: string,
     originalUnit?: Unit,
+    extras?: { full?: boolean },
   ) => {
+    const isFull = Boolean(extras?.full)
     const cust = customerId ? customersById.get(customerId) : undefined
+    const unitCountOfCust = cust ? db.units.filter((u) => u.customerId === cust.id).length : 0
+    const customerNameSuggestions = db.customers.map((c) => c.name).filter(Boolean).sort()
     const custTheme = cust ? getCustomerTheme(cust.name) : { accent: '#2563eb', bgLight: 'var(--panel-2)', borderLight: 'var(--border)' }
     const custCode = cust ? getCustomerCode(cust.name, cust.code) : ''
     const custLocation = cust?.location?.trim()
     const siteGeoLoc = getCustomerSiteGeo(cust?.name)?.loc
-    const sapDelivery = getEquipmentDeliveryDate(unitSerial)
-    const sapStartWarranty = getEquipmentWarrantyStart(unitSerial)
-    const sapEndWarranty = getEquipmentWarrantyEnd(unitSerial)
-
-    const baseForEnd = formValues.warrantyStartDate || formValues.deliveryDate
-    const calc1YrEnd = baseForEnd ? addMonths(baseForEnd, 12) : ''
-    const calc2YrEnd = baseForEnd ? addMonths(baseForEnd, 24) : ''
-
     const isWarrantyActive = Boolean(formValues.warrantyEndDate && formValues.warrantyEndDate >= today)
-
-    // 1. Delivery recommendations
-    const deliveryRecs: DateRecCardItem[] = []
-    if (sapDelivery) {
-      deliveryRecs.push({
-        id: 'sap-del',
-        title: 'SAP Master Delivery',
-        date: sapDelivery,
-        badge: 'Resmi SAP',
-        icon: '🔄',
-        subtext: 'Data serah terima SAP',
-      })
-    }
-    deliveryRecs.push({
-      id: 'today-del',
-      title: 'Hari Ini',
-      date: today,
-      badge: 'Hari Ini',
-      icon: '📅',
-      subtext: 'Tanggal sistem saat ini',
-    })
-
-    // 2. Start Warranty recommendations
-    const startWarrantyRecs: DateRecCardItem[] = []
-    if (formValues.deliveryDate) {
-      startWarrantyRecs.push({
-        id: 'sync-del',
-        title: 'Ikuti Delivery',
-        date: formValues.deliveryDate,
-        badge: 'Ikuti Delivery',
-        icon: '🚚',
-        subtext: 'Mulai saat serah terima',
-      })
-    }
-    if (sapStartWarranty) {
-      startWarrantyRecs.push({
-        id: 'sap-start',
-        title: 'SAP Start Warranty',
-        date: sapStartWarranty,
-        badge: 'Resmi SAP',
-        icon: '🔄',
-        subtext: 'Start warranty SAP',
-      })
-    }
-    startWarrantyRecs.push({
-      id: 'today-start',
-      title: 'Hari Ini',
-      date: today,
-      badge: 'Hari Ini',
-      icon: '📅',
-      subtext: 'Mulai per hari ini',
-    })
-
-    // 3. End Warranty recommendations
-    const endWarrantyRecs: DateRecCardItem[] = []
-    if (calc1YrEnd) {
-      endWarrantyRecs.push({
-        id: 'calc-1yr',
-        title: '+1 Tahun (Standar 12 Bulan)',
-        date: calc1YrEnd,
-        badge: '+1 Thn (Standar)',
-        icon: '⏱️',
-        subtext: '12 Bulan garansi pabrik',
-      })
-    }
-    if (calc2YrEnd) {
-      endWarrantyRecs.push({
-        id: 'calc-2yr',
-        title: '+2 Tahun (Extended 24 Bulan)',
-        date: calc2YrEnd,
-        badge: '+2 Thn (Extended)',
-        icon: '⏱️',
-        subtext: '24 Bulan garansi extended',
-      })
-    }
-    if (sapEndWarranty) {
-      endWarrantyRecs.push({
-        id: 'sap-end',
-        title: 'SAP End Warranty',
-        date: sapEndWarranty,
-        badge: 'Resmi SAP',
-        icon: '🔄',
-        subtext: 'Batas garansi dari SAP',
-      })
-    }
 
     // End Warranty live status badge
     const endWarrantyStatusBadge = (() => {
@@ -2065,8 +2057,48 @@ export default function Units() {
         })()}`
       : undefined
 
+    /**
+     * Aturan tanggal: delivery diisi dari file upload SAP, untuk input manual default hari ini.
+     * Start Warranty mengikuti delivery, End Warranty = start + 12 bulan. Ketiganya tetap
+     * bisa diubah manual; pembatalan hanya mengosongkan tanggal yang masih bernilai turunan.
+     */
+    const handleDeliveryChange = (val: string) => {
+      const prevDelivery = formValues.deliveryDate
+      const prevStart = formValues.warrantyStartDate
+      const prevEnd = formValues.warrantyEndDate
+      setFormValue('deliveryDate', val)
+      if (val) {
+        setFormValue('warrantyStartDate', val)
+        setFormValue('warrantyEndDate', addMonths(val, 12))
+        return
+      }
+      if (prevDelivery && prevStart === prevDelivery) setFormValue('warrantyStartDate', '')
+      if (prevDelivery && prevEnd === addMonths(prevDelivery, 12)) setFormValue('warrantyEndDate', '')
+    }
+
+    const handleWarrantyStartChange = (val: string) => {
+      const prevStart = formValues.warrantyStartDate
+      const prevEnd = formValues.warrantyEndDate
+      setFormValue('warrantyStartDate', val)
+      if (val) {
+        setFormValue('warrantyEndDate', addMonths(val, 12))
+        return
+      }
+      if (prevStart && prevEnd === addMonths(prevStart, 12)) setFormValue('warrantyEndDate', '')
+    }
+
+    const handleWarrantyStatusChange = (newStatus: 'warranty' | 'out_of_warranty') => {
+      if (newStatus === 'warranty') {
+        const base = formValues.warrantyStartDate || formValues.deliveryDate || today
+        const calcEnd = addMonths(base, 12)
+        setFormValue('warrantyEndDate', calcEnd >= today ? calcEnd : addMonths(today, 12))
+      } else {
+        setFormValue('warrantyEndDate', addMonths(today, -1))
+      }
+    }
+
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, textTransform: 'uppercase' }}>
         {/* Read-Only Context Header */}
         <div
           style={{
@@ -2196,78 +2228,370 @@ export default function Units() {
                   gap: 5,
                 }}
               >
-                <span>⚪</span> Tidak Warranty
+                <span>⚪</span> Not Warranty
               </span>
             )}
           </div>
         </div>
 
-        {/* 4 Clean Editable Fields in 2x2 Grid */}
+        {/* ========================================================================= */}
+        {/* SECTION 1: ⚙️ INFORMASI MESIN & GARANSI                                   */}
+        {/* ========================================================================= */}
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
+            padding: '12px 14px',
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            display: 'flex',
+            flexDirection: 'column',
             gap: 12,
           }}
         >
-          {/* 1. Tanggal Delivery */}
-          <SmartDateEditor
-            label="Tanggal Delivery"
-            icon="🚚"
-            value={formValues.deliveryDate}
-            onChange={(val) => setFormValue('deliveryDate', val)}
-            recommendations={deliveryRecs}
-            helpText={deliveryHelpText}
-          />
+          <div
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: 'var(--accent, #2563eb)',
+              borderBottom: '1px solid var(--border)',
+              paddingBottom: 4,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <span>⚙️ Informasi Mesin &amp; Garansi</span>
+          </div>
 
-          {/* 2. Start Warranty */}
-          <SmartDateEditor
-            label="Start Warranty"
-            icon="🛡️"
-            value={formValues.warrantyStartDate}
-            onChange={(val) => setFormValue('warrantyStartDate', val)}
-            recommendations={startWarrantyRecs}
-            helpText="Tanggal awal dimulainya perlindungan garansi resmi"
-          />
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
+            {/* Model Unit */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Model Unit *</label>
+              <AutoCompleteInput
+                value={formValues.model ?? unitModel}
+                suggestions={modelSuggestions}
+                onChange={(val) => setFormValue('model', val)}
+                placeholder="e.g. M9540, PC200-8"
+                style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
+              />
+            </div>
 
-          {/* 3. End Warranty */}
-          <SmartDateEditor
-            label="End Warranty"
-            icon="🛡️"
-            value={formValues.warrantyEndDate}
-            onChange={(val) => setFormValue('warrantyEndDate', val)}
-            recommendations={endWarrantyRecs}
-            statusBadge={endWarrantyStatusBadge}
-          />
+            {/* Serial Number */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Serial Number *</label>
+              <AutoCompleteInput
+                value={formValues.serial ?? unitSerial}
+                suggestions={serialSuggestions}
+                onChange={(val) => setFormValue('serial', val)}
+                placeholder="e.g. 12345"
+                style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
+              />
+            </div>
 
-          {/* 4. Lokasi / Zona Operasional */}
-                    <AutoCompleteInput
-                      value={formValues.location}
-                      suggestions={[
-                        ...[custLocation, siteGeoLoc].filter((x): x is string => !!x && !locationSuggestions.some((s) => s.toLowerCase() === x.toLowerCase())),
-                        ...locationSuggestions,
-                      ]}
-                      onChange={(val) => setFormValue('location', val)}
-                      placeholder="Cari atau ketik site operasional..."
-                      style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
-                    />
+            {/* Product Family */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Product Family</label>
+              <AutoCompleteInput
+                value={formValues.productFamily ?? ''}
+                suggestions={productFamilySuggestions}
+                onChange={(val) => setFormValue('productFamily', val)}
+                placeholder="e.g. Kubota, Excavator"
+                style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
+              />
+            </div>
 
-          {/* 5. Basis Perhitungan Servis */}
-          <div style={{ gridColumn: isMobile ? 'span 1' : 'span 2', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>⚙️</span> Basis Perhitungan Servis Unit
-            </label>
-            <select
-              className="select small"
-              style={{ width: '100%' }}
-              value={formValues.serviceBasis || 'dual'}
-              onChange={(e) => setFormValue('serviceBasis', e.target.value)}
+            {/* Basis Servis */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Basis Servis</label>
+              <select
+                className="select small"
+                style={{ width: '100%', height: 36 }}
+                value={formValues.serviceBasis || 'time'}
+                onChange={(e) => setFormValue('serviceBasis', e.target.value)}
+              >
+                <option value="time">⏱️ Waktu Kalender</option>
+                <option value="hm">⚙️ Hour Meter (HM)</option>
+                <option value="manual">🖐️ Manual</option>
+              </select>
+            </div>
+
+            {/* Tanggal Delivery (langsung kolom ganti tanggal) */}
+            <DateField
+              label="Tanggal Delivery"
+              icon="🚚"
+              value={formValues.deliveryDate}
+              onChange={(val) => handleDeliveryChange(val)}
+              helpText={deliveryHelpText || 'Delivery unit (Start & End Warranty otomatis mengikuti)'}
+            />
+
+            {/* Start Warranty (langsung kolom ganti tanggal) */}
+            <DateField
+              label="Start Warranty"
+              icon="🛡️"
+              value={formValues.warrantyStartDate}
+              onChange={(val) => handleWarrantyStartChange(val)}
+              helpText="Saat delivery (bisa diubah manual)"
+            />
+
+            {/* End Warranty (langsung kolom ganti tanggal) */}
+            <DateField
+              label="End Warranty"
+              icon="🛡️"
+              value={formValues.warrantyEndDate}
+              onChange={(val) => setFormValue('warrantyEndDate', val)}
+              statusBadge={endWarrantyStatusBadge}
+              helpText="1 tahun setelah delivery (bisa diubah manual)"
+            />
+
+            {/* Status Garansi */}
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--panel-2)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
             >
-              <option value="dual">⚡ Dual-Trigger (HM atau Batas Waktu 3 Bulan - Rental)</option>
-              <option value="time">⏱️ Waktu Kalender (1/3/6 Bulan)</option>
-              <option value="hm">⚙️ Hour Meter (HM Konsumsi)</option>
-              <option value="manual">🖐️ Manual</option>
-            </select>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>🛡️</span> Status Garansi
+              </label>
+              <select
+                className="select small"
+                style={{ width: '100%', height: 36 }}
+                value={isWarrantyActive ? 'warranty' : 'out_of_warranty'}
+                onChange={(e) => handleWarrantyStatusChange(e.target.value as any)}
+              >
+                <option value="warranty">🛡️ Warranty (Masa Garansi Aktif)</option>
+                <option value="out_of_warranty">⚪ Not Warranty (Garansi Berakhir / Non-Garansi)</option>
+              </select>
+              <div style={{ fontSize: 10.5, color: isWarrantyActive ? 'var(--good, #10b981)' : 'var(--muted)', fontWeight: 600 }}>
+                {isWarrantyActive
+                  ? `🛡️ Aktif s/d ${formValues.warrantyEndDate ? fmt(formValues.warrantyEndDate) : '-'}`
+                  : `⚪ Not Warranty ${formValues.warrantyEndDate ? `(Berakhir ${fmt(formValues.warrantyEndDate)})` : ''}`}
+              </div>
+            </div>
+
+            {/* Hour Meter (HM) & Tanggal Update HM */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Hour Meter (HM)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input small"
+                  style={{ width: '100%', height: 36 }}
+                  placeholder="0"
+                  value={formValues.hm ?? ''}
+                  onChange={(e) => setFormValue('hm', e.target.value)}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Tanggal Update HM</label>
+                <input
+                  type="date"
+                  className="input small"
+                  style={{ width: '100%', height: 36 }}
+                  value={formValues.hmUpdatedAt ?? ''}
+                  onChange={(e) => setFormValue('hmUpdatedAt', e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* Status Unit Operasional */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Status Unit Operasional</label>
+              <select
+                className="select small"
+                style={{ width: '100%', height: 36 }}
+                value={formValues.status || 'active'}
+                onChange={(e) => setFormValue('status', e.target.value)}
+              >
+                {Object.entries(UNIT_STATUS_MAP).map(([key, info]) => (
+                  <option key={key} value={key}>
+                    {info.icon} {info.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Catatan Unit */}
+            <div style={{ gridColumn: isMobile ? 'span 1' : 'span 2', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Catatan Unit</label>
+              <textarea
+                className="input small"
+                rows={2}
+                style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
+                placeholder="Catatan tambahan tentang unit (opsional)"
+                value={formValues.notes ?? ''}
+                onChange={(e) => setFormValue('notes', e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Laju jam kerja hanya relevan untuk basis yang memakai proyeksi HM */}
+          {formValues.serviceBasis === 'hm' && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'var(--panel-2)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>⏱️</span> Laju Jam Kerja Unit (Proyeksi Hour Meter)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Jam Kerja / Hari</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="24"
+                    className="input small"
+                    style={{ width: '100%' }}
+                    placeholder="default: 7"
+                    value={formValues.hoursPerDay ?? ''}
+                    onChange={(e) => setFormValue('hoursPerDay', e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Hari Kerja / Minggu</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="7"
+                    className="input small"
+                    style={{ width: '100%' }}
+                    placeholder="default: 6"
+                    value={formValues.daysPerWeek ?? ''}
+                    onChange={(e) => setFormValue('daysPerWeek', e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                Dipakai menaksir kapan unit mencapai target Hour Meter. Kosongkan untuk memakai default 7 jam/hari &amp; 6 hari/minggu.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ========================================================================= */}
+        {/* SECTION 2: 🏢 INFORMASI CUSTOMER & LOKASI SITE                             */}
+        {/* ========================================================================= */}
+        <div
+          style={{
+            padding: '12px 14px',
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: 'var(--accent, #2563eb)',
+              borderBottom: '1px solid var(--border)',
+              paddingBottom: 4,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <span>🏢 Informasi Customer &amp; Lokasi Site</span>
+          </div>
+          <div
+            style={{
+              fontSize: 11,
+              color: 'var(--muted)',
+              background: 'var(--panel-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 6,
+              padding: '6px 9px',
+            }}
+          >
+            {cust
+              ? `Nama, Kode, PIC, dan Telepon tersimpan di master customer — perubahan di sini ikut berlaku untuk ${unitCountOfCust} unit milik customer ini.`
+              : 'Unit ini belum terhubung ke customer mana pun.'}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Customer</label>
+              <AutoCompleteInput
+                value={formValues.customerName ?? ''}
+                suggestions={customerNameSuggestions}
+                onChange={(val) => setFormValue('customerName', val)}
+                placeholder="Nama perusahaan customer"
+                style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Kode / Alias Customer</label>
+              <input
+                type="text"
+                className="input small"
+                style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                placeholder="e.g. UTR, PPA"
+                value={formValues.customerCode ?? ''}
+                onChange={(e) => setFormValue('customerCode', e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Contact PIC</label>
+              <input
+                type="text"
+                className="input small"
+                style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                placeholder="Nama penanggung jawab"
+                value={formValues.customerContact ?? ''}
+                onChange={(e) => setFormValue('customerContact', e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Telepon</label>
+              <input
+                type="text"
+                className="input small"
+                style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                placeholder="e.g. 0821-4315-9596"
+                value={formValues.customerPhone ?? ''}
+                onChange={(e) => setFormValue('customerPhone', e.target.value)}
+              />
+            </div>
+
+            {/* Lokasi (Lokasi Aktual & Zona Wilayah digabung jadi 1 dengan Nama = Lokasi) */}
+            <div style={{ gridColumn: isMobile ? 'span 1' : 'span 2', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>📍</span> Lokasi
+              </label>
+              <AutoCompleteInput
+                value={formValues.location}
+                suggestions={[
+                  ...[custLocation, siteGeoLoc].filter((x): x is string => !!x && !locationSuggestions.some((s) => s.toLowerCase() === x.toLowerCase())),
+                  ...locationSuggestions,
+                  ...areaZoneSuggestions.filter((z) => !locationSuggestions.some((s) => s.toLowerCase() === z.toLowerCase())),
+                ]}
+                onChange={(val) => {
+                  setFormValue('location', val)
+                  setFormValue('areaZone', val)
+                }}
+                placeholder="Ketik lokasi unit (e.g. Bangka)..."
+                style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
+              />
+              <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                Lokasi Aktual dan Zona Wilayah digabung menjadi 1 dengan nama <strong>Lokasi</strong>.
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2301,11 +2625,114 @@ export default function Units() {
           }
           if ((formValues.location || '').trim() !== (originalUnit.location || '').trim()) {
             changes.push({
-              label: 'Lokasi Site',
+              label: 'Lokasi',
               oldVal: originalUnit.location?.trim() || '(Kosong)',
               newVal: formValues.location.trim() || '(Dikosongkan)',
               icon: '📍',
             })
+          }
+          if ((formValues.model || '') !== (originalUnit.model || '')) {
+            changes.push({
+              label: 'Model Unit',
+              oldVal: originalUnit.model || '(Kosong)',
+              newVal: formValues.model || '(Kosong)',
+              icon: '🚜',
+            })
+          }
+          if ((formValues.serial || '').toUpperCase() !== (originalUnit.serial || '').toUpperCase()) {
+            changes.push({
+              label: 'Serial Number',
+              oldVal: originalUnit.serial || '(Kosong)',
+              newVal: formValues.serial || '(Kosong)',
+              icon: '🔢',
+            })
+          }
+          if ((formValues.productFamily || '').trim() !== (originalUnit.productFamily || '').trim()) {
+            changes.push({
+              label: 'Product Family',
+              oldVal: originalUnit.productFamily?.trim() || '(Kosong)',
+              newVal: (formValues.productFamily || '').trim() || '(Dikosongkan)',
+              icon: '🏷️',
+            })
+          }
+          if (Number(formValues.hm) !== Number(originalUnit.hm)) {
+            changes.push({
+              label: 'Hour Meter',
+              oldVal: String(originalUnit.hm ?? 0),
+              newVal: String(formValues.hm ?? 0),
+              icon: '⏱️',
+            })
+          }
+          if ((formValues.hmUpdatedAt || '') !== (originalUnit.hmUpdatedAt || '')) {
+            changes.push({
+              label: 'Tanggal Update HM',
+              oldVal: originalUnit.hmUpdatedAt ? fmt(originalUnit.hmUpdatedAt) : '(Kosong)',
+              newVal: formValues.hmUpdatedAt ? fmt(formValues.hmUpdatedAt) : '(Kosong)',
+              icon: '📅',
+            })
+          }
+          if ((formValues.status || 'active') !== (originalUnit.status || 'active')) {
+            changes.push({
+              label: 'Status Unit',
+              oldVal: getUnitStatusInfo(originalUnit.status).label,
+              newVal: getUnitStatusInfo(formValues.status).label,
+              icon: '🚦',
+            })
+          }
+          if ((formValues.notes || '').trim() !== (originalUnit.notes || '').trim()) {
+            changes.push({
+              label: 'Catatan Unit',
+              oldVal: originalUnit.notes?.trim() || '(Kosong)',
+              newVal: (formValues.notes || '').trim() || '(Dikosongkan)',
+              icon: '📝',
+            })
+          }
+          if ((formValues.serviceBasis || 'time') !== (originalUnit.serviceBasis || 'time')) {
+            const basisLabel: Record<string, string> = {
+              time: 'Waktu Kalender',
+              hm: 'Hour Meter',
+              manual: 'Manual',
+            }
+            changes.push({
+              label: 'Basis Servis',
+              oldVal: basisLabel[originalUnit.serviceBasis || 'time'] || 'Waktu Kalender',
+              newVal: basisLabel[formValues.serviceBasis || 'time'] || 'Waktu Kalender',
+              icon: '⚙️',
+            })
+          }
+          if (cust) {
+            if ((formValues.customerName || '') !== (cust.name || '')) {
+              changes.push({
+                label: 'Nama Customer',
+                oldVal: cust.name || '(Kosong)',
+                newVal: (formValues.customerName || '').trim() || cust.name || '(Kosong)',
+                icon: '🏢',
+              })
+            }
+            if ((formValues.customerCode || '').toUpperCase() !== (cust.code || '').toUpperCase()) {
+              changes.push({
+                label: 'Kode Customer',
+                oldVal: cust.code || '(Kosong)',
+                newVal: (formValues.customerCode || '').toUpperCase() || '(Kosong)',
+                icon: '🔖',
+              })
+            }
+            if ((formValues.customerContact || '') !== (cust.contact || '')) {
+              changes.push({
+                label: 'Contact PIC',
+                oldVal: cust.contact || '(Kosong)',
+                newVal: (formValues.customerContact || '').trim() || '(Dikosongkan)',
+                icon: '👤',
+              })
+            }
+            if ((formValues.customerPhone || '') !== (cust.phone || '')) {
+              changes.push({
+                label: 'Telepon Customer',
+                oldVal: cust.phone || '(Kosong)',
+                newVal: (formValues.customerPhone || '').trim() || '(Dikosongkan)',
+                icon: '📞',
+              })
+            }
           }
 
           if (changes.length === 0) {
@@ -2390,6 +2817,7 @@ export default function Units() {
         boxSizing: 'border-box',
         padding: isMobile ? '10px 8px 84px' : '12px 16px 10px',
         overflow: isMobile ? 'visible' : 'hidden',
+        textTransform: 'uppercase',
       }}
     >
       {/* Clean Single-Row Page Header (Desktop Only) */}
@@ -2525,9 +2953,29 @@ export default function Units() {
           )}
         </div>
 
-        {/* Mobile Action Buttons: Copy TSV & Export */}
+        {/* Mobile Action Buttons: Add Unit, Copy TSV & Export */}
         {isMobile && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={handleStartNew}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  height: 32,
+                  padding: '0 8px',
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+                title="Tambah Unit Baru"
+              >
+                <span>＋</span>
+                <span>Unit</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn small ghost"
@@ -2589,16 +3037,16 @@ export default function Units() {
           <span style={{ color: 'var(--muted)' }}>Status Garansi:</span>
           <select
             className="select small"
-            style={{ fontWeight: 500, minWidth: 155 }}
+            style={{ fontWeight: 500, minWidth: 175, textTransform: 'uppercase' }}
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value)
               setPage(1)
             }}
           >
-            <option value="all">Semua Garansi ({db.units.length})</option>
-            <option value="warranty">🛡️ Warranty</option>
-            <option value="no-warranty">⚪ Tidak Warranty</option>
+            <option value="all">Semua Garansi ({warrantyCounts.all})</option>
+            <option value="warranty">🛡️ Warranty ({warrantyCounts.warranty})</option>
+            <option value="no-warranty">⚪ Not Warranty ({warrantyCounts.notWarranty})</option>
           </select>
         </div>
 
@@ -2650,7 +3098,7 @@ export default function Units() {
                 <button
                   type="button"
                   className="btn small"
-                  onClick={() => setShowBasisModal(true)}
+                  onClick={handleOpenBasisModal}
                   style={{
                     padding: '3px 10px',
                     fontSize: 11.5,
@@ -2662,7 +3110,7 @@ export default function Units() {
                     color: 'var(--accent, #2563eb)',
                     fontWeight: 600,
                   }}
-                  title="Multi-edit basis perhitungan servis (Waktu / HM / Dual Trigger)"
+                  title="Multi-edit basis perhitungan servis (Waktu / HM)"
                 >
                   <span>⚙️</span> Basis Servis
                 </button>
@@ -2683,7 +3131,7 @@ export default function Units() {
 
       {/* Main Content: Mobile Cards or Desktop Sortable Table */}
       {isMobile ? (
-        <div className="mobile-units-list" style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 auto' }}>
+        <div className="mobile-units-list" style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 auto', textTransform: 'uppercase' }}>
           {visibleUnits.length === 0 ? (
             <div
               style={{
@@ -2814,7 +3262,7 @@ export default function Units() {
                   <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <span>{u.model || '-'}</span>
+                        <span>{cleanModel(u.model) || '-'}</span>
                       </div>
                       <div style={{ fontSize: 11, fontFamily: 'var(--mono, monospace)', color: 'var(--muted)', marginTop: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <span>SN: <strong style={{ color: 'var(--text)' }}>{u.serial || '-'}</strong></span>
@@ -2962,6 +3410,7 @@ export default function Units() {
             fontSize: 12,
             borderCollapse: 'collapse',
             whiteSpace: 'nowrap',
+            textTransform: 'uppercase',
           }}
         >
           <thead style={{ position: 'sticky', top: 0, zIndex: 3 }}>
@@ -3113,7 +3562,7 @@ export default function Units() {
                     {/* Model */}
                     <td style={{ color: 'var(--text)', whiteSpace: 'nowrap', padding: '7px 12px' }}>
                                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                            <span>{u.model || '-'}</span>
+                                            <span>{cleanModel(u.model) || '-'}</span>
                                           </div>
                                         </td>
 
@@ -3185,12 +3634,12 @@ export default function Units() {
                             }}
                             title={
                               item.endWarranty
-                                ? `Garansi telah berakhir pada ${fmt(item.endWarranty)} (Tidak Warranty)`
+                                ? `Garansi telah berakhir pada ${fmt(item.endWarranty)} (Not Warranty)`
                                 : 'Tidak ada data garansi'
                             }
                           >
                             <span>⚪</span>
-                            <span>Tidak Warranty</span>
+                            <span>Not Warranty</span>
                           </span>
                         )
                       })()}
@@ -3343,7 +3792,7 @@ export default function Units() {
       {selectedUnit && selectedUnitDetails && (
         <Modal
           title={
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingRight: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingRight: 16, textTransform: 'uppercase' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 20 }}>🚜</span>
                 <div>
@@ -3410,7 +3859,7 @@ export default function Units() {
                           }}
                         >
                           <span>⚪</span>
-                          <span>Tidak Warranty</span>
+                          <span>Not Warranty</span>
                         </span>
                       )
                     })()}
@@ -3484,7 +3933,7 @@ export default function Units() {
           width={880}
           onClose={() => setSelectedUnit(null)}
           footer={
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', textTransform: 'uppercase' }}>
               <div style={{ display: 'flex', gap: 8 }}>
                 {!isEditingInModal && (
                   <>
@@ -3493,7 +3942,7 @@ export default function Units() {
                       className="btn ghost small"
                       onClick={() => {
                         const isUnderWarranty = Boolean(selectedUnitDetails.endWarranty && selectedUnitDetails.endWarranty >= today)
-                        const info = `*DATA DETAIL UNIT - SERVICE OPS*\nModel: ${selectedUnit.model}\nSerial Number: ${selectedUnit.serial}\nStatus Garansi: ${isUnderWarranty ? 'Warranty' : 'Tidak Warranty'}\nCustomer: ${selectedUnitDetails.cust?.name || '-'}\nDelivery Date: ${selectedUnit.deliveryDate ? fmt(selectedUnit.deliveryDate) : '-'}\nStart Warranty: ${selectedUnitDetails.startWarranty ? fmt(selectedUnitDetails.startWarranty) : '-'}\nEnd Warranty: ${selectedUnitDetails.endWarranty ? fmt(selectedUnitDetails.endWarranty) : '-'}\nCurrent HM: ${selectedUnit.hm || 0} HM\nLokasi Site: ${selectedUnitDetails.siteLocation}\nTotal Service Plan: ${selectedUnitDetails.plans.length} plan`
+                        const info = `*DATA DETAIL UNIT - SERVICE OPS*\nModel: ${selectedUnit.model}\nSerial Number: ${selectedUnit.serial}\nStatus Garansi: ${isUnderWarranty ? 'Warranty' : 'Not Warranty'}\nCustomer: ${selectedUnitDetails.cust?.name || '-'}\nDelivery Date: ${selectedUnit.deliveryDate ? fmt(selectedUnit.deliveryDate) : '-'}\nStart Warranty: ${selectedUnitDetails.startWarranty ? fmt(selectedUnitDetails.startWarranty) : '-'}\nEnd Warranty: ${selectedUnitDetails.endWarranty ? fmt(selectedUnitDetails.endWarranty) : '-'}\nCurrent HM: ${selectedUnit.hm || 0} HM\nLokasi Site: ${selectedUnitDetails.siteLocation}\nTotal Service Plan: ${selectedUnitDetails.plans.length} plan`
                         copyText(info, 'Ringkasan info unit disalin ke clipboard')
                       }}
                     >
@@ -3542,7 +3991,7 @@ export default function Units() {
             </div>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, textTransform: 'uppercase' }}>
             {/* Mode Edit Form OR View Cards */}
             {isEditingInModal ? (
               <div
@@ -3593,6 +4042,7 @@ export default function Units() {
                   selectedUnit.serial,
                   selectedUnit.customerId,
                   selectedUnit,
+                  { full: true },
                 )}
               </div>
             ) : (
@@ -3699,7 +4149,7 @@ export default function Units() {
                             gap: 4,
                           }}
                         >
-                          ⚪ Tidak Warranty
+                          ⚪ Not Warranty
                         </span>
                       )}
                     </div>
@@ -3717,13 +4167,11 @@ export default function Units() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: 'var(--muted)' }}>Basis Servis:</span>
                       <span style={{ fontWeight: 600, color: 'var(--text)' }}>
-                        {selectedUnit.serviceBasis === 'dual'
-                          ? '⚡ Dual-Trigger (HM/Waktu)'
-                          : selectedUnit.serviceBasis === 'hm'
-                            ? '⚙️ Hour Meter (HM)'
-                            : selectedUnit.serviceBasis === 'time'
-                              ? '⏱️ Waktu Kalender'
-                              : '🖐️ Manual'}
+                        {selectedUnit.serviceBasis === 'hm'
+                          ? '⚙️ Hour Meter (HM)'
+                          : selectedUnit.serviceBasis === 'manual'
+                            ? '🖐️ Manual'
+                            : '⏱️ Waktu Kalender'}
                       </span>
                     </div>
                   </div>
@@ -3829,17 +4277,11 @@ export default function Units() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--muted)' }}>Lokasi Site Aktual:</span>
+                      <span style={{ color: 'var(--muted)' }}>Lokasi:</span>
                       <span style={{ textAlign: 'right', maxWidth: 180, color: 'var(--text)' }}>
                         {selectedUnitDetails.siteLocation}
                       </span>
                     </div>
-                    {selectedUnit.areaZone && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ color: 'var(--muted)' }}>Zona Wilayah:</span>
-                        <span style={{ textAlign: 'right', color: 'var(--text)' }}>{selectedUnit.areaZone}</span>
-                      </div>
-                    )}
                     {selectedUnit.notes && (
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ color: 'var(--muted)' }}>Catatan:</span>
@@ -4178,13 +4620,31 @@ export default function Units() {
           width={640}
           onClose={() => setEditingUnit(null)}
           footer={
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn ghost small" onClick={() => setEditingUnit(null)}>
-                Batal
-              </button>
-              <button type="button" className="btn primary small" onClick={handleSaveUnit}>
-                💾 Simpan Perubahan
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+              <div>
+                {canEdit && typeof editingUnit === 'object' && editingUnit !== null && (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => {
+                      const u = editingUnit as Unit
+                      setEditingUnit(null)
+                      handleDeleteUnit(u)
+                    }}
+                    style={{ color: 'var(--danger, #ef4444)' }}
+                  >
+                    🗑️ Hapus Unit
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn ghost small" onClick={() => setEditingUnit(null)}>
+                  Batal
+                </button>
+                <button type="button" className="btn primary small" onClick={handleSaveUnit}>
+                  💾 Simpan Perubahan
+                </button>
+              </div>
             </div>
           }
         >
@@ -4195,6 +4655,7 @@ export default function Units() {
             unitForm.serial,
             unitForm.customerId,
             typeof editingUnit === 'object' && editingUnit !== null ? editingUnit : undefined,
+            { full: true },
           )}
         </Modal>
       )}
@@ -4205,7 +4666,7 @@ export default function Units() {
       {editingUnit === 'new' && (
         <Modal
           title="＋ Tambah Unit Baru"
-          width={620}
+          width={660}
           onClose={() => setEditingUnit(null)}
           footer={
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -4218,141 +4679,663 @@ export default function Units() {
             </div>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                Customer Pemilik Unit *
-              </label>
-                            <div style={{ position: 'relative' }}>
-                <input
-                  type="text"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="Ketik nama customer"
-                  value={customerSearchText}
-                  onChange={(e) => {
-                    const txt = e.target.value
-                    setCustomerSearchText(txt)
-                    const match = db.customers.find((c) =>
-                      c.name.toLowerCase().includes(txt.toLowerCase()) ||
-                      getCustomerCode(c.name, c.code).toLowerCase().includes(txt.toLowerCase())
-                    )
-                    setUnitForm((prev) => ({ ...prev, customerId: match ? match.id : "" }))
-                  }}
-                  onFocus={() => setCustomerSuggestOpen(true)}
-                  onBlur={() => setTimeout(() => setCustomerSuggestOpen(false), 200)}
-                />
-                {customerSuggestOpen && customerSearchText && (
-                  <div
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, textTransform: 'uppercase' }}>
+            {/* Info Banner Otomasi */}
+            <div
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: 'var(--accent-soft, rgba(37, 99, 235, 0.08))',
+                border: '1px solid var(--accent, #2563eb)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                fontSize: 12,
+              }}
+            >
+              <span style={{ fontSize: 18 }}>⚡</span>
+              <div>
+                <strong>Otomasi Aktif:</strong> Menyimpan unit baru akan otomatis mendaftarkan customer baru (jika belum ada), membuat rantai <strong>4 Plan Servis (FGC, PS1, PS2, PS3)</strong>, dan mengalokasikan <strong>kebutuhan suku cadang dari Matriks Servis</strong>.
+              </div>
+            </div>
+
+            {/* Bagian Customer & Lokasi */}
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: 10 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                  Customer Pemilik Unit *
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type="text"
+                    className="input small"
                     style={{
-                      position: 'absolute',
-                      top: '100%',
-                      left: 0,
-                      right: 0,
-                      maxHeight: 200,
-                      overflowY: 'auto',
-                      background: 'var(--card, #fff)',
-                      border: '1px solid var(--border, #ddd)',
+                      width: '100%',
+                      background: '#ffffff',
+                      color: '#1e293b',
+                      border: '1px solid #cbd5e1',
                       borderRadius: 6,
-                      zIndex: 100,
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+                      padding: '7px 10px',
+                      fontSize: 13,
                     }}
-                  >
-                    {db.customers
-                      .filter(
+                    placeholder="Ketik nama atau pilih customer..."
+                    value={customerSearchText}
+                    onChange={(e) => {
+                      const txt = e.target.value
+                      setCustomerSearchText(txt)
+                      const match = db.customers.find(
+                        (c) =>
+                          c.name.toLowerCase() === txt.toLowerCase() ||
+                          getCustomerCode(c.name, c.code).toLowerCase() === txt.toLowerCase() ||
+                          c.name.toLowerCase().includes(txt.toLowerCase()),
+                      )
+                      setUnitForm((prev) => ({
+                        ...prev,
+                        customerId: match ? match.id : '',
+                        location: match?.location ? match.location : prev.location,
+                      }))
+                    }}
+                    onFocus={() => setCustomerSuggestOpen(true)}
+                    onClick={() => setCustomerSuggestOpen(true)}
+                    onBlur={() => setTimeout(() => setCustomerSuggestOpen(false), 250)}
+                  />
+                  {customerSuggestOpen && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        maxHeight: 220,
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 6,
+                        zIndex: 110,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      {db.customers
+                        .filter(
+                          (c) =>
+                            !customerSearchText ||
+                            c.name.toLowerCase().includes(customerSearchText.toLowerCase()) ||
+                            getCustomerCode(c.name, c.code).toLowerCase().includes(customerSearchText.toLowerCase()),
+                        )
+                        .slice(0, 15)
+                        .map((c) => {
+                          const isSelected = unitForm.customerId === c.id
+                          return (
+                            <div
+                              key={c.id}
+                              style={{
+                                padding: '7px 10px',
+                                cursor: 'pointer',
+                                fontSize: 13,
+                                borderBottom: '1px solid #f1f5f9',
+                                background: isSelected ? '#eff6ff' : '#ffffff',
+                                color: '#1e293b',
+                              }}
+                              onMouseEnter={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#eff6ff'
+                              }}
+                              onMouseLeave={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#ffffff'
+                              }}
+                              onMouseDown={() => {
+                                setCustomerSearchText(c.name)
+                                setUnitForm((prev) => ({
+                                  ...prev,
+                                  customerId: c.id,
+                                  location: c.location || prev.location || '',
+                                }))
+                                setCustomerSuggestOpen(false)
+                              }}
+                            >
+                              <div style={{ fontWeight: 600, color: '#1e293b' }}>{c.name}</div>
+                              <div style={{ fontSize: 11, color: '#64748b' }}>
+                                Kode: {getCustomerCode(c.name, c.code)} {c.location ? `• 📍 ${c.location}` : ''}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      {customerSearchText && db.customers.filter(
                         (c) =>
                           c.name.toLowerCase().includes(customerSearchText.toLowerCase()) ||
                           getCustomerCode(c.name, c.code).toLowerCase().includes(customerSearchText.toLowerCase()),
-                      )
-                      .slice(0, 15)
-                      .map((c) => (
-                        <div
-                          key={c.id}
-                          style={{
-                            padding: '6px 10px',
-                            cursor: 'pointer',
-                            fontSize: 13,
-                            background: unitForm.customerId === c.id ? 'var(--accent-bg, #eef2ff)' : 'transparent',
-                          }}
-                          onMouseDown={() => {
-                            setCustomerSearchText(c.name)
-                            setUnitForm((prev) => ({ ...prev, customerId: c.id }))
-                          }}
-                        >
-                          {c.name} <span style={{ color: 'var(--muted, #888)', fontSize: 11 }}>({getCustomerCode(c.name, c.code)})</span>
+                      ).length === 0 && (
+                        <div style={{ padding: '8px 10px', color: '#2563eb', fontSize: 12, fontWeight: 600, background: '#ffffff' }}>
+                          ✨ Buat Customer Baru: "{customerSearchText.toUpperCase()}"
                         </div>
-                      ))}
-                    {db.customers.filter(
-                      (c) =>
-                        c.name.toLowerCase().includes(customerSearchText.toLowerCase()) ||
-                        getCustomerCode(c.name, c.code).toLowerCase().includes(customerSearchText.toLowerCase()),
-                    ).length === 0 && (
-                      <div style={{ padding: '6px 10px', color: 'var(--muted, #888)', fontSize: 12 }}>Customer tidak ditemukan</div>
-                    )}
-                  </div>
-                )}
-              </div>
-              {unitForm.customerId && (
-                <div style={{ fontSize: 11, color: 'var(--accent, #2563eb)', marginTop: 4 }}>
-                  {(db.customers.find((c) => c.id === unitForm.customerId)?.name || '') + ' (' + (db.customers.find((c) => c.id === unitForm.customerId)?.code || '') + ')'}
+                      )}
+                    </div>
+                  )}
                 </div>
-              )}
+                {unitForm.customerId ? (
+                  <div style={{ fontSize: 11, color: 'var(--accent, #2563eb)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>👤 Customer Terdaftar: <strong>{db.customers.find((c) => c.id === unitForm.customerId)?.name}</strong> ({getCustomerCode(db.customers.find((c) => c.id === unitForm.customerId)?.name || '', db.customers.find((c) => c.id === unitForm.customerId)?.code)})</span>
+                  </div>
+                ) : customerSearchText.trim() ? (
+                  <div style={{ fontSize: 11, color: 'var(--accent, #2563eb)', marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span>✨ Customer Baru akan dibuat otomatis</span>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      style={{ fontSize: 10, padding: '1px 6px', color: 'var(--accent, #2563eb)' }}
+                      onClick={() => setShowCustExtra(!showCustExtra)}
+                    >
+                      {showCustExtra ? '▲ Sembunyikan Kontak' : '▼ + Kontak/PIC Customer'}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                  Lokasi Site / Operasional
+                </label>
+                {(() => {
+                  const activeCust = unitForm.customerId
+                    ? db.customers.find((c) => c.id === unitForm.customerId)
+                    : db.customers.find(
+                        (c) =>
+                          c.name.toLowerCase() === customerSearchText.trim().toLowerCase() ||
+                          getCustomerCode(c.name, c.code).toLowerCase() === customerSearchText.trim().toLowerCase(),
+                      )
+                  const custLoc = activeCust?.location?.trim() || ''
+                  const prioritizedSuggestions = custLoc
+                    ? [custLoc, ...locationSuggestions.filter((s) => s.toLowerCase() !== custLoc.toLowerCase())]
+                    : locationSuggestions
+
+                  return (
+                    <>
+                      <AutoCompleteInput
+                        value={unitForm.location}
+                        suggestions={prioritizedSuggestions}
+                        onChange={(val) => setUnitForm((prev) => ({ ...prev, location: val }))}
+                        placeholder={custLoc ? `Rekomendasi: ${custLoc}` : 'Pilih atau ketik lokasi / site operasional...'}
+                        className="input small"
+                        style={{
+                          width: '100%',
+                          background: '#ffffff',
+                          color: '#1e293b',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: 6,
+                          padding: '7px 10px',
+                          fontSize: 13,
+                        }}
+                      />
+                      {custLoc ? (
+                        <div style={{ fontSize: 11, color: 'var(--accent, #2563eb)', marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span>📍 Rekomendasi Lokasi Customer: <strong>{custLoc}</strong></span>
+                          {unitForm.location.trim().toLowerCase() !== custLoc.toLowerCase() && (
+                            <button
+                              type="button"
+                              className="btn ghost small"
+                              style={{ fontSize: 10, padding: '1px 6px', color: 'var(--accent, #2563eb)' }}
+                              onClick={() => setUnitForm((prev) => ({ ...prev, location: custLoc }))}
+                            >
+                              Gunakan
+                            </button>
+                          )}
+                        </div>
+                      ) : null}
+                    </>
+                  )
+                })()}
+              </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-              <div>
+            {/* Input Opsional Detail Customer Baru */}
+            {showCustExtra && !unitForm.customerId && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, padding: '8px 10px', background: '#f8fafc', borderRadius: 6, border: '1px dashed #cbd5e1' }}>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 3 }}>Kode / Alias Customer</label>
+                  <input
+                    type="text"
+                    className="input small"
+                    style={{
+                      width: '100%',
+                      background: '#ffffff',
+                      color: '#1e293b',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 6,
+                      padding: '7px 10px',
+                      fontSize: 13,
+                    }}
+                    placeholder={getCustomerCode(customerSearchText || 'CUST')}
+                    value={unitForm.customerCode || ''}
+                    onChange={(e) => setUnitForm((prev) => ({ ...prev, customerCode: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 3 }}>PIC / Kontak Customer</label>
+                  <input
+                    type="text"
+                    className="input small"
+                    style={{
+                      width: '100%',
+                      background: '#ffffff',
+                      color: '#1e293b',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 6,
+                      padding: '7px 10px',
+                      fontSize: 13,
+                    }}
+                    placeholder="Nama penanggung jawab"
+                    value={unitForm.customerContact || ''}
+                    onChange={(e) => setUnitForm((prev) => ({ ...prev, customerContact: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 3 }}>No. Telepon / HP</label>
+                  <input
+                    type="text"
+                    className="input small"
+                    style={{
+                      width: '100%',
+                      background: '#ffffff',
+                      color: '#1e293b',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 6,
+                      padding: '7px 10px',
+                      fontSize: 13,
+                    }}
+                    placeholder="0812xxxxxxxx"
+                    value={unitForm.customerPhone || ''}
+                    onChange={(e) => setUnitForm((prev) => ({ ...prev, customerPhone: e.target.value }))}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Spesifikasi Unit: Model, Serial, Product Family */}
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr', gap: 10 }}>
+              <div style={{ position: 'relative' }}>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
                   Model Unit *
                 </label>
                 <input
                   type="text"
                   className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="e.g. M8540, L4018, U50"
+                  style={{
+                    width: '100%',
+                    background: '#ffffff',
+                    color: '#1e293b',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 6,
+                    padding: '7px 10px',
+                    fontSize: 13,
+                  }}
+                  placeholder="e.g. M8540, L4018, FD30"
                   value={unitForm.model}
-                  list="model-suggestions"
-                  onChange={(e) => setUnitForm({ ...unitForm, model: e.target.value })}
+                  onFocus={() => setModelSuggestOpen(true)}
+                  onClick={() => setModelSuggestOpen(true)}
+                  onBlur={() => setTimeout(() => setModelSuggestOpen(false), 250)}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setUnitForm((prev) => ({
+                      ...prev,
+                      model: val,
+                    }))
+                  }}
                 />
-                <datalist id="model-suggestions">
-                  {modelSuggestions.map((m) => (<option key={m} value={m} />))}
-                </datalist>
+                {modelSuggestOpen && (() => {
+                  const q = (unitForm.model || '').trim().toLowerCase()
+                  const filtered = modelSuggestions
+                    .filter((m) => !q || m.toLowerCase().includes(q))
+                    .slice(0, 15)
+
+                  return (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        maxHeight: 220,
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 6,
+                        zIndex: 110,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      {filtered.length > 0 ? (
+                        filtered.map((m) => {
+                          const isSelected = unitForm.model.trim().toLowerCase() === m.toLowerCase()
+                          const inferred = inferProductFamily(m, '', '')
+                          return (
+                            <div
+                              key={m}
+                              style={{
+                                padding: '7px 10px',
+                                cursor: 'pointer',
+                                fontSize: 13,
+                                fontWeight: 600,
+                                color: '#1e293b',
+                                borderBottom: '1px solid #f1f5f9',
+                                background: isSelected ? '#eff6ff' : '#ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                              }}
+                              onMouseEnter={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#eff6ff'
+                              }}
+                              onMouseLeave={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#ffffff'
+                              }}
+                              onMouseDown={() => {
+                                setUnitForm((prev) => ({
+                                  ...prev,
+                                  model: m,
+                                  productFamily: prev.productFamily || inferred,
+                                }))
+                                setModelSuggestOpen(false)
+                              }}
+                            >
+                              <span>{m}</span>
+                              {inferred && (
+                                <span style={{ fontSize: 10, fontWeight: 500, color: '#64748b', background: '#f1f5f9', padding: '1px 6px', borderRadius: 4 }}>
+                                  {inferred}
+                                </span>
+                              )}
+                            </div>
+                          )
+                        })
+                      ) : (
+                        <div style={{ padding: '8px 10px', color: '#2563eb', fontSize: 12, fontWeight: 600, background: '#ffffff' }}>
+                          ✨ Model Baru: "{unitForm.model.toUpperCase()}"
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
-              <div>
+
+              <div style={{ position: 'relative' }}>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
                   Serial Number (SN) *
                 </label>
                 <input
                   type="text"
                   className="input small"
-                  style={{ width: '100%', fontFamily: 'var(--mono, monospace)' }}
+                  style={{
+                    width: '100%',
+                    fontFamily: 'var(--mono, monospace)',
+                    background: '#ffffff',
+                    color: '#1e293b',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 6,
+                    padding: '7px 10px',
+                    fontSize: 13,
+                  }}
                   placeholder="e.g. 52189, M8540-1092"
                   value={unitForm.serial}
-                  list="serial-suggestions"
-                  onChange={(e) => setUnitForm({ ...unitForm, serial: e.target.value })}
+                  onFocus={() => setSerialSuggestOpen(true)}
+                  onClick={() => setSerialSuggestOpen(true)}
+                  onBlur={() => setTimeout(() => setSerialSuggestOpen(false), 250)}
+                  onChange={(e) => {
+                    const sn = e.target.value
+                    setUnitForm((prev) => ({
+                      ...prev,
+                      serial: sn,
+                    }))
+                  }}
                 />
-                <datalist id="serial-suggestions">
-                  {serialSuggestions.map((s) => (<option key={s} value={s} />))}
-                </datalist>
+                {serialSuggestOpen && (() => {
+                  const q = (unitForm.serial || '').trim().toLowerCase()
+                  const filtered = serialSuggestions
+                    .filter((s) => !q || s.toLowerCase().includes(q))
+                    .slice(0, 15)
+
+                  return (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        maxHeight: 220,
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 6,
+                        zIndex: 110,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      {filtered.length > 0 ? (
+                        filtered.map((s) => {
+                          const isSelected = unitForm.serial.trim().toLowerCase() === s.toLowerCase()
+                          const matchUnit = db.units.find((u) => u.serial.toLowerCase() === s.toLowerCase())
+                          return (
+                            <div
+                              key={s}
+                              style={{
+                                padding: '7px 10px',
+                                cursor: 'pointer',
+                                fontSize: 13,
+                                fontWeight: 600,
+                                fontFamily: 'var(--mono, monospace)',
+                                color: '#1e293b',
+                                borderBottom: '1px solid #f1f5f9',
+                                background: isSelected ? '#eff6ff' : '#ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                              }}
+                              onMouseEnter={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#eff6ff'
+                              }}
+                              onMouseLeave={(e) => {
+                                if (!isSelected) e.currentTarget.style.background = '#ffffff'
+                              }}
+                              onMouseDown={() => {
+                                setUnitForm((prev) => ({
+                                  ...prev,
+                                  serial: s,
+                                  model: matchUnit?.model || prev.model,
+                                  productFamily: matchUnit?.productFamily || prev.productFamily,
+                                  location: matchUnit?.location || prev.location,
+                                }))
+                                setSerialSuggestOpen(false)
+                              }}
+                            >
+                              <span>{s}</span>
+                              {matchUnit?.model && (
+                                <span style={{ fontSize: 10, fontWeight: 500, color: '#64748b', background: '#f1f5f9', padding: '1px 6px', borderRadius: 4 }}>
+                                  {matchUnit.model}
+                                </span>
+                              )}
+                            </div>
+                          )
+                        })
+                      ) : (
+                        <div style={{ padding: '8px 10px', color: '#2563eb', fontSize: 12, fontWeight: 600, background: '#ffffff' }}>
+                          ✨ Serial Baru: "{unitForm.serial.toUpperCase()}"
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
-              <div>
+
+              <div style={{ position: 'relative' }}>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
                   Product Family
                 </label>
                 <input
                   type="text"
                   className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="e.g. TRAKTOR, EXCAVATOR"
+                  style={{
+                    width: '100%',
+                    background: '#ffffff',
+                    color: '#1e293b',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 6,
+                    padding: '7px 10px',
+                    fontSize: 13,
+                  }}
+                  placeholder="Klik untuk pilih rekomendasi..."
                   value={unitForm.productFamily}
-                  list="pf-suggestions"
-                  onChange={(e) => setUnitForm({ ...unitForm, productFamily: e.target.value })}
+                  onFocus={() => setPfSuggestOpen(true)}
+                  onClick={() => setPfSuggestOpen(true)}
+                  onBlur={() => setTimeout(() => setPfSuggestOpen(false), 250)}
+                  onChange={(e) => setUnitForm((prev) => ({ ...prev, productFamily: e.target.value }))}
                 />
-                <datalist id="pf-suggestions">
-                  {productFamilySuggestions.map((p) => (<option key={p} value={p} />))}
-                </datalist>
+                {pfSuggestOpen && (() => {
+                  const recommendedPf = (unitForm.model || unitForm.serial)
+                    ? inferProductFamily(unitForm.model, unitForm.serial, customerSearchText)
+                    : ''
+                  const q = (unitForm.productFamily || '').trim().toLowerCase()
+                  const otherFamilies = productFamilySuggestions.filter(
+                    (p) => (!recommendedPf || p.toLowerCase() !== recommendedPf.toLowerCase()) && (!q || p.toLowerCase().includes(q)),
+                  )
+                  return (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '100%',
+                        left: 0,
+                        right: 0,
+                        maxHeight: 220,
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 6,
+                        zIndex: 110,
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      {recommendedPf && (
+                        <div
+                          style={{
+                            padding: '8px 10px',
+                            cursor: 'pointer',
+                            background: '#eff6ff',
+                            borderBottom: '1px solid #bfdbfe',
+                          }}
+                          onMouseDown={() => {
+                            setUnitForm((prev) => ({ ...prev, productFamily: recommendedPf }))
+                            setPfSuggestOpen(false)
+                          }}
+                        >
+                          <div style={{ fontSize: 10, fontWeight: 700, color: '#1d4ed8' }}>
+                            ⭐ REKOMENDASI {unitForm.model ? `(Model ${unitForm.model})` : ''}
+                          </div>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: '#1e40af' }}>
+                            {recommendedPf}
+                          </div>
+                        </div>
+                      )}
+                      <div style={{ padding: '5px 10px', fontSize: 10, fontWeight: 700, color: '#64748b', background: '#f8fafc', borderBottom: '1px solid #f1f5f9' }}>
+                        PILIH DARI MATRIKS SERVIS:
+                      </div>
+                      {otherFamilies.map((pf) => {
+                        const isSelected = unitForm.productFamily === pf
+                        return (
+                          <div
+                            key={pf}
+                            style={{
+                              padding: '7px 10px',
+                              cursor: 'pointer',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: '#1e293b',
+                              borderBottom: '1px solid #f1f5f9',
+                              background: isSelected ? '#eff6ff' : '#ffffff',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isSelected) e.currentTarget.style.background = '#eff6ff'
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!isSelected) e.currentTarget.style.background = '#ffffff'
+                            }}
+                            onMouseDown={() => {
+                              setUnitForm((prev) => ({ ...prev, productFamily: pf }))
+                              setPfSuggestOpen(false)
+                            }}
+                          >
+                            {pf}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
               </div>
             </div>
 
+            {/* Basis Servis & Proyeksi Jam Kerja */}
+            <div style={{ display: 'grid', gridTemplateColumns: unitForm.serviceBasis === 'hm' ? '1.2fr 1fr 1fr' : '1fr 1fr', gap: 10 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                  Basis Servis
+                </label>
+                <select
+                  className="select small"
+                  style={{ width: '100%', height: 34, background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6 }}
+                  value={unitForm.serviceBasis || 'time'}
+                  onChange={(e) => {
+                    const sb = e.target.value as PlanBasis
+                    setUnitForm((prev) => ({
+                      ...prev,
+                      serviceBasis: sb,
+                      hoursPerDay: prev.hoursPerDay ? Number(prev.hoursPerDay) : 6,
+                      daysPerWeek: prev.daysPerWeek ? Number(prev.daysPerWeek) : 6,
+                    }))
+                  }}
+                >
+                  <option value="time">⏱️ Waktu Kalender (FGC Delivery, PS1 +1 bln, PS2 +3 bln, PS3 +6 bln)</option>
+                  <option value="hm">⚙️ Hour Meter (HM Matriks)</option>
+                  <option value="manual">🖐️ Manual</option>
+                </select>
+              </div>
+
+              {unitForm.serviceBasis === 'hm' ? (
+                <>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                      Jam Kerja / Hari
+                    </label>
+                    <input
+                      type="number"
+                      className="input small"
+                      style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
+                      placeholder="6"
+                      min={1}
+                      max={24}
+                      value={unitForm.hoursPerDay ?? 6}
+                      onChange={(e) => setUnitForm((prev) => ({ ...prev, hoursPerDay: Number(e.target.value) || 6 }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                      Hari Kerja / Minggu
+                    </label>
+                    <input
+                      type="number"
+                      className="input small"
+                      style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
+                      placeholder="6"
+                      min={1}
+                      max={7}
+                      value={unitForm.daysPerWeek ?? 6}
+                      onChange={(e) => setUnitForm((prev) => ({ ...prev, daysPerWeek: Number(e.target.value) || 6 }))}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', paddingTop: 18 }}>
+                  💡 Plan dihitung bertahap dari pekerjaan sebelumnya: FGC (Delivery), PS1 (+1 bln), PS2 (+3 bln), PS3 (+6 bln).
+                </div>
+              )}
+            </div>
+
+            {/* Hour Meter Aktual */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
@@ -4361,7 +5344,7 @@ export default function Units() {
                 <input
                   type="number"
                   className="input small"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                   placeholder="0"
                   value={unitForm.hm}
                   onChange={(e) => setUnitForm({ ...unitForm, hm: Number(e.target.value) || 0 })}
@@ -4374,17 +5357,18 @@ export default function Units() {
                 <input
                   type="date"
                   className="input small"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                   value={unitForm.hmUpdatedAt}
                   onChange={(e) => setUnitForm({ ...unitForm, hmUpdatedAt: e.target.value })}
                 />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            {/* Tanggal Delivery & Garansi */}
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr', gap: 10 }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Delivery</label>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Delivery Date</label>
                   {getEquipmentDeliveryDate(unitForm.serial) && (
                     <button
                       type="button"
@@ -4392,7 +5376,14 @@ export default function Units() {
                       style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
                       onClick={() => {
                         const d = getEquipmentDeliveryDate(unitForm.serial)
-                        if (d) setUnitForm({ ...unitForm, deliveryDate: d })
+                        if (d) {
+                          setUnitForm((prev) => ({
+                            ...prev,
+                            deliveryDate: d,
+                            warrantyStartDate: d,
+                            warrantyEndDate: addMonths(d, 12),
+                          }))
+                        }
                       }}
                       title="Isi otomatis dari data Excel SAP Delivery"
                     >
@@ -4403,11 +5394,20 @@ export default function Units() {
                 <input
                   type="date"
                   className="input small"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                   value={unitForm.deliveryDate}
-                  onChange={(e) => setUnitForm({ ...unitForm, deliveryDate: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setUnitForm((prev) => ({
+                      ...prev,
+                      deliveryDate: val,
+                      warrantyStartDate: val || prev.warrantyStartDate,
+                      warrantyEndDate: val ? addMonths(val, 12) : prev.warrantyEndDate,
+                    }))
+                  }}
                 />
               </div>
+
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>Start Warranty</label>
@@ -4418,7 +5418,13 @@ export default function Units() {
                       style={{ fontSize: 10, padding: '1px 5px', color: 'var(--accent, #2563eb)' }}
                       onClick={() => {
                         const ws = getEquipmentWarrantyStart(unitForm.serial)
-                        if (ws) setUnitForm({ ...unitForm, warrantyStartDate: ws })
+                        if (ws) {
+                          setUnitForm((prev) => ({
+                            ...prev,
+                            warrantyStartDate: ws,
+                            warrantyEndDate: addMonths(ws, 12),
+                          }))
+                        }
                       }}
                       title="Isi otomatis dari data Excel SAP Warranty Start"
                     >
@@ -4429,11 +5435,19 @@ export default function Units() {
                 <input
                   type="date"
                   className="input small"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                   value={unitForm.warrantyStartDate}
-                  onChange={(e) => setUnitForm({ ...unitForm, warrantyStartDate: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setUnitForm((prev) => ({
+                      ...prev,
+                      warrantyStartDate: val,
+                      warrantyEndDate: val ? addMonths(val, 12) : prev.warrantyEndDate,
+                    }))
+                  }}
                 />
               </div>
+
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <label style={{ fontSize: 12, fontWeight: 600 }}>End Warranty</label>
@@ -4455,47 +5469,21 @@ export default function Units() {
                 <input
                   type="date"
                   className="input small"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                   value={unitForm.warrantyEndDate}
                   onChange={(e) => setUnitForm({ ...unitForm, warrantyEndDate: e.target.value })}
                 />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                                  Lokasi Site Operasional
-                                </label>
-                                <AutoCompleteInput
-                                  value={unitForm.location}
-                                  suggestions={locationSuggestions}
-                                  onChange={(val) => setUnitForm((prev) => ({ ...prev, location: val }))}
-                                  placeholder="Pilih atau ketik site operasional..."
-                                  style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
-                                />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Zona Wilayah / Cluster Rute
-                </label>
-                <AutoCompleteInput
-                                  value={unitForm.areaZone}
-                                  suggestions={areaZoneSuggestions.map((z) => cleanZoneName(z) || z)}
-                                  onChange={(val) => setUnitForm({ ...unitForm, areaZone: val.trim() })}
-                                  placeholder="Pilih zona / ketik manual..."
-                                  style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
-                                />
-              </div>
-            </div>
-
+            {/* Catatan Tambahan */}
             <div>
               <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
                 Catatan Tambahan Unit
               </label>
               <textarea
                 className="input small"
-                style={{ width: '100%', minHeight: 54, fontFamily: 'inherit' }}
+                style={{ width: '100%', minHeight: 50, fontFamily: 'inherit', background: '#ffffff', color: '#1e293b', border: '1px solid #cbd5e1', borderRadius: 6, padding: '7px 10px', fontSize: 13 }}
                 placeholder="Catatan kondisi unit, histori khusus, dsb."
                 value={unitForm.notes}
                 onChange={(e) => setUnitForm({ ...unitForm, notes: e.target.value })}
@@ -4506,115 +5494,13 @@ export default function Units() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 3: TAMBAH PLAN SERVIS DARI DETAIL UNIT                              */}
+      {/* MODAL 3: TAMBAH PLAN SERVIS DARI DETAIL UNIT — pakai PlanServiceModal dari /plans */}
       {/* ========================================================================= */}
       {showAddPlanModal && selectedUnit && (
-        <Modal
-          title={`＋ Buat Plan Servis untuk ${selectedUnit.model} (${selectedUnit.serial})`}
-          width={480}
+        <PlanServiceModal
+          initialUnitId={selectedUnit.id}
           onClose={() => setShowAddPlanModal(false)}
-          footer={
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn ghost small" onClick={() => setShowAddPlanModal(false)}>
-                Batal
-              </button>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={handleCreatePlanForUnit}
-              >
-                Simpan Plan Servis
-              </button>
-            </div>
-          }
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                  Jenis Pekerjaan (Job) *
-                </label>
-                <input
-                  type="text"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  placeholder="FGC, PS1, PS2, PS3..."
-                  value={newPlanJob}
-                  onChange={(e) => setNewPlanJob(e.target.value)}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                  Basis Perhitungan
-                </label>
-                <select
-                  className="select small"
-                  style={{ width: '100%' }}
-                  value={newPlanBasis}
-                  onChange={(e) => setNewPlanBasis(e.target.value as any)}
-                >
-                  <option value="time">Berdasarkan Waktu / Bulan</option>
-                  <option value="hm">Berdasarkan Jam Kerja (HM)</option>
-                  <option value="manual">Manual / Kesepakatan</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                  Tanggal Rencana Servis *
-                </label>
-                <input
-                  type="date"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  value={newPlanDate}
-                  onChange={(e) => setNewPlanDate(e.target.value)}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                  Target Hour Meter (HM)
-                </label>
-                <input
-                  type="number"
-                  className="input small"
-                  style={{ width: '100%' }}
-                  value={newPlanHmTarget}
-                  onChange={(e) => setNewPlanHmTarget(Number(e.target.value) || 0)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                Nomor Notifikasi / Work Order (WO)
-              </label>
-              <input
-                type="text"
-                className="input small"
-                style={{ width: '100%', fontFamily: 'var(--mono, monospace)' }}
-                placeholder="misal: 400123456"
-                value={newPlanWo}
-                onChange={(e) => setNewPlanWo(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>
-                Catatan Rencana Servis
-              </label>
-              <textarea
-                className="input small"
-                style={{ width: '100%', minHeight: 60 }}
-                placeholder="Catatan tambahan untuk tim mekanik..."
-                value={newPlanNotes}
-                onChange={(e) => setNewPlanNotes(e.target.value)}
-              />
-            </div>
-          </div>
-        </Modal>
+        />
       )}
 
       {/* ========================================================================= */}
@@ -4680,7 +5566,7 @@ export default function Units() {
               <button
                 type="button"
                 className="btn small"
-                onClick={() => setShowBasisModal(true)}
+                onClick={handleOpenBasisModal}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -4748,67 +5634,11 @@ export default function Units() {
               selectedUnits[0].serial,
               selectedUnits[0].customerId,
               selectedUnits[0],
+              { full: true },
             )
           ) : (
-            // Multi-Unit Edit Form (Hanya 4 kolom: Delivery, Start Warranty, End Warranty, Lokasi)
+            // Multi-Unit Edit Form (hanya kolom aman massal: Delivery, Warranty, Lokasi, Basis Servis)
             (() => {
-              const multiDeliveryRecs: DateRecCardItem[] = [
-                {
-                  id: 'bulk-today-del',
-                  title: 'Hari Ini',
-                  date: today,
-                  badge: 'Today',
-                  icon: '📅',
-                  subtext: 'Tanggal sistem saat ini',
-                },
-              ]
-
-              const multiStartWarrantyRecs: DateRecCardItem[] = []
-              if (bulkEditForm.deliveryDate) {
-                multiStartWarrantyRecs.push({
-                  id: 'bulk-sync-del',
-                  title: 'Ikuti Delivery',
-                  date: bulkEditForm.deliveryDate,
-                  badge: 'Ikuti Delivery',
-                  icon: '🚚',
-                  subtext: 'Mulai saat serah terima',
-                })
-              }
-              multiStartWarrantyRecs.push({
-                id: 'bulk-today-start',
-                title: 'Hari Ini',
-                date: today,
-                badge: 'Today',
-                icon: '📅',
-                subtext: 'Mulai per hari ini',
-              })
-
-              const baseDate = bulkEditForm.warrantyStartDate || bulkEditForm.deliveryDate
-              const end1Yr = baseDate ? addMonths(baseDate, 12) : ''
-              const end2Yr = baseDate ? addMonths(baseDate, 24) : ''
-
-              const multiEndWarrantyRecs: DateRecCardItem[] = []
-              if (end1Yr) {
-                multiEndWarrantyRecs.push({
-                  id: 'bulk-calc-1yr',
-                  title: '+1 Tahun (Standar 12 Bulan)',
-                  date: end1Yr,
-                  badge: '+1 Thn (Standar)',
-                  icon: '⏱️',
-                  subtext: '12 Bulan garansi standar',
-                })
-              }
-              if (end2Yr) {
-                multiEndWarrantyRecs.push({
-                  id: 'bulk-calc-2yr',
-                  title: '+2 Tahun (Extended 24 Bulan)',
-                  date: end2Yr,
-                  badge: '+2 Thn (Extended)',
-                  icon: '⏱️',
-                  subtext: '24 Bulan garansi extended',
-                })
-              }
-
               // Model counts
               const modelCounts = new Map<string, number>()
               for (const u of selectedUnits) {
@@ -4864,7 +5694,7 @@ export default function Units() {
                     </div>
                   </div>
 
-                  {/* 2x2 Grid Form with SmartDateEditor & SmartLocationPicker */}
+                  {/* 2x2 Grid Form */}
                   <div
                     style={{
                       display: 'grid',
@@ -4872,44 +5702,53 @@ export default function Units() {
                       gap: 12,
                     }}
                   >
-                    {/* 1. Tanggal Delivery */}
-                    <SmartDateEditor
+                    {/* 1. Tanggal Delivery (start & end warranty ikut menyesuaikan) */}
+                    <DateField
                       label="Tanggal Delivery"
                       icon="🚚"
                       value={bulkEditForm.deliveryDate}
-                      onChange={(val) => setBulkEditForm((p) => ({ ...p, deliveryDate: val }))}
-                      recommendations={multiDeliveryRecs}
-                      helpText="Terapkan tanggal delivery serentak ke unit terpilih"
+                      onChange={(val) =>
+                        setBulkEditForm((p) => ({ ...p, deliveryDate: val, warrantyStartDate: val, warrantyEndDate: val ? addMonths(val, 12) : '' }))
+                      }
+                      helpText="Terapkan serentak ke unit terpilih - start = delivery, end = delivery + 12 bulan"
                     />
 
                     {/* 2. Start Warranty */}
-                    <SmartDateEditor
+                    <DateField
                       label="Start Warranty"
                       icon="🛡️"
                       value={bulkEditForm.warrantyStartDate}
-                      onChange={(val) => setBulkEditForm((p) => ({ ...p, warrantyStartDate: val }))}
-                      recommendations={multiStartWarrantyRecs}
-                      helpText="Terapkan awal periode garansi resmi"
+                      onChange={(val) =>
+                        setBulkEditForm((p) => ({ ...p, warrantyStartDate: val, warrantyEndDate: val ? addMonths(val, 12) : '' }))
+                      }
+                      helpText="Terapkan awal periode garansi resmi (end otomatis +12 bulan)"
                     />
 
                     {/* 3. End Warranty */}
-                    <SmartDateEditor
+                    <DateField
                       label="End Warranty"
                       icon="🛡️"
                       value={bulkEditForm.warrantyEndDate}
                       onChange={(val) => setBulkEditForm((p) => ({ ...p, warrantyEndDate: val }))}
-                      recommendations={multiEndWarrantyRecs}
                       helpText="Terapkan batas akhir garansi resmi"
                     />
 
-                    {/* 4. Lokasi / Zona Operasional */}
-                                        <AutoCompleteInput
-                                          value={bulkEditForm.location}
-                                          suggestions={locationSuggestions}
-                                          onChange={(val) => setBulkEditForm((p) => ({ ...p, location: val }))}
-                                          placeholder="Cari atau ketik site operasional..."
-                                          style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
-                                        />
+                    {/* 4. Lokasi (gabungan lokasi aktual + zona wilayah) */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>📍</span> Lokasi
+                      </label>
+                      <AutoCompleteInput
+                        value={bulkEditForm.location}
+                        suggestions={[
+                          ...locationSuggestions,
+                          ...areaZoneSuggestions.filter((z) => !locationSuggestions.some((s) => s.toLowerCase() === z.toLowerCase())),
+                        ]}
+                        onChange={(val) => setBulkEditForm((p) => ({ ...p, location: val }))}
+                        placeholder="Cari atau ketik lokasi / zona operasional..."
+                        style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
+                      />
+                    </div>
                   </div>
 
                   {/* 5. Basis Perhitungan Servis */}
@@ -4935,7 +5774,6 @@ export default function Units() {
                       onChange={(e) => setBulkEditForm((p) => ({ ...p, serviceBasis: e.target.value as PlanBasis | '' }))}
                     >
                       <option value="">-- Pertahankan Basis Masing-Masing Unit --</option>
-                      <option value="dual">⚡ Dual-Trigger (HM atau Batas Waktu 3 Bulan - Rekomendasi Rental)</option>
                       <option value="time">⏱️ Waktu Kalender (1/3/6 Bulan)</option>
                       <option value="hm">⚙️ Hour Meter (HM Konsumsi Jam Kerja)</option>
                       <option value="manual">🖐️ Manual</option>
@@ -5018,198 +5856,156 @@ export default function Units() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 5: MULTI-EDIT BASIS SERVIS                                          */}
+      {/* MODAL 5: MULTI-EDIT BASIS SERVIS (REDESIGNED & CLEAN)                      */}
+      {/* ========================================================================= */}
+      {/* ========================================================================= */}
+      {/* MODAL 5: ATUR BASIS PERHITUNGAN SERVIS (SIMPLE & CLEAN)                     */}
       {/* ========================================================================= */}
       {showBasisModal && (
         <Modal
-          title={`⚙️ Atur Basis Perhitungan Servis (${selectedUnits.length} Unit Terpilih)`}
-          width={560}
+          title={`⚙️ Atur Basis Perhitungan Servis (${selectedUnits.length} Unit)`}
+          width={500}
           onClose={() => setShowBasisModal(false)}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 8,
-                background: 'var(--accent-soft, rgba(37, 99, 235, 0.08))',
-                border: '1px solid var(--accent-border, rgba(37, 99, 235, 0.25))',
-                fontSize: 12,
-                lineHeight: 1.5,
-              }}
-            >
-              <strong>Metode Perhitungan Jadwal Servis:</strong>
-              <div style={{ color: 'var(--muted)', marginTop: 2 }}>
-                Pilih logika yang digunakan sistem untuk menentukan tanggal rencana servis berkala pada {selectedUnits.length} unit yang dipilih.
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {/* Option 1: Dual Trigger */}
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  border: `1.5px solid ${batchServiceBasis === 'dual' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
-                  background: batchServiceBasis === 'dual' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="batchServiceBasis"
-                  checked={batchServiceBasis === 'dual'}
-                  onChange={() => setBatchServiceBasis('dual')}
-                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
-                />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>⚡ Dual-Trigger (HM / Waktu — Mana yang Lebih Cepat)</span>
-                    <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'var(--good-soft, rgba(16, 185, 129, 0.15))', color: 'var(--good, #10b981)', fontWeight: 700 }}>
-                      Rekomendasi Rental
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    Sistem memproyeksikan tanggal servis berdasarkan jam kerja (HM). Namun jika HM belum tercapai tetapi sudah lewat batas waktu (misal 3 bulan), servis (PS) tetap dilaksanakan.
-                  </div>
-                </div>
-              </label>
-
-              {/* Option 2: Time */}
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  border: `1.5px solid ${batchServiceBasis === 'time' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
-                  background: batchServiceBasis === 'time' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="batchServiceBasis"
-                  checked={batchServiceBasis === 'time'}
-                  onChange={() => setBatchServiceBasis('time')}
-                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
-                />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
-                    ⏱️ Berdasarkan Waktu Kalender Saja
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    Servis dijadwalkan secara periodik berurutan (misal tiap 1, 3, atau 6 bulan) tanpa terpengaruh jam kerja (HM).
-                  </div>
-                </div>
-              </label>
-
-              {/* Option 3: HM */}
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  border: `1.5px solid ${batchServiceBasis === 'hm' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
-                  background: batchServiceBasis === 'hm' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="batchServiceBasis"
-                  checked={batchServiceBasis === 'hm'}
-                  onChange={() => setBatchServiceBasis('hm')}
-                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
-                />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
-                    ⚙️ Berdasarkan Jam Kerja (Hour Meter / HM) Saja
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    Servis dihitung murni dari estimasi pemakaian jam kerja per hari (misal 250H, 500H, 1000H).
-                  </div>
-                </div>
-              </label>
-
-              {/* Option 4: Manual */}
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 8,
-                  border: `1.5px solid ${batchServiceBasis === 'manual' ? 'var(--accent, #2563eb)' : 'var(--border)'}`,
-                  background: batchServiceBasis === 'manual' ? 'var(--accent-soft, rgba(37, 99, 235, 0.06))' : 'var(--panel)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <input
-                  type="radio"
-                  name="batchServiceBasis"
-                  checked={batchServiceBasis === 'manual'}
-                  onChange={() => setBatchServiceBasis('manual')}
-                  style={{ marginTop: 3, accentColor: 'var(--accent, #2563eb)' }}
-                />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
-                    🖐️ Manual (Tanggal Diisi Bebas)
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    Tanggal rencana servis ditentukan secara bebas oleh perencana tanpa perhitungan otomatis.
-                  </div>
-                </div>
-              </label>
-            </div>
-
-            {/* Checkbox auto-sync future plans */}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={syncFuturePlans}
-                onChange={(e) => setSyncFuturePlans(e.target.checked)}
-                style={{ accentColor: 'var(--accent, #2563eb)' }}
-              />
-              <span>Hitung ulang dan selaraskan otomatis tanggal rencana servis mendatang (Planned)</span>
-            </label>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button
                 type="button"
-                className="btn ghost"
+                className="btn ghost small"
                 onClick={() => setShowBasisModal(false)}
               >
                 Batal
               </button>
               <button
                 type="button"
-                className="btn primary"
-                onClick={() => {
-                  updateUnitsServiceBasis(Array.from(selectedUnitIds), batchServiceBasis, syncFuturePlans)
-                  const labelMap: Record<PlanBasis, string> = {
-                    dual: 'Dual-Trigger (HM/Waktu)',
-                    time: 'Waktu Kalender',
-                    hm: 'Hour Meter (HM)',
-                    manual: 'Manual',
-                  }
-                  notify(`✅ Berhasil memperbarui basis servis ${selectedUnits.length} unit ke "${labelMap[batchServiceBasis]}"!`)
-                  setShowBasisModal(false)
-                  clearSelection()
+                className="btn primary small"
+                onClick={handleSaveBatchBasis}
+                style={{ fontWeight: 700 }}
+              >
+                💾 Terapkan ke {selectedUnits.length} Unit
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* 2 Basis Cards: Waktu & Hour Meter */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setBatchServiceBasis('time')}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: batchServiceBasis === 'time' ? '2px solid var(--accent, #2563eb)' : '1px solid var(--border)',
+                  background: batchServiceBasis === 'time' ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
                 }}
               >
-                Terapkan ke {selectedUnits.length} Unit
+                <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text)' }}>⏱️ Waktu</div>
+                <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.35 }}>
+                  Hitung berkala per interval bulan dari tanggal delivery.
+                </div>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setBatchServiceBasis('hm')}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  border: batchServiceBasis === 'hm' ? '2px solid var(--accent, #2563eb)' : '1px solid var(--border)',
+                  background: batchServiceBasis === 'hm' ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))' : 'var(--panel)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text)' }}>⚙️ Hour Meter</div>
+                <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.35 }}>
+                  Hitung dinamis dari laju jam kerja dan matriks servis.
+                </div>
+              </button>
+            </div>
+
+            {/* Detail Setting HM jika Hour Meter dipilih */}
+            {batchServiceBasis === 'hm' && (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  background: 'var(--panel-2)',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text)' }}>
+                  ⚙️ Pengaturan Kecepatan Operasi Unit
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                      Jam Kerja / Hari
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={24}
+                      className="input"
+                      value={batchHoursPerDay}
+                      onChange={(e) => setBatchHoursPerDay(e.target.value)}
+                      placeholder="Contoh: 7"
+                      style={{ fontSize: '12px' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                      Hari Kerja / Minggu
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={7}
+                      className="input"
+                      value={batchDaysPerWeek}
+                      onChange={(e) => setBatchDaysPerWeek(e.target.value)}
+                      placeholder="Contoh: 6"
+                      style={{ fontSize: '12px' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.4 }}>
+                  💡 Laju: <strong>{batchHoursPerDay || 7} jam/hari • {batchDaysPerWeek || 6} hari/minggu</strong> (~{(Number(batchHoursPerDay) || 7) * (Number(batchDaysPerWeek) || 6)} jam/minggu). Target interval jam kerja otomatis disesuaikan dengan matriks unit.
+                </div>
+              </div>
+            )}
+
+            {/* Info Waktu jika Waktu dipilih */}
+            {batchServiceBasis === 'time' && (
+              <div style={{ padding: '10px 12px', background: 'var(--panel-2)', borderRadius: 8, border: '1px solid var(--border)', fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.45 }}>
+                💡 <em>Siklus servis dihitung berkala dari tanggal delivery: FGC saat delivery, PS1 (+1 bulan), PS2 (+3 bulan), dan PS3 (+6 bulan) atau ritme bulanan unit rental.</em>
+              </div>
+            )}
+
+            {/* Checkbox Penyelarasan Rencana Servis Mendatang */}
+            <div style={{ paddingTop: 2 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px', cursor: 'pointer', fontWeight: 500, color: 'var(--text)' }}>
+                <input
+                  type="checkbox"
+                  checked={syncFuturePlans}
+                  onChange={(e) => setSyncFuturePlans(e.target.checked)}
+                  style={{ accentColor: 'var(--accent, #2563eb)' }}
+                />
+                <span>Hitung ulang dan selaraskan otomatis tanggal rencana servis mendatang (Planned)</span>
+              </label>
             </div>
           </div>
         </Modal>

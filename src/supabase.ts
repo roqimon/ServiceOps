@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { mergeBranchData, MANAGED_FIELDS } from './cloudMerge'
 
 export interface BranchInfo {
   code: string
@@ -23,13 +24,23 @@ export const KNOWN_BRANCHES: BranchInfo[] = [
   { code: 'FRP', name: 'Site Project Freeport', region: 'Papua', defaultPin: '1993' },
 ]
 
-const fallbackUrl = 'https://bfajxpjrokbrbxxsnhnf.supabase.co'
-const fallbackKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmYWp4cGpyb2ticmJ4eHNuaG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQzNDQsImV4cCI6MjEwNDY3MDM0NH0.yzah4OTZmgeZc6ZlzP_CogIX-UieyiS0Yd1TZUZyVi0'
+// SATU sumber konfigurasi: environment. Jangan pernah menanam URL/kunci di kode —
+// fallback hardcode sebelumnya membuat dev lokal tanpa sadar menulis ke database
+// produksi saat env salah/kosong.
+const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || ''
+const envKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || ''
 
-export const supabaseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || fallbackUrl
-export const supabaseAnonKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || fallbackKey
+export const supabaseUrl = envUrl
+export const supabaseAnonKey = envKey
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
+
+if (!isSupabaseConfigured && typeof window !== 'undefined') {
+  console.warn(
+    '[Supabase] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY belum diisi. ' +
+    'Sinkronisasi multi-cabang nonaktif — aplikasi hanya memakai penyimpanan lokal (disk/browser).'
+  )
+}
 
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
@@ -134,34 +145,58 @@ export let lastSavedCloudTimestamp: string | null = null
 /**
  * Save branch database to Supabase
  */
-export async function saveBranchDbToSupabase(branchCode: string, branchDb: any): Promise<boolean> {
+export async function saveBranchDbToSupabase(
+  branchCode: string,
+  branchDb: any,
+  options?: { forceOverwrite?: boolean; deletedIds?: Set<string> }
+): Promise<boolean> {
   if (!supabase || !branchCode) return false
   try {
     const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
-        const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
-        const nowIso = new Date().toISOString()
+    const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
+    const nowIso = new Date().toISOString()
 
-        // Proteksi: jangan timpa accountLock (status kunci akun roqimon) saat menyimpan data HO.
-        // accountLock dikelola terpisah oleh setAccountLock; data cabang biasa tidak boleh menghapusnya.
-        let dataToSave = branchDb
-        if (branchCode.toUpperCase() === 'HO') {
-          try {
-            const { data: existing } = await supabase
-              .from('branch_databases')
-              .select('data->accountLock')
-              .eq('branch_code', 'HO')
-              .maybeSingle()
-            const existingLock = (existing as any)?.accountLock
-            if (existingLock && typeof existingLock === 'object') {
-              dataToSave = { ...(branchDb || {}), accountLock: existingLock }
+    // PENTING (multi-sesi / multi-perangkat): sebelum menulis, periksa data cloud.
+    // Jika bukan forceOverwrite, gabungkan per-record agar sesi lain tidak terhapus.
+    let dataToSave = branchDb
+    let diselamatkanTotal = 0
+    try {
+      const { data: existing } = await supabase
+        .from('branch_databases')
+        .select('data')
+        .eq('branch_code', branchCode.toUpperCase())
+        .maybeSingle()
+      const cloudData = (existing as any)?.data
+
+      if (options?.forceOverwrite) {
+        // OVERWRITE TOTAL (Clear Data / Reset / Upload Baru):
+        // Jangan campurkan record tabel yang sengaja dibersihkan/dihapus!
+        // Tapi TETAP lindungi metadata non-tabel penting (waTemplates, accountLock, dll)
+        dataToSave = { ...(branchDb || {}) }
+        if (cloudData && typeof cloudData === 'object') {
+          for (const f of MANAGED_FIELDS) {
+            if (dataToSave[f] === undefined && cloudData[f] !== undefined) {
+              dataToSave[f] = cloudData[f]
             }
-          } catch {
-            // non-fatal — simpan apa adanya
           }
         }
+      } else {
+        const hasil = mergeBranchData(cloudData, branchDb, options?.deletedIds)
+        dataToSave = hasil.merged
+        diselamatkanTotal = hasil.totalDiselamatkan
+        if (diselamatkanTotal > 0) {
+          console.info(
+            `[Supabase] ${diselamatkanTotal} record dari sesi lain dipertahankan saat menyimpan ` +
+            `(${Object.entries(hasil.diselamatkan).map(([k, v]) => `${k}:+${v}`).join(', ')})`
+          )
+        }
+      }
+    } catch {
+      // non-fatal — simpan apa adanya
+    }
 
-        const { error } = await supabase
-          .from('branch_databases')
+    const { error } = await supabase
+      .from('branch_databases')
           .upsert({
             branch_code: branchCode.toUpperCase(),
             data: dataToSave,
@@ -677,6 +712,80 @@ export interface CloudWaAlertConfig {
 /**
  * Load WA alert configuration for a specific branch from Supabase
  */
+export interface CloudWATemplates {
+  serviceOverdue?: string
+  serviceUpcoming?: string
+  serviceUpcoming30d?: string
+  warrantyReminder?: string
+  momFollowup?: string
+  mechanicDispatch?: string
+}
+
+/**
+ * Ambil template WhatsApp kustom milik satu cabang dari cloud.
+ * Cron pengirim otomatis membaca field yang sama (data.waTemplates) supaya
+ * template yang diedit di UI benar-benar dipakai saat pengiriman otomatis.
+ */
+export async function loadWaTemplatesFromSupabase(branchCode: string): Promise<CloudWATemplates | null> {
+  if (!supabase || !branchCode) return null
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('data->waTemplates')
+      .eq('branch_code', branchCode.toUpperCase())
+      .maybeSingle()
+
+    if (error || !data) return null
+    const tpl = (data as any).waTemplates
+    return tpl && typeof tpl === 'object' ? (tpl as CloudWATemplates) : null
+  } catch (err) {
+    console.warn('[Supabase] Error loading WA templates:', err)
+    return null
+  }
+}
+
+/**
+ * Simpan template WhatsApp kustom ke cloud untuk satu cabang.
+ * Hanya menyentuh field `data.waTemplates` (baca-ubah-tulis) agar tidak
+ * mengirim ulang seluruh database cabang hanya demi template.
+ */
+export async function saveWaTemplatesToSupabase(
+  branchCode: string,
+  templates: CloudWATemplates
+): Promise<boolean> {
+  if (!supabase || !branchCode) return false
+  try {
+    const bCode = branchCode.toUpperCase()
+    const { data: existing } = await supabase
+      .from('branch_databases')
+      .select('data')
+      .eq('branch_code', bCode)
+      .maybeSingle()
+
+    const branchData = existing?.data && typeof existing.data === 'object' ? (existing.data as any) : {}
+    branchData.waTemplates = { ...(branchData.waTemplates || {}), ...templates }
+
+    const nowIso = new Date().toISOString()
+    const { error } = await supabase
+      .from('branch_databases')
+      .upsert({
+        branch_code: bCode,
+        data: branchData,
+        last_sync: nowIso,
+        updated_at: nowIso,
+      }, { onConflict: 'branch_code' })
+
+    if (error) {
+      console.error('[Supabase] Gagal menyimpan WA templates:', error.message)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error('[Supabase] Network error saving WA templates:', err)
+    return false
+  }
+}
+
 export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise<CloudWaAlertConfig | null> {
   if (!supabase || !branchCode) return null
   try {

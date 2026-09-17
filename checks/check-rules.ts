@@ -36,8 +36,21 @@ assert(db.units.length > 0 && db.servicePlans.length > 0 && db.serviceMatrix.len
 assert(db.moms.length === 3 && db.momActions.length >= 8, 'seed MOM')
 const freshUnit = { id: 'u-new', customerId: 'c1', model: 'MX5100', serial: 'MX-NEW', productFamily: 'Kubota', deliveryDate: '2026-08-25', hm: 0, hmUpdatedAt: '2026-08-25' }
 const tpl = nextPlanTemplate(db, freshUnit)
-assert(tpl.job === 'FGC' && tpl.plannedDate === addDays('2026-08-25', 7), 'no-plan unit -> FGC+7d')
+assert(tpl.job === 'FGC' && tpl.plannedDate === '2026-08-25', 'no-plan unit -> FGC = Delivery')
 assert(tpl.basis === 'time', 'FGC basis = time')
+
+// Next plan intervals: PS1 +1 bln, PS2 +3 bln, PS3 +6 bln dari pekerjaan sebelumnya
+const mockDbWithFgc = { ...db, servicePlans: [...db.servicePlans, { id: 'p-fgc', unitId: 'u-new', job: 'FGC', basis: 'time' as const, plannedDate: '2026-08-25', status: 'planned' as const, partStatus: 'ready' as const }] }
+const tplPs1 = nextPlanTemplate(mockDbWithFgc, freshUnit)
+assert(tplPs1.job === 'PS1' && tplPs1.plannedDate === '2026-09-25', 'PS1 -> +1 bln dari FGC')
+
+const mockDbWithPs1 = { ...mockDbWithFgc, servicePlans: [...mockDbWithFgc.servicePlans, { id: 'p-ps1', unitId: 'u-new', job: 'PS1', basis: 'time' as const, plannedDate: '2026-09-25', status: 'planned' as const, partStatus: 'ready' as const }] }
+const tplPs2 = nextPlanTemplate(mockDbWithPs1, freshUnit)
+assert(tplPs2.job === 'PS2' && tplPs2.plannedDate === '2026-12-25', 'PS2 -> +3 bln dari PS1')
+
+const mockDbWithPs2 = { ...mockDbWithPs1, servicePlans: [...mockDbWithPs1.servicePlans, { id: 'p-ps2', unitId: 'u-new', job: 'PS2', basis: 'time' as const, plannedDate: '2026-12-25', status: 'planned' as const, partStatus: 'ready' as const }] }
+const tplPs3 = nextPlanTemplate(mockDbWithPs2, freshUnit)
+assert(tplPs3.job === 'PS3' && tplPs3.plannedDate === '2027-06-25', 'PS3 -> +6 bln dari PS2')
 
 // computePlannedDate: time clamps month-end; hm projects by hours/day
 assert(computePlannedDate({ basis: 'time', baseDate: '2026-01-31', intervalMonths: 1 }, freshUnit) === '2026-02-28', 'time basis clamps Jan->Feb')

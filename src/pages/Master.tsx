@@ -9,6 +9,7 @@ import {
   remove,
   removeMany,
   clearAllPlans,
+  clearOrphanCustomers,
   clearImportedData,
   exportDBJson,
   importDBJson,
@@ -26,7 +27,7 @@ import {
   type EmployeeImportRow,
   type BackupPreviewSummary,
 } from '../db'
-import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, HO_JAKARTA_REGEX, BRANCH_HUB_MAP } from '../rules'
+import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, normalizeBranchCode, HO_JAKARTA_REGEX, BRANCH_HUB_MAP, buildLocationSuggestions } from '../rules'
 import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
@@ -134,16 +135,8 @@ export default function Master() {
   const [mechPasteText, setMechPasteText] = useState('')
   const [isProcessingMechFile, setIsProcessingMechFile] = useState(false)
 
-    // Dynamic location suggestions untuk autocomplete: existing data + zona statis
-    const locationSuggestions = useMemo(() => {
-      const zones = new Set<string>()
-      const HARDCODED = ['Palembang','Sekayu','Muara Enim','Lampung','Lahat','Belitung','Bayung Lencir','Sungai Lilin','Bangka','Banyuasin','Ogan Ilir','Pali','Lubuk Linggau','Betung']
-      HARDCODED.forEach(z => zones.add(z))
-      db.customers.forEach(c => { if (c.location) zones.add(cleanZoneName(c.location)); if (c.areaZone) zones.add(cleanZoneName(c.areaZone)) })
-      db.mechanics.forEach(m => { if (m.location) zones.add(cleanZoneName(m.location)); if (m.areaZone) zones.add(cleanZoneName(m.areaZone)) })
-      db.units.forEach(u => { if (u.location) zones.add(cleanZoneName(u.location)) })
-      return Array.from(zones).sort()
-    }, [db])
+    // Rekomendasi lokasi: hanya dari data yang sudah ada (unit, customer, mekanik, plan)
+    const locationSuggestions = useMemo(() => buildLocationSuggestions(db), [db])
 
     // Pengaman Worksheet: batasi range ke baris/kolom aktual agar tidak membaca 1 juta baris kosong (A1:XFD1048576)
   const clampWorksheetRange = (ws: XLSX.WorkSheet | undefined, maxRows = 5000): void => {
@@ -766,6 +759,20 @@ export default function Master() {
       .map(([code, count]) => ({ code, count }))
   }, [db.customers, db.units])
 
+  const orphanCustCount = useMemo(() => {
+    const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+    const normBranch = currentBranch ? normalizeBranchCode(currentBranch) : undefined
+    const isBranchSpecific = normBranch && normBranch !== 'HO'
+    return db.customers.filter((c) => {
+      if (activeUnitCustIds.has(c.id)) return false
+      if (isBranchSpecific) {
+        const b = c.branch ? normalizeBranchCode(c.branch) : undefined
+        if (b && b !== normBranch) return false
+      }
+      return true
+    }).length
+  }, [db.customers, db.units, currentBranch])
+
   const filteredCustomers = useMemo(() => {
     const qDigits = q.replace(/\D/g, '')
     const cleanQ = cleanWhatsAppNumber(q)
@@ -971,6 +978,8 @@ export default function Master() {
       contact: activeBranch === 'PLB' ? 'Andre Batubara' : '',
       phone: activeBranch === 'PLB' ? '0821-4315-9596' : '',
       branch: activeBranch,
+      isManual: true,
+      importedFrom: 'manual',
     }
     upsert<Customer>('customers', newCustomer)
     setEditingCustId(newIdStr)
@@ -1019,6 +1028,8 @@ export default function Master() {
       contact: draftCust.contact?.trim() || undefined,
       phone: draftCust.phone?.trim() || undefined,
       branch: draftCust.branch || activeBranch,
+      isManual: true,
+      importedFrom: draftCust.importedFrom || 'manual',
     }
     upsert<Customer>('customers', updated)
     setEditingCustId(null)
@@ -1052,9 +1063,15 @@ export default function Master() {
   }
 
   // Delete Matrix Row from its corresponding Family
-  const handleDeleteMatrixRow = (familyId: string, rowId: string) => {
+  const handleDeleteMatrixRow = (familyId: string, rowId: string | undefined) => {
     const family = db.serviceMatrix.find((m) => m.id === familyId)
     if (!family) return
+    // Gagal-aman: tanpa identitas baris yang pasti, JANGAN memfilter — filter
+    // dengan id kosong akan membuang SELURUH baris family (pernah terjadi pada Rental Fleet).
+    if (!rowId) {
+      notify('Baris ini belum punya identitas unik (data lama). Jalankan "Pulihkan Matrix Bawaan" dulu.', 'err')
+      return
+    }
     if (confirm('Hapus item part ini dari Service Matrix?')) {
       const updatedRows = (family.rows ?? []).filter((r) => r.id !== rowId)
       upsert<ServiceMatrixEntry>('serviceMatrix', {
@@ -1406,6 +1423,22 @@ export default function Master() {
                   ))}
                 </select>
               </div>
+            )}
+
+            {canEdit && tab === 'customers' && orphanCustCount > 0 && (
+              <button
+                type="button"
+                className="btn ghost warn small"
+                onClick={() => {
+                  if (confirm(`Bersihkan ${orphanCustCount} customer yang tidak memiliki unit terdaftar di sistem?`)) {
+                    clearOrphanCustomers(currentBranch)
+                  }
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 650 }}
+                title="Hapus customer yang tidak memiliki unit terdaftar di sistem"
+              >
+                <span>🧹</span> Bersihkan Customer Tanpa Unit ({orphanCustCount})
+              </button>
             )}
 
             {tab === 'matrix' && !isMobileReadOnly && (
@@ -1836,20 +1869,12 @@ export default function Master() {
                                                                                           value={draftCust.location || cleanZoneName(draftCust.areaZone) || ''}
                                                                                           suggestions={locationSuggestions}
                                                                                           onChange={(val) => {
-                                                                                            const trimmed = val.trim()
-                                                                                            if (!trimmed) {
-                                                                                              // Bersih — jangan normalizeAreaZone (akan auto-fill fallback)
-                                                                                              setDraftCust({ ...draftCust, location: '', areaZone: '' })
-                                                                                              return
-                                                                                            }
-                                                                                            const clean = cleanZoneName(val) || val
-                                                                                            const norm = normalizeAreaZone(val)
-                                                                                            setDraftCust({
-                                                                                              ...draftCust,
-                                                                                              location: clean,
-                                                                                              areaZone: norm,
-                                                                                            })
-                                                                                          }}
+                                                                                                                                                                                      if (!val.trim()) {
+                                                                                                                                                                                        setDraftCust({ ...draftCust, location: '', areaZone: '' })
+                                                                                                                                                                                        return
+                                                                                                                                                                                      }
+                                                                                                                                                                                      setDraftCust({ ...draftCust, location: val })
+                                                                                                                                                                                    }}
                                                                                           placeholder="Pilih / ketik lokasi..."
                                                                                           isEditing={true}
                                                                                           focusStyle={{ width: '100%', border: '1px solid var(--accent)', outline: 'none', borderRadius: 4, padding: '3px 6px', fontSize: 12.5, background: 'var(--panel)', color: 'var(--text)' }}
@@ -1969,6 +1994,26 @@ export default function Master() {
                             title={canEdit ? 'Klik untuk langsung edit Nama Customer' : undefined}
                           >
                             {c.name || <span className="faint">(Belum ada nama)</span>}
+                            {c.isManual && (
+                              <span
+                                style={{
+                                  marginLeft: 6,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  padding: '1px 6px',
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  borderRadius: 4,
+                                  background: 'rgba(168, 85, 247, 0.12)',
+                                  color: '#7e22ce',
+                                  border: '1px solid rgba(168, 85, 247, 0.25)',
+                                }}
+                                title="Customer diinput manual — terlindungi dari Clear Data & Import Ulang (hanya bisa dihapus manual)"
+                              >
+                                ✍️ Manual
+                              </span>
+                            )}
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             {(() => {
@@ -2525,7 +2570,7 @@ export default function Master() {
                             {group.items.map((row, rIdx) => {
                               return (
                                 <tr
-                                  key={row.id}
+                                  key={row.id ?? `mrow-${rIdx}`}
                                   style={{
                                     background: rIdx % 2 === 1 ? 'var(--bg-soft, rgba(0,0,0,0.015))' : 'transparent',
                                     height: '23px',
@@ -2778,9 +2823,9 @@ export default function Master() {
                       🗑️ Hapus Plan Service, Unit & Part Cabang ({currentBranch})
                     </span>
                     <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      Menghapus seluruh rencana penugasan (service plan), kebutuhan part, dan data unit aktif cabang ini.
-                      Data Unit akan otomatis terisi kembali saat mengunggah file baru.
-                      Data Customer, Karyawan, dan Service Matrix tetap 100% aman.
+                      Menghapus seluruh rencana penugasan (service plan), kebutuhan part, data unit aktif, dan customer tanpa unit cabang ini.
+                      Data Unit &amp; Customer akan otomatis terisi kembali secara bersih saat mengunggah file baru.
+                      Data Karyawan dan Service Matrix tetap 100% aman.
                     </span>
                   </div>
                 </label>
@@ -3546,7 +3591,7 @@ function MatrixPartModal({
       const [items, setItems] = useState<LocalMatrixItem[]>(() => {
         if (row) {
           return [{
-            id: row.id,
+            id: row.id ?? newId(),
             material: row.material,
             itc: row.itc ?? '',
             description: row.description,

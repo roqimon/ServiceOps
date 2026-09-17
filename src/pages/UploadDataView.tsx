@@ -848,8 +848,6 @@ export function UploadDataView({
     const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', blankrows: false })
     const items: BulkImportItem[] = []
     const today = todayISO()
-    const todayDate = new Date(today)
-    const cutoff = new Date(todayDate.getFullYear() - 2, todayDate.getMonth(), todayDate.getDate())
 
     const cell = (row: unknown[], idx: number): string => {
       if (idx < 0 || !row) return ''
@@ -1043,24 +1041,6 @@ export function UploadDataView({
         (wsIdx >= 0 ? cellDate(row, wsIdx) : '') ||
         getEquipmentDeliveryDate(serial)
 
-      // Filter: jangan proses unit yang delivery lebih dari 2 tahun lalu,
-      // KECUALI jika unit masih dalam masa garansi atau ada jadwal PS baru dalam 2 tahun terakhir
-      if (delivery) {
-        const d = new Date(delivery)
-        if (d < cutoff) {
-          const rawWEnd = weIdx >= 0 ? cellDate(row, weIdx) : ''
-          const isUnderWarranty = rawWEnd ? rawWEnd >= today : false
-          if (!isUnderWarranty) {
-            const hasRecentPs = psConfigs.some(({ planIdx, compIdx }) => {
-              const p = cellDate(row, planIdx)
-              const c = cellDate(row, compIdx)
-              return (p && new Date(p) >= cutoff) || (c && new Date(c) >= cutoff)
-            })
-            if (!hasRecentPs) continue
-          }
-        }
-      }
-
       const customerName = cell(row, custIdx) || 'Customer Umum'
       let rawBranch = (plantIdx >= 0 ? cell(row, plantIdx) : '').trim().toUpperCase()
       const shipmentRoute = (routeIdx >= 0 ? cell(row, routeIdx) : '').trim().toUpperCase()
@@ -1133,7 +1113,7 @@ export function UploadDataView({
       if (['OPT', 'IMPTRAC'].includes(rawMatGroup.trim().toUpperCase())) {
         continue
       }
-      const model = cleanModel(rawDesc) || cleanModel(rawMat) || cleanModel(rawMatGroup) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || rawUnit?.model || 'Unit'
+      const model = cleanModel(rawMat) || cleanModel(rawDesc) || cleanModel(rawMatGroup) || cleanModel(cell(row, 19)) || cleanModel(cell(row, 17)) || rawUnit?.model || 'Unit'
 
       // Lokasi: jika customer di db.customers sudah ada dan valid (bukan HO Jakarta jika di luar JKT), gunakan.
       const branchNorm = normalizeBranchCode(rawBranch) || (rawBranch || '').toUpperCase().trim()
@@ -1284,6 +1264,7 @@ export function UploadDataView({
           fromSapImport: true,
         })
       } else if (!ps1Item || ps1Item.status !== 'done') {
+        const isPastDelivery = Boolean(delivery && delivery < today)
         items.push({
           serial,
           model,
@@ -1296,7 +1277,8 @@ export function UploadDataView({
           warrantyStartDate: warrantyStartDate || undefined,
           warrantyEndDate: warrantyEndDate || undefined,
           planDate: delivery || warrantyStartDate || today,
-          status: 'planned',
+          status: isPastDelivery ? 'done' : 'planned',
+          woStatus: isPastDelivery ? 'DONE' : undefined,
           location,
           fromSapImport: true,
         })

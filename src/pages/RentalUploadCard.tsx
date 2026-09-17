@@ -283,7 +283,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
                           <Badge tone="gray">{u.location || 'Palembang'}</Badge>
                         </td>
                         <td>
-                          <Badge tone="blue">Dual (HM/Waktu)</Badge>
+                          <Badge tone="blue">Waktu (3 Bulan)</Badge>
                         </td>
                         <td>
                           {unitPlans[0] ? (

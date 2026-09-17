@@ -11,7 +11,7 @@ export interface RefSettings {
 }
 
 const KEY = 'serviceops:refSettings'
-const DEFAULT: RefSettings = { basis: 'time', hoursPerDay: 7, daysPerWeek: 6 }
+const DEFAULT: RefSettings = { basis: 'time', hoursPerDay: 6, daysPerWeek: 6 }
 
 let cached: RefSettings = load()
 
@@ -22,7 +22,7 @@ function load(): RefSettings {
     const parsed = JSON.parse(raw)
     return {
       basis: parsed.basis === 'hm' ? 'hm' : parsed.basis === 'manual' ? 'manual' : 'time',
-      hoursPerDay: Number(parsed.hoursPerDay) > 0 ? Number(parsed.hoursPerDay) : 7,
+      hoursPerDay: Number(parsed.hoursPerDay) > 0 ? Number(parsed.hoursPerDay) : 6,
       daysPerWeek: Number(parsed.daysPerWeek) > 0 ? Number(parsed.daysPerWeek) : 6,
     }
   } catch {

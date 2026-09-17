@@ -2,7 +2,7 @@
  * Rental Fleet Import Engine & Synchronization
  * Single Source of Truth for Rental Fleet Maintenance across all branches:
  * - Customer: 'RENTAL' (ID: 'cust-rental')
- * - Basis: 'dual' (HM & Waktu 3 Bulan, whichever comes first)
+ * - Basis: 'time' (Waktu 3 Bulan — jadwal dirapikan lagi lewat edit plan bila ada perubahan dari customer)
  * - Service Window: 3 clean plans per unit
  * - Parts: Physical exploded items (NO 'KIT' naming), 12 pcs Air Demineral for Battery PM
  */
@@ -401,7 +401,7 @@ export function buildRentalEntities(
       warrantyStartDate: r.planDate1,
       warrantyEndDate: addMonths(r.planDate1, 12),
       status: 'active',
-      serviceBasis: 'dual',
+      serviceBasis: 'time',
       hm: ('hm' in r && typeof r.hm === 'number') ? r.hm : 0,
       hmUpdatedAt: todayISO(),
     }
@@ -444,8 +444,8 @@ export function buildRentalEntities(
         serial,
         customerName: 'RENTAL',
         job: pd.job,
-        basis: 'dual',
-        basisLabel: `${pd.job} Plan (HM/3 Bulan)`,
+        basis: 'time',
+        basisLabel: `${pd.job} Plan (3 Bulan)`,
         baseDate: date1,
         plannedDate: pd.date,
         areaZone,
@@ -521,7 +521,7 @@ export function applyRentalData(
       targetDb.units[idx] = {
         ...targetDb.units[idx],
         ...u,
-        serviceBasis: 'dual',
+        serviceBasis: 'time',
         customerId: RENTAL_CUSTOMER_ID,
       }
     } else {
@@ -560,6 +560,8 @@ export function applyRentalData(
  */
 export function ensurePalembangRentalFleet(targetDb: DB, branchCode = 'PLB'): boolean {
   if (!targetDb || !Array.isArray(targetDb.units)) return false
+  // JANGAN auto-inject jika database unit sedang kosong (misal setelah Clear Data oleh user)
+  if (targetDb.units.length === 0) return false
   const code = normalizeBranchCode(branchCode) || branchCode.toUpperCase()
   if (code !== 'PLB' && code !== 'HO') return false
 

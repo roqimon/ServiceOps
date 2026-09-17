@@ -1,14 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
+import { applyWATokens, DEFAULT_WA_TEMPLATES } from '../../src/waTemplates'
 
-const SUPABASE_URL =
-  process.env.VITE_SUPABASE_URL ||
-  process.env.SUPABASE_URL ||
-  'https://bfajxpjrokbrbxxsnhnf.supabase.co'
+// Kredensial hanya dari environment (Vercel Project Settings -> Environment Variables).
+// Hardcode dihapus agar tidak ada dua sumber kebenaran yang bisa saling menyimpang.
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || ''
 
 const SUPABASE_ANON_KEY =
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmYWp4cGpyb2ticmJ4eHNuaG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQzNDQsImV4cCI6MjEwNDY3MDM0NH0.yzah4OTZmgeZc6ZlzP_CogIX-UieyiS0Yd1TZUZyVi0'
+  process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ''
 
 const DEFAULT_FONNTE_TOKEN = 'njaQKQZrMSkQ6P2YxgUN'
 
@@ -49,6 +47,27 @@ function diffDays(aStr: string, bStr: string): number {
   const a = new Date(aStr).getTime()
   const b = new Date(bStr).getTime()
   return Math.round((a - b) / 86400000)
+}
+
+/**
+ * Ambil template kustom cabang (data.waTemplates) bila ada.
+ * Kunci kategori mengikuti UI Custom Pesan WA; jatuh ke pesan tetap bila kosong.
+ */
+function pickTemplate(
+  tpl: Record<string, string> | undefined,
+  key: 'overdue' | 'h7' | 'h30' | 'warranty30' | 'mom',
+  fallback: string,
+): string {
+  if (!tpl) return fallback
+  const mapped: Record<string, string | undefined> = {
+    overdue: tpl.serviceOverdue,
+    h7: tpl.serviceUpcoming,
+    h30: tpl.serviceUpcoming30d,
+    warranty30: tpl.warrantyReminder,
+    mom: tpl.momFollowup,
+  }
+  const custom = mapped[key]
+  return typeof custom === 'string' && custom.trim() ? custom : fallback
 }
 
 function detectSalutation(name: string): string {
@@ -130,6 +149,7 @@ export default async function handler(req: any, res: any) {
       const branchName = `Cabang ${branchCity}`
       const dbData = record.data && typeof record.data === 'object' ? record.data : {}
       const cfg = dbData.waAlertConfig || dbData.waAlertSettings
+      const waTpl = dbData.waTemplates && typeof dbData.waTemplates === 'object' ? dbData.waTemplates : undefined
 
       // 1. Cek apakah auto-alert diaktifkan (terkunci)
       if (!cfg || !cfg.isLocked) {
@@ -243,12 +263,27 @@ export default async function handler(req: any, res: any) {
         let msg = ''
         if (catKey === 'overdue') {
           const sisaHari = Math.abs(diff) > 0 ? `Lewat ${Math.abs(diff)} hari` : 'Hari ini'
-          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit yang telah melewati jadwal:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Tanggal Jadwal: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Status: Melewati jadwal servis rutin\n\nKira-kira kapan unit standby dan ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nTerima kasih banyak atas perhatian dan kerja samanya.`
+          const tpl_overdue = pickTemplate(waTpl, 'overdue', '')
+          if (tpl_overdue) {
+            msg = applyWATokens(tpl_overdue, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
+          } else {
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit yang telah melewati jadwal:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Tanggal Jadwal: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Status: Melewati jadwal servis rutin\n\nKira-kira kapan unit standby dan ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nTerima kasih banyak atas perhatian dan kerja samanya.`
+          }
         } else if (catKey === 'h7') {
           const sisaHari = diff === 0 ? 'Hari ini' : `H-${diff} hari lagi`
-          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Target HM: ${hm}\n\nKira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nMohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`
+          const tpl_h7 = pickTemplate(waTpl, 'h7', '')
+          if (tpl_h7) {
+            msg = applyWATokens(tpl_h7, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
+          } else {
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Target HM: ${hm}\n\nKira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nMohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`
+          }
         } else {
-          msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
+          const tpl_h30 = pickTemplate(waTpl, 'h30', '')
+          if (tpl_h30) {
+            msg = applyWATokens(tpl_h30, { salam, pic, customer: customerName, model, sn, job, tanggal, lokasi, hm, cabang: branchName })
+          } else {
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
+          }
         }
 
         const isRedirect = targetRouting === 'test'
@@ -285,7 +320,13 @@ export default async function handler(req: any, res: any) {
           const garansi = fmtDMY(wEnd)
           const lokasi = cust?.location || u?.location || branchCity
 
-          const msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
+          let msg = ''
+          const tpl_warranty30 = pickTemplate(waTpl, 'warranty30', '')
+          if (tpl_warranty30) {
+            msg = applyWATokens(tpl_warranty30, { salam, pic, customer: customerName, model, sn, lokasi, garansi, cabang: branchName })
+          } else {
+            const msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
+          }
 
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone
@@ -319,7 +360,13 @@ export default async function handler(req: any, res: any) {
           const tanggal = fmtDMY(act.dueDate)
           const rapat = mom?.title || 'Review Rapat Operasional'
 
-          const msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
+          let msg = ''
+          const tpl_mom = pickTemplate(waTpl, 'mom', '')
+          if (tpl_mom) {
+            msg = applyWATokens(tpl_mom, { salam, pic: realName, tugas, rapat, tanggal, cabang: branchName })
+          } else {
+            const msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
+          }
 
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone

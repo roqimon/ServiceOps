@@ -15,6 +15,7 @@ interface AggregatedPartItem {
   description: string
   totalQty: number
   uom?: string
+  stockPplb: number | null
   supports: string[]
   support: string
   remarks: string
@@ -22,7 +23,8 @@ interface AggregatedPartItem {
 
 function aggregatePartsByMaterial(
   plans: PlanWithParts[],
-  matrixGlobalMap: Map<string, { support?: string; remarks?: string }>
+  matrixGlobalMap: Map<string, { support?: string; remarks?: string }>,
+  stockPplbMap?: Record<string, any>
 ): AggregatedPartItem[] {
   const map = new Map<string, {
     material: string
@@ -33,17 +35,21 @@ function aggregatePartsByMaterial(
     remarks: Set<string>
   }>()
 
-  for (const p of plans) {
-    for (const pt of p.parts) {
-      const key = pt.material.trim().toUpperCase()
+  for (const item of plans) {
+    for (const pt of item.parts) {
+      const key = (pt.material || '').trim().toUpperCase()
+      if (!key) continue
+
       const fallback = matrixGlobalMap.get(key)
-      const sup = (pt.support || fallback?.support || '').trim()
-      const rem = (pt.remarks || fallback?.remarks || '').trim()
+      const sup = pt.support || fallback?.support || ''
+      const rem = pt.remarks || fallback?.remarks || ''
 
       const existing = map.get(key)
       if (existing) {
         existing.totalQty += pt.qty
-        if (!existing.uom && pt.uom) existing.uom = pt.uom
+        if (!existing.description && pt.description) {
+          existing.description = pt.description
+        }
         if (sup) existing.supports.add(sup)
         if (rem) existing.remarks.add(rem)
       } else {
@@ -65,15 +71,21 @@ function aggregatePartsByMaterial(
   }
 
   return Array.from(map.values())
-    .map((item) => ({
-      material: item.material,
-      description: item.description,
-      totalQty: item.totalQty,
-      uom: item.uom || 'PC',
-      supports: Array.from(item.supports),
-      support: Array.from(item.supports).join(', ') || '—',
-      remarks: Array.from(item.remarks).join('; ') || '—',
-    }))
+    .map((item) => {
+      const key = item.material.trim().toUpperCase()
+      const stockItem = stockPplbMap ? stockPplbMap[key] : undefined
+      const stockPplb = stockItem !== undefined ? (Number(stockItem.qty) || 0) : null
+      return {
+        material: item.material,
+        description: item.description,
+        totalQty: item.totalQty,
+        uom: item.uom || 'PC',
+        stockPplb,
+        supports: Array.from(item.supports),
+        support: Array.from(item.supports).join(', ') || '—',
+        remarks: Array.from(item.remarks).join('; ') || '—',
+      }
+    })
     .sort((a, b) => {
       const aBp = (a.support || '').toLowerCase().includes('bina pertiwi')
       const bBp = (b.support || '').toLowerCase().includes('bina pertiwi')
@@ -190,10 +202,10 @@ export function PartsFormatPreview({
 
   // Data teragregasi By Part Number
   const aggPn = useMemo(() => {
-    return aggregatePartsByMaterial(plans, matrixGlobalMap)
-  }, [plans, matrixGlobalMap])
+    return aggregatePartsByMaterial(plans, matrixGlobalMap, db.stockPplb)
+  }, [plans, matrixGlobalMap, db.stockPplb])
 
-  type PnSortCol = 'no' | 'material' | 'description' | 'totalQty' | 'support' | 'remarks'
+  type PnSortCol = 'no' | 'material' | 'description' | 'totalQty' | 'stockPplb' | 'support' | 'remarks'
   type SortDir = 'asc' | 'desc'
   type SupportSortTarget = 'bp' | 'cust'
 
@@ -218,7 +230,7 @@ export function PartsFormatPreview({
     } else {
       setPnSortCol(col)
       // Qty default ke besar->kecil (desc), selain itu default A->Z / 1->N (asc)
-      setPnSortDir(col === 'totalQty' ? 'desc' : 'asc')
+      setPnSortDir(col === 'totalQty' || col === 'stockPplb' ? 'desc' : 'asc')
     }
   }
 
@@ -234,6 +246,10 @@ export function PartsFormatPreview({
         cmp = a.description.localeCompare(b.description)
       } else if (pnSortCol === 'totalQty') {
         cmp = a.totalQty - b.totalQty
+      } else if (pnSortCol === 'stockPplb') {
+        const sa = a.stockPplb !== null ? a.stockPplb : -1
+        const sb = b.stockPplb !== null ? b.stockPplb : -1
+        cmp = sa - sb
       } else if (pnSortCol === 'support') {
         const aStr = ((a.support || '') + ' ' + (a.supports ? a.supports.join(' ') : '')).toLowerCase()
         const bStr = ((b.support || '') + ' ' + (b.supports ? b.supports.join(' ') : '')).toLowerCase()
@@ -558,16 +574,16 @@ export function PartsFormatPreview({
     })
   }, [plans])
 
-  const isAllPageSelected =
-    paginatedPlans.length > 0 && paginatedPlans.every((it) => selectedPlanIds.has(it.plan.id))
-  const isSomePageSelected =
-    paginatedPlans.some((it) => selectedPlanIds.has(it.plan.id))
+  const isAllPlansSelected =
+    sortedPlans.length > 0 && sortedPlans.every((it) => selectedPlanIds.has(it.plan.id))
+  const isSomePlansSelected =
+    sortedPlans.length > 0 && sortedPlans.some((it) => selectedPlanIds.has(it.plan.id))
 
   useEffect(() => {
     if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = !isAllPageSelected && isSomePageSelected
+      selectAllRef.current.indeterminate = !isAllPlansSelected && isSomePlansSelected
     }
-  }, [isAllPageSelected, isSomePageSelected])
+  }, [isAllPlansSelected, isSomePlansSelected])
 
   const handleTogglePlanSelect = (planId: string) => {
     setSelectedPlanIds((prev) => {
@@ -581,16 +597,12 @@ export function PartsFormatPreview({
     })
   }
 
-  const handleToggleSelectAllOnPage = () => {
-    setSelectedPlanIds((prev) => {
-      const next = new Set(prev)
-      if (isAllPageSelected) {
-        paginatedPlans.forEach((it) => next.delete(it.plan.id))
-      } else {
-        paginatedPlans.forEach((it) => next.add(it.plan.id))
-      }
-      return next
-    })
+  const handleToggleSelectAll = () => {
+    if (isAllPlansSelected) {
+      setSelectedPlanIds(new Set())
+    } else {
+      setSelectedPlanIds(new Set(sortedPlans.map((it) => it.plan.id)))
+    }
   }
 
   const handleSelectAllFiltered = () => {
@@ -604,7 +616,7 @@ export function PartsFormatPreview({
   const handleBulkReadiness = (targetStatus: PartStatus) => {
     if (selectedPlanIds.size === 0) return
     if (canEdit === false) {
-      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.')
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
       return
     }
 
@@ -616,30 +628,31 @@ export function PartsFormatPreview({
       'not-ready': 'Not Ready',
       'by-customer': 'By Customer',
     }
-    notify(`Berhasil mengubah Part Readiness ${count} unit menjadi "${statusLabels[targetStatus]}"`)
+    notify(`Berhasil mengubah Part Readiness ${count} unit menjadi "${statusLabels[targetStatus]}"`, 'ok')
     setSelectedPlanIds(new Set())
   }
 
   const handleSingleReadinessChange = (planId: string, targetStatus: PartStatus) => {
     if (canEdit === false) {
-      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.')
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
       return
     }
-    const plan = db.servicePlans.find((p) => p.id === planId)
-    if (plan) {
-      upsert('servicePlans', {
-        ...plan,
-        partStatus: targetStatus,
-        partReady: targetStatus === 'ready',
-        updatedAt: new Date().toISOString(),
-      })
-      const statusLabels: Record<PartStatus, string> = {
-        ready: 'Ready',
-        partial: 'Partial',
-        'not-ready': 'Not Ready',
-        'by-customer': 'By Customer',
-      }
-      notify(`Part Readiness diubah ke "${statusLabels[targetStatus]}"`)
+
+    // Jika plan ini termasuk dalam unit-unit yang sedang dicentang massal, terapkan ke seluruh unit terpilih
+    if (selectedPlanIds.has(planId) && selectedPlanIds.size > 1) {
+      handleBulkReadiness(targetStatus)
+      return
+    }
+
+    const count = updatePlansPartStatus([planId], targetStatus)
+    const statusLabels: Record<PartStatus, string> = {
+      ready: 'Ready',
+      partial: 'Partial',
+      'not-ready': 'Not Ready',
+      'by-customer': 'By Customer',
+    }
+    if (count > 0) {
+      notify(`Part Readiness diubah ke "${statusLabels[targetStatus]}"`, 'ok')
     }
   }
 
@@ -796,6 +809,23 @@ export function PartsFormatPreview({
                 <th
                   style={{
                     ...pnThStyle,
+                    width: '125px',
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    background: pnSortCol === 'stockPplb' ? 'var(--panel-2, var(--bg-soft))' : pnThStyle.background,
+                  }}
+                  onClick={() => handlePnSort('stockPplb')}
+                  title="Klik untuk mengurutkan Stok Gudang PPLB"
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <span>Stok PPLB</span>
+                    {renderSortIndicator('stockPplb', false)}
+                  </div>
+                </th>
+                <th
+                  style={{
+                    ...pnThStyle,
                     cursor: 'pointer',
                     userSelect: 'none',
                     background: pnSortCol === 'support' ? 'var(--panel-2, var(--bg-soft))' : pnThStyle.background,
@@ -840,6 +870,58 @@ export function PartsFormatPreview({
                     <td style={{ ...pnTdStyle, fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>{it.material}</td>
                     <td style={pnTdStyle}>{it.description}</td>
                     <td style={{ ...pnTdStyle, fontWeight: 800, textAlign: 'center' }}>{it.totalQty} {it.uom || 'PC'}</td>
+                    <td style={{ ...pnTdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {it.stockPplb !== null ? (
+                        it.stockPplb >= it.totalQty ? (
+                          <span
+                            style={{
+                              background: 'rgba(16, 185, 129, 0.12)',
+                              color: '#10b981',
+                              border: '1px solid rgba(16, 185, 129, 0.3)',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                            }}
+                            title={`Stok PPLB (${it.stockPplb} ${it.uom || 'PC'}) mencukupi total kebutuhan (${it.totalQty} ${it.uom || 'PC'})`}
+                          >
+                            🟢 {it.stockPplb} {it.uom || 'PC'}
+                          </span>
+                        ) : it.stockPplb > 0 ? (
+                          <span
+                            style={{
+                              background: 'rgba(245, 158, 11, 0.12)',
+                              color: '#f59e0b',
+                              border: '1px solid rgba(245, 158, 11, 0.3)',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                            }}
+                            title={`Stok PPLB (${it.stockPplb} ${it.uom || 'PC'}) kurang ${it.totalQty - it.stockPplb} ${it.uom || 'PC'}`}
+                          >
+                            🟡 {it.stockPplb} {it.uom || 'PC'}
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.12)',
+                              color: '#ef4444',
+                              border: '1px solid rgba(239, 68, 68, 0.3)',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                            }}
+                            title="Stok kosong di gudang PPLB"
+                          >
+                            🔴 0 {it.uom || 'PC'}
+                          </span>
+                        )
+                      ) : (
+                        <span style={{ color: 'var(--muted)', fontSize: '11px' }}>—</span>
+                      )}
+                    </td>
                     <td style={pnTdStyle}>
                       {it.supports.length > 0 ? (
                         it.supports.map((s, idx) => {
@@ -871,6 +953,9 @@ export function PartsFormatPreview({
               <tr>
                 <td colSpan={3} style={{ ...pnTdStyle, fontWeight: 800, textAlign: 'right', background: 'var(--bg-soft)' }}>Total Part</td>
                 <td style={{ ...pnTdStyle, fontWeight: 800, textAlign: 'center', background: 'var(--bg-soft)', color: 'var(--accent)' }}>{totalPnQty.toLocaleString()} pcs</td>
+                <td style={{ ...pnTdStyle, textAlign: 'center', background: 'var(--bg-soft)', color: '#10b981', fontWeight: 800 }}>
+                  {sortedAggPn.reduce((s, it) => s + (it.stockPplb || 0), 0).toLocaleString()} pcs
+                </td>
                 <td style={{ ...pnTdStyle, background: 'var(--bg-soft)' }}></td>
                 <td style={{ ...pnTdStyle, background: 'var(--bg-soft)' }}></td>
               </tr>
@@ -936,7 +1021,7 @@ export function PartsFormatPreview({
                   <span><strong>{selectedPlanIds.size}</strong> unit terpilih</span>
                 </span>
 
-                {sortedPlans.length > paginatedPlans.length && selectedPlanIds.size < sortedPlans.length && (
+                {selectedPlanIds.size < sortedPlans.length && (
                   <button
                     type="button"
                     onClick={handleSelectAllFiltered}
@@ -978,6 +1063,34 @@ export function PartsFormatPreview({
                 <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600, marginRight: '2px' }}>
                   Ubah Massal Part Readiness:
                 </span>
+
+                {/* Dropdown Pilihan Status Part Readiness */}
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const v = e.target.value as PartStatus | ''
+                    if (v) handleBulkReadiness(v)
+                  }}
+                  style={{
+                    fontSize: '11px',
+                    height: '27px',
+                    padding: '2px 8px',
+                    borderRadius: '5px',
+                    background: '#0F172A',
+                    color: '#F8FAFC',
+                    border: '1px solid #64748B',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    outline: 'none',
+                  }}
+                  title="Pilih status Part Readiness untuk diterapkan sekaligus ke semua unit terpilih"
+                >
+                  <option value="" disabled>— Pilih Status —</option>
+                  <option value="ready" style={{ background: '#1E293B', color: '#4ADE80' }}>🟢 Ready (Siap)</option>
+                  <option value="partial" style={{ background: '#1E293B', color: '#FBBF24' }}>🟡 Partial (Sebagian)</option>
+                  <option value="not-ready" style={{ background: '#1E293B', color: '#F87171' }}>🔴 Not Ready (Belum Siap)</option>
+                  <option value="by-customer" style={{ background: '#1E293B', color: '#60A5FA' }}>🔵 By Customer</option>
+                </select>
 
                 {/* Tombol Ready */}
                 <button
@@ -1125,9 +1238,9 @@ export function PartsFormatPreview({
                   <input
                     ref={selectAllRef}
                     type="checkbox"
-                    checked={isAllPageSelected}
-                    onChange={handleToggleSelectAllOnPage}
-                    title={isAllPageSelected ? 'Batal pilih semua di halaman ini' : 'Pilih semua di halaman ini'}
+                    checked={isAllPlansSelected}
+                    onChange={handleToggleSelectAll}
+                    title={isAllPlansSelected ? 'Batal pilih semua unit' : `Pilih semua ${sortedPlans.length} unit`}
                     style={{ cursor: 'pointer', transform: 'scale(1.15)', verticalAlign: 'middle' }}
                   />
                 </th>
@@ -1541,7 +1654,33 @@ export function PartsFormatPreview({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {p.material}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                          <span>{p.material}</span>
+                          {(() => {
+                            const matKey = (p.material || '').trim().toUpperCase()
+                            const stockItem = db.stockPplb?.[matKey]
+                            if (!stockItem) return null
+                            const sq = Number(stockItem.qty) || 0
+                            const needed = p.qty || 1
+                            const isEnough = sq >= needed
+                            return (
+                              <span
+                                style={{
+                                  fontSize: '9.5px',
+                                  padding: '1px 5px',
+                                  borderRadius: '3px',
+                                  background: isEnough ? 'rgba(16, 185, 129, 0.15)' : sq > 0 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                                  color: isEnough ? '#15803D' : sq > 0 ? '#B45309' : '#B91C1C',
+                                  border: `1px solid ${isEnough ? '#86EFAC' : sq > 0 ? '#FDE68A' : '#FCA5A5'}`,
+                                  fontWeight: 800,
+                                }}
+                                title={`Stok fisik PPLB: ${sq} ${stockItem.uom || 'PC'}`}
+                              >
+                                PPLB: {sq}
+                              </span>
+                            )
+                          })()}
+                        </div>
                       </td>
 
                       {/* 8. MATERIAL DESCRIPTION */}

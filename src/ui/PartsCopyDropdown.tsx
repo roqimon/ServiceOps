@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { copyTsv } from '../export'
+import { useState, useRef } from 'react'
+import { copyTsv, copyText } from '../export'
 import { fmt } from '../dates'
 import { cleanModel } from '../rules'
 import type { ServicePlan, Unit, Customer, PartStatus } from '../types'
@@ -124,6 +124,8 @@ export interface PartsCopyDropdownProps {
   }
   /** 'customer' = By Customer, 'pn' = By Part Number */
   formatMode: 'customer' | 'pn'
+  /** Tampilkan dropdown PN Only (toolbar), atau jadi button langsung (per-row) */
+  enableDropdown?: boolean
 }
 
 export function PartsCopyDropdown({
@@ -132,8 +134,11 @@ export function PartsCopyDropdown({
   buttonClassName = 'btn',
   buttonStyle,
   formatMode,
+  enableDropdown = false,
 }: PartsCopyDropdownProps) {
   const [copied, setCopied] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
+  const [dropdownOpen, setDropdownOpen] = useState(false)
 
   const copyByPartNumber = () => {
     if (plans.length === 1 && plans[0].parts.length > 0) {
@@ -213,41 +218,145 @@ export function PartsCopyDropdown({
     copyTsv(headers, rows, `Disalin (By Customer): ${rows.length} baris kebutuhan part`)
   }
 
+  const copyPnOnly = () => {
+    if (plans.length === 0) return
+    // Kumpulkan PN unik sesuai urutan plan (sama dengan copy biasa), bukan sort A-Z
+    const seen = new Set<string>()
+    const ordered: string[] = []
+    for (const p of plans) {
+      for (const pt of p.parts) {
+        const mat = pt.material.trim()
+        if (mat && !seen.has(mat)) {
+          seen.add(mat)
+          ordered.push(mat)
+        }
+      }
+    }
+    const result = ordered.join('\n')
+    copyText(result, `Disalin (PN Only): ${seen.size} Part Number`)
+  }
+
   const isDisabled = plans.length === 0
 
-  const handleClick = () => {
+  const handleCopy = () => {
     if (isDisabled) return
     const fn = formatMode === 'pn' ? copyByPartNumber : copyByCustomer
     fn()
+    setCopyMessage('Tersalin!')
     setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+    setDropdownOpen(false)
+  }
+
+  const handleCopyPnOnly = () => {
+    copyPnOnly()
+    setCopyMessage('PN Tersalin!')
+    setCopied(true)
+    setDropdownOpen(false)
     setTimeout(() => setCopied(false), 1500)
   }
 
+  // Close dropdown on outside click
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+
+  const sharedBtnStyle: React.CSSProperties = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    ...buttonStyle,
+  }
+
   return (
-    <button
-      type="button"
-      disabled={isDisabled}
-      onClick={handleClick}
-      className={buttonClassName}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
-        ...buttonStyle,
-      }}
-    >
-      {copied ? (
-        <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--good)' }}>
-          <svg width={buttonClassName.includes('small') ? 11 : 14} height={buttonClassName.includes('small') ? 11 : 14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        </span>
-      ) : (
-        <span style={{ display: 'inline-flex', alignItems: 'center', opacity: 0.9 }}>
-          <IconCopy size={buttonClassName.includes('small') ? 12 : 14} />
-        </span>
+    <div style={{ position: 'relative', display: 'inline-block' }}>
+      <div style={{ display: 'inline-flex', gap: 0 }}>
+        {/* Main button — default copy on click */}
+        <button
+          type="button"
+          disabled={isDisabled}
+          onClick={handleCopy}
+          className={buttonClassName}
+          style={{
+            ...sharedBtnStyle,
+            borderTopRightRadius: enableDropdown ? 0 : undefined,
+            borderBottomRightRadius: enableDropdown ? 0 : undefined,
+          }}
+        >
+          {copied ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--good)' }}>
+              <svg width={buttonClassName.includes('small') ? 11 : 14} height={buttonClassName.includes('small') ? 11 : 14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </span>
+          ) : (
+            <span style={{ display: 'inline-flex', alignItems: 'center', opacity: 0.9 }}>
+              <IconCopy size={buttonClassName.includes('small') ? 12 : 14} />
+            </span>
+          )}
+          <span>{copied ? copyMessage : label}</span>
+        </button>
+
+        {/* Caret button — only when dropdown enabled */}
+        {enableDropdown && (
+          <button
+            type="button"
+            disabled={isDisabled}
+            ref={btnRef}
+            onClick={() => setDropdownOpen(!dropdownOpen)}
+            onBlur={(e) => {
+              if (menuRef.current && menuRef.current.contains(e.relatedTarget as Node)) return
+              setDropdownOpen(false)
+            }}
+            className={buttonClassName}
+            style={{
+              ...sharedBtnStyle,
+              paddingLeft: 4,
+              paddingRight: 6,
+              borderTopLeftRadius: 0,
+              borderBottomLeftRadius: 0,
+              borderLeft: '1px solid rgba(255,255,255,0.2)',
+              gap: 0,
+            }}
+          >
+            <span style={{ fontSize: 10, opacity: 0.6 }}>▾</span>
+          </button>
+        )}
+      </div>
+
+      {enableDropdown && dropdownOpen && (
+        <div
+          ref={menuRef}
+          style={{
+            position: 'absolute',
+            top: '100%',
+            right: 0,
+            marginTop: 4,
+            minWidth: 80,
+            whiteSpace: 'nowrap',
+            background: 'var(--card)',
+            border: '1px solid var(--border)',
+            borderRadius: 6,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+            zIndex: 1000,
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            className="btn ghost"
+            style={{
+              display: 'flex',
+              width: '100%',
+              justifyContent: 'flex-start',
+              padding: '6px 12px',
+              borderRadius: 0,
+            }}
+            onClick={handleCopyPnOnly}
+          >
+            PN Only
+          </button>
+        </div>
       )}
-      <span>{copied ? 'Tersalin!' : label}</span>
-    </button>
+    </div>
   )
 }

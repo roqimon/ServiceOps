@@ -10,14 +10,30 @@ import { getEquipmentWarrantyEnd } from './warrantyData'
 /** Bersihkan model unit: buang suffix setelah "/" (mis. "MX5100/S2" -> "MX5100") dan awalan deskripsi (mis. "KUBOTA FARM TRACTOR MX5100" -> "MX5100"). */
 export function cleanModel(m?: string | null): string {
   if (!m) return ''
-  let s = m.split('/')[0].trim()
+  // Hapus varian di belakang "/" hanya bila varian tanpa spasi (mis. /S1, /ST), bukan deskripsi (mis. W/ CTRL)
+  let s = m.trim()
+  const slashIdx = s.indexOf('/')
+  if (slashIdx > 0) {
+    const after = s.slice(slashIdx + 1).trim()
+    if (!/\s/.test(after)) s = s.slice(0, slashIdx).trim()
+  }
+  // Buang spesifikasi teknis di belakang koma (generik: model murni tidak mengandung koma)
+  s = s.replace(/,.*$/, '')
   // Model ATEX Crawler Transporter (BP521LADE-MOD / BP521 / ATEX / ATX -> "ATEX")
   if (/BP521|BP511|ATEX|ATX/i.test(s)) return 'ATEX'
-  s = s.replace(/^(KUBOTA|KOMATSU|ALLMAKES|WECHAI|KIRLOSKAR)\s+/i, '')
-  s = s.replace(/^(FARM TRACTOR|TRACTOR|TRAKTOR|FORKLIFT DIESEL|FORKLIFT BATTERY|FORKLIFT|CRAWLER TRANSPORTER|LIGHT TOWER|COMBINE HARVESTER|GENSET CAP|GENSET)\s+/i, '')
+  s = s.replace(/^(KUBOTA|KOMATSU|ALLMAKES|WECHAI|KIRLOSKAR|KIRLOS)\s*/i, '')
+  // Hapus tipe kendaraan/peralatan — hanya jika masih ada teks setelahnya
+  const typeStripped = s.replace(/^(FARM TRACTOR|TRACTOR|TRAKTOR|FORKLIFT DIESEL|FORKLIFT BATTERY|FORKLIFT|CRAWLER TRANSPORTER|LIGHT TOWER|COMBINE HARVESTER|GENSET CAP|GENSET)\s+/i, '')
+  if (typeStripped.trim()) s = typeStripped
+  // Buang varian/aksesoris di belakang model
   s = s.replace(/\s*\+\s*2CV$/i, '')
+  s = s.replace(/\s+W\/\s*.*$/i, '')
+  s = s.replace(/\s+WITH\s+.*$/i, '')
+  s = s.replace(/\s+\+\s+.*$/, '')
   s = s.replace(/\s+STANDARD$/i, '')
-  return s.trim() || m.split('/')[0].trim()
+    // Normalisasi spasi antara huruf dan angka (mis. "DC 35" -> "DC35")
+    s = s.replace(/([A-Za-z])\s+(\d)/g, '$1$2')
+    return s.trim() || m.trim()
 }
 
 /** Urutan job default untuk template (nama saja — bukan tipe enum). */
@@ -36,6 +52,28 @@ export function standardJobKey(job?: string | null): string {
 }
 
 /**
+ * Laju HM efektif sebuah plan: nilai milik plan menang; bila plan belum punya,
+ * pakai setelan unit (jam/hari & hari/minggu); bila unit juga belum punya, pakai
+ * pengaturan global. Dipakai semua jalur proyeksi HM agar konsisten.
+ */
+export function resolveHmRate(
+  plan?: Partial<Pick<ServicePlan, 'hoursPerDay' | 'daysPerWeek'>> | null,
+  unit?: Pick<Unit, 'hoursPerDay' | 'daysPerWeek'> | null,
+): { hoursPerDay: number; daysPerWeek: number } {
+  const ref = getRefSettings()
+  const planHours = Number(plan?.hoursPerDay)
+  const planDays = Number(plan?.daysPerWeek)
+  const unitHours = Number(unit?.hoursPerDay)
+  const unitDays = Number(unit?.daysPerWeek)
+  const hoursPerDay = planHours > 0 ? planHours : unitHours > 0 ? unitHours : ref.hoursPerDay
+  const daysPerWeek = planDays > 0 ? Math.min(7, planDays) : unitDays > 0 ? Math.min(7, unitDays) : ref.daysPerWeek
+  return {
+    hoursPerDay: hoursPerDay > 0 ? Math.min(24, hoursPerDay) : 6,
+    daysPerWeek: daysPerWeek > 0 ? daysPerWeek : 6,
+  }
+}
+
+/**
  * Hitung plannedDate dari basis.
  * - 'time': baseDate + intervalMonths bulan (undefined bila tidak ada interval → pakai tanggal snapshot)
  * - 'hm':   today + ceil((hmInterval - unit.hm) / hoursPerDay)
@@ -46,15 +84,17 @@ export function computePlannedDate(
   unit: Unit,
   today: string = todayISO(),
 ): string | undefined {
+  const rate = resolveHmRate(p, unit)
   if (p.basis === 'time') {
     if (p.intervalMonths && p.intervalMonths > 0) return addMonths(p.baseDate, p.intervalMonths)
     return undefined
   }
   if (p.basis === 'hm') {
-    if (!p.hmInterval || !p.hoursPerDay || p.hoursPerDay <= 0) return undefined
+    const hoursPerDay = rate.hoursPerDay
+    if (!p.hmInterval || hoursPerDay <= 0) return undefined
     // Hari kerja per minggu (default 6 hari/minggu bila tidak diset, rentang 1 - 7)
-    const daysPerWeek = p.daysPerWeek && p.daysPerWeek > 0 ? Math.min(7, p.daysPerWeek) : 6
-    const hoursPerWeek = p.hoursPerDay * daysPerWeek
+    const daysPerWeek = rate.daysPerWeek
+    const hoursPerWeek = hoursPerDay * daysPerWeek
     // Logika Pintar +Hour Meter:
     // - Bila ada p.baseDate atau nilai merupakan penambahan (+Hour Meter dari pekerjaan sebelumnya, misal +150 HM, +200 HM, +250 HM):
     //   durasi dihitung langsung dari interval penambahan jam kerja tersebut dari baseDate.
@@ -69,34 +109,10 @@ export function computePlannedDate(
     // Titik awal = baseDate (tanggal acuan dari pekerjaan sebelumnya), bukan today.
     return addDays(p.baseDate || today, gapDays)
   }
-  if (p.basis === 'dual') {
-    // 1. Batas waktu kalender (default 3 bulan bila intervalMonths tidak diset)
-    const timeDate = p.intervalMonths && p.intervalMonths > 0 ? addMonths(p.baseDate, p.intervalMonths) : addMonths(p.baseDate, 3)
-
-    // 2. Proyeksi tanggal berdasarkan Hour Meter (HM)
-    let hmDate: string | undefined = undefined
-    if (p.hmInterval && p.hoursPerDay && p.hoursPerDay > 0) {
-      const daysPerWeek = p.daysPerWeek && p.daysPerWeek > 0 ? Math.min(7, p.daysPerWeek) : 6
-      const hoursPerWeek = p.hoursPerDay * daysPerWeek
-      const unitHm = unit.hm || 0
-      const deltaHm = (!p.baseDate && p.hmInterval > unitHm) || (p.hmInterval > unitHm && unitHm > 0 && p.hmInterval >= 800)
-        ? p.hmInterval - unitHm
-        : p.hmInterval
-      const weeks = deltaHm / hoursPerWeek
-      const gapDays = Math.ceil(weeks * 7)
-      hmDate = addDays(p.baseDate || today, gapDays)
-    }
-
-    // Prinsip Dual-Trigger: Mana yang tercapai lebih dahulu (Whichever comes first)
-    if (hmDate && timeDate) {
-      return hmDate < timeDate ? hmDate : timeDate
-    }
-    return hmDate || timeDate || undefined
-  }
   return undefined
 }
 
-/** Default next-plan template, following PRD defaults (FGC +7d; PS1 +1mo; PS2 +3mo; PS3 +6mo). */
+/** Default next-plan template: FGC = Delivery, PS1 +1 bln, PS2 +3 bln, PS3 +6 bln dari pekerjaan sebelumnya. */
 export function nextPlanTemplate(db: DB, unit: Unit): Partial<ServicePlan> {
   const plans = db.servicePlans
     .filter((p) => p.unitId === unit.id)
@@ -108,12 +124,13 @@ export function nextPlanTemplate(db: DB, unit: Unit): Partial<ServicePlan> {
       job: 'FGC',
       basis: 'time',
       baseDate: unit.deliveryDate,
-      plannedDate: addDays(unit.deliveryDate, 7), // snapshot +7d tanpa intervalMonths
+      plannedDate: unit.deliveryDate,
     }
   }
   const i = JOB_SEQUENCE.indexOf(standardJobKey(last.job))
   const nextJob = i < 0 ? 'PS1' : JOB_SEQUENCE[(i + 1) % JOB_SEQUENCE.length]
-  const months = nextJob === 'FGC' ? 0 : nextJob === 'PS1' ? 1 : nextJob === 'PS2' ? 3 : 6
+  const intervalMap: Record<string, number> = { FGC: 0, PS1: 1, PS2: 3, PS3: 6 }
+  const months = intervalMap[nextJob] ?? 1
   // Lanjutkan basis pekerjaan terakhir: hm → +Hour Meter delta dari matrix (PS1→intervals[0], PS2→intervals[1]-intervals[0], dst), Jam/Hari 7, baseDate dari plannedDate terakhir.
   if (last.basis === 'hm') {
     const family = inferProductFamily(unit.model, unit.serial)
@@ -128,8 +145,8 @@ export function nextPlanTemplate(db: DB, unit: Unit): Partial<ServicePlan> {
       basis: 'hm',
       baseDate: last.plannedDate,
       hmInterval: hmDelta ?? 200,
-      hoursPerDay: 7,
-      daysPerWeek: 6,
+      hoursPerDay: unit.hoursPerDay,
+      daysPerWeek: unit.daysPerWeek,
       plannedDate: addMonths(last.plannedDate, months),
     }
   }
@@ -179,13 +196,77 @@ export function inferProductFamily(model: string, serial: string = '', customerN
   const m = (model || '').toUpperCase()
   const s = (serial || '').toUpperCase()
   if (m.includes('FD') || m.includes('FB') || m.includes('FORKLIFT') || m.includes('FH') || s.includes('FD') || s.includes('FB')) return 'Komatsu Forklift'
-    if (m.includes('MX') || m.includes('MU') || m.includes('M95') || m.includes('M10') || m.includes('M60') || m.includes('M70') || m.includes('B24') || m.includes('L32') || m.includes('L36') || m.includes('L38') || m.includes('L40') || m.includes('L44') || m.includes('L50') || m.includes('DC') || m.includes('KUBOTA') || m.includes('TRACTOR') || m.includes('HARVESTER') || s.includes('B24') || s.includes('MX') || s.includes('L40')) return 'Kubota'
+    if (m.includes('MX') || m.includes('MU') || m.includes('M95') || m.includes('M85') || m.includes('M10') || m.includes('M60') || m.includes('M70') || m.includes('B24') || m.includes('L32') || m.includes('L36') || m.includes('L38') || m.includes('L40') || m.includes('L44') || m.includes('L50') || m.includes('DC') || m.includes('KUBOTA') || m.includes('TRACTOR') || m.includes('HARVESTER') || s.includes('B24') || s.includes('MX') || s.includes('L40')) return 'Kubota'
     if (m.includes('WPG') || m.includes('EGS') || m.includes('KOMGENS') || s.includes('EGS') || s.includes('WPG')) return 'Komatsu Genset'
     if (m.includes('WS') || m.includes('KG') || m.includes('KIRLOS') || s.includes('KG')) return 'Kirloskar Genset'
     if (m.includes('LTFH') || m.includes('TOWER') || m.includes('LTM') || m.includes('AM-LT') || s.includes('LT')) return 'Towerlamp'
     if (m.includes('BP') || m.includes('ATEX') || m.includes('ATX') || m.includes('TRANSPORTER') || s.includes('BP') || s.includes('ATEX') || s.includes('ATX')) return 'ATEX Transporter'
     if (m.includes('AUTOLUBE') || m.includes('AUTOFIRE') || m.includes('HIAB') || m.includes('JG')) return 'Non-Periodic'
     return 'Komatsu Forklift'
+}
+
+export interface FamilyWorkProfile {
+  hoursPerDay: number
+  daysPerWeek: number
+  description: string
+  typicalInterval: string
+}
+
+export const FAMILY_WORK_PROFILES: Record<string, FamilyWorkProfile> = {
+  'Komatsu Forklift': {
+    hoursPerDay: 7,
+    daysPerWeek: 6,
+    description: 'Operasi Pergudangan & Pabrik (1-2 Shift)',
+    typicalInterval: '200H / 600H / 1200H',
+  },
+  'Kubota': {
+    hoursPerDay: 8,
+    daysPerWeek: 6,
+    description: 'Traktor & Harvester Pertanian/Perkebunan',
+    typicalInterval: '50H / 200H / 400H / 800H',
+  },
+  'Komatsu Genset': {
+    hoursPerDay: 16,
+    daysPerWeek: 7,
+    description: 'Pembangkit Listrik Kontinyu / Heavy Duty',
+    typicalInterval: '250H / 500H / 1000H',
+  },
+  'Kirloskar Genset': {
+    hoursPerDay: 16,
+    daysPerWeek: 7,
+    description: 'Pembangkit Listrik Diesel Kontinyu',
+    typicalInterval: '250H / 500H / 1000H',
+  },
+  'Towerlamp': {
+    hoursPerDay: 10,
+    daysPerWeek: 7,
+    description: 'Penerangan Site Proyek Malam Hari',
+    typicalInterval: '250H / 500H',
+  },
+  'ATEX Transporter': {
+    hoursPerDay: 6,
+    daysPerWeek: 5,
+    description: 'Kendaraan Angkut Khusus Industri',
+    typicalInterval: '250H / 500H',
+  },
+  'Rental Fleet': {
+    hoursPerDay: 8,
+    daysPerWeek: 6,
+    description: 'Armada Rental Rutin Operasional',
+    typicalInterval: '250H / 500H',
+  },
+}
+
+export function getFamilyWorkProfile(family?: string): FamilyWorkProfile {
+  if (family && FAMILY_WORK_PROFILES[family]) {
+    return FAMILY_WORK_PROFILES[family]
+  }
+  return {
+    hoursPerDay: 7,
+    daysPerWeek: 6,
+    description: 'Profil Operasional Standar',
+    typicalInterval: '250H / 500H',
+  }
 }
 
 export function matrixFor(db: DB, family: string): ServiceMatrixEntry | undefined {
@@ -301,28 +382,29 @@ export function resolveMatrixHmInterval(
 }
 
 /**
- * Mendapatkan interval waktu servis (bulan / hari) secara dinamis sesuai siklus servis berkala
- * (FGC +7 hari, PS1 +1 bln, PS2 +2 bln dari PS1 / bln ke-3, PS3 +3 bln dari PS2 / bln ke-6).
+ * Mendapatkan interval waktu servis (bulan / hari) secara dinamis sesuai siklus servis berkala:
+ * - FGC = Delivery
+ * - PS1 = +1 bulan dari pekerjaan sebelumnya (FGC)
+ * - PS2 = +3 bulan dari pekerjaan sebelumnya (PS1)
+ * - PS3 = +6 bulan dari pekerjaan sebelumnya (PS2)
  */
 export function resolveJobTimeInterval(
   plan: ServicePlan,
-  baseMode: 'chained' | 'keep' | 'today' | 'custom' = 'chained',
+  _baseMode: 'chained' | 'keep' | 'today' | 'custom' = 'chained',
 ): { months: number; days?: number; label: string } {
   const j = (plan.job || '').toUpperCase().trim()
 
   if (j.includes('PS3')) {
-    const months = baseMode === 'chained' ? 3 : 6
-    return { months, label: baseMode === 'chained' ? '+3 Bulan (Siklus Bln-6)' : '+6 Bulan' }
+    return { months: 6, label: '+6 Bulan' }
   }
   if (j.includes('PS2')) {
-    const months = baseMode === 'chained' ? 2 : 3
-    return { months, label: baseMode === 'chained' ? '+2 Bulan (Siklus Bln-3)' : '+3 Bulan' }
+    return { months: 3, label: '+3 Bulan' }
   }
   if (j.includes('PS1')) {
     return { months: 1, label: '+1 Bulan' }
   }
   if (j.includes('FGC') || j.includes('INITIAL')) {
-    return { months: 0, days: 7, label: '+7 Hari' }
+    return { months: 0, days: 0, label: 'Delivery' }
   }
 
   // Coba cari pola angka bulan dari nama job jika ada (misal: "6 MONTH", "3 BULAN")
@@ -360,6 +442,7 @@ export function getMatrixPartsForPlan(
     'BP521': 'BP511',
     'ATEX': 'BP511',
     'ATX': 'BP511',
+    'M8540': 'M9540',
   }
   let resolvedModel = MODEL_ALIAS[modelStr] || modelStr
   if (resolvedModel.includes('ATEX') || resolvedModel.includes('ATX')) {
@@ -1066,6 +1149,41 @@ export function cleanZoneName(raw?: string | null, branch?: string | null): stri
  * Master Site Geo Map untuk seluruh customer terdaftar di Sumatera Bagian Selatan (Sumbagsel).
  * Memetakan setiap customer ke lokasi operasional / site tambang / perkebunan / pabrik aktualnya.
  */
+/**
+ * Rekomendasi lokasi untuk autocomplete — HANYA diambil dari data yang sudah ada
+ * (units, customers, mechanics, servicePlans: field location & areaZone), ditambah opsi
+ * tambahan dari pemanggil. Alamat kantor HO / alamat jalan panjang dibuang. Bila ada
+ * variasi kapitalisasi (mis. "PALEMBANG" vs "Palembang") dipakai ejaan yang paling banyak muncul.
+ */
+export function buildLocationSuggestions(db: DB, extra: Array<string | undefined | null> = []): string[] {
+  const variants = new Map<string, Map<string, number>>()
+  const normalize = (raw: string) => raw.trim().replace(/^zona\s+/i, '').trim()
+  const isJunk = (v: string) =>
+    !v || v.length < 3 || v.length > 40 || v.split(/\s+/).length > 4 || /[&/]/.test(v) || HO_JAKARTA_REGEX.test(v) || LONG_ADDRESS_REGEX.test(v)
+  const push = (raw?: string | null) => {
+    const v = normalize(raw || '')
+    if (isJunk(v)) return
+    const key = v.toLowerCase()
+    const bucket = variants.get(key) || new Map<string, number>()
+    bucket.set(v, (bucket.get(v) || 0) + 1)
+    variants.set(key, bucket)
+  }
+  // Hanya customer yang benar-benar punya unit di cabang ini yang dianggap lokasi operasional.
+  // Customer tanpa unit = alamat administratif / data milik cabang lain (jangan dipakai sebagai saran lokasi).
+  const customerWithUnits = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+  const sources: Array<{ location?: string }> = [
+    ...db.customers.filter((c) => customerWithUnits.has(c.id)),
+    ...db.units,
+    ...db.mechanics,
+    ...db.servicePlans,
+  ]
+  for (const rec of sources) push(rec.location)
+  for (const e of extra) push(e)
+  return [...variants.values()]
+    .map((bucket) => [...bucket.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0])
+    .sort((a, b) => a.localeCompare(b))
+}
+
 export const CUSTOMER_SITE_GEO_MAP: Record<string, { loc: string; zone: string }> = {
   // Muara Enim & Lahat (Tambang Batubara, Pembangkit Listrik, Geothermal)
   'PT ANTAREJA MAHADA MAKMUR': { loc: 'Muara Enim', zone: 'Zona Muara Enim' },
@@ -1641,8 +1759,8 @@ export function effectivePlanDate(
           basis: 'hm',
           baseDate: plan.baseDate,
           hmInterval: plan.hmInterval,
-          hoursPerDay: plan.hoursPerDay ?? ref.hoursPerDay,
-          daysPerWeek: plan.daysPerWeek ?? ref.daysPerWeek,
+          hoursPerDay: plan.hoursPerDay,
+          daysPerWeek: plan.daysPerWeek,
         },
         unit,
         today,
@@ -1672,8 +1790,8 @@ export function effectivePlanDate(
           basis: 'hm',
           baseDate: plan.baseDate || plan.plannedDate,
           hmInterval: interval,
-          hoursPerDay: ref.hoursPerDay,
-          daysPerWeek: ref.daysPerWeek,
+          hoursPerDay: plan.hoursPerDay,
+          daysPerWeek: plan.daysPerWeek,
         },
         unit,
         today,

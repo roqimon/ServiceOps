@@ -14,6 +14,7 @@ import {
   WATokenData,
 } from '../waTemplates'
 import { notify, copyText } from '../export'
+import { loadWaTemplatesFromSupabase, saveWaTemplatesToSupabase } from '../supabase'
 import { fmt, todayISO } from '../dates'
 import { cleanModel, cleanZoneName, BRANCH_HUB_MAP, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from '../rules'
 import { isMechanic } from '../selectors'
@@ -373,12 +374,49 @@ export function WhatsAppTemplateView() {
   const currentSample = sampleDataList[sampleIndex] || sampleDataList[0]
   const currentText = templates[activeKey] || ''
 
+  // Ambil template cabang dari cloud saat halaman dibuka, agar edit di satu
+  // perangkat dipakai juga oleh pengiriman otomatis (cron) dan perangkat lain.
+  useEffect(() => {
+    let cancelled = false
+    loadWaTemplatesFromSupabase(currentBranch)
+      .then((cloud) => {
+        if (cancelled || !cloud) return
+        const merged: WATemplatesStore = { ...templates }
+        let ada = false
+        for (const key of Object.keys(merged) as TemplateKey[]) {
+          const v = (cloud as Record<string, string | undefined>)[key]
+          if (typeof v === 'string' && v.trim()) {
+            merged[key] = v
+            ada = true
+          }
+        }
+        if (!ada) return
+        setTemplates(merged)
+        saveWATemplates(merged)
+      })
+      .catch(() => { /* offline/local-only: tetap pakai localStorage */ })
+    return () => { cancelled = true }
+    // sengaja hanya saat cabang berubah — template lokal jadi basis merge
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentBranch])
+
   // Save handler with debounce / hotkey
   const handleSave = useCallback(() => {
     saveWATemplates(templates)
     setIsSaved(true)
-    notify('✅ Seluruh template WhatsApp berhasil disimpan! Format baru langsung aktif pada pusat alert.')
-  }, [templates])
+    // Sinkronkan ke cloud agar kirim otomatis (cron 08:00) memakai teks yang sama.
+    saveWaTemplatesToSupabase(currentBranch, templates)
+      .then((ok) => {
+        if (ok) {
+          notify('✅ Seluruh template WhatsApp berhasil disimpan & disinkronkan ke cloud! Format baru langsung aktif pada pusat alert.')
+        } else {
+          notify('✅ Template tersimpan di perangkat ini. Cloud belum tersinkron (offline) — teks otomatis memakai versi terakhir di cloud.')
+        }
+      })
+      .catch(() => {
+        notify('✅ Template tersimpan di perangkat ini. Sinkronisasi cloud gagal (offline).')
+      })
+  }, [templates, currentBranch])
 
   // Keyboard shortcut Ctrl+S / Cmd+S
   useEffect(() => {
@@ -436,6 +474,7 @@ export function WhatsAppTemplateView() {
       }
       setTemplates(updated)
       saveWATemplates(updated)
+      saveWaTemplatesToSupabase(currentBranch, updated).catch(() => {})
       setIsSaved(true)
       notify(`🔄 Template "${meta?.shortLabel}" berhasil dikembalikan ke standar awal!`)
     }
@@ -446,6 +485,7 @@ export function WhatsAppTemplateView() {
     if (confirm('Apakah Anda yakin ingin mereset SELURUH 5 template alert + penugasan WhatsApp ke pengaturan awal pabrik?')) {
       const def = resetWATemplates()
       setTemplates(def)
+      saveWaTemplatesToSupabase(currentBranch, def).catch(() => {})
       setIsSaved(true)
       notify('🔄 Seluruh 5 template alert WhatsApp telah direset ke format standar bawaan!')
     }

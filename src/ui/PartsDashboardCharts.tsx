@@ -413,10 +413,10 @@ export function PartsDashboardCharts({
         {/* KPI 1: TOTAL SERVICE PLAN */}
         <div
           onClick={() => {
-            if (onNavigate) {
-              onNavigate({})
-            } else if (hasActiveFilters && onResetFilters) {
+            if (onResetFilters) {
               onResetFilters()
+            } else if (onNavigate) {
+              onNavigate({})
             }
           }}
           style={{
@@ -429,15 +429,15 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '4px',
-            cursor: onNavigate || (hasActiveFilters && onResetFilters) ? 'pointer' : 'default',
+            cursor: onResetFilters || onNavigate ? 'pointer' : 'default',
             transition: 'transform 0.15s ease, box-shadow 0.15s ease',
           }}
           title={
-            onNavigate
+            onResetFilters
+              ? 'Klik untuk menampilkan seluruh plan (Semua Filter)'
+              : onNavigate
               ? 'Klik untuk melihat seluruh kebutuhan part plan service di menu spare part'
-              : hasActiveFilters
-              ? 'Klik untuk mereset filter diagram'
-              : undefined
+              : 'Total Plan'
           }
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

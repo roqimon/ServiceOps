@@ -4,7 +4,7 @@ import { newId, upsert, remove } from '../db'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { Modal, DatePicker } from '../ui'
-import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP } from '../rules'
+import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP, buildLocationSuggestions } from '../rules'
 import { fmt, todayISO, MONTHS } from '../dates'
 import { notify } from '../export'
 import { getCustomerCode, getCustomerAliases } from '../customerColors'
@@ -237,7 +237,6 @@ const STATUS_OPTIONS = [
 const BASIS_OPTIONS = [
   { v: 'time', l: 'Bulan' },
   { v: 'hm', l: 'Jam Kerja' },
-  { v: 'dual', l: 'Dual-Trigger (HM/Waktu)' },
   { v: 'manual', l: 'Kesepakatan' },
 ] as const
 
@@ -534,76 +533,33 @@ export function PlanServiceModal({
     return list.sort((a, b) => a.label.localeCompare(b.label))
   }, [db.units, activeCustomer, customerUnits, unitModel])
 
-  // 3. Autocomplete list lokasi: HANYA NAMA SAJA (UPPERCASE murni), tanpa kata 'Zona', tanpa alamat lengkap
+  // 3. Autocomplete lokasi: HANYA dari data lokasi yang sudah ada (unit/customer/mekanik/plan),
+  //    ditampilkan UPPERCASE murni tanpa kata 'Zona'. Lokasi customer aktif diprioritaskan.
   const locationSuggestions = useMemo<SuggestionItem[]>(() => {
-    const STANDARD_LOCATIONS = [
-      'PALEMBANG',
-      'MUARA ENIM',
-      'LAHAT',
-      'PRABUMULIH',
-      'SEKAYU',
-      'BETUNG',
-      'SUNGAI LILIN',
-      'BAYUNG LENCIR',
-      'BELITUNG',
-      'BANGKA',
-      'LAMPUNG',
-      'LUBUK LINGGAU',
-      'PALI',
-      'BANYUASIN',
-      'OGAN ILIR',
-      'PANGKALAN BALAI',
-      'INDRALAYA',
-      'BATURAJA',
-      'TUNGKAL JAYA',
-      'BABAT TOMAN',
-      'TANJUNG ENIM',
-      'TANJUNG PANDAN',
-      'MANGGAR',
-      'SUNGAILIAT',
-    ]
-    const locSet = new Set<string>(STANDARD_LOCATIONS)
-
-    // Filter deteksi alamat panjang / HO kantor yang tidak boleh masuk autocomplete
-    const isFullAddress = (str: string) =>
-      /(gedung|office|sudirman|kav|jakarta|bekasi|senayan|dki|jl\.|jalan|rt\b|rw\b|blok|no\.|nomor|lantai|kelurahan|kecamatan)/i.test(str) ||
-      str.split(/\s+/).length > 4
-
-    for (const c of db.customers) {
-      const raw = c.location || c.areaZone
-      if (raw && !isFullAddress(raw)) {
-        const clean = cleanZoneName(raw).toUpperCase()
-        if (clean && clean.length >= 2 && clean.length <= 30) locSet.add(clean)
-      }
-    }
-
-    for (const u of db.units) {
-      const raw = u.location || u.areaZone
-      if (raw && !isFullAddress(raw)) {
-        const clean = cleanZoneName(raw).toUpperCase()
-        if (clean && clean.length >= 2 && clean.length <= 30) locSet.add(clean)
-      }
-    }
-
-    // Jika ada customer aktif, prioritaskan lokasi customer tersebut di urutan teratas
     const activeLoc = activeCustomer ? cleanZoneName(activeCustomer.location || activeCustomer.areaZone).toUpperCase() : ''
-
-    const items: SuggestionItem[] = Array.from(locSet).map((loc) => ({
-      value: loc,
-      label: loc,
-      priority: Boolean(activeLoc && loc === activeLoc),
-      badge: activeLoc && loc === activeLoc ? 'Lokasi Customer' : undefined,
-      badgeTone: 'blue',
-    }))
-
+    const base = buildLocationSuggestions(db, [
+      activeCustomer?.location,
+      activeCustomer?.areaZone,
+      customerUnits[0]?.location,
+      customerUnits[0]?.areaZone,
+    ])
+    const items: SuggestionItem[] = base.map((loc) => {
+      const value = loc.toUpperCase()
+      return {
+        value,
+        label: value,
+        priority: Boolean(activeLoc && value === activeLoc),
+        badge: activeLoc && value === activeLoc ? 'Lokasi Customer' : undefined,
+        badgeTone: 'blue',
+      }
+    })
     items.sort((a, b) => {
       if (a.priority && !b.priority) return -1
       if (!a.priority && b.priority) return 1
       return a.label.localeCompare(b.label)
     })
-
     return items
-  }, [db.customers, db.units, activeCustomer])
+  }, [db, activeCustomer, customerUnits])
 
   // Rekomendasi penyedia spare part
   const SUPPORT_SUGGESTIONS = ['By Bina Pertiwi', 'By Customer']

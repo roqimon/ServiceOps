@@ -5,7 +5,7 @@ import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } fro
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
-import { updatePlansPartStatus } from '../db'
+import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem } from '../db'
 import { useAuth } from '../auth'
 import { Badge, type Tone } from '../ui/Badge'
 import { getCustomerTheme, getCustomerInitials, getCustomerAliases } from '../customerColors'
@@ -22,6 +22,10 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { useIsMobile } from '../utils/useIsMobile'
+import * as XLSX from 'xlsx'
+import { IconUpload } from '../ui/Icons'
+import { PartsStockUploadModal, type SimulationSummary, type SimulationPlanResult, type SimulationShortage } from '../ui/PartsStockUploadModal'
+
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
 type SortDir = 'asc' | 'desc'
@@ -217,8 +221,18 @@ function SearchableDropdown({
 
   const selectedCount = Array.isArray(value) ? value.length : value === 'all' ? 0 : 1
   const isAll = selectedCount === 0
-  const selectedOption = !Array.isArray(value) ? options.find((o) => o.value === value) : undefined
-  const displayLabel = isAll ? (placeholder || label) : multi ? `${label}: ${selectedCount} dipilih` : selectedOption?.label || placeholder || label
+  const selectedOption = !Array.isArray(value)
+    ? options.find((o) => o.value === value)
+    : selectedCount === 1
+      ? options.find((o) => value.includes(o.value))
+      : undefined
+  const displayLabel = isAll
+    ? (placeholder || label)
+    : selectedOption
+      ? selectedOption.label
+      : multi
+        ? `${label}: ${selectedCount} dipilih`
+        : placeholder || label
 
   useEffect(() => {
     function handleDocClick(e: MouseEvent) {
@@ -476,9 +490,22 @@ export default function Parts() {
     const s = searchParams.get('status')
     return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []
   })
+  const [supportFilter, setSupportFilter] = useState<string[]>(() => {
+    const sp = searchParams.get('support')
+    if (sp === null) return ['bp'] // Default tampilan: By BP (tanggung jawab internal)
+    if (sp === 'all' || !sp) return []
+    return sp.split(',').map((x) => x.trim()).filter(Boolean)
+  })
   const [searchQuery, setSearchQuery] = useState<string>(() => searchParams.get('search') || searchParams.get('q') || '')
   const [monthFilter, setMonthFilter] = useState<string>(() => searchParams.get('month') || '')
   const [yearFilter, setYearFilter] = useState<string>(() => searchParams.get('year') || '')
+
+  // State untuk Fitur Upload & Alokasi Stok SAP (PPLB)
+  const [stockUploadModalOpen, setStockUploadModalOpen] = useState(false)
+  const [stockUploadFileName, setStockUploadFileName] = useState('')
+  const [isProcessingStockFile, setIsProcessingStockFile] = useState(false)
+  const [stockSimulationSummary, setStockSimulationSummary] = useState<SimulationSummary | null>(null)
+  const stockFileInputRef = useRef<HTMLInputElement>(null)
 
   // Toggle Tampilan Dashboard Visual (default tampil, bisa ditutup manual)
   const [showDashboard, setShowDashboard] = useState<boolean>(true)
@@ -520,6 +547,14 @@ export default function Parts() {
     const s = searchParams.get('status')
     if (s !== null) {
       setStatusFilter(s ? s.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const sp = searchParams.get('support')
+    if (sp !== null) {
+      if (sp === 'all' || !sp) {
+        setSupportFilter([])
+      } else {
+        setSupportFilter(sp.split(',').map((x) => x.trim()).filter(Boolean))
+      }
     }
     const q = searchParams.get('search') || searchParams.get('q')
     if (q !== null) {
@@ -605,7 +640,7 @@ export default function Parts() {
   }, [db, today])
 
   // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
-  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job') => {
+  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job' | 'support') => {
     return plansWithCalculatedParts.filter((item) => {
       const { unit, customerDisplayName } = item
 
@@ -635,6 +670,21 @@ export default function Parts() {
         if (!statusFilter.includes(item.statusKey)) return false
       }
 
+      if (exclude !== 'support' && supportFilter.length > 0) {
+        const isBp = supportFilter.includes('bp')
+        const isCust = supportFilter.includes('customer')
+        if (isBp && !isCust) {
+          const hasBp = item.parts.length === 0 || item.parts.some((p) => {
+            const s = (p.support || '').toLowerCase()
+            return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+          })
+          if (!hasBp) return false
+        } else if (isCust && !isBp) {
+          const hasCust = item.parts.some((p) => (p.support || '').toLowerCase().includes('customer'))
+          if (!hasCust) return false
+        }
+      }
+
       if (monthFilter && !item.effectiveDate.startsWith(monthFilter)) return false
       if (!monthFilter && yearFilter && !item.effectiveDate.startsWith(yearFilter)) return false
 
@@ -651,9 +701,38 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
 
-  const filteredPlans = useMemo(() => plansExcluding('none'), [plansExcluding])
+  const filteredPlans = useMemo(() => {
+    const base = plansExcluding('none')
+    if (supportFilter.length === 0) return base
+    const isBp = supportFilter.includes('bp')
+    const isCust = supportFilter.includes('customer')
+    if (isBp && isCust) return base
+
+    return base
+      .map((item) => {
+        const filteredParts = item.parts.filter((pt) => {
+          const s = (pt.support || '').toLowerCase()
+          if (isBp && !isCust) {
+            return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+          }
+          if (isCust && !isBp) {
+            return s.includes('customer')
+          }
+          return true
+        })
+        const totalQty = filteredParts.reduce((sum, p) => sum + p.qty, 0)
+        const uniqueSkuCount = new Set(filteredParts.map((p) => p.material)).size
+        return {
+          ...item,
+          parts: filteredParts,
+          totalQty,
+          uniqueSkuCount,
+        }
+      })
+      .filter((item) => item.parts.length > 0)
+  }, [plansExcluding, supportFilter])
 
   // Total Summary
   const totalFilteredQty = useMemo(() => {
@@ -661,6 +740,12 @@ export default function Parts() {
   }, [filteredPlans])
 
   const totalFilteredPlans = filteredPlans.length
+
+  const stockPplbEntries = useMemo(() => Object.values(db.stockPplb || {}), [db.stockPplb])
+  const totalStockPplbSkus = stockPplbEntries.length
+  const totalStockPplbQty = useMemo(() => {
+    return stockPplbEntries.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+  }, [stockPplbEntries])
 
   const periodCounts = useMemo(() => {
     const base = plansExcluding('period')
@@ -826,6 +911,308 @@ export default function Parts() {
       }))
   }, [plansExcluding])
 
+  const supportOptions = useMemo<DropdownOption[]>(() => {
+    const plans = plansExcluding('support')
+    let bpCount = 0
+    let custCount = 0
+    for (const p of plans) {
+      const hasBp = p.parts.length === 0 || p.parts.some((pt) => {
+        const s = (pt.support || '').toLowerCase()
+        return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+      })
+      if (hasBp) bpCount++
+      const hasCust = p.parts.some((pt) => (pt.support || '').toLowerCase().includes('customer'))
+      if (hasCust) custCount++
+    }
+    return [
+      { value: 'bp', label: '🛡️ Support By BP', sublabel: `${bpCount} plan`, keywords: 'bina pertiwi bp' },
+      { value: 'customer', label: '🤝 By Customer', sublabel: `${custCount} plan`, keywords: 'customer cust' },
+    ]
+  }, [plansExcluding])
+
+  const activePeriodLabel = useMemo(() => {
+    if (periodFilter.length === 0 || periodFilter.includes('all')) return 'Semua Periode'
+    return periodFilter
+      .map((p) => {
+        if (p.startsWith('range:') || p.includes('..')) {
+          const clean = p.replace(/^range:/, '')
+          const [start, end] = clean.split('..')
+          return `${fmt(start)} s/d ${fmt(end)}`
+        }
+        return PERIOD_BUCKET_LABEL[p as keyof typeof PERIOD_BUCKET_LABEL] || p
+      })
+      .join(', ')
+  }, [periodFilter])
+
+  const activeSupportLabel = useMemo(() => {
+    if (supportFilter.length === 0) return 'Semua Support'
+    if (supportFilter.includes('bp') && !supportFilter.includes('customer')) return 'Support By BP Saja'
+    if (supportFilter.includes('customer') && !supportFilter.includes('bp')) return 'By Customer Saja'
+    return 'BP & Customer'
+  }, [supportFilter])
+
+  // Handler Alokasi Stok SAP (PPLB) ke Plan Servis Terdekat
+  const handleStockFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+
+    if (!file.name.match(/\.(xlsx|xls)$/i)) {
+      notify('Format file tidak didukung. Harap pilih file Excel (.xlsx atau .xls).', 'err')
+      return
+    }
+
+    setIsProcessingStockFile(true)
+    try {
+      const buffer = await file.arrayBuffer()
+      const wb = XLSX.read(buffer, { type: 'array' })
+      if (!wb.SheetNames || wb.SheetNames.length === 0) {
+        notify('File Excel kosong atau tidak memiliki lembar kerja.', 'err')
+        return
+      }
+
+      const sheet = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' })
+      if (rows.length === 0) {
+        notify('Tidak ada baris data dalam file Excel.', 'err')
+        return
+      }
+
+      // 1. Ekstrak stok PPLB
+      const stockMap = new Map<string, { qty: number; description: string; uom: string }>()
+      let totalPplbStockQty = 0
+
+      for (const r of rows) {
+        const sLoc = String(r['Storage location'] || r['Storage Location'] || r['SLoc'] || r['sloc'] || '').trim().toUpperCase()
+        // Kunci operasional Palembang: HANYA PPLB yang dihitung stoknya!
+        if (sLoc !== 'PPLB') continue
+
+        const mat = String(r['Material'] || r['Part Number'] || r['Material Number'] || '').trim().toUpperCase()
+        if (!mat) continue
+
+        const desc = String(r['Material Description'] || r['Description'] || '').trim()
+        const qtyRaw = Number(r['Quantity'] || r['Qty'] || 0)
+        const qty = isNaN(qtyRaw) ? 0 : qtyRaw
+        const uom = String(r['UoM'] || r['Unit'] || 'PC').trim()
+
+        if (stockMap.has(mat)) {
+          const prev = stockMap.get(mat)!
+          prev.qty += qty
+          if (!prev.description && desc) prev.description = desc
+        } else {
+          stockMap.set(mat, { qty, description: desc, uom })
+        }
+        totalPplbStockQty += qty
+      }
+
+      if (stockMap.size === 0) {
+        notify('Tidak ditemukan data stok untuk Storage Location "PPLB" dalam file ini.', 'err')
+        return
+      }
+
+      // 2. Target plans: ambil dari filteredPlans (sudah tersaring periode & filter aktif)
+      // Urutkan berdasarkan tanggal terdekat (FIFO / chronological)
+      const targetPlans = [...filteredPlans].sort((a, b) => {
+        const da = a.effectiveDate || a.plan.plannedDate || ''
+        const db = b.effectiveDate || b.plan.plannedDate || ''
+        return da.localeCompare(db)
+      })
+
+      if (targetPlans.length === 0) {
+        notify('Tidak ada Service Plan yang masuk dalam filter periode aktif saat ini.', 'err')
+        return
+      }
+
+      // 3. Simulasi alokasi stok ke plan
+      const virtualStock = new Map<string, number>()
+      for (const [mat, data] of stockMap.entries()) {
+        virtualStock.set(mat, data.qty)
+      }
+
+      const totalNeededPerMaterial = new Map<string, { needed: number; description: string; uom: string }>()
+      const simulationPlans: SimulationPlanResult[] = []
+      let readyCount = 0
+      let partialCount = 0
+      let notReadyCount = 0
+      let unchangedCount = 0
+
+      for (const item of targetPlans) {
+        const { plan, parts } = item
+        // Filter part: Part yang bersumber dari Bina Pertiwi (bukan By Customer)
+        const relevantParts = parts.filter((pt) => {
+          const sup = (pt.support || '').toLowerCase()
+          if (sup.includes('customer')) return false
+          return true
+        })
+
+        if (relevantParts.length === 0) {
+          const oldSt = (plan.partStatus as PartStatus) || 'not-ready'
+          const newSt: PartStatus = parts.length === 0 ? 'ready' : 'by-customer'
+          if (newSt === 'ready' || newSt === 'by-customer') readyCount++
+          if (newSt === oldSt) unchangedCount++
+
+          simulationPlans.push({
+            planId: plan.id,
+            customer: item.customerDisplayName,
+            model: item.cleanedModel,
+            serial: item.unit?.serial || plan.serial || '—',
+            date: item.effectiveDate || plan.plannedDate,
+            job: plan.serviceType || plan.job || 'Servis',
+            oldStatus: oldSt,
+            newStatus: newSt,
+            totalPartsNeeded: 0,
+            partsFulfilled: 0,
+            missingParts: [],
+          })
+          continue
+        }
+
+        let fulfilledCount = 0
+        const missing: { material: string; description: string; needed: number; allocated: number }[] = []
+
+        for (const pt of relevantParts) {
+          const matKey = pt.material.trim().toUpperCase()
+          const needed = pt.qty || 1
+          const uom = pt.uom || 'PC'
+
+          const globalRec = totalNeededPerMaterial.get(matKey) || { needed: 0, description: pt.description, uom }
+          globalRec.needed += needed
+          totalNeededPerMaterial.set(matKey, globalRec)
+
+          const currentAvail = virtualStock.get(matKey) || 0
+          if (currentAvail >= needed) {
+            virtualStock.set(matKey, currentAvail - needed)
+            fulfilledCount++
+          } else if (currentAvail > 0) {
+            virtualStock.set(matKey, 0)
+            missing.push({
+              material: pt.material,
+              description: pt.description,
+              needed,
+              allocated: currentAvail,
+            })
+          } else {
+            missing.push({
+              material: pt.material,
+              description: pt.description,
+              needed,
+              allocated: 0,
+            })
+          }
+        }
+
+        let newStatus: PartStatus = 'not-ready'
+        if (fulfilledCount === relevantParts.length) {
+          newStatus = 'ready'
+          readyCount++
+        } else if (fulfilledCount > 0 || missing.some((m) => m.allocated > 0)) {
+          newStatus = 'partial'
+          partialCount++
+        } else {
+          newStatus = 'not-ready'
+          notReadyCount++
+        }
+
+        const oldStatus = (plan.partStatus as PartStatus) || 'not-ready'
+        if (oldStatus === newStatus) unchangedCount++
+
+        simulationPlans.push({
+          planId: plan.id,
+          customer: item.customerDisplayName,
+          model: item.cleanedModel,
+          serial: item.unit?.serial || plan.serial || '—',
+          date: item.effectiveDate || plan.plannedDate,
+          job: plan.serviceType || plan.job || 'Servis',
+          oldStatus,
+          newStatus,
+          totalPartsNeeded: relevantParts.length,
+          partsFulfilled: fulfilledCount,
+          missingParts: missing,
+        })
+      }
+
+      // Hitung defisit (Shortage)
+      const shortages: SimulationShortage[] = []
+      for (const [mat, rec] of totalNeededPerMaterial.entries()) {
+        const stockInfo = stockMap.get(mat)
+        const stockPplb = stockInfo?.qty || 0
+        if (stockPplb < rec.needed) {
+          shortages.push({
+            material: mat,
+            description: rec.description || stockInfo?.description || '',
+            totalNeeded: rec.needed,
+            stockPplb,
+            deficit: rec.needed - stockPplb,
+            uom: rec.uom || stockInfo?.uom || 'PC',
+          })
+        }
+      }
+      shortages.sort((a, b) => b.deficit - a.deficit)
+
+      const matchedSkus = new Set<string>()
+      for (const [mat] of stockMap.entries()) {
+        if (totalNeededPerMaterial.has(mat)) matchedSkus.add(mat)
+      }
+
+      // 1. Simpan seluruh data stok fisik PPLB ke database secara permanen
+      const stockRecords: Record<string, StockItem> = {}
+      for (const [mat, data] of stockMap.entries()) {
+        stockRecords[mat] = {
+          material: mat,
+          description: data.description,
+          qty: data.qty,
+          uom: data.uom,
+          storageLocation: 'PPLB',
+          plant: 'PLB',
+          sourceFile: file.name,
+        }
+      }
+      saveStockPplb(stockRecords, file.name)
+
+      // 2. Terapkan otomatis status part readiness ke service plans di database
+      let updatedPlanCount = 0
+      if (canEdit !== false && simulationPlans.length > 0) {
+        const statusMapToApply: Record<string, PartStatus> = {}
+        for (const sp of simulationPlans) {
+          statusMapToApply[sp.planId] = sp.newStatus
+        }
+        updatedPlanCount = updatePlansPartStatusMap(statusMapToApply)
+      }
+
+      setStockUploadFileName(file.name)
+      setStockSimulationSummary({
+        totalTargetPlans: targetPlans.length,
+        readyCount,
+        partialCount,
+        notReadyCount,
+        unchangedCount,
+        totalMatchedSku: matchedSkus.size,
+        totalPplbStockQty,
+        plans: simulationPlans,
+        shortages,
+      })
+      setStockUploadModalOpen(true)
+
+      notify(
+        `✅ Berhasil mengupdate data stok PPLB (${stockMap.size} SKU, ${totalPplbStockQty} pcs) & status kesiapan ${updatedPlanCount} plan!`,
+        'ok'
+      )
+    } catch (err: any) {
+      notify(`Gagal memproses file Excel: ${err.message}`, 'err')
+    } finally {
+      setIsProcessingStockFile(false)
+    }
+  }
+
+  const handleApplyStockStatus = (statusMap: Record<string, PartStatus>) => {
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
+      return
+    }
+    const count = updatePlansPartStatusMap(statusMap)
+    notify(`Berhasil memperbarui status kesiapan part pada ${count} Service Plan berdasarkan stok PPLB!`, 'ok')
+  }
+
   const sortOptions = useMemo<DropdownOption[]>(() => [
     { value: 'customer', label: '🏢 Nama Customer' },
     { value: 'date', label: '📅 Tanggal Plan' },
@@ -841,10 +1228,11 @@ export default function Parts() {
     unitModelFilter.length > 0,
     jobFilter.length > 0,
     readinessFilter.length > 0,
+    supportFilter.length > 0,
     searchQuery.trim().length > 0,
     Boolean(monthFilter),
     Boolean(yearFilter),
-    (viewMode === 'struktur' ? statusFilter.length > 0 : false),
+    statusFilter.length > 0,
   ].filter(Boolean).length
 
   const resetAllFilters = () => {
@@ -853,6 +1241,7 @@ export default function Parts() {
     setUnitModelFilter([])
     setJobFilter([])
     setReadinessFilter([])
+    setSupportFilter([])
     setSearchQuery('')
     setStatusFilter([])
     setMonthFilter('')
@@ -1253,119 +1642,225 @@ export default function Parts() {
   return (
     <div>
       {/* 1. TOPBAR & EXPORT TOOLS */}
-      <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+      <header
+        className="topbar"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          padding: isMobile ? '8px 12px' : '10px 24px',
+          alignItems: 'stretch',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+            width: '100%',
+          }}
+        >
           {!isMobile && (
             <div>
-              <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+              <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '18px' }}>
                 <span>📦</span> Spare Part
               </h1>
-              <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block', marginTop: '2px' }}>
-                Dashboard Kebutuhan Part Service Plan & Monitoring Kesiapan Material
-              </span>
             </div>
           )}
 
-          {/* 3-Way View Mode Switcher: By Cust vs By PN vs Struktur */}
+          {/* 1 BARIS TERPADU: Sub Menu, Toggle Diagram, Upload Stok, Salin, Download */}
           <div
             style={{
-              display: 'inline-flex',
-              background: 'var(--bg-soft)',
-              padding: '3px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              flexWrap: 'nowrap',
-              gap: '3px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              flexWrap: 'wrap',
+              marginLeft: isMobile ? undefined : 'auto',
             }}
           >
+            {/* 3-Way View Mode Switcher: List per Cust vs 📦 List per PN vs 🌳 Struktur */}
+            <div
+              style={{
+                display: 'inline-flex',
+                background: 'var(--bg-soft)',
+                padding: '3px',
+                borderRadius: '8px',
+                border: '1px solid var(--border)',
+                flexWrap: 'nowrap',
+                gap: '2px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('customer')}
+                style={{
+                  padding: isMobile ? '5px 9px' : '5px 12px',
+                  minWidth: isMobile ? undefined : '96px',
+                  justifyContent: 'center',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'customer' ? 'var(--panel)' : 'transparent',
+                  color: viewMode === 'customer' ? 'var(--accent)' : 'var(--muted)',
+                  boxShadow: viewMode === 'customer' ? 'var(--shadow-xs)' : 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Tampilan daftar kebutuhan per Customer & Unit (List per Cust)"
+              >
+                <span>List per Cust</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('pn')}
+                style={{
+                  padding: isMobile ? '5px 9px' : '5px 12px',
+                  minWidth: isMobile ? undefined : '96px',
+                  justifyContent: 'center',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'pn' ? 'var(--panel)' : 'transparent',
+                  color: viewMode === 'pn' ? 'var(--accent)' : 'var(--muted)',
+                  boxShadow: viewMode === 'pn' ? 'var(--shadow-xs)' : 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Tampilan rekap agregat per SKU / Part Number (List per PN)"
+              >
+                <span>📦</span>
+                <span>List per PN</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('struktur')}
+                style={{
+                  padding: isMobile ? '5px 9px' : '5px 12px',
+                  minWidth: isMobile ? undefined : '96px',
+                  justifyContent: 'center',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'struktur' ? 'var(--panel)' : 'transparent',
+                  color: viewMode === 'struktur' ? 'var(--accent)' : 'var(--muted)',
+                  boxShadow: viewMode === 'struktur' ? 'var(--shadow-xs)' : 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Tampilan navigasi hierarki pohon (Customer/Tanggal/Zona/Model)"
+              >
+                <span>🌳</span>
+                <span>Struktur</span>
+              </button>
+            </div>
+
+            {/* Toggle Button Dashboard Diagram */}
             <button
               type="button"
-              onClick={() => setViewMode('customer')}
+              className="btn small ghost"
+              onClick={() => setShowDashboard((prev) => !prev)}
               style={{
-                padding: isMobile ? '6px 12px' : '6px 14px',
                 fontSize: '12px',
-                fontWeight: viewMode === 'customer' ? 800 : 600,
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'customer' ? 'var(--panel)' : 'transparent',
-                color: viewMode === 'customer' ? 'var(--accent)' : 'var(--muted)',
-                boxShadow: viewMode === 'customer' ? 'var(--shadow-xs)' : 'none',
-                cursor: 'pointer',
+                padding: '5px 10px',
+                minWidth: isMobile ? undefined : '165px',
+                justifyContent: 'center',
+                fontWeight: 700,
+                gap: '5px',
+                borderRadius: '7px',
+                borderColor: showDashboard ? 'var(--accent)' : 'var(--border)',
+                color: showDashboard ? 'var(--accent)' : 'var(--muted)',
+                background: showDashboard ? 'var(--accent-soft)' : 'transparent',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
               }}
-              title="Tampilan daftar kebutuhan per Customer & Unit (List per Customer)"
+              title={showDashboard ? 'Sembunyikan Diagram Visual' : 'Tampilkan Diagram Visual'}
             >
-              <span>🏢</span> {!isMobile && 'List per Cust'}
+              <span>{showDashboard ? (isMobile ? '📊' : '📊 Sembunyikan Diagram') : (isMobile ? '📈' : '📈 Tampilkan Diagram')}</span>
             </button>
 
+            {/* Tombol Upload File Excel Stok SAP (PPLB) */}
+            <input
+              ref={stockFileInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              style={{ display: 'none' }}
+              onChange={handleStockFileUpload}
+            />
             <button
               type="button"
-              onClick={() => setViewMode('pn')}
+              className="btn small ghost"
+              disabled={isProcessingStockFile}
+              onClick={() => stockFileInputRef.current?.click()}
               style={{
-                padding: isMobile ? '6px 12px' : '6px 14px',
+                padding: '5px 9px',
                 fontSize: '12px',
-                fontWeight: viewMode === 'pn' ? 800 : 600,
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'pn' ? 'var(--panel)' : 'transparent',
-                color: viewMode === 'pn' ? 'var(--accent)' : 'var(--muted)',
-                boxShadow: viewMode === 'pn' ? 'var(--shadow-xs)' : 'none',
-                cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '5px',
-                transition: 'all 0.15s ease',
+                fontWeight: 700,
+                color: 'var(--accent)',
+                borderColor: 'var(--accent)',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
               }}
-              title="Tampilan rekap agregat per SKU / Part Number (List per PN)"
+              title="Upload file stok SAP (PartSer.XLSX) untuk otomatis mengupdate data stok gudang PPLB dan kesiapan part"
             >
-              <span>📦</span> {!isMobile && 'List per PN'}
+              <IconUpload size={13} />
+              <span>{isProcessingStockFile ? 'Memproses…' : (isMobile ? 'Upload' : 'Upload Stok')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setViewMode('struktur')}
-              style={{
-                padding: isMobile ? '6px 12px' : '6px 14px',
+
+            {/* Tombol Salin (Copy) & Download (Excel) — Selalu tampil fix di semua mode */}
+            <PartsCopyDropdown
+              plans={filteredPlans}
+              label="Salin"
+              buttonClassName="btn small"
+              buttonStyle={{
+                padding: '5px 9px',
                 fontSize: '12px',
-                fontWeight: viewMode === 'struktur' ? 800 : 600,
-                borderRadius: '6px',
-                border: 'none',
-                background: viewMode === 'struktur' ? 'var(--panel)' : 'transparent',
-                color: viewMode === 'struktur' ? 'var(--accent)' : 'var(--muted)',
-                boxShadow: viewMode === 'struktur' ? 'var(--shadow-xs)' : 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                transition: 'all 0.15s ease',
+                fontWeight: 700,
               }}
-              title="Tampilan navigasi hierarki pohon (Customer/Tanggal/Zona/Model)"
-            >
-              <span>🌳</span> {!isMobile && 'Struktur'}
-            </button>
+              align="right"
+              formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
+              enableDropdown
+            />
+            <PartsDownloadDropdown
+              plans={filteredPlans}
+              today={today}
+              label={isMobile ? 'Excel' : 'Download'}
+              getFilename={getDownloadFilename}
+              disabled={filteredPlans.length === 0}
+              buttonClassName="btn small primary"
+              buttonStyle={{
+                padding: '5px 11px',
+                fontSize: '12px',
+                fontWeight: 700,
+              }}
+              align="right"
+              formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
+            />
           </div>
-
-          {/* Toggle Button Dashboard Diagram */}
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => setShowDashboard((prev) => !prev)}
-            style={{
-              fontSize: '11.5px',
-              padding: isMobile ? '5px 8px' : '5px 10px',
-              fontWeight: 700,
-              gap: '4px',
-              borderColor: showDashboard ? 'var(--accent)' : 'var(--border)',
-              color: showDashboard ? 'var(--accent)' : 'var(--muted)',
-              background: showDashboard ? 'var(--accent-soft)' : 'transparent',
-            }}
-            title={showDashboard ? 'Sembunyikan Diagram Visual' : 'Tampilkan Diagram Visual'}
-          >
-            <span>{showDashboard ? (isMobile ? '📊' : '📊 Sembunyikan Diagram') : (isMobile ? '📈' : '📈 Tampilkan Diagram')}</span>
-          </button>
         </div>
 
         {/* Bulk Edit Status Spare Part — muncul saat ada plan terpilih (multiple choice) */}
@@ -1377,11 +1872,11 @@ export default function Parts() {
               gap: isMobile ? '6px' : '10px',
               flexWrap: 'wrap',
               width: '100%',
-              padding: '8px 10px',
-              marginTop: '6px',
+              padding: '7px 10px',
               borderRadius: '8px',
               border: '1px solid var(--accent)',
               background: 'var(--accent-soft)',
+              boxSizing: 'border-box',
             }}
           >
             <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
@@ -1398,7 +1893,7 @@ export default function Parts() {
                 setBulkStatus(v)
                 if (v) applyBulkStatus(v)
               }}
-              style={{ fontSize: '11.5px', height: '30px', minWidth: '170px', fontWeight: 700 }}
+              style={{ fontSize: '11.5px', height: '28px', minWidth: '160px', fontWeight: 700 }}
               title="Pilih status lalu langsung diterapkan ke semua plan terpilih"
             >
               <option value="">— Pilih status —</option>
@@ -1410,41 +1905,13 @@ export default function Parts() {
             <button
               type="button"
               className="btn small ghost"
-              style={{ fontSize: '11px', color: 'var(--danger)', borderColor: 'var(--danger-border)' }}
+              style={{ fontSize: '11px', color: 'var(--danger)', borderColor: 'var(--danger-border)', padding: '3px 8px' }}
               onClick={clearPlanSelection}
             >
               ✕ Batal
             </button>
           </div>
         )}
-
-        <div className="flex" style={{ gap: '8px', alignItems: 'center' }}>
-          {viewMode !== 'struktur' && (
-            <>
-              <PartsCopyDropdown
-                plans={filteredPlans}
-                label="Salin"
-                buttonClassName="btn"
-                buttonStyle={{
-                  padding: isMobile ? '5px 8px' : undefined,
-                  fontSize: isMobile ? 12 : undefined,
-                }}
-                align="right"
-                formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
-              />
-              <PartsDownloadDropdown
-                plans={filteredPlans}
-                today={today}
-                label={isMobile ? 'Excel' : 'Download'}
-                getFilename={getDownloadFilename}
-                disabled={filteredPlans.length === 0}
-                buttonClassName="btn primary"
-                align="right"
-                formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
-              />
-            </>
-          )}
-        </div>
       </header>
 
       <div className="content">
@@ -1540,7 +2007,7 @@ export default function Parts() {
               <div className="mobile-filter-drawer">
                 <PeriodFilterPicker
                   label="📅 Periode"
-                  placeholder="📅 Periode Waktu"
+                  placeholder="📅 Periode"
                   value={periodFilter}
                   onChange={(vals) => setPeriodFilter(vals)}
                   counts={periodCounts}
@@ -1559,7 +2026,7 @@ export default function Parts() {
                   value={unitModelFilter}
                   onChange={(vals) => setUnitModelFilter(vals as string[])}
                   options={modelOptions}
-                  placeholder="🚜 Model Unit"
+                  placeholder="🚜 Unit"
                   minWidth="100%"
                 />
                 <SearchableDropdown
@@ -1567,7 +2034,7 @@ export default function Parts() {
                   value={jobFilter}
                   onChange={(vals) => setJobFilter(vals as string[])}
                   options={jobOptions}
-                  placeholder="🛠️ Jenis Pekerjaan"
+                  placeholder="🛠️ Pekerjaan"
                   minWidth="100%"
                 />
                 <SearchableDropdown
@@ -1575,42 +2042,48 @@ export default function Parts() {
                   value={readinessFilter}
                   onChange={(vals) => setReadinessFilter(vals as string[])}
                   options={readinessOptions}
-                  placeholder="🚦 Part Readiness"
+                  placeholder="🚦 Readiness"
                   minWidth="100%"
                 />
-                {viewMode === 'struktur' && (
-                  <SearchableDropdown
-                    label="🎯 Status"
-                    value={statusFilter}
-                    onChange={(vals) => setStatusFilter(vals as string[])}
-                    options={statusOptions}
-                    placeholder="🎯 Status Pengerjaan"
-                    minWidth="100%"
-                  />
-                )}
+                <SearchableDropdown
+                  label="🎯 Status"
+                  value={statusFilter}
+                  onChange={(vals) => setStatusFilter(vals as string[])}
+                  options={statusOptions}
+                  placeholder="🎯 Status"
+                  minWidth="100%"
+                />
+                <SearchableDropdown
+                  label="🛡️ Support"
+                  value={supportFilter}
+                  onChange={(vals) => setSupportFilter(vals as string[])}
+                  options={supportOptions}
+                  placeholder="🛡️ Support"
+                  minWidth="100%"
+                />
               </div>
             )}
           </div>
         ) : (
-          <div className="panel" style={{ padding: '8px 12px', marginBottom: '14px' }}>
+          <div className="panel" style={{ padding: '7px 10px', marginBottom: '14px' }}>
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
+                gap: '5px',
                 flexWrap: 'wrap',
               }}
             >
               {/* Quick Text Search Bar */}
-              <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
+              <div style={{ position: 'relative', flex: '1 1 120px', minWidth: '100px' }}>
                 <input
                   type="text"
-                  placeholder="Cari PN, Deskripsi, Cust, Unit..."
+                  placeholder="Cari PN, Cust, Unit..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '4px 10px',
+                    padding: '4px 8px',
                     fontSize: '11.5px',
                     borderRadius: '6px',
                     border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
@@ -1618,6 +2091,7 @@ export default function Parts() {
                     color: 'var(--text)',
                     height: '29px',
                     outline: 'none',
+                    boxSizing: 'border-box',
                   }}
                 />
                 {searchQuery && (
@@ -1643,14 +2117,14 @@ export default function Parts() {
                 )}
               </div>
 
-              {/* Filter: 📅 Periode Waktu */}
+              {/* Filter: 📅 Periode */}
               <PeriodFilterPicker
                 label="📅 Periode"
-                placeholder="📅 Periode Waktu"
+                placeholder="📅 Periode"
                 value={periodFilter}
                 onChange={(vals) => setPeriodFilter(vals)}
                 counts={periodCounts}
-                style={{ flex: '1 1 135px', minWidth: '135px' }}
+                style={{ flex: '1 1 95px', minWidth: '90px' }}
               />
 
               {/* Filter: 🏢 Customer */}
@@ -1660,50 +2134,58 @@ export default function Parts() {
                 onChange={(vals) => setCustomerFilter(vals as string[])}
                 options={customerOptions}
                 placeholder="🏢 Customer"
-                minWidth="150px"
+                minWidth="105px"
               />
 
-              {/* Filter: 🚜 Model Unit */}
+              {/* Filter: 🚜 Unit */}
               <SearchableDropdown
                 label="🚜 Unit"
                 value={unitModelFilter}
                 onChange={(vals) => setUnitModelFilter(vals as string[])}
                 options={modelOptions}
-                placeholder="🚜 Model Unit"
-                minWidth="130px"
+                placeholder="🚜 Unit"
+                minWidth="85px"
               />
 
-              {/* Filter: 🛠️ Jenis Pekerjaan (Job) */}
+              {/* Filter: 🛠️ Pekerjaan */}
               <SearchableDropdown
                 label="🛠️ Pekerjaan"
                 value={jobFilter}
                 onChange={(vals) => setJobFilter(vals as string[])}
                 options={jobOptions}
-                placeholder="🛠️ Jenis Pekerjaan"
-                minWidth="130px"
+                placeholder="🛠️ Pekerjaan"
+                minWidth="90px"
               />
 
-              {/* Filter: 🚦 Part Readiness */}
+              {/* Filter: 🚦 Readiness */}
               <SearchableDropdown
                 label="🚦 Readiness"
                 value={readinessFilter}
                 onChange={(vals) => setReadinessFilter(vals as string[])}
                 options={readinessOptions}
-                placeholder="🚦 Part Readiness"
-                minWidth="135px"
+                placeholder="🚦 Readiness"
+                minWidth="90px"
               />
 
-              {/* Filter: 🎯 Status Pengerjaan (Hanya di mode Struktur) */}
-              {viewMode === 'struktur' && (
-                <SearchableDropdown
-                  label="🎯 Status"
-                  value={statusFilter}
-                  onChange={(vals) => setStatusFilter(vals as string[])}
-                  options={statusOptions}
-                  placeholder="🎯 Status Pengerjaan"
-                  minWidth="130px"
-                />
-              )}
+              {/* Filter: 🎯 Status */}
+              <SearchableDropdown
+                label="🎯 Status"
+                value={statusFilter}
+                onChange={(vals) => setStatusFilter(vals as string[])}
+                options={statusOptions}
+                placeholder="🎯 Status"
+                minWidth="80px"
+              />
+
+              {/* Filter: 🛡️ Support */}
+              <SearchableDropdown
+                label="🛡️ Support"
+                value={supportFilter}
+                onChange={(vals) => setSupportFilter(vals as string[])}
+                options={supportOptions}
+                placeholder="🛡️ Support"
+                minWidth="85px"
+              />
 
               {/* Filter Waktu Aktif dari Dashboard */}
               {(monthFilter || yearFilter) && (
@@ -1711,18 +2193,20 @@ export default function Parts() {
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '5px',
+                    gap: '4px',
                     background: 'var(--accent-soft)',
                     border: '1px solid var(--accent)',
                     borderRadius: '6px',
-                    padding: '2px 8px',
+                    padding: '2px 7px',
                     fontSize: '11px',
                     fontWeight: 700,
                     color: 'var(--accent)',
                     height: '29px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
                   }}
                 >
-                  <span>📅 {monthFilter ? `Bulan ${monthFilter}` : `Tahun ${yearFilter}`}</span>
+                  <span>📅 {monthFilter ? `Bln ${monthFilter}` : `Thn ${yearFilter}`}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1747,11 +2231,22 @@ export default function Parts() {
 
               {/* Reset Filter Button */}
               {activeFiltersCount > 0 && (
-                <div>
+                <div style={{ flexShrink: 0 }}>
                   <button
                     type="button"
                     className="btn small ghost"
-                    style={{ color: 'var(--danger)', borderColor: 'var(--danger-border)', fontSize: '11px', height: '29px', padding: '0 8px' }}
+                    style={{
+                      color: 'var(--danger)',
+                      borderColor: 'var(--danger-border)',
+                      fontSize: '11px',
+                      height: '29px',
+                      padding: '0 8px',
+                      whiteSpace: 'nowrap',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      fontWeight: 700,
+                    }}
                     onClick={resetAllFilters}
                     title="Kembalikan semua filter ke awal"
                   >
@@ -1805,6 +2300,28 @@ export default function Parts() {
             </div>
 
             <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  const isAll = filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
+                  if (isAll) {
+                    setSelectedPlanIds(new Set())
+                  } else {
+                    setSelectedPlanIds(new Set(filteredPlans.map((p) => p.plan.id)))
+                  }
+                }}
+                style={{ fontSize: '11px', padding: '2px 8px' }}
+                title={
+                  filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
+                    ? 'Batalkan semua pilihan'
+                    : `Pilih semua ${filteredPlans.length} plan untuk bulk edit`
+                }
+              >
+                {filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
+                  ? '☑️ Batal Pilih'
+                  : `☑️ Pilih Semua (${filteredPlans.length})`}
+              </button>
               <button
                 type="button"
                 className="btn small ghost"
@@ -2827,6 +3344,20 @@ export default function Parts() {
         <EditPlanPartsModal
           planId={editingPlanId}
           onClose={() => setEditingPlanId(null)}
+        />
+      )}
+
+      {/* 5. MODAL HASIL UPLOAD STOK SAP PPLB */}
+      {stockUploadModalOpen && stockSimulationSummary && (
+        <PartsStockUploadModal
+          open={stockUploadModalOpen}
+          onClose={() => setStockUploadModalOpen(false)}
+          fileName={stockUploadFileName}
+          periodLabel={activePeriodLabel}
+          supportLabel={activeSupportLabel}
+          summary={stockSimulationSummary}
+          onApply={handleApplyStockStatus}
+          canEdit={canEdit}
         />
       )}
     </div>

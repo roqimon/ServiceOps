@@ -102,7 +102,6 @@ function partBadge(p: ServicePlan): { label: string; tone: string } {
 const BASIS_LABEL: Record<PlanBasis, string> = {
   time: 'Bulan',
   hm: 'Jam Kerja',
-  dual: 'Dual-Trigger',
   manual: 'Kesepakatan',
 }
 
@@ -4301,7 +4300,7 @@ export default function Plans() {
                           <span style={{ fontSize: '9px', fontWeight: 800, background: 'var(--good)', color: '#fff', padding: '1px 4px', borderRadius: '3px' }}>REKOMENDASI</span>
                         </div>
                         <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '3px', lineHeight: 1.3 }}>
-                          Otomatis sesuai siklus: FGC (+7 hr), PS1 (+1 bln), PS2 (+2 bln / bln-3), PS3 (+3 bln / bln-6).
+                          Otomatis sesuai siklus: FGC (Delivery), PS1 (+1 bln), PS2 (+3 bln), PS3 (+6 bln).
                         </div>
                       </div>
 
@@ -4957,7 +4956,7 @@ export default function Plans() {
                     >
                       <div style={{ fontWeight: 800, fontSize: '12.5px', color: 'var(--text)' }}>⏱️ Waktu</div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '3px' }}>
-                        Jadwal dari pekerjaan sebelumnya: FGC +7 hari, PS1 +1 bulan, PS2 +3 bulan, PS3 +6 bulan.
+                        Jadwal dari pekerjaan sebelumnya: FGC (Delivery), PS1 +1 bulan, PS2 +3 bulan, PS3 +6 bulan.
                       </div>
                     </button>
                     <button

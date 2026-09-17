@@ -1,9 +1,10 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry } from './types'
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem } from './types'
+export type { StockItem } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
 import { demoToday, subscribeDemoChange } from './demo'
-import { inferProductFamily, getMatrixPartsForPlan, matrixFor, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP, computePlannedDate } from './rules'
+import { inferProductFamily, getMatrixPartsForPlan, matrixFor, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP, computePlannedDate, resolveHmRate, resolveMatrixHmInterval } from './rules'
 import rentalMatrixData from './rentalMatrixFamily.json'
 import { notify } from './notify'
 import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
@@ -16,11 +17,14 @@ import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type
 import { useEffect } from 'react'
 
 /**
- * Interval standar (bulan) antar tahap servis untuk unit NON-RENTAL.
- * PS1 = +3 bulan dari FGC, PS2 = +3 bulan dari PS1, PS3 = +6 bulan dari PS2.
+ * Interval standar (bulan) antar tahap servis berantai untuk unit NON-RENTAL:
+ * - FGC = Delivery (0 bulan dari delivery)
+ * - PS1 = +1 bulan dari pekerjaan sebelumnya (FGC)
+ * - PS2 = +3 bulan dari pekerjaan sebelumnya (PS1)
+ * - PS3 = +6 bulan dari pekerjaan sebelumnya (PS2)
  * Satu sumber kebenaran: dipakai cascade rantai DAN generator plan.
  */
-const STD_INTERVAL_MONTHS: Record<string, number> = { FGC: 0, PS1: 3, PS2: 3, PS3: 6 }
+const STD_INTERVAL_MONTHS: Record<string, number> = { FGC: 0, PS1: 1, PS2: 3, PS3: 6 }
 
 /**
  * Ritme servis unit RENTAL — 12 pekerjaan per tahun, tiap bulan ada pekerjaan.
@@ -120,9 +124,11 @@ function ensureChainForUnit(
   cutoff: string,
 ): number {
   const { end: effectiveWarrantyEnd, active: isWarrantyActive } = unitWarrantyWindow(unit)
+  const isManual = unit.importedFrom === 'manual'
 
   // PROTEKSI: Jangan auto-generate jika garansi unit sudah habis di masa lalu (> 6 bulan lalu)
-  if (!isWarrantyActive && effectiveWarrantyEnd && effectiveWarrantyEnd < cutoff) return 0
+  // KECUALI jika unit diinput secara manual oleh user!
+  if (!isManual && !isWarrantyActive && effectiveWarrantyEnd && effectiveWarrantyEnd < cutoff) return 0
 
   const jobs = new Set(unitPlans.map((p) => standardJobKey(p.job) || (p.job || '').trim().toUpperCase()))
   const cust = unit.customerId ? custMap.get(unit.customerId) : undefined
@@ -132,7 +138,36 @@ function ensureChainForUnit(
   for (let idx = 0; idx < JOB_SEQUENCE.length; idx++) {
     const nextJob = JOB_SEQUENCE[idx]
     if (jobs.has(nextJob)) continue
-    if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) continue
+    if (nextJob === 'FGC' && (jobs.has('PS1') || jobs.has('PS2') || jobs.has('PS3'))) {
+      const fgcDate = unit.deliveryDate || unit.warrantyStartDate || today
+      const fgcPlan: ServicePlan = {
+        id: newId(),
+        unitId: unit.id,
+        unitModel: unit.model,
+        serial: unit.serial,
+        customerName: cust?.name || '',
+        job: 'FGC',
+        basis: 'time',
+        basisLabel: 'FGC Plan',
+        baseDate: fgcDate,
+        plannedDate: fgcDate,
+        areaZone: unit.areaZone,
+        location: unit.location,
+        branch: unit.branch,
+        partStatus: 'ready',
+        partReady: true,
+        status: fgcDate <= today ? 'done' : 'planned',
+        importedFrom: isManual ? 'manual' : 'import',
+        autoFilled: true,
+        createdAt: nowISO(),
+        updatedAt: nowISO(),
+      }
+      d.servicePlans.push(fgcPlan)
+      unitPlans.push(fgcPlan)
+      jobs.add('FGC')
+      created++
+      continue
+    }
     const months = STD_INTERVAL_MONTHS[nextJob] ?? 0
 
     // Cari plan acuan sebelumnya yang logis
@@ -141,24 +176,36 @@ function ensureChainForUnit(
     const baseDate = prevPlan ? prevPlan.plannedDate : (unitPlans[unitPlans.length - 1]?.plannedDate || unit.deliveryDate || today)
     let plannedDate = addMonths(baseDate, months)
 
-    // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
-    if (effectiveWarrantyEnd && plannedDate > effectiveWarrantyEnd) {
-      plannedDate = effectiveWarrantyEnd
-    }
-
-    // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu),
-    // KECUALI jika unit masih dalam masa garansi aktif!
-    if (!isWarrantyActive && plannedDate < cutoff) continue
-
     const family = unit.productFamily || inferProductFamily(unit.model, unit.serial)
     const matrix = matrixFor(d, family)
     let hmTarget: number | undefined = undefined
     if (matrix && matrix.intervals && idx > 0) {
       const psIdx = idx - 1
       if (psIdx < matrix.intervals.length) {
-        hmTarget = matrix.intervals[psIdx]
+        hmTarget = psIdx === 0 ? matrix.intervals[0] : (matrix.intervals[psIdx] - matrix.intervals[psIdx - 1])
       }
     }
+
+    // Hitung tanggal rencana bila unit berbasis HM dan memiliki target interval
+    if (unit.serviceBasis === 'hm' && hmTarget) {
+      const hmDate = computePlannedDate(
+        { basis: 'hm', baseDate, hmInterval: hmTarget, hoursPerDay: unit.hoursPerDay, daysPerWeek: unit.daysPerWeek },
+        unit,
+        today,
+      )
+      if (hmDate) plannedDate = hmDate
+    }
+
+    // PROTEKSI KETAT: Plan servis berkala dalam masa garansi tidak boleh melebihi tanggal akhir garansi
+    if (isWarrantyActive && effectiveWarrantyEnd && plannedDate > effectiveWarrantyEnd) {
+      plannedDate = effectiveWarrantyEnd
+    }
+
+    // PROTEKSI: Jangan generate plan jika tanggal jatuh tempo sudah lampau (> 6 bulan lalu),
+    // KECUALI jika unit masih dalam masa garansi aktif ATAU unit dibuat manual!
+    if (!isManual && !isWarrantyActive && plannedDate < cutoff) continue
+
+    const basis = unit.serviceBasis || 'time'
 
     const newPlan: ServicePlan = {
       id: newId(),
@@ -167,8 +214,8 @@ function ensureChainForUnit(
       serial: unit.serial,
       customerName: cust?.name || '',
       job: nextJob,
-      basis: 'time',
-      basisLabel: hmTarget ? `${nextJob} (${hmTarget} HM)` : `${nextJob} Plan`,
+      basis,
+      basisLabel: basis === 'hm' && hmTarget ? `${nextJob} (+${hmTarget} HM)` : `${nextJob} Plan`,
       hmInterval: hmTarget,
       baseDate,
       plannedDate,
@@ -176,19 +223,18 @@ function ensureChainForUnit(
       location: unit.location,
       branch: unit.branch,
       partStatus: 'not-ready',
+      partReady: false,
       status: 'planned',
-      importedFrom: 'import',
+      importedFrom: isManual ? 'manual' : 'import',
       autoFilled: true,
       createdAt: nowISO(),
       updatedAt: nowISO(),
     }
-    d.servicePlans.push(newPlan)
-    unitPlans.push(newPlan)
-    jobs.add(nextJob)
-    created++
 
     const matrixParts = getMatrixPartsForPlan(d, newPlan, unit)
     if (matrixParts.length > 0) {
+      newPlan.partStatus = 'not-ready'
+      newPlan.partReady = false
       if (!d.partRequirements) d.partRequirements = []
       for (const pr of matrixParts) {
         d.partRequirements.push({
@@ -204,7 +250,15 @@ function ensureChainForUnit(
           note: pr.remarks,
         })
       }
+    } else {
+      newPlan.partStatus = 'ready'
+      newPlan.partReady = true
     }
+
+    d.servicePlans.push(newPlan)
+    unitPlans.push(newPlan)
+    jobs.add(nextJob)
+    created++
   }
   return created
 }
@@ -347,7 +401,7 @@ export function ensureRentalYearOfPlans(d: DB, unit: Unit): boolean {
       serial: unit.serial,
       customerName: cust?.name || 'RENTAL',
       job: key,
-      basis: 'dual',
+      basis: 'time',
       basisLabel: `${key} Rental`,
       baseDate: plannedDate,
       plannedDate,
@@ -406,8 +460,11 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
   d.servicePlans = d.servicePlans.filter((p) => {
     if (!p.autoFilled) return true
     if (p.status === 'done') return true
-    // PROTEKSI: Jangan hapus plan jika unit masih dalam masa garansi aktif!
+    // PROTEKSI: Jangan pernah hapus plan manual atau plan milik unit manual!
+    if (p.importedFrom === 'manual') return true
     const u = p.unitId ? unitMap.get(p.unitId) : undefined
+    if (u?.importedFrom === 'manual') return true
+    // PROTEKSI: Jangan hapus plan jika unit masih dalam masa garansi aktif!
     if (u) {
       const startWarranty = u.warrantyStartDate || getEquipmentWarrantyStart(u.serial) || u.deliveryDate || ''
       const effectiveWarrantyEnd = u.warrantyEndDate || getEquipmentWarrantyEnd(u.serial) || (startWarranty ? addMonths(startWarranty, 12) : '')
@@ -936,8 +993,8 @@ const CHAIN_ORDER = ['FGC', 'PS1', 'PS2', 'PS3']
  *   dan menjadi titik acuan baru untuk plan sesudahnya.
  * - Unit RENTAL memakai ritme bulanan sendiri (+1 bulan tiap pekerjaan, 12x setahun),
  *   terpisah dari interval standar unit biasa.
- * - Unit biasa: FGC +0, PS1 +3, PS2 +3, PS3 +6 bulan (STD_INTERVAL_MONTHS).
- * - Semua basis (time/hm/dual/manual) mengikuti tanggal, sesuai keputusan user.
+ * - Unit biasa: FGC = Delivery (+0), PS1 +1 bln, PS2 +3 bln, PS3 +6 bln dari pekerjaan sebelumnya (STD_INTERVAL_MONTHS).
+ * - Semua basis (time/hm/manual) mengikuti tanggal, sesuai keputusan user.
  * - Tanggal tidak melewati akhir garansi (unit biasa). Rental berjalan terus.
  * - Idempotent: hanya menulis bila tanggal benar-benar berubah.
  */
@@ -1004,12 +1061,22 @@ export function cascadePlanChainDetailed(
         continue
       }
 
+      // Non-rental: FGC selalu mengikuti tanggal delivery unit jika belum berstatus 'done'
+      if (!rental && key === 'FGC' && u.deliveryDate && p.status !== 'done') {
+        if (p.plannedDate !== u.deliveryDate || p.baseDate !== u.deliveryDate) {
+          moved.push({ planId: p.id, job: key, from: p.plannedDate, to: u.deliveryDate, serial: u.serial })
+          p.baseDate = u.deliveryDate
+          p.plannedDate = u.deliveryDate
+          changed = true
+        }
+      }
+
       // Plan selesai = fakta aktual. Jangan diubah, tapi jadi acuan berikutnya.
       if (p.status === 'done') {
         if (p.plannedDate) prevDate = p.plannedDate
         continue
       }
-      if (!p.plannedDate) continue
+      if (!p.plannedDate && !prevDate) continue
 
       // Plan pertama rantai tanpa acuan sebelumnya → tanggalnya jadi titik awal.
       if (!prevDate) {
@@ -1029,6 +1096,18 @@ export function cascadePlanChainDetailed(
 
       let target = addMonths(prevDate, months)
 
+      // Plan berbasis jam kerja (HM) punya jadwal dari proyeksi HM, bukan jarak bulan.
+      // Laju HM = nilai plan → setelan unit → pengaturan global.
+      // Bila plan belum punya target HM, jatuh kembali ke jarak bulan (perilaku lama).
+      if (!rental && p.basis === 'hm' && p.hmInterval) {
+        const rate = resolveHmRate(p, u)
+        const hmDate = computePlannedDate(
+          { basis: 'hm', baseDate: prevDate, hmInterval: p.hmInterval, hoursPerDay: rate.hoursPerDay, daysPerWeek: rate.daysPerWeek },
+          u,
+        )
+        if (hmDate) target = hmDate
+      }
+
       // Unit biasa tidak melewati akhir garansi. Rental berjalan terus (kontrak bulanan).
       if (!rental && u.warrantyEndDate && target > u.warrantyEndDate) {
         target = u.warrantyEndDate
@@ -1046,15 +1125,56 @@ export function cascadePlanChainDetailed(
 }
 
 /**
+ * Normalisasi basis perencanaan yang sudah tidak dipakai lagi.
+ * Basis 'dual' (Dual-Trigger HM/Waktu) DIHAPUS dari sistem: jadwal servis hanya
+ * Waktu / HM / Manual, dan perubahan permintaan customer dirapikan lewat edit plan.
+ * Idempotent — aman dipanggil setiap kali DB dimuat dari disk/cloud/localStorage.
+ */
+export function normalizePlanBasis(d: DB): boolean {
+  let changed = false
+  for (const p of d.servicePlans || []) {
+    if (coercePlanBasis(p)) changed = true
+  }
+  for (const u of d.units || []) {
+    if (coerceUnitBasis(u)) changed = true
+  }
+  return changed
+}
+
+/** Ubah basis plan yang tak lagi valid ('dual') → 'time' + rapikan labelnya. */
+export function coercePlanBasis(p: Partial<ServicePlan>): boolean {
+  let changed = false
+  if ((p.basis as string) === 'dual') {
+    p.basis = 'time'
+    changed = true
+  }
+  if (p.basisLabel && /HM\/?3 Bulan|HM\/Waktu|Dual-Trigger/i.test(p.basisLabel)) {
+    p.basisLabel = p.basisLabel.replace(/HM\/?3 Bulan/gi, '3 Bulan').replace(/\(HM\/Waktu\)/gi, '(3 Bulan)')
+    changed = true
+  }
+  return changed
+}
+
+/** Ubah basis servis unit yang tak lagi valid ('dual') → 'time'. */
+export function coerceUnitBasis(u: Partial<Unit>): boolean {
+  if ((u.serviceBasis as string) === 'dual') {
+    u.serviceBasis = 'time'
+    return true
+  }
+  return false
+}
+
+/**
  * Idempotent sync: Pastikan setiap ServicePlan tersinkronisasi sempurna dengan Unit & Customer master data.
  * 1. Plan yang belum punya unitId (misal dibuat manual via form) dicocokkan dengan db.units berdasarkan Serial Number.
  * 2. Customer name pada plan diseragamkan dengan nama kanonikal customer master data (cegah dobel "PT." vs "PT").
  * 3. Unit yang belum punya HM aktual diupdate jika plan manual membawa nilai HM yang lebih baru/tinggi.
  * 4. Jika plan manual membawa SN baru yang belum terdaftar di db.units, unit otomatis didaftarkan ke master unit.
+ * 5. Normalisasi basis usang (dual → time) supaya data dari disk/cloud ikut bersih.
  */
 export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
   if (!d.servicePlans || !d.units || !d.customers) return false
-  let changed = false
+  let changed = normalizePlanBasis(d)
   const today = demoToday()
 
   // Map serial/id -> unit
@@ -1258,9 +1378,24 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
   return changed
 }
 
+/**
+ * Baris matrix dari data seed (mis. Rental Fleet) tidak memiliki `id`.
+ * `undefined` sebagai identitas baris membuat UI memperlakukan SEMUA baris
+ * sebagai baris yang sama: hapus 1 baris menghapus seluruh family, edit baris
+ * menimpa baris pertama, dan React kehilangan key. Backfill `id` yang stabil
+ * (deterministik dari posisi) supaya aman lintas perangkat & idempoten.
+ */
+export { ensureMatrixRowIds } from './matrixRowIds'
+import { ensureMatrixRowIds } from './matrixRowIds'
+
 /** Memastikan Service Matrix untuk unit Rental Fleet terdaftar */
 export function ensureRentalMatrix(database: DB = db): boolean {
   if (!database || !Array.isArray(database.serviceMatrix)) return false
+  let changed = false
+  // Family lama (mis. import Excel) bisa tersimpan tanpa id baris — rapikan semua.
+  for (const fam of database.serviceMatrix) {
+    if (ensureMatrixRowIds(fam)) changed = true
+  }
   const idx = database.serviceMatrix.findIndex(
     (m) => (m.productFamily || '').toLowerCase() === 'rental fleet' || m.id === 'sm_rental_fleet'
   )
@@ -1278,14 +1413,17 @@ export function ensureRentalMatrix(database: DB = db): boolean {
   if (idx >= 0) {
     const existing = database.serviceMatrix[idx]
     if (!existing.rows || existing.rows.length < rentalMatrixData.rows.length) {
-      database.serviceMatrix[idx] = {
+      const merged: ServiceMatrixEntry = {
         ...existing,
         ...rentalEntry,
       }
+      ensureMatrixRowIds(merged)
+      database.serviceMatrix[idx] = merged
       return true
     }
-    return false
+    return changed
   } else {
+    ensureMatrixRowIds(rentalEntry)
     database.serviceMatrix.push(rentalEntry)
     return true
   }
@@ -1402,6 +1540,7 @@ function load(): DB {
     if (!Array.isArray(loadedDb.momActions)) loadedDb.momActions = []
     if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
     if (!Array.isArray(loadedDb.pendingParts)) loadedDb.pendingParts = []
+    if (!loadedDb.stockPplb || typeof loadedDb.stockPplb !== 'object') loadedDb.stockPplb = {}
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
@@ -1813,6 +1952,104 @@ function load(): DB {
       }
     }
 
+    // Migrasi: hapus basis 'dual' (Dual-Trigger) — jadwal servis cukup Waktu/HM/Manual,
+    // perubahan dari customer dirapikan lewat edit plan. Normalisasi idempotent
+    // dijalankan juga setiap kali branch DB dimuat (lihat syncPlansWithUnitsAndCustomers).
+    normalizePlanBasis(loadedDb)
+
+    // Migrasi: Selaraskan rantai servis non-rental FGC = Delivery, PS1 = +1 bulan, PS2 = +3 bulan, PS3 = +6 bulan dari pekerjaan sebelumnya
+    if (loadedDb.units && loadedDb.servicePlans) {
+      let chainFixUpdated = false
+      const plansByUnit = new Map<string, ServicePlan[]>()
+      for (const p of loadedDb.servicePlans) {
+        if (!p.unitId) continue
+        const arr = plansByUnit.get(p.unitId)
+        if (arr) arr.push(p)
+        else plansByUnit.set(p.unitId, [p])
+      }
+
+      for (const u of loadedDb.units) {
+        if (isRentalUnit(loadedDb, u)) continue
+        const uPlans = plansByUnit.get(u.id) || []
+        const fgc = uPlans.find((p) => standardJobKey(p.job) === 'FGC')
+        const ps1 = uPlans.find((p) => standardJobKey(p.job) === 'PS1')
+        const ps2 = uPlans.find((p) => standardJobKey(p.job) === 'PS2')
+        const ps3 = uPlans.find((p) => standardJobKey(p.job) === 'PS3')
+
+        // 1. FGC = Delivery jika belum 'done'
+        if (fgc && u.deliveryDate && fgc.status !== 'done') {
+          if (fgc.plannedDate !== u.deliveryDate || fgc.baseDate !== u.deliveryDate) {
+            fgc.baseDate = u.deliveryDate
+            fgc.plannedDate = u.deliveryDate
+            chainFixUpdated = true
+            if (loadedDb.partRequirements) {
+              for (const pr of loadedDb.partRequirements) {
+                if (pr.servicePlanId === fgc.id) pr.requiredDate = u.deliveryDate
+              }
+            }
+          }
+        }
+
+        const fgcDate = fgc?.plannedDate || u.deliveryDate
+
+        // 2. PS1 = +1 bulan dari pekerjaan sebelumnya (FGC)
+        let baseForPs2 = ps1?.plannedDate
+        if (fgcDate && ps1 && ps1.status !== 'done' && (!ps1.basis || ps1.basis === 'time') && !ps1.plannedDateManual) {
+          const expectedPs1 = addMonths(fgcDate, 1)
+          if (ps1.plannedDate !== expectedPs1 || ps1.baseDate !== fgcDate) {
+            ps1.baseDate = fgcDate
+            ps1.plannedDate = expectedPs1
+            chainFixUpdated = true
+            if (loadedDb.partRequirements) {
+              for (const pr of loadedDb.partRequirements) {
+                if (pr.servicePlanId === ps1.id) pr.requiredDate = expectedPs1
+              }
+            }
+          }
+          baseForPs2 = ps1.plannedDate
+        }
+
+        // 3. PS2 = +3 bulan dari pekerjaan sebelumnya (PS1)
+        let baseForPs3 = ps2?.plannedDate
+        if (baseForPs2 && ps2 && ps2.status !== 'done' && (!ps2.basis || ps2.basis === 'time') && !ps2.plannedDateManual) {
+          const expectedPs2 = addMonths(baseForPs2, 3)
+          if (ps2.plannedDate !== expectedPs2 || ps2.baseDate !== baseForPs2) {
+            ps2.baseDate = baseForPs2
+            ps2.plannedDate = expectedPs2
+            chainFixUpdated = true
+            if (loadedDb.partRequirements) {
+              for (const pr of loadedDb.partRequirements) {
+                if (pr.servicePlanId === ps2.id) pr.requiredDate = expectedPs2
+              }
+            }
+          }
+          baseForPs3 = ps2.plannedDate
+        }
+
+        // 4. PS3 = +6 bulan dari pekerjaan sebelumnya (PS2)
+        if (baseForPs3 && ps3 && ps3.status !== 'done' && (!ps3.basis || ps3.basis === 'time') && !ps3.plannedDateManual) {
+          const expectedPs3 = addMonths(baseForPs3, 6)
+          if (ps3.plannedDate !== expectedPs3 || ps3.baseDate !== baseForPs3) {
+            ps3.baseDate = baseForPs3
+            ps3.plannedDate = expectedPs3
+            chainFixUpdated = true
+            if (loadedDb.partRequirements) {
+              for (const pr of loadedDb.partRequirements) {
+                if (pr.servicePlanId === ps3.id) pr.requiredDate = expectedPs3
+              }
+            }
+          }
+        }
+      }
+
+      if (chainFixUpdated) {
+        try {
+          const serialized = JSON.stringify(loadedDb)
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(serialized) }))
+        } catch { /* non-fatal */ }
+      }
+    }
+
     return loadedDb
   } catch {
     const snap = getEmergencySnapshot()
@@ -1835,7 +2072,23 @@ let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
 let lastLocalMutationAt = 0
 let lastCloudPersistedMutationAt = 0
 
-export function scheduleDiskSync(currentDb: DB, immediate = false): void {
+/**
+ * Daftar ID record yang telah dihapus dalam sesi browser ini.
+ * Digunakan agar sinkronisasi cloud tidak menghidupkan kembali data yang sengaja dihapus.
+ */
+export const sessionDeletedIds = new Set<string>()
+
+export function markDeletedIds(ids: string[] | Set<string>): void {
+  for (const id of ids) {
+    if (id) sessionDeletedIds.add(id)
+  }
+}
+
+export function scheduleDiskSync(
+  currentDb: DB,
+  immediate = false,
+  options?: { forceOverwrite?: boolean }
+): void {
   if (typeof window === 'undefined') return
   if (diskSyncTimer) {
     clearTimeout(diskSyncTimer)
@@ -1874,22 +2127,25 @@ export function scheduleDiskSync(currentDb: DB, immediate = false): void {
       }
 
       // Sinkronisasi otomatis ke cloud database Supabase per cabang
-            if (isSupabaseConfigured) {
-              try {
-                const ok = await saveBranchDbToSupabase(currentBranch, currentDb)
-                if (ok) {
-                  lastCloudSyncTimestamp = Date.now()
-                  // Tandai bahwa snapshot yang berisi mutasi ini sudah aman di cloud,
-                  // sehingga pull berikutnya boleh menimpa lokal tanpa menghidupkan data lama.
-                  lastCloudPersistedMutationAt = snapshotMutationAt
-                  if (lastSavedCloudTimestamp) {
-                    lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
-                  }
-                }
-              } catch (err) {
-                console.warn('[Supabase Sync Error]', err)
-              }
+      if (isSupabaseConfigured) {
+        try {
+          const ok = await saveBranchDbToSupabase(currentBranch, currentDb, {
+            forceOverwrite: options?.forceOverwrite,
+            deletedIds: sessionDeletedIds,
+          })
+          if (ok) {
+            lastCloudSyncTimestamp = Date.now()
+            // Tandai bahwa snapshot yang berisi mutasi ini sudah aman di cloud,
+            // sehingga pull berikutnya boleh menimpa lokal tanpa menghidupkan data lama.
+            lastCloudPersistedMutationAt = snapshotMutationAt
+            if (lastSavedCloudTimestamp) {
+              lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
             }
+          }
+        } catch (err) {
+          console.warn('[Supabase Sync Error]', err)
+        }
+      }
     } finally {
       diskSyncTimer = null
     }
@@ -2208,9 +2464,11 @@ export async function initDiskSync(): Promise<void> {
             if (currentBranch !== 'HO') {
               sanitizeBranchDatabase(db, currentBranch)
             }
+            // Backfill id baris matrix (Rental Fleet dkk) agar hapus/edit baris tidak menghapus seluruh family.
+            const rowIdsBackfilled = ensureRentalMatrix(db)
             cleanObsoleteAutoFilledPlans(db)
             syncPlansWithUnitsAndCustomers(db)
-            if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
+            if (ensureFullChain(db, currentBranch) || rowIdsBackfilled) scheduleDiskSync(db)
             try {
               const serialized = JSON.stringify(db)
               safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2238,7 +2496,7 @@ export async function initDiskSync(): Promise<void> {
   if (isSupabaseConfigured) {
     try {
       const remoteData = await loadBranchDbFromSupabase(currentBranch)
-      if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && remoteData.units.length > 0) {
+      if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
         const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
         const localTime = db?.updatedAt || ''
 
@@ -2254,9 +2512,11 @@ export async function initDiskSync(): Promise<void> {
           }
           // WAJIB: setelah menimpa dari cloud, lengkapi rantai plan unit yang belum ada di cloud
           // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
+          // Sekaligus backfill id baris matrix: data dari cloud bisa berasal dari versi lama.
+          const rowIdsDariCloud = ensureRentalMatrix(db)
           cleanObsoleteAutoFilledPlans(db)
           syncPlansWithUnitsAndCustomers(db)
-          if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
+          if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db)
           try {
             const serialized = JSON.stringify(db)
             safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2677,6 +2937,8 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   if (code !== 'HO') {
     sanitizeBranchDatabase(db, code)
   }
+  // Backfill id baris matrix agar hapus/edit baris aman di cabang ini juga.
+  ensureRentalMatrix(db)
   syncPlansWithUnitsAndCustomers(db)
 
   if (true) {
@@ -2737,7 +2999,7 @@ if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
   })
 }
 
-function persist(immediate = false) {
+function persist(immediate = false, options?: { forceOverwrite?: boolean }) {
   // Catat timestamp mutasi lokal SEBELUM snapshot, agar pull cloud tahu
   // bahwa ada perubahan lokal yang belum ter-persist ke cloud.
   lastLocalMutationAt = Date.now()
@@ -2758,6 +3020,7 @@ function persist(immediate = false) {
     moms: [...db.moms],
     momActions: [...db.momActions],
     serviceExecutions: [...(db.serviceExecutions || [])],
+    stockPplb: db.stockPplb ? { ...db.stockPplb } : {},
   }
 
   if (true) {
@@ -2774,7 +3037,7 @@ function persist(immediate = false) {
   }
 
   // Simpan otomatis ke disk fisik (data/db.json)
-  scheduleDiskSync(db, immediate)
+  scheduleDiskSync(db, immediate, options)
 
   // Notifikasi real-time ke tab lain
   if (syncChannel) {
@@ -2887,7 +3150,41 @@ function cascadeUpdateFromUnit(unit: Unit): void {
       if (unit.branch) {
         p.branch = unit.branch
       }
+      if (unit.deliveryDate && standardJobKey(p.job) === 'FGC' && p.status !== 'done') {
+        p.baseDate = unit.deliveryDate
+        p.plannedDate = unit.deliveryDate
+      }
       p.updatedAt = nowISO()
+    }
+  }
+
+  // Pastikan part requirements terpasang untuk semua plan unit ini jika belum memiliki part
+  if (db.partRequirements) {
+    const existingPartPlanIds = new Set(
+      db.partRequirements.filter((r) => r.servicePlanId).map((r) => r.servicePlanId!)
+    )
+    for (const p of db.servicePlans) {
+      if (p.unitId === unit.id && standardJobKey(p.job) !== 'FGC' && !existingPartPlanIds.has(p.id)) {
+        const parts = getMatrixPartsForPlan(db, p, unit)
+        if (parts.length > 0) {
+          p.partStatus = 'not-ready'
+          p.partReady = false
+          for (const pr of parts) {
+            db.partRequirements.push({
+              id: newId(),
+              servicePlanId: p.id,
+              requiredDate: p.plannedDate,
+              material: pr.material,
+              description: pr.description,
+              qty: pr.qty,
+              uom: pr.uom || 'PC',
+              support: pr.support,
+              interval: p.job,
+              note: pr.remarks,
+            })
+          }
+        }
+      }
     }
   }
 }
@@ -2998,9 +3295,41 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   }
   if (table === 'servicePlans') {
     const saved = item as unknown as ServicePlan
+    coercePlanBasis(saved)
     cascadeUpdateFromPlan(saved)
+    // Auto-generate kebutuhan part dari matrix jika belum ada dan pekerjaan memerlukan part
+    if (saved.unitId && standardJobKey(saved.job) !== 'FGC') {
+      const hasParts = (db.partRequirements || []).some((r) => r.servicePlanId === saved.id)
+      if (!hasParts) {
+        const u = db.units.find((x) => x.id === saved.unitId)
+        const parts = getMatrixPartsForPlan(db, saved, u)
+        if (parts.length > 0) {
+          if (!db.partRequirements) db.partRequirements = []
+          for (const pr of parts) {
+            db.partRequirements.push({
+              id: newId(),
+              servicePlanId: saved.id,
+              requiredDate: saved.plannedDate,
+              material: pr.material,
+              description: pr.description,
+              qty: pr.qty,
+              uom: pr.uom || 'PC',
+              support: pr.support,
+              interval: saved.job,
+              note: pr.remarks,
+            })
+          }
+          saved.partStatus = 'not-ready'
+          saved.partReady = false
+        } else if (!saved.partStatus) {
+          saved.partStatus = 'ready'
+          saved.partReady = true
+        }
+      }
+    }
     if (saved.unitId) applyCascadeWithFeedback(new Set([saved.unitId]), saved.id, prevPlan)
   }
+  if (table === 'units') coerceUnitBasis(item as unknown as Unit)
   persist()
 }
 
@@ -3084,6 +3413,7 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
   if (table === 'units' && items.length > 0) {
     for (const it of items) {
       const u = it as unknown as Unit
+      coerceUnitBasis(u)
       if (!u.productFamily || !u.productFamily.trim()) {
         u.productFamily = inferProductFamily(u.model, u.serial)
       }
@@ -3091,7 +3421,11 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
     }
   }
   if (table === 'servicePlans' && items.length > 0) {
-    for (const it of items) cascadeUpdateFromPlan(it as unknown as ServicePlan)
+    for (const it of items) {
+      const p = it as unknown as ServicePlan
+      coercePlanBasis(p)
+      cascadeUpdateFromPlan(p)
+    }
   }
 
   // Bulk unit: satu pass untuk semua unit yang tersimpan (bukan N pass) agar tetap cepat.
@@ -3120,33 +3454,122 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
   persist()
 }
 
-/** Memperbarui basis perhitungan servis unit secara massal (Multi-Edit Basis Servis: Waktu, HM, Dual Trigger) */
-export function updateUnitsServiceBasis(unitIds: string[], basis: PlanBasis, updateFuturePlans: boolean = true): void {
+export interface UpdateUnitsBasisOptions {
+  hoursPerDay?: number
+  daysPerWeek?: number
+  perFamilyMap?: Record<string, { hoursPerDay: number; daysPerWeek: number }>
+}
+
+/** Memperbarui basis perhitungan servis unit secara massal (Multi-Edit Basis Servis: Waktu, HM, Manual) */
+export function updateUnitsServiceBasis(
+  unitIds: string[],
+  basis: PlanBasis,
+  updateFuturePlans: boolean = true,
+  options?: UpdateUnitsBasisOptions,
+): void {
   if (!unitIds || unitIds.length === 0) return
   const set = new Set(unitIds)
   const targets = db.units.filter((u) => set.has(u.id))
   for (const u of targets) {
     u.serviceBasis = basis
+    const fam = u.productFamily || inferProductFamily(u.model, u.serial)
+    const famProfile = options?.perFamilyMap?.[fam]
+    if (famProfile) {
+      if (famProfile.hoursPerDay > 0) u.hoursPerDay = famProfile.hoursPerDay
+      if (famProfile.daysPerWeek > 0) u.daysPerWeek = famProfile.daysPerWeek
+    } else {
+      if (options?.hoursPerDay !== undefined && options.hoursPerDay > 0) {
+        u.hoursPerDay = options.hoursPerDay
+      }
+      if (options?.daysPerWeek !== undefined && options.daysPerWeek > 0) {
+        u.daysPerWeek = options.daysPerWeek
+      }
+    }
   }
   upsertMany('units', targets)
 
   if (updateFuturePlans) {
-    const updatedPlans: ServicePlan[] = []
-    for (const p of db.servicePlans) {
-      if (p.unitId && set.has(p.unitId) && p.status === 'planned' && !p.plannedDateManual) {
-        p.basis = basis
-        const u = targets.find((unit) => unit.id === p.unitId)
-        if (u) {
-          const newDate = computePlannedDate(p, u)
-          if (newDate) p.plannedDate = newDate
+    const plans = getUnitFuturePlanTargets(set)
+    const unitMap = new Map(targets.map((u) => [u.id, u]))
+    for (const p of plans) {
+      p.basis = basis
+      const u = p.unitId ? unitMap.get(p.unitId) || db.units.find((unit) => unit.id === p.unitId) : undefined
+      if (u) {
+        if (u.hoursPerDay && u.hoursPerDay > 0) p.hoursPerDay = u.hoursPerDay
+        if (u.daysPerWeek && u.daysPerWeek > 0) p.daysPerWeek = u.daysPerWeek
+      }
+      if (basis === 'hm') {
+        const key = standardJobKey(p.job)
+        if (key === 'FGC') {
+          p.hmInterval = undefined
+          p.basisLabel = 'FGC Plan'
+        } else {
+          const matrix = resolveMatrixHmInterval(db, p, u)
+          if (matrix.interval > 0) {
+            p.hmInterval = matrix.interval
+            p.basisLabel = matrix.jobLabel
+          }
         }
-        updatedPlans.push(p)
       }
     }
-    if (updatedPlans.length > 0) {
-      upsertMany('servicePlans', updatedPlans)
+    upsertMany('servicePlans', plans)
+
+    // Cascade plan chain detailed to accurately roll dates from delivery / chained previous jobs
+    cascadePlanChainDetailed(db, set)
+
+    // Synchronize part requirement dates with newly calculated plan dates
+    const planIds = new Set(plans.map((p) => p.id))
+    const partsToSync = (db.partRequirements || []).filter((r) => r.servicePlanId && planIds.has(r.servicePlanId))
+    let partsChanged = false
+    for (const r of partsToSync) {
+      const parentPlan = db.servicePlans.find((p) => p.id === r.servicePlanId)
+      if (parentPlan && parentPlan.plannedDate && r.requiredDate !== parentPlan.plannedDate) {
+        r.requiredDate = parentPlan.plannedDate
+        partsChanged = true
+      }
+    }
+    if (partsChanged) {
+      upsertMany('partRequirements', partsToSync)
     }
   }
+}
+
+/**
+ * Rencana mendatang (belum selesai & belum dikunci manual) milik unit-unit tertentu —
+ * dipakai saat setelan basis/laju HM unit diubah, agar jadwalnya ikut menyesuaikan.
+ */
+function getUnitFuturePlanTargets(unitIds: Set<ID>): ServicePlan[] {
+  return db.servicePlans.filter(
+    (p) => p.unitId && unitIds.has(p.unitId) && p.status === 'planned' && !p.plannedDateManual,
+  )
+}
+
+/**
+ * Terapkan basis perhitungan unit ke rencana mendatangnya. Rencana yang belum punya
+ * target HM sendiri mengambil target dari matriks servis (PS1/PS2/PS3) bila tersedia.
+ */
+export function updateUnitFuturePlans(plans: ServicePlan[], basis: PlanBasis): void {
+  if (plans.length === 0) return
+  const updatedPlans: ServicePlan[] = []
+  for (const p of plans) {
+    p.basis = basis
+    if (basis === 'hm' && !p.hmInterval) {
+      const unit = p.unitId ? db.units.find((u) => u.id === p.unitId) : undefined
+      const matrix = resolveMatrixHmInterval(db, p, unit)
+      if (matrix.interval > 0) p.hmInterval = matrix.interval
+    }
+    if (!p.unitId) {
+      updatedPlans.push(p)
+      continue
+    }
+    const u = db.units.find((unit) => unit.id === p.unitId)
+    if (u) {
+      const newDate = computePlannedDate(p, u)
+      if (newDate) p.plannedDate = newDate
+    }
+    updatedPlans.push(p)
+  }
+  upsertMany('servicePlans', updatedPlans)
 }
 
 export function insert<T>(table: Table, item: T): void {
@@ -3156,6 +3579,7 @@ export function insert<T>(table: Table, item: T): void {
 }
 
 export function remove(table: Table, id: ID): void {
+  sessionDeletedIds.add(id)
   cascadeDeleteRelational(table, new Set([id]))
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => x.id !== id)
   ;(db as unknown as Record<string, unknown>)[table] = arr
@@ -3166,6 +3590,7 @@ export function remove(table: Table, id: ID): void {
 export function removeMany(table: Table, ids: ID[]): number {
   if (!ids || ids.length === 0) return 0
   const idSet = new Set(ids)
+  for (const id of ids) sessionDeletedIds.add(id)
   cascadeDeleteRelational(table, idSet)
   const prevLen = (db[table] as unknown as { id: ID }[]).length
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => !idSet.has(x.id))
@@ -3176,6 +3601,8 @@ export function removeMany(table: Table, ids: ID[]): number {
 
 /** Hapus dari dua tabel sekaligus dalam satu persist atomik. */
 export function removeFromTwoTables(tableA: Table, idsA: ID[], tableB: Table, idsB: ID[]): void {
+  for (const id of idsA) sessionDeletedIds.add(id)
+  for (const id of idsB) sessionDeletedIds.add(id)
   const setA = new Set(idsA)
   const setB = new Set(idsB)
   cascadeDeleteRelational(tableA, setA)
@@ -3257,6 +3684,8 @@ export function bulkImportCustomers(
         location: it.location?.trim() || '',
         areaZone: it.areaZone?.trim() || '',
         branch: branch || 'PLB',
+        isManual: true,
+        importedFrom: 'manual',
       }
       db.customers.push(newCust)
       custMap.set(key, newCust)
@@ -3397,19 +3826,80 @@ export function updatePlansPartStatus(planIds: ID[], partStatus: PartStatus): nu
   if (!planIds || planIds.length === 0) return 0
   const idSet = new Set(planIds)
   const now = new Date().toISOString()
-  const updated: ServicePlan[] = []
-  for (const p of db.servicePlans) {
+  let count = 0
+  db.servicePlans = db.servicePlans.map((p) => {
     if (idSet.has(p.id)) {
-      p.partStatus = partStatus
-      p.partReady = partStatus === 'ready'
-      p.updatedAt = now
-      updated.push(p)
+      count++
+      return {
+        ...p,
+        partStatus,
+        partReady: partStatus === 'ready',
+        updatedAt: now,
+      }
     }
+    return p
+  })
+  if (count > 0) {
+    persist()
   }
-  if (updated.length > 0) {
-    upsertMany('servicePlans', updated)
+  return count
+}
+
+/** Perbarui status kesiapan part (partStatus) berdasarkan pemetaan planId -> status target dalam 1 kali simpan. */
+export function updatePlansPartStatusMap(planStatusMap: Record<string, PartStatus>): number {
+  const keys = Object.keys(planStatusMap)
+  if (keys.length === 0) return 0
+  const now = new Date().toISOString()
+  let count = 0
+  db.servicePlans = db.servicePlans.map((p) => {
+    const targetStatus = planStatusMap[p.id]
+    if (targetStatus && targetStatus !== p.partStatus) {
+      count++
+      return {
+        ...p,
+        partStatus: targetStatus,
+        partReady: targetStatus === 'ready',
+        updatedAt: now,
+      }
+    }
+    return p
+  })
+  if (count > 0) {
+    persist()
   }
-  return updated.length
+  return count
+}
+
+/**
+ * Menyimpan data stok fisik gudang PPLB (hasil upload SAP Excel).
+ * Menghasilkan snapshot data stok yang tersimpan di sistem.
+ */
+export function saveStockPplb(
+  stocks: Record<string, StockItem>,
+  sourceFileName?: string
+): number {
+  if (!db.stockPplb) db.stockPplb = {}
+  const now = new Date().toISOString()
+  let count = 0
+  const updated: Record<string, StockItem> = { ...(db.stockPplb || {}) }
+  for (const [mat, item] of Object.entries(stocks)) {
+    updated[mat] = {
+      ...item,
+      lastUpdated: now,
+      sourceFile: sourceFileName || item.sourceFile || 'PartSer.XLSX',
+    }
+    count++
+  }
+  db.stockPplb = updated
+  if (count > 0) {
+    persist()
+  }
+  return count
+}
+
+/** Mengambil seluruh data stok fisik PPLB yang tersimpan di sistem. */
+export function getStockPplb(): Record<string, StockItem> {
+  return db.stockPplb || {}
 }
 
 export interface BulkImportItem {
@@ -3576,34 +4066,42 @@ export function importBulkData(
         // 2. Andre Batubara (0821-4315-9596) HANYA untuk testing di cabang PLB saja.
         contact: validContact || (isPlb ? 'Andre Batubara' : ''),
         phone: validPhone || (isPlb ? '0821-4315-9596' : ''),
+        isManual: false,
+        importedFrom: 'excel',
       }
       db.customers.push(customer)
       custMap.set(custKey, customer)
       customersCreated++
     } else {
-      // PROTEKSI KETAT: Jika customer sudah ada, jangan timpa dengan data Sales Employee
-      const isPlb = customer.branch === 'PLB' || (item.branch || normCurBranch) === 'PLB'
-      if (!isPlb && customer.contact && isSalesEmployee(customer.contact)) {
-        customer.contact = ''
-        customer.phone = ''
-      }
+      // PROTEKSI MUTLAK: Jika customer diinput manual oleh user (isManual: true),
+      // JANGAN PERNAH menimpa data kontak, telepon, atau lokasinya dari file Excel!
+      if (customer.isManual) {
+        if (!customer.branch) customer.branch = item.branch || normCurBranch || 'PLB'
+      } else {
+        // PROTEKSI KETAT: Jika customer import sudah ada, jangan timpa dengan data Sales Employee
+        const isPlb = customer.branch === 'PLB' || (item.branch || normCurBranch) === 'PLB'
+        if (!isPlb && customer.contact && isSalesEmployee(customer.contact)) {
+          customer.contact = ''
+          customer.phone = ''
+        }
 
-      if (!customer.contact || !customer.contact.trim()) {
-        if (validContact) {
-          customer.contact = validContact
-        } else if (isPlb) {
-          customer.contact = 'Andre Batubara'
+        if (!customer.contact || !customer.contact.trim()) {
+          if (validContact) {
+            customer.contact = validContact
+          } else if (isPlb) {
+            customer.contact = 'Andre Batubara'
+          }
         }
-      }
-      if (!customer.phone || !customer.phone.trim()) {
-        if (validPhone) {
-          customer.phone = validPhone
-        } else if (isPlb) {
-          customer.phone = '0821-4315-9596'
+        if (!customer.phone || !customer.phone.trim()) {
+          if (validPhone) {
+            customer.phone = validPhone
+          } else if (isPlb) {
+            customer.phone = '0821-4315-9596'
+          }
         }
-      }
-      if (!customer.branch) {
-        customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
+        if (!customer.branch) {
+          customer.branch = item.branch || normCurBranch || getCustomerBranch(customer) || 'PLB'
+        }
       }
     }
 
@@ -4000,7 +4498,7 @@ export function importBulkData(
         }
       }
 
-    persist()
+    persist(true, mode === 'replace' ? { forceOverwrite: true } : undefined)
     return {
       plansCount: plansCreated,
       unitsCount: unitsCreated,
@@ -4011,7 +4509,7 @@ export function importBulkData(
 
 export function resetDB(): void {
   db = seedFresh()
-  persist()
+  persist(true, { forceOverwrite: true })
   notify('Data di-reset ke seed awal')
 }
 
@@ -4048,19 +4546,49 @@ export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { pl
   }
 
   // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
-  persist()
+  persist(true, { forceOverwrite: true })
   notify(`Data import dibersihkan: ${importedPlanIds.size} plan, ${removedUnitIds.size} unit. (Master Customer, Karyawan & Matrix aman)`)
   return { plansRemoved: importedPlanIds.size, unitsRemoved: removedUnitIds.size }
 }
 
-/** Hapus SELURUH Plan Service, Kebutuhan Part, dan Data Unit cabang aktif.
- *  Master data Customer, Karyawan/Mekanik, dan Service Matrix 100% TERLINDUNGI dan TIDAK AKAN DIHAPUS. */
-export function clearAllPlans(branchCode?: string): { plansRemoved: number; unitsRemoved: number; partsRemoved: number } {
+/** Bersihkan Customer yang tidak memiliki unit dan plan service di cabang aktif.
+ *  Berguna membersihkan data sisa sinkronisasi / customer hantu. */
+export function clearOrphanCustomers(branchCode?: string): number {
+  const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
+  const isBranchSpecific = normBranch && normBranch !== 'HO'
+  const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+  const activePlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
+
+  const prevCount = db.customers.length
+  db.customers = db.customers.filter((c) => {
+    // JIKA INPUT MANUAL: 100% DILINDUNGI, HANYA BISA DIHAPUS MANUAL OLEH USER!
+    if (c.isManual) return true
+    // Pertahankan customer yang memiliki unit atau memiliki plan
+    if (activeUnitCustIds.has(c.id) || activePlanCustNames.has(c.name.trim().toLowerCase())) return true
+    // Jika branch-spesifik, hanya hapus customer milik cabang ini
+    if (isBranchSpecific) {
+      const b = c.branch ? normalizeBranchCode(c.branch) : undefined
+      if (b && b !== normBranch) return true
+    }
+    return false
+  })
+  const removed = prevCount - db.customers.length
+  if (removed > 0) {
+    persist(true, { forceOverwrite: true })
+    notify(`${removed} customer tanpa unit hasil import berhasil dibersihkan. (Customer input manual tetap aman)`)
+  }
+  return removed
+}
+
+/** Hapus SELURUH Plan Service, Kebutuhan Part, Data Unit, dan Customer tanpa unit cabang aktif.
+ *  Data Karyawan/Mekanik, Service Matrix, dan Customer Input Manual 100% TERLINDUNGI. */
+export function clearAllPlans(branchCode?: string): { plansRemoved: number; unitsRemoved: number; partsRemoved: number; customersRemoved: number } {
   const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
   const isBranchSpecific = normBranch && normBranch !== 'HO'
 
   let planIds: Set<string>
   let removedUnitsCount = 0
+  let removedCustsCount = 0
 
   if (isBranchSpecific) {
     // Hapus plan cabang aktif
@@ -4078,12 +4606,30 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
       return b && b !== normBranch
     })
     removedUnitsCount = prevUnits - db.units.length
+
+    // Bersihkan juga customer cabang ini yang sudah tidak memiliki unit atau plan,
+    // KECUALI CUSTOMER INPUT MANUAL (isManual: true) yang HANYA BISA DIHAPUS MANUAL OLEH USER!
+    const remainingUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+    const remainingPlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
+    const prevCusts = db.customers.length
+    db.customers = db.customers.filter((c) => {
+      // CUSTOMER MANUAL TIDAK BISA DIHAPUS OTOMATIS!
+      if (c.isManual) return true
+      const b = c.branch ? normalizeBranchCode(c.branch) : undefined
+      if (b && b !== normBranch) return true
+      return remainingUnitCustIds.has(c.id) || remainingPlanCustNames.has(c.name.trim().toLowerCase())
+    })
+    removedCustsCount = prevCusts - db.customers.length
   } else {
     // Bersihkan seluruh plan & unit di database aktif
     planIds = new Set(db.servicePlans.map((p) => p.id))
     removedUnitsCount = db.units.length
     db.servicePlans = []
     db.units = []
+    // Tetap lindungi customer manual saat hapus seluruh cabang!
+    const prevCusts = db.customers.length
+    db.customers = db.customers.filter((c) => c.isManual)
+    removedCustsCount = prevCusts - db.customers.length
   }
 
   // Hapus part requirement milik plan yang dihapus
@@ -4094,17 +4640,17 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
     db.serviceExecutions = db.serviceExecutions.filter((ex) => !planIds.has(ex.servicePlanId))
   }
 
-  // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
-  persist()
-  notify(`Data operasional dibersihkan: ${planIds.size} plan, ${removedUnitsCount} unit, ${partsRemoved} kebutuhan part. (Master Customer, Karyawan & Matrix aman)`)
-  return { plansRemoved: planIds.size, unitsRemoved: removedUnitsCount, partsRemoved }
+  // PROTEKSI MASTER DATA: db.mechanics dan db.serviceMatrix tetap utuh 100%
+  persist(true, { forceOverwrite: true })
+  notify(`Data operasional dibersihkan: ${planIds.size} plan, ${removedUnitsCount} unit, ${removedCustsCount} customer, ${partsRemoved} kebutuhan part.`)
+  return { plansRemoved: planIds.size, unitsRemoved: removedUnitsCount, partsRemoved, customersRemoved: removedCustsCount }
 }
 
 /** Pulihkan data Service Matrix ke standar bawaan pabrik (Komatsu, Kubota, Bomag, dll) */
 export function restoreDefaultServiceMatrix(): void {
   const fresh = seedFresh()
   db.serviceMatrix = fresh.serviceMatrix
-  persist(true)
+  persist(true, { forceOverwrite: true })
   notify(`Data Service Matrix berhasil dipulihkan (${db.serviceMatrix.length} Family Part, ${db.serviceMatrix.reduce((n, m) => n + (m.rows?.length ?? 0), 0)} baris item).`)
 }
 
@@ -4116,7 +4662,7 @@ export function restoreDefaultEmployees(): number {
   if (currentBranch !== 'HO') {
     sanitizeBranchDatabase(db, currentBranch)
   }
-  persist(true)
+  persist(true, { forceOverwrite: true })
   notify(`Data Karyawan berhasil dipulihkan (${db.mechanics.length} karyawan).`)
   return db.mechanics.length
 }

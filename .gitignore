@@ -44,3 +44,7 @@ backups/
 # PDF Documentation & Assets
 *.pdf
 docs_assets/
+
+# Vercel
+.vercel
+

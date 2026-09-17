@@ -9,6 +9,8 @@ export interface Customer {
   location?: string // Lokasi spesifik / alamat site operasional
   areaZone?: string // Zona wilayah / rute operasi
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT, BLP)
+  isManual?: boolean // true bila diinput manual oleh user — tidak bisa dihapus oleh clear data / import ulang, HANYA bisa dihapus manual
+  importedFrom?: 'manual' | 'import' | 'excel' | string
 }
 
 export type UnitStatus = 'active' | 'breakdown' | 'standby' | 'maintenance'
@@ -25,15 +27,18 @@ export interface Unit {
   hm: number // current hours meter
   hmUpdatedAt: string // last HM update date
   location?: string // lokasi spesifik / alamat unit
+  locationManual?: boolean // true = lokasi site diubah manual dari form unit (menang atas peta lokasi customer)
   areaZone?: string // Zona wilayah / cluster rute (e.g. "Zona Muara Enim", "Zona Palembang", "Zona Lahat")
   status?: UnitStatus | string // Status unit operasional: active, breakdown, standby, maintenance
   notes?: string // Catatan tambahan unit
   importedFrom?: string // 'sap' bila unit dibuat dari import file SAP
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
-  serviceBasis?: PlanBasis // Basis perhitungan servis unit: 'time' | 'hm' | 'dual' | 'manual'
+  serviceBasis?: PlanBasis // Basis perhitungan servis unit: 'time' | 'hm' | 'manual'
+  hoursPerDay?: number // basis 'hm': laju proyeksi jam kerja per hari milik unit (default 7) — dipakai plan yang belum punya nilai sendiri
+  daysPerWeek?: number // basis 'hm': jumlah hari kerja per minggu milik unit (default 6, rentang 1-7)
 }
 
-export type PlanBasis = 'time' | 'hm' | 'dual' | 'manual'
+export type PlanBasis = 'time' | 'hm' | 'manual'
 export type PlanStatus = 'planned' | 'in-progress' | 'done'
 export type PartStatus = 'ready' | 'partial' | 'not-ready' | 'by-customer'
 
@@ -263,6 +268,17 @@ export interface ServiceExecution {
   updatedAt: string
 }
 
+export interface StockItem {
+  material: string
+  description: string
+  qty: number
+  uom: string
+  plant?: string
+  storageLocation?: string
+  lastUpdated?: string
+  sourceFile?: string
+}
+
 export interface DB {
   version: number
   seededAt: string
@@ -280,6 +296,7 @@ export interface DB {
   moms: MOMRecord[]
   momActions: MOMAction[]
   serviceExecutions: ServiceExecution[]
+  stockPplb?: Record<string, StockItem>
 
   // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
   waAlertSettings?: any

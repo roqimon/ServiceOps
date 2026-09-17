@@ -3,6 +3,7 @@ import { effDate, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './
 import { startOfWeek, addDays, todayISO, diffDays } from './dates'
 import {
   DEFAULT_WA_TEMPLATES,
+  loadWATemplates,
   applyWATokens,
   detectSalutationTitle,
   type WATokenData,
@@ -178,7 +179,8 @@ export function buildAlertQueue(
   allItems: WaQueueItem[]
   grouped: Record<AlertCategoryKey, WaQueueItem[]>
 } {
-  const templates: WATemplatesStore = { ...DEFAULT_WA_TEMPLATES, ...(customTemplates || {}) }
+  const savedBranchTemplates = loadWATemplates(branchCode)
+  const templates: WATemplatesStore = { ...DEFAULT_WA_TEMPLATES, ...savedBranchTemplates, ...(customTemplates || {}) }
   const branchCity = BRANCH_CITY_MAP[branchCode] || branchCode
   const branchName = `Cabang ${branchCity}`
   const salam = getTimeGreeting()

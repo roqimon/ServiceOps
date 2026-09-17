@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { ServicePlan } from '../types'
@@ -125,11 +126,12 @@ const TEMPLATE_METAS: TemplateMeta[] = [
 ]
 
 export function WhatsAppTemplateView() {
+  const navigate = useNavigate()
   const { db } = useApp()
   const { canEdit, currentBranch } = useAuth()
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
-  const [templates, setTemplates] = useState<WATemplatesStore>(() => loadWATemplates())
+  const [templates, setTemplates] = useState<WATemplatesStore>(() => loadWATemplates(currentBranch))
   const [activeKey, setActiveKey] = useState<TemplateKey>('serviceOverdue')
   const [selectedTokenCategory, setSelectedTokenCategory] = useState<string>('all')
   const [showCheatSheet, setShowCheatSheet] = useState(false)
@@ -374,6 +376,34 @@ export function WhatsAppTemplateView() {
   const currentSample = sampleDataList[sampleIndex] || sampleDataList[0]
   const currentText = templates[activeKey] || ''
 
+  // Sinkronkan state lokal saat cabang aktif berganti
+  useEffect(() => {
+    setTemplates(loadWATemplates(currentBranch))
+  }, [currentBranch])
+
+  // Dengarkan event sinkronisasi real-time agar jika template diedit dari halaman Settings atau tab lain,
+  // tampilan editor dan preview langsung ter-update seketika tanpa perlu reload.
+  useEffect(() => {
+    const handleTemplatesChanged = (e: Event) => {
+      const customEvent = e as CustomEvent<{ templates: WATemplatesStore; branch?: string }>
+      const activeBranchCode = (currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB').toUpperCase()
+      if (customEvent.detail?.templates) {
+        if (!customEvent.detail.branch || customEvent.detail.branch === activeBranchCode) {
+          setTemplates(customEvent.detail.templates)
+          setIsSaved(true)
+        }
+      } else {
+        setTemplates(loadWATemplates(currentBranch))
+      }
+    }
+    window.addEventListener('serviceops:wa-templates-changed', handleTemplatesChanged)
+    window.addEventListener('storage', handleTemplatesChanged)
+    return () => {
+      window.removeEventListener('serviceops:wa-templates-changed', handleTemplatesChanged)
+      window.removeEventListener('storage', handleTemplatesChanged)
+    }
+  }, [currentBranch])
+
   // Ambil template cabang dari cloud saat halaman dibuka, agar edit di satu
   // perangkat dipakai juga oleh pengiriman otomatis (cron) dan perangkat lain.
   useEffect(() => {
@@ -381,7 +411,7 @@ export function WhatsAppTemplateView() {
     loadWaTemplatesFromSupabase(currentBranch)
       .then((cloud) => {
         if (cancelled || !cloud) return
-        const merged: WATemplatesStore = { ...templates }
+        const merged: WATemplatesStore = { ...loadWATemplates(currentBranch) }
         let ada = false
         for (const key of Object.keys(merged) as TemplateKey[]) {
           const v = (cloud as Record<string, string | undefined>)[key]
@@ -392,17 +422,15 @@ export function WhatsAppTemplateView() {
         }
         if (!ada) return
         setTemplates(merged)
-        saveWATemplates(merged)
+        saveWATemplates(merged, currentBranch)
       })
       .catch(() => { /* offline/local-only: tetap pakai localStorage */ })
     return () => { cancelled = true }
-    // sengaja hanya saat cabang berubah — template lokal jadi basis merge
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentBranch])
 
   // Save handler with debounce / hotkey
   const handleSave = useCallback(() => {
-    saveWATemplates(templates)
+    saveWATemplates(templates, currentBranch)
     setIsSaved(true)
     // Sinkronkan ke cloud agar kirim otomatis (cron 08:00) memakai teks yang sama.
     saveWaTemplatesToSupabase(currentBranch, templates)
@@ -440,22 +468,19 @@ export function WhatsAppTemplateView() {
   const handleInsertToken = (tokenCode: string) => {
     const el = textareaRef.current
     if (!el) {
-      handleTextChange(currentText + ' ' + tokenCode)
+      handleTextChange((templates[activeKey] || '') + ' ' + tokenCode)
       return
     }
 
-    const start = el.selectionStart || 0
-    const end = el.selectionEnd || 0
-    const before = currentText.substring(0, start)
-    const after = currentText.substring(end)
+    const start = el.selectionStart ?? el.value.length
+    const end = el.selectionEnd ?? el.value.length
+    const original = el.value
 
-    const needsSpaceBefore = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n') && !before.endsWith('(') && !before.endsWith('[')
-    const needsSpaceAfter = after.length > 0 && !after.startsWith(' ') && !after.startsWith('\n') && !after.startsWith(')') && !after.startsWith(']')
-    const spaceBefore = needsSpaceBefore ? ' ' : ''
-    const spaceAfter = needsSpaceAfter ? ' ' : ''
+    const spaceBefore = start > 0 && !/\s/.test(original.charAt(start - 1)) ? ' ' : ''
+    const spaceAfter = end < original.length && !/\s/.test(original.charAt(end)) ? ' ' : ''
 
-    const newText = before + spaceBefore + tokenCode + spaceAfter + after
-    handleTextChange(newText)
+    const next = original.slice(0, start) + spaceBefore + tokenCode + spaceAfter + original.slice(end)
+    handleTextChange(next)
 
     setTimeout(() => {
       el.focus()
@@ -473,7 +498,7 @@ export function WhatsAppTemplateView() {
         [activeKey]: DEFAULT_WA_TEMPLATES[activeKey],
       }
       setTemplates(updated)
-      saveWATemplates(updated)
+      saveWATemplates(updated, currentBranch)
       saveWaTemplatesToSupabase(currentBranch, updated).catch(() => {})
       setIsSaved(true)
       notify(`🔄 Template "${meta?.shortLabel}" berhasil dikembalikan ke standar awal!`)
@@ -483,7 +508,7 @@ export function WhatsAppTemplateView() {
   // Reset all templates to default
   const handleResetAll = () => {
     if (confirm('Apakah Anda yakin ingin mereset SELURUH 5 template alert + penugasan WhatsApp ke pengaturan awal pabrik?')) {
-      const def = resetWATemplates()
+      const def = resetWATemplates(currentBranch)
       setTemplates(def)
       saveWaTemplatesToSupabase(currentBranch, def).catch(() => {})
       setIsSaved(true)
@@ -568,6 +593,17 @@ export function WhatsAppTemplateView() {
 
         {/* Global Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => navigate('/settings?tab=whatsapp')}
+            style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+            title="Buka Pusat Pengaturan & Gateway WhatsApp"
+          >
+            <span>📡</span>
+            <span>Gateway WhatsApp ↗</span>
+          </button>
+
           {canEdit && (
             <button
               type="button"
@@ -601,6 +637,38 @@ export function WhatsAppTemplateView() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* SYNC STATUS BANNER */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+          background: 'rgba(16, 185, 129, 0.08)',
+          border: '1px solid rgba(16, 185, 129, 0.28)',
+          borderRadius: 10,
+          padding: '10px 16px',
+          fontSize: 12,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, color: 'var(--text)' }}>
+          <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
+          <span>
+            <strong>Sinkronisasi Aktif:</strong> Format template ini langsung dipakai secara otomatis oleh antrean pengiriman di{' '}
+            <strong style={{ color: 'var(--accent)' }}>Pengaturan WhatsApp (/settings?tab=whatsapp)</strong> dan pengiriman cron cloud Supabase untuk <strong>Cabang {currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'}</strong>.
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/settings?tab=whatsapp')}
+          className="btn ghost small"
+          style={{ fontSize: 11, padding: '3px 10px', fontWeight: 750, color: 'var(--accent)', borderColor: 'var(--accent-border)' }}
+        >
+          Lihat Antrean Pengiriman ↗
+        </button>
       </div>
 
       {/* 2. MODERN SEGMENTED TABS: 5 ALERT TEMPLATES + PENUGASAN */}

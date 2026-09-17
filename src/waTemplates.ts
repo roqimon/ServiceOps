@@ -276,9 +276,18 @@ export function formatSafeWhatsAppText(text: string): string {
 }
 
 /** Memuat template WhatsApp dari localStorage dengan fallback ke default serta migrasi otomatis dari emoji ke bullet */
-export function loadWATemplates(): WATemplatesStore {
+export function loadWATemplates(branch?: string): WATemplatesStore {
   try {
-    const raw = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
+    const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
+    let raw: string | null = null
+    if (typeof window !== 'undefined') {
+      if (bCode) {
+        raw = localStorage.getItem(`${STORAGE_KEY}_${bCode}`)
+      }
+      if (!raw) {
+        raw = localStorage.getItem(STORAGE_KEY)
+      }
+    }
     if (!raw) return { ...DEFAULT_WA_TEMPLATES }
     const parsed = JSON.parse(raw)
 
@@ -328,6 +337,9 @@ export function loadWATemplates(): WATemplatesStore {
     )) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded))
+        if (bCode) {
+          localStorage.setItem(`${STORAGE_KEY}_${bCode}`, JSON.stringify(loaded))
+        }
       } catch {
         /* non-fatal */
       }
@@ -339,15 +351,27 @@ export function loadWATemplates(): WATemplatesStore {
   }
 }
 
-/** Menyimpan template kustom ke localStorage */
-export function saveWATemplates(templates: WATemplatesStore): void {
+/** Menyimpan template kustom ke localStorage dan broadcast perubahan secara live */
+export function saveWATemplates(templates: WATemplatesStore, branch?: string): void {
   try {
     if (typeof window !== 'undefined') {
+      const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
       localStorage.setItem(STORAGE_KEY, JSON.stringify(templates))
+      if (bCode) {
+        localStorage.setItem(`${STORAGE_KEY}_${bCode}`, JSON.stringify(templates))
+      }
+
+      // Siarkan event sinkronisasi real-time agar seluruh komponen dan tab langsung terupdate
+      window.dispatchEvent(
+        new CustomEvent('serviceops:wa-templates-changed', {
+          detail: { templates, branch: bCode },
+        })
+      )
+
       fetch('/api/wa/templates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(templates),
+        body: JSON.stringify({ templates, branch: bCode }),
       }).catch(() => {})
     }
   } catch (err) {
@@ -356,10 +380,19 @@ export function saveWATemplates(templates: WATemplatesStore): void {
 }
 
 /** Reset seluruh template kustom ke default sistem */
-export function resetWATemplates(): WATemplatesStore {
+export function resetWATemplates(branch?: string): WATemplatesStore {
   try {
     if (typeof window !== 'undefined') {
+      const bCode = branch && branch !== 'HO' ? branch.toUpperCase() : null
       localStorage.removeItem(STORAGE_KEY)
+      if (bCode) {
+        localStorage.removeItem(`${STORAGE_KEY}_${bCode}`)
+      }
+      window.dispatchEvent(
+        new CustomEvent('serviceops:wa-templates-changed', {
+          detail: { templates: DEFAULT_WA_TEMPLATES, branch: bCode },
+        })
+      )
     }
   } catch {
     /* non-fatal */

@@ -7,6 +7,8 @@ import { IconDownload } from './Icons'
 
 export interface PartsDownloadDropdownProps {
   plans: PlanWithParts[]
+  sortedAggPn?: any[] | null
+  sortedCustomerPlans?: PlanWithParts[] | null
   today: string
   disabled?: boolean
   label?: string
@@ -20,6 +22,8 @@ export interface PartsDownloadDropdownProps {
 
 export function PartsDownloadDropdown({
   plans,
+  sortedAggPn,
+  sortedCustomerPlans,
   today,
   disabled = false,
   label = 'Download',
@@ -47,11 +51,19 @@ export function PartsDownloadDropdown({
       'Part Readiness',
     ]
 
-    const sortedPlans = [...plans].sort((a, b) =>
-      a.customerDisplayName.localeCompare(b.customerDisplayName) ||
-      (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
-      cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
-    )
+    const sortedPlans = (sortedCustomerPlans && sortedCustomerPlans.length > 0)
+      ? sortedCustomerPlans
+      : [...plans].sort((a, b) => {
+          const dateA = a.effectiveDate || a.plan.plannedDate || '9999-99-99'
+          const dateB = b.effectiveDate || b.plan.plannedDate || '9999-99-99'
+          const dateCmp = dateA.localeCompare(dateB)
+          if (dateCmp !== 0) return dateCmp
+          const custCmp = a.customerDisplayName.localeCompare(b.customerDisplayName)
+          if (custCmp !== 0) return custCmp
+          const modCmp = cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+          if (modCmp !== 0) return modCmp
+          return (a.unit?.serial || a.plan.serial || '').localeCompare(b.unit?.serial || b.plan.serial || '')
+        })
 
     const rows = sortedPlans.flatMap((it) => {
       const c = it.customerDisplayName
@@ -99,7 +111,7 @@ export function PartsDownloadDropdown({
       'Alokasi Unit / Customer',
     ]
 
-    const aggregated = aggregatePartsByMaterial(plans)
+    const aggregated = (sortedAggPn && sortedAggPn.length > 0) ? sortedAggPn : aggregatePartsByMaterial(plans)
     const rows = aggregated.map((item, idx) => [
       idx + 1,
       item.material,

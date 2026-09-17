@@ -2,20 +2,11 @@ import { useState, useRef } from 'react'
 import { copyTsv, copyText } from '../export'
 import { fmt } from '../dates'
 import { cleanModel } from '../rules'
-import type { ServicePlan, Unit, Customer, PartStatus } from '../types'
+import type { PartStatus } from '../types'
+import type { PlanWithParts } from '../partsCalc'
+export type { PlanWithParts }
 import { IconCopy } from './Icons'
-
-export interface PlanWithParts {
-  plan: ServicePlan
-  unit?: Unit
-  customer?: Customer
-  customerDisplayName: string
-  zone: string
-  parts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[]
-  totalQty: number
-  uniqueSkuCount: number
-  effectiveDate?: string
-}
+import type { AggregatedPartItem as AggregatedScreenPartItem } from './PartsFormatPreview'
 
 export interface AggregatedPartItem {
   material: string
@@ -85,11 +76,19 @@ export function aggregatePartsByMaterial(plans: PlanWithParts[]): AggregatedPart
       units: item.units,
     }))
     .sort((a, b) => {
-      const aBp = (a.support || '').toLowerCase().includes('bina pertiwi')
-      const bBp = (b.support || '').toLowerCase().includes('bina pertiwi')
-      if (aBp && !bBp) return -1
-      if (!aBp && bBp) return 1
-      return b.totalQty - a.totalQty || a.material.localeCompare(b.material)
+      const aStr = (a.support || '').toLowerCase()
+      const bStr = (b.support || '').toLowerCase()
+      const aHasBp = aStr.includes('bina pertiwi')
+      const bHasBp = bStr.includes('bina pertiwi')
+      const aHasCust = aStr.includes('customer')
+      const bHasCust = bStr.includes('customer')
+      const rankA = aHasBp ? 0 : aHasCust ? 1 : 2
+      const rankB = bHasBp ? 0 : bHasCust ? 1 : 2
+      let cmp = rankA - rankB
+      if (cmp !== 0) return cmp
+      const supCmp = (a.support || '').localeCompare(b.support || '')
+      if (supCmp !== 0) return supCmp
+      return a.material.localeCompare(b.material)
     })
 }
 
@@ -109,6 +108,8 @@ export function readinessLabel(status?: PartStatus | string): string {
 
 export interface PartsCopyDropdownProps {
   plans: PlanWithParts[]
+  sortedAggPn?: AggregatedScreenPartItem[] | null
+  sortedCustomerPlans?: PlanWithParts[] | null
   title?: string
   label?: string
   buttonClassName?: string
@@ -130,6 +131,8 @@ export interface PartsCopyDropdownProps {
 
 export function PartsCopyDropdown({
   plans,
+  sortedAggPn,
+  sortedCustomerPlans,
   label = 'Salin',
   buttonClassName = 'btn',
   buttonStyle,
@@ -157,7 +160,7 @@ export function PartsCopyDropdown({
     }
 
     const headers = ['Part Number', 'Material Description', 'Total Qty', 'Satuan', 'Support', 'Remarks']
-    const aggregated = aggregatePartsByMaterial(plans)
+    const aggregated = (sortedAggPn && sortedAggPn.length > 0) ? sortedAggPn : aggregatePartsByMaterial(plans)
     const rows = aggregated.map((item) => [
       item.material,
       item.description,
@@ -185,11 +188,19 @@ export function PartsCopyDropdown({
       'Remarks',
       'Part Readiness',
     ]
-    const sortedPlans = [...plans].sort((a, b) =>
-      a.customerDisplayName.localeCompare(b.customerDisplayName) ||
-      (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
-      cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
-    )
+    const sortedPlans = (sortedCustomerPlans && sortedCustomerPlans.length > 0)
+      ? sortedCustomerPlans
+      : [...plans].sort((a, b) => {
+          const dateA = a.effectiveDate || a.plan.plannedDate || '9999-99-99'
+          const dateB = b.effectiveDate || b.plan.plannedDate || '9999-99-99'
+          const dateCmp = dateA.localeCompare(dateB)
+          if (dateCmp !== 0) return dateCmp
+          const custCmp = a.customerDisplayName.localeCompare(b.customerDisplayName)
+          if (custCmp !== 0) return custCmp
+          const modCmp = cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+          if (modCmp !== 0) return modCmp
+          return (a.unit?.serial || a.plan.serial || '').localeCompare(b.unit?.serial || b.plan.serial || '')
+        })
     const rows = sortedPlans.flatMap((it) => {
       const c = it.customerDisplayName
       const u = cleanModel(it.unit?.model || it.plan.unitModel) || '—'
@@ -230,7 +241,7 @@ export function PartsCopyDropdown({
         return
       }
 
-      const aggregated = aggregatePartsByMaterial(plans)
+      const aggregated = (sortedAggPn && sortedAggPn.length > 0) ? sortedAggPn : aggregatePartsByMaterial(plans)
       const ordered = aggregated.map((item) => item.material.trim()).filter(Boolean)
       const result = ordered.join('\n')
       copyText(result, `Disalin (PN Only): ${ordered.length} Part Number`)
@@ -238,11 +249,19 @@ export function PartsCopyDropdown({
     }
 
     // formatMode === 'customer'
-    const sortedPlans = [...plans].sort((a, b) =>
-      a.customerDisplayName.localeCompare(b.customerDisplayName) ||
-      (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
-      cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
-    )
+    const sortedPlans = (sortedCustomerPlans && sortedCustomerPlans.length > 0)
+      ? sortedCustomerPlans
+      : [...plans].sort((a, b) => {
+          const dateA = a.effectiveDate || a.plan.plannedDate || '9999-99-99'
+          const dateB = b.effectiveDate || b.plan.plannedDate || '9999-99-99'
+          const dateCmp = dateA.localeCompare(dateB)
+          if (dateCmp !== 0) return dateCmp
+          const custCmp = a.customerDisplayName.localeCompare(b.customerDisplayName)
+          if (custCmp !== 0) return custCmp
+          const modCmp = cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+          if (modCmp !== 0) return modCmp
+          return (a.unit?.serial || a.plan.serial || '').localeCompare(b.unit?.serial || b.plan.serial || '')
+        })
     const ordered = sortedPlans.flatMap((it) => {
       if (it.parts.length === 0) {
         return ['—']

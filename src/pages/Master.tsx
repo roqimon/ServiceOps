@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
@@ -57,7 +58,31 @@ export default function Master() {
   const { db } = useApp()
   const { canEdit, currentBranch, isHO, isSuperAdmin } = useAuth()
   const isMobileReadOnly = isMobile && !canEdit
-  const [tab, setTab] = useState<Tab>('matrix')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const tabParam = searchParams.get('tab') as Tab | null
+  const [tab, setTab] = useState<Tab>(() => {
+    if (tabParam && ['import', 'customers', 'mechanics', 'matrix', 'whatsapp'].includes(tabParam)) {
+      return tabParam
+    }
+    return 'matrix'
+  })
+
+  useEffect(() => {
+    if (tabParam && ['import', 'customers', 'mechanics', 'matrix', 'whatsapp'].includes(tabParam)) {
+      setTab(tabParam)
+    }
+  }, [tabParam])
+
+  const handleSelectTab = (newTab: Tab) => {
+    setTab(newTab)
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', newTab)
+      return next
+    })
+  }
+
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
   const [selectedCustBranchFilter, setSelectedCustBranchFilter] = useState<string>('ALL')
@@ -1221,7 +1246,7 @@ export default function Master() {
                           key={t.key}
                           className={isActive ? 'on active' : ''}
                           onClick={() => {
-                            setTab(t.key)
+                            handleSelectTab(t.key)
                             setSearch('')
                             setEditingCustId(null)
                             setDraftCust(null)
@@ -1486,7 +1511,39 @@ export default function Master() {
 
         {/* TAB: CUSTOM PESAN WHATSAPP */}
         {canEdit && tab === 'whatsapp' && (
-          <div style={{ marginTop: 4 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
+            {/* Banner Sinkronisasi WhatsApp Gateway */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+                padding: '10px 16px',
+                background: 'rgba(16, 185, 129, 0.08)',
+                border: '1px solid rgba(16, 185, 129, 0.28)',
+                borderRadius: 10,
+                fontSize: 12.5,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
+                <span>
+                  <strong>Sinkronisasi Penuh WhatsApp:</strong> Format template kustom di bawah ini langsung aktif pada{' '}
+                  <strong style={{ color: 'var(--accent)' }}>Gateway WhatsApp (/settings?tab=whatsapp)</strong>, antrean pengiriman pesan, dan cron cloud Supabase untuk <strong>Cabang {currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'}</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={() => navigate('/settings?tab=whatsapp')}
+                style={{ fontSize: 11.5, fontWeight: 750, padding: '4px 14px' }}
+              >
+                📡 Buka Gateway WhatsApp ↗
+              </button>
+            </div>
+
             <WhatsAppTemplateView />
           </div>
         )}

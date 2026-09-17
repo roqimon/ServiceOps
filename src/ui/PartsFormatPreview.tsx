@@ -10,7 +10,7 @@ import { cleanModel } from '../rules'
 import { fmt } from '../dates'
 import { PaginationBar } from './PaginationBar'
 
-interface AggregatedPartItem {
+export interface AggregatedPartItem {
   material: string
   description: string
   totalQty: number
@@ -165,10 +165,14 @@ export function PartsFormatPreview({
   plans,
   formatView: controlledFormatView,
   onFormatViewChange,
+  onSortedAggPnChange,
+  onSortedCustomerPlansChange,
 }: {
   plans: PlanWithParts[]
   formatView?: 'pn' | 'customer'
   onFormatViewChange?: (view: 'pn' | 'customer') => void
+  onSortedAggPnChange?: (items: AggregatedPartItem[]) => void
+  onSortedCustomerPlansChange?: (plans: PlanWithParts[]) => void
 }) {
   const { db } = useApp()
   const { canEdit } = useAuth()
@@ -282,6 +286,10 @@ export function PartsFormatPreview({
       return a.material.localeCompare(b.material)
     })
   }, [aggPn, pnSortCol, pnSortDir, supportSortTarget])
+
+  useEffect(() => {
+    onSortedAggPnChange?.(sortedAggPn)
+  }, [sortedAggPn, onSortedAggPnChange])
 
   const renderSortIndicator = (col: PnSortCol, isText = true) => {
     if (pnSortCol !== col) {
@@ -516,6 +524,10 @@ export function PartsFormatPreview({
       return (a.unit?.serial || a.plan.serial || '').localeCompare(b.unit?.serial || b.plan.serial || '')
     })
   }, [plans, custSortCol, custSortDir, matrixGlobalMap])
+
+  useEffect(() => {
+    onSortedCustomerPlansChange?.(sortedPlans)
+  }, [sortedPlans, onSortedCustomerPlansChange])
 
   // Statistik baris & total kuantitas By Customer
   const { totalCustomerRows, totalCustomerQty } = useMemo(() => {

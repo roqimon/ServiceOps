@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { useTheme } from '../theme'
@@ -32,6 +32,7 @@ import {
   type BranchRecord,
   loadWaAlertConfigFromSupabase,
   saveWaAlertConfigToSupabase,
+  loadWaTemplatesFromSupabase,
   type CloudWaAlertConfig,
 } from '../supabase'
 import { safeGetItem, safeSetItem } from '../utils/storage'
@@ -50,6 +51,15 @@ import {
   type AlertCategoryKey,
   type WaQueueItem,
 } from '../waAlertQueue'
+import { WhatsAppTemplateView } from './WhatsAppTemplateView'
+import {
+  loadWATemplates,
+  saveWATemplates,
+  type WATemplatesStore,
+  DEFAULT_WA_TEMPLATES,
+  applyWATokens,
+  type WATokenData,
+} from '../waTemplates'
 
 type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
 
@@ -321,6 +331,7 @@ export default function Settings() {
   const { canEdit, isHost, login, logout, isSuperAdmin, currentBranch, setAccountLock } = useAuth()
   const { theme, setTheme } = useTheme()
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const [acctLockBusy, setAcctLockBusy] = useState(false)
   const [acctLockMsg, setAcctLockMsg] = useState<string | null>(null)
   const tabParam = searchParams.get('tab') as SettingsTab | null
@@ -341,6 +352,86 @@ export default function Settings() {
     setActiveTab(tab)
     setSearchParams({ tab })
   }
+
+  type WaSubTab = 'gateway' | 'templates'
+  const subParam = searchParams.get('sub')
+  const [waSubTab, setWaSubTab] = useState<WaSubTab>(() => {
+    return subParam === 'templates' ? 'templates' : 'gateway'
+  })
+
+  useEffect(() => {
+    if (subParam === 'templates' || subParam === 'gateway') {
+      setWaSubTab(subParam)
+    }
+  }, [subParam])
+
+  const handleSelectWaSubTab = (sub: WaSubTab) => {
+    setWaSubTab(sub)
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', 'whatsapp')
+      if (sub === 'templates') {
+        next.set('sub', 'templates')
+      } else {
+        next.delete('sub')
+      }
+      return next
+    })
+  }
+
+  // State Template WhatsApp (Sinkronisasi 100% dengan /master dan Supabase cloud)
+  const [waTemplates, setWaTemplates] = useState<WATemplatesStore>(() => loadWATemplates(currentBranch))
+
+  // Sinkronkan template saat cabang aktif berganti & muat dari cloud
+  useEffect(() => {
+    setWaTemplates(loadWATemplates(currentBranch))
+
+    let cancelled = false
+    loadWaTemplatesFromSupabase(currentBranch)
+      .then((cloud) => {
+        if (cancelled || !cloud) return
+        const current = loadWATemplates(currentBranch)
+        const merged: WATemplatesStore = { ...current }
+        let ada = false
+        for (const key of Object.keys(merged) as (keyof WATemplatesStore)[]) {
+          const v = (cloud as Record<string, string | undefined>)[key]
+          if (typeof v === 'string' && v.trim()) {
+            merged[key] = v
+            ada = true
+          }
+        }
+        if (ada) {
+          setWaTemplates(merged)
+          saveWATemplates(merged, currentBranch)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentBranch])
+
+  // Dengarkan event perubahan template real-time (misal disimpan dari /master)
+  useEffect(() => {
+    const handleTemplatesChanged = (e: Event) => {
+      const customEvent = e as CustomEvent<{ templates: WATemplatesStore; branch?: string }>
+      const activeBranchCode = (currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB').toUpperCase()
+      if (customEvent.detail?.templates) {
+        if (!customEvent.detail.branch || customEvent.detail.branch === activeBranchCode) {
+          setWaTemplates(customEvent.detail.templates)
+        }
+      } else {
+        setWaTemplates(loadWATemplates(currentBranch))
+      }
+    }
+    window.addEventListener('serviceops:wa-templates-changed', handleTemplatesChanged)
+    window.addEventListener('storage', handleTemplatesChanged)
+    return () => {
+      window.removeEventListener('serviceops:wa-templates-changed', handleTemplatesChanged)
+      window.removeEventListener('storage', handleTemplatesChanged)
+    }
+  }, [currentBranch])
 
   // Bot WhatsApp MOM State
   const [waStatusData, setWaStatusData] = useState<WaBotStatusResponse>({
@@ -597,12 +688,12 @@ export default function Settings() {
       targetRouting,
       waTestPhone,
       selectedEmpName,
-      undefined,
+      waTemplates,
       categoryLimits,
       waSentMap,
       onlyPendingAlerts
     )
-  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, categoryLimits, waSentMap, onlyPendingAlerts])
+  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, waTemplates, categoryLimits, waSentMap, onlyPendingAlerts])
 
   // Otomatis isi teks uji coba dengan template resmi (Overdue atau item antrean pertama) jika masih kosong
   useEffect(() => {
@@ -2134,8 +2225,103 @@ export default function Settings() {
           {/* ========================================================================= */}
           {activeTab === 'whatsapp' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              {/* HERO BANNER CARD - FONNTE CLOUD FIRST */}
-              <section className="settings-hero-card">
+              {/* SUB-NAVIGASI WHATSAPP: GATEWAY VS CUSTOM TEMPLATE PESAN WA */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  padding: '8px 14px',
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectWaSubTab('gateway')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '8px 16px',
+                      borderRadius: 8,
+                      border: waSubTab === 'gateway' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      background: waSubTab === 'gateway' ? 'var(--accent-soft)' : 'var(--panel-2)',
+                      color: waSubTab === 'gateway' ? 'var(--accent)' : 'var(--text)',
+                      fontWeight: waSubTab === 'gateway' ? 800 : 650,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span>📡</span>
+                    <span>Pusat Gateway &amp; Auto-Alert</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectWaSubTab('templates')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '8px 16px',
+                      borderRadius: 8,
+                      border: waSubTab === 'templates' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      background: waSubTab === 'templates' ? 'var(--accent-soft)' : 'var(--panel-2)',
+                      color: waSubTab === 'templates' ? 'var(--accent)' : 'var(--text)',
+                      fontWeight: waSubTab === 'templates' ? 800 : 650,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span>💬</span>
+                    <span>Custom Template Pesan WA</span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 750,
+                        padding: '1px 6px',
+                        borderRadius: 99,
+                        background: 'rgba(16, 185, 129, 0.15)',
+                        color: '#10b981',
+                        border: '1px solid rgba(16, 185, 129, 0.3)',
+                      }}
+                    >
+                      Tersinkron
+                    </span>
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    Cabang: <strong style={{ color: 'var(--text)' }}>{currentBranch || 'PLB'}</strong>
+                  </span>
+                  <span style={{ color: 'var(--border)' }}>•</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/master?tab=whatsapp')}
+                    className="btn ghost small"
+                    style={{ fontSize: 11, padding: '2px 8px', fontWeight: 650 }}
+                    title="Buka menu template di halaman Master Raw Data"
+                  >
+                    Buka di Menu Master ↗
+                  </button>
+                </div>
+              </div>
+
+              {waSubTab === 'templates' ? (
+                <WhatsAppTemplateView />
+              ) : (
+                <>
+                  {/* HERO BANNER CARD - FONNTE CLOUD FIRST */}
+                  <section className="settings-hero-card">
                 <div className="settings-hero-header">
                   <div className="settings-hero-info">
                     <div
@@ -2185,6 +2371,17 @@ export default function Settings() {
                           ? `🟢 Baileys Terhubung (${waStatusData.connectedPhone})`
                           : '🟡 Perlu Scan QR / Setup'}
                     </span>
+
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => handleSelectWaSubTab('templates')}
+                      style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      title="Kustomisasi kata-kata dan token template pesan WhatsApp"
+                    >
+                      <span>💬</span>
+                      <span>Edit Template WA</span>
+                    </button>
 
                     <button
                       type="button"
@@ -3903,7 +4100,7 @@ export default function Settings() {
                           Isi Pesan Uji Coba:
                         </label>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 650 }}>Template Resmi:</span>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 650 }}>Template:</span>
                           {ALERT_CATEGORIES.map((c) => (
                             <button
                               key={c.key}
@@ -3912,8 +4109,41 @@ export default function Settings() {
                                 const sampleMsg = grouped[c.key]?.[0]?.messageText
                                 if (sampleMsg) {
                                   setWaTestText(sampleMsg)
+                                  notify(`✓ Template kustom ${c.shortLabel} dimuat dari antrean riil`)
                                 } else {
-                                  notify(`Tidak ada antrean data ${c.shortLabel} saat ini`, 'err')
+                                  const todayIso = new Date().toISOString().slice(0, 10)
+                                  const todayFormatted = fmtDMY(todayIso)
+                                  const branchText = `Cabang ${currentBranch || 'PLB'}`
+                                  const templateKeyMap: Record<AlertCategoryKey, keyof WATemplatesStore> = {
+                                    overdue: 'serviceOverdue',
+                                    h7: 'serviceUpcoming',
+                                    h30: 'serviceUpcoming30d',
+                                    warranty30: 'warrantyReminder',
+                                    mom: 'momFollowup',
+                                  }
+                                  const tplKey = templateKeyMap[c.key]
+                                  const rawTpl = waTemplates[tplKey] || DEFAULT_WA_TEMPLATES[tplKey]
+                                  const sampleData: WATokenData = {
+                                    salam: 'Selamat pagi',
+                                    pic: 'Bapak/Ibu',
+                                    customer: 'PT KARYA MAKMUR ABADI',
+                                    model: 'Kubota MX5100',
+                                    sn: '61550',
+                                    job: 'PS2',
+                                    tanggal: todayFormatted,
+                                    sisaHari: c.key === 'overdue' ? 'Lewat 3 hari' : 'H-4 hari lagi',
+                                    lokasi: 'Site Operasional',
+                                    hm: '500 HM',
+                                    teknisi: 'Wira Admajaya',
+                                    garansi: '20/12/2026',
+                                    part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+                                    cabang: branchText,
+                                    tugas: 'Follow-up persiapan servis & konfirmasi standby unit',
+                                    catatan: 'Customer bersedia dijadwalkan',
+                                    rapat: 'Weekly Operation Review',
+                                  }
+                                  setWaTestText(applyWATokens(rawTpl, sampleData))
+                                  notify(`✓ Template kustom ${c.shortLabel} dimuat (data contoh)`)
                                 }
                               }}
                               style={{
@@ -3928,12 +4158,33 @@ export default function Settings() {
                                 alignItems: 'center',
                                 gap: 3,
                               }}
-                              title={`Muat template resmi ${c.name} dengan data riil`}
+                              title={`Muat template kustom ${c.name}`}
                             >
                               <span>{c.icon}</span>
                               <span>{c.shortLabel}</span>
                             </button>
                           ))}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectWaSubTab('templates')}
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 750,
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              border: '1px solid var(--accent-border)',
+                              background: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                            }}
+                            title="Buka sub-tab kustomisasi kata & token template pesan WhatsApp"
+                          >
+                            <span>✏️</span>
+                            <span>Edit Template</span>
+                          </button>
                         </div>
                       </div>
                       <textarea
@@ -4089,8 +4340,10 @@ export default function Settings() {
                   </>
                 )}
               </div>
-            </div>
+            </>
           )}
+        </div>
+      )}
 
           {/* ========================================================================= */}
           {/* TAB 2: HAK AKSES & PIN CABANG (KHUSUS SUPER USER: roqimon) */}

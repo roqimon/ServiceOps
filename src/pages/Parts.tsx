@@ -13,7 +13,7 @@ import { getRouteSortScore } from '../corridors'
 import { EditPlanPartsModal } from '../ui/EditPlanPartsModal'
 import { PartsCopyDropdown, readinessLabel } from '../ui/PartsCopyDropdown'
 import { PartsDownloadDropdown } from '../ui/PartsDownloadDropdown'
-import { PartsFormatPreview } from '../ui/PartsFormatPreview'
+import { PartsFormatPreview, type AggregatedPartItem } from '../ui/PartsFormatPreview'
 import { PaginationBar } from '../ui/PaginationBar'
 import { Modal } from '../ui/Modal'
 import { notify } from '../export'
@@ -617,6 +617,10 @@ export default function Parts() {
 
   // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN) | 'struktur' (tree)
   const [viewMode, setViewMode] = useState<'customer' | 'pn' | 'struktur'>('customer')
+
+  // Sorted items from PartsFormatPreview to keep copy/download aligned with screen order
+  const [sortedAggPn, setSortedAggPn] = useState<AggregatedPartItem[] | null>(null)
+  const [sortedCustomerPlans, setSortedCustomerPlans] = useState<PlanWithParts[] | null>(null)
 
   const customersById = useMemo(() => new Map(db.customers.map((c) => [c.id, c])), [db.customers])
 
@@ -1834,6 +1838,8 @@ export default function Parts() {
             {/* Tombol Salin (Copy) & Download (Excel) — Selalu tampil fix di semua mode */}
             <PartsCopyDropdown
               plans={filteredPlans}
+              sortedAggPn={sortedAggPn}
+              sortedCustomerPlans={sortedCustomerPlans}
               label="Salin"
               buttonClassName="btn small"
               buttonStyle={{
@@ -1847,6 +1853,8 @@ export default function Parts() {
             />
             <PartsDownloadDropdown
               plans={filteredPlans}
+              sortedAggPn={sortedAggPn}
+              sortedCustomerPlans={sortedCustomerPlans}
               today={today}
               label={isMobile ? 'Excel' : 'Download'}
               getFilename={getDownloadFilename}
@@ -3320,6 +3328,8 @@ export default function Parts() {
                 plans={filteredPlans}
                 formatView="customer"
                 onFormatViewChange={(v) => setViewMode(v === 'pn' ? 'pn' : 'customer')}
+                onSortedCustomerPlansChange={setSortedCustomerPlans}
+                onSortedAggPnChange={setSortedAggPn}
               />
             </div>
           </div>
@@ -3333,6 +3343,8 @@ export default function Parts() {
                 plans={filteredPlans}
                 formatView="pn"
                 onFormatViewChange={(v) => setViewMode(v === 'pn' ? 'pn' : 'customer')}
+                onSortedCustomerPlansChange={setSortedCustomerPlans}
+                onSortedAggPnChange={setSortedAggPn}
               />
             </div>
           </div>

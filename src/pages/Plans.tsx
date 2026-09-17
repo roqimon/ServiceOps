@@ -1950,6 +1950,8 @@ export default function Plans() {
               <span>📅</span>
               {!isMobile && <span className="desktop-only">Calendar</span>}
             </button>
+            {/* Sub-menu Timeframe disimpan sementara (tahap pengumpulan data) */}
+            {/*
             <button
               type="button"
               onClick={() => setViewMode('timeframe')}
@@ -1974,10 +1976,11 @@ export default function Plans() {
               <span>⏳</span>
               {!isMobile && <span className="desktop-only">Timeframe</span>}
             </button>
+            */}
           </div>
 
           {/* Tombol Toggle Filter Mobile (sejajar dengan sub-menu switcher) */}
-          {isMobile && viewMode !== 'calendar' && viewMode !== 'timeframe' && (
+          {isMobile && viewMode !== 'calendar' && (
             <button
               type="button"
               className={`btn small ${mobileFilterOpen || activeFilterCount > 0 ? 'primary' : 'ghost'}`}

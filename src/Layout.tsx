@@ -306,7 +306,7 @@ export function Layout() {
           <NavLink
             to="/settings"
             className={({ isActive }) => `btn ghost small has-tip sidebar-settings-btn${isActive ? ' active' : ''}`}
-            data-tip="Pengaturan Aplikasi (Auto-Backup, WhatsApps, Keamanan PIN, Tema, Barcode HP)"
+            data-tip={canEdit ? 'Pengaturan Aplikasi (Auto-Backup, WhatsApps, Keamanan PIN, Tema, Barcode HP)' : 'Pengaturan Aplikasi (Tema Tampilan, Barcode WiFi, Kotak Saran)'}
             style={{
               width: '100%',
               display: 'flex',
@@ -405,7 +405,11 @@ export function Layout() {
           onClose={() => setShowReminders(false)}
           onOpenWaBot={() => {
             setShowReminders(false)
-            navigate('/settings?tab=whatsapp')
+            if (canEdit) {
+              navigate('/settings?tab=whatsapp')
+            } else {
+              setShowLoginModal(true)
+            }
           }}
         />
       )}

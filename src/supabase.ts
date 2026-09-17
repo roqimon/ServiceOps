@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { mergeBranchData, MANAGED_FIELDS } from './cloudMerge'
+import { isEditAllowed } from './utils/authCheck'
 
 export interface BranchInfo {
   code: string
@@ -158,6 +159,10 @@ export async function saveBranchDbToSupabase(
   options?: { forceOverwrite?: boolean; deletedIds?: Set<string> }
 ): Promise<boolean> {
   if (!supabase || !branchCode) return false
+  if (!isEditAllowed()) {
+    console.warn(`[Supabase] Simpan dibatalkan untuk ${branchCode}: Pengguna berada dalam Mode Lihat (Read-Only).`)
+    return false
+  }
   try {
     const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
     const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
@@ -579,6 +584,9 @@ export async function fetchBranchRecords(): Promise<BranchRecord[]> {
  * Update branch PIN in Supabase `branches` table
  */
 export async function updateBranchPin(branchCode: string, newPin: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isEditAllowed()) {
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah PIN cabang.' }
+  }
   const code = branchCode.trim().toUpperCase()
   const pin = newPin.trim()
   if (!code || !pin) {
@@ -616,6 +624,9 @@ export async function createBranch(
   region: string,
   pin: string = '1993'
 ): Promise<{ ok: boolean; error?: string }> {
+  if (!isEditAllowed()) {
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menambah cabang.' }
+  }
   const c = code.trim().toUpperCase()
   const n = name.trim()
   const r = region.trim()
@@ -652,6 +663,9 @@ export async function createBranch(
  * Delete branch in Supabase `branches` table
  */
 export async function deleteBranch(code: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isEditAllowed()) {
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus cabang.' }
+  }
   const c = code.trim().toUpperCase()
   if (c === 'HO') {
     return { ok: false, error: 'Cabang Kantor Pusat (HO) tidak dapat dihapus.' }
@@ -797,18 +811,43 @@ export async function saveWaTemplatesToSupabase(
 export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise<CloudWaAlertConfig | null> {
   if (!supabase || !branchCode) return null
   try {
+    const bCode = branchCode.toUpperCase()
+    // 1. Kueri ringan via json arrow selector
     const { data, error } = await supabase
       .from('branch_databases')
-      .select('data->waAlertConfig, data->waAlertSettings')
-      .eq('branch_code', branchCode.toUpperCase())
+      .select('waAlertConfig:data->waAlertConfig, waAlertSettings:data->waAlertSettings')
+      .eq('branch_code', bCode)
       .maybeSingle()
 
-    if (error || !data) return null
-    const cfg = (data as any).waAlertConfig || (data as any).waAlertSettings || null
-    if (cfg && (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0)) {
-      cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+    if (!error && data) {
+      const cfg = (data as any).waAlertConfig || (data as any).waAlertSettings || (data as any)['data->waAlertConfig'] || null
+      if (cfg && typeof cfg === 'object') {
+        if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
+          cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+        }
+        return cfg
+      }
     }
-    return cfg
+
+    // 2. Fallback baca full data jika kueri arrow json tidak didukung/gagal
+    const { data: fallbackData } = await supabase
+      .from('branch_databases')
+      .select('data')
+      .eq('branch_code', bCode)
+      .maybeSingle()
+
+    if (fallbackData?.data) {
+      const bData = fallbackData.data as any
+      const cfg = bData.waAlertConfig || bData.waAlertSettings || null
+      if (cfg && typeof cfg === 'object') {
+        if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
+          cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+        }
+        return cfg
+      }
+    }
+
+    return null
   } catch (err) {
     console.warn('[Supabase] Error loading WA alert config:', err)
     return null
@@ -820,18 +859,26 @@ export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise
  */
 export async function saveWaAlertConfigToSupabase(
   branchCode: string,
-  config: Partial<CloudWaAlertConfig> & { isLocked: boolean }
+  config: Partial<CloudWaAlertConfig> & { isLocked: boolean },
+  inMemoryBranchData?: any
 ): Promise<boolean> {
   if (!supabase || !branchCode) return false
   try {
     const bCode = branchCode.toUpperCase()
-    const { data: existing } = await supabase
-      .from('branch_databases')
-      .select('data')
-      .eq('branch_code', bCode)
-      .maybeSingle()
+    let branchData: any = null
 
-    const branchData = existing?.data && typeof existing.data === 'object' ? existing.data : {}
+    // Jika caller sudah punya branchData di memori (misal dari db yang aktif), pakai langsung agar hemat bandwidth & kilat
+    if (inMemoryBranchData && typeof inMemoryBranchData === 'object' && Array.isArray(inMemoryBranchData.units)) {
+      branchData = { ...inMemoryBranchData }
+    } else {
+      const { data: existing } = await supabase
+        .from('branch_databases')
+        .select('data')
+        .eq('branch_code', bCode)
+        .maybeSingle()
+      branchData = existing?.data && typeof existing.data === 'object' ? { ...existing.data } : {}
+    }
+
     const prevConfig = branchData.waAlertConfig || branchData.waAlertSettings || {}
     const safeSelectedCategories =
       Array.isArray(config.selectedCategories) && config.selectedCategories.length > 0

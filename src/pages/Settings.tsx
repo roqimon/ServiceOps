@@ -612,16 +612,30 @@ export default function Settings() {
   // Console state: Routing, Multi-choice Categories, and 24h Time
   const alertMode: AlertMode = 'active'
   const [targetRouting, setTargetRouting] = useState<TargetRouting>(() => {
-    return (localStorage.getItem(`serviceops_target_routing_${currentBranch}`) as TargetRouting) || 'test'
+    const saved = localStorage.getItem(`serviceops_target_routing_${currentBranch}`)
+    if (saved === 'real' || saved === 'test') return saved
+    const dbRouting = (db as any)?.waAlertConfig?.targetRouting ?? (db as any)?.waAlertSettings?.targetRouting
+    if (dbRouting === 'real' || dbRouting === 'test') return dbRouting
+    return 'test'
   })
-  const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>([
-    'overdue', 'h7', 'h30', 'warranty30', 'mom'
-  ])
+  const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>(() => {
+    const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
+    if (Array.isArray(dbCats) && dbCats.length > 0) return dbCats
+    return ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+  })
   const [dailySendTime, setDailySendTime] = useState<string>(() => {
-    return localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`) || '08:30'
+    const saved = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+    if (saved && /^\d{2}:\d{2}$/.test(saved)) return saved
+    const dbTime = (db as any)?.waAlertConfig?.dailySendTime ?? (db as any)?.waAlertSettings?.dailySendTime
+    if (dbTime && /^\d{2}:\d{2}$/.test(dbTime)) return dbTime
+    return '08:30'
   })
   const [scheduleDays, setScheduleDays] = useState<'daily' | 'workdays'>(() => {
-    return (localStorage.getItem(`serviceops_schedule_days_${currentBranch}`) as 'daily' | 'workdays') || 'workdays'
+    const saved = localStorage.getItem(`serviceops_schedule_days_${currentBranch}`)
+    if (saved === 'daily' || saved === 'workdays') return saved
+    const dbDays = (db as any)?.waAlertConfig?.scheduleDays ?? (db as any)?.waAlertSettings?.scheduleDays
+    if (dbDays === 'daily' || dbDays === 'workdays') return dbDays
+    return 'workdays'
   })
 
   // Batas maksimum pesan dikirim per hari untuk masing-masing kategori
@@ -629,6 +643,8 @@ export default function Settings() {
     try {
       const saved = localStorage.getItem(`serviceops_cat_limits_${currentBranch}`)
       if (saved) return JSON.parse(saved)
+      const dbLimits = (db as any)?.waAlertConfig?.categoryLimits ?? (db as any)?.waAlertSettings?.categoryLimits
+      if (dbLimits) return dbLimits
     } catch {}
     return { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 }
   })
@@ -648,14 +664,23 @@ export default function Settings() {
   const [dispatchDelaySecs, setDispatchDelaySecs] = useState<number>(() => {
     const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
     if (saved === '') return 0
-    return saved !== null ? Math.max(0, parseInt(saved, 10) || 0) : 60
+    if (saved !== null) {
+      const parsed = parseInt(saved, 10)
+      if (!isNaN(parsed)) return parsed
+    }
+    const dbDelay = (db as any)?.waAlertConfig?.dispatchDelaySecs ?? (db as any)?.waAlertSettings?.dispatchDelaySecs
+    if (dbDelay !== undefined) return dbDelay
+    return 60
   })
 
   // State string input manual agar pengguna leluasa mengetik angka tanpa ter-reset saat backspace atau dikosongkan
   const [manualDelayInput, setManualDelayInput] = useState<string>(() => {
     const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
     if (saved === '') return ''
-    return saved !== null ? saved : '60'
+    if (saved !== null) return saved
+    const dbDelay = (db as any)?.waAlertConfig?.dispatchDelaySecs ?? (db as any)?.waAlertSettings?.dispatchDelaySecs
+    if (dbDelay !== undefined) return dbDelay === 0 ? '' : String(dbDelay)
+    return '60'
   })
 
   const handleDelayChange = (rawVal: string) => {
@@ -883,8 +908,48 @@ export default function Settings() {
   }
 
   const [isSettingsLocked, setIsSettingsLocked] = useState<boolean>(() => {
-    return localStorage.getItem(`serviceops_alert_locked_${currentBranch}`) === 'true'
+    const savedLocked = localStorage.getItem(`serviceops_alert_locked_${currentBranch}`)
+    if (savedLocked !== null) return savedLocked !== 'false'
+    const dbLocked = (db as any)?.waAlertConfig?.isLocked ?? (db as any)?.waAlertSettings?.isLocked
+    if (dbLocked !== undefined) return dbLocked !== false
+    return true // Default selalu Terkunci & Aktif kecuali di-jeda secara eksplisit
   })
+
+  // Sinkronkan state lokal WhatsApp saat cabang aktif berganti atau database ter-load
+  useEffect(() => {
+    const savedLocked = localStorage.getItem(`serviceops_alert_locked_${currentBranch}`)
+    const dbLocked = (db as any)?.waAlertConfig?.isLocked ?? (db as any)?.waAlertSettings?.isLocked
+    setIsSettingsLocked(savedLocked !== null ? savedLocked !== 'false' : (dbLocked !== undefined ? dbLocked !== false : true))
+
+    const savedTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+    const dbTime = (db as any)?.waAlertConfig?.dailySendTime ?? (db as any)?.waAlertSettings?.dailySendTime
+    if (savedTime && /^\d{2}:\d{2}$/.test(savedTime)) {
+      setDailySendTime(savedTime)
+    } else if (dbTime && /^\d{2}:\d{2}$/.test(dbTime)) {
+      setDailySendTime(dbTime)
+    }
+
+    const savedDays = localStorage.getItem(`serviceops_schedule_days_${currentBranch}`)
+    const dbDays = (db as any)?.waAlertConfig?.scheduleDays ?? (db as any)?.waAlertSettings?.scheduleDays
+    if (savedDays === 'daily' || savedDays === 'workdays') {
+      setScheduleDays(savedDays)
+    } else if (dbDays === 'daily' || dbDays === 'workdays') {
+      setScheduleDays(dbDays)
+    }
+
+    const savedRouting = localStorage.getItem(`serviceops_target_routing_${currentBranch}`)
+    const dbRouting = (db as any)?.waAlertConfig?.targetRouting ?? (db as any)?.waAlertSettings?.targetRouting
+    if (savedRouting === 'real' || savedRouting === 'test') {
+      setTargetRouting(savedRouting)
+    } else if (dbRouting === 'real' || dbRouting === 'test') {
+      setTargetRouting(dbRouting)
+    }
+
+    const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
+    if (Array.isArray(dbCats) && dbCats.length > 0) {
+      setSelectedCategories(dbCats)
+    }
+  }, [currentBranch, db])
 
   const fetchAlertSettings = async () => {
     // 1. Coba ambil dari Supabase Cloud (sumber kebenaran multi-device & runner cloud 24 jam)
@@ -920,14 +985,22 @@ export default function Settings() {
         if (cloudCfg.targetRouting) localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
         if (cloudCfg.dailySendTime) localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, cloudCfg.dailySendTime)
         localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs ?? 60))
+
+        if (db && typeof db === 'object') {
+          ;(db as any).waAlertConfig = { ...cloudCfg }
+          ;(db as any).waAlertSettings = { ...cloudCfg }
+        }
         return
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[Supabase] Error fetchAlertSettings:', err)
+    }
 
-    // 2. Fallback server lokal dev
+    // 2. Fallback server lokal dev (abaikan jika SPA HTML Vercel)
     try {
       const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`)
-      if (res.ok) {
+      const contentType = res.headers.get('content-type') || ''
+      if (res.ok && contentType.includes('application/json')) {
         const data = await res.json()
         if (data.ok && data.settings) {
           const s = { ...DEFAULT_ALERT_SETTINGS, ...data.settings }
@@ -949,15 +1022,18 @@ export default function Settings() {
       }
     } catch {}
 
-    // 3. Fallback localStorage browser
+    // 3. Fallback localStorage browser & DB lokal
     try {
       const savedLocked = localStorage.getItem(`serviceops_alert_locked_${currentBranch}`)
-      if (savedLocked !== null) {
-        setIsSettingsLocked(savedLocked !== 'false')
-      }
+      const dbLocked = (db as any)?.waAlertConfig?.isLocked ?? (db as any)?.waAlertSettings?.isLocked
+      setIsSettingsLocked(savedLocked !== null ? savedLocked !== 'false' : (dbLocked !== undefined ? dbLocked !== false : true))
+
       const savedDailyTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+      const dbTime = (db as any)?.waAlertConfig?.dailySendTime ?? (db as any)?.waAlertSettings?.dailySendTime
       if (savedDailyTime) {
         setDailySendTime(savedDailyTime)
+      } else if (dbTime) {
+        setDailySendTime(dbTime)
       }
       const savedDelay = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
       if (savedDelay !== null) {
@@ -1006,6 +1082,13 @@ export default function Settings() {
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
     localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
 
+    if (db && typeof db === 'object') {
+      if ((db as any).waAlertConfig) (db as any).waAlertConfig.dailySendTime = newTime
+      if ((db as any).waAlertSettings) (db as any).waAlertSettings.dailySendTime = newTime
+      if ((db as any).waAlertConfig) (db as any).waAlertConfig.isLocked = true
+      if ((db as any).waAlertSettings) (db as any).waAlertSettings.isLocked = true
+    }
+
     const updated: WaAlertSettings = { ...alertSettings }
     const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
     for (const c of cats) {
@@ -1022,7 +1105,7 @@ export default function Settings() {
         dailySendTime: newTime,
         isLocked: true,
         lastDispatchedSchedule: '',
-      })
+      }, db)
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
@@ -1039,12 +1122,16 @@ export default function Settings() {
   const handleScheduleDaysChange = async (newDays: 'daily' | 'workdays') => {
     setScheduleDays(newDays)
     localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, newDays)
+    if (db && typeof db === 'object') {
+      if ((db as any).waAlertConfig) (db as any).waAlertConfig.scheduleDays = newDays
+      if ((db as any).waAlertSettings) (db as any).waAlertSettings.scheduleDays = newDays
+    }
     try {
       setSavingAlertSettings(true)
       const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, {
         scheduleDays: newDays,
         isLocked: true,
-      })
+      }, db)
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
@@ -1114,7 +1201,7 @@ export default function Settings() {
         ;(db as any).waAlertSettings = { ...cloudPayload };
       }
 
-      const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
+      const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload, db)
 
       // Coba juga ke server dev lokal jika ada
       try {
@@ -1155,7 +1242,7 @@ export default function Settings() {
       await saveWaAlertConfigToSupabase(currentBranch, {
         isLocked: false,
         dailySendTime,
-      })
+      }, db)
     } catch {}
     setWaFeedback({
       type: 'ok',
@@ -1701,7 +1788,9 @@ export default function Settings() {
   }
 
   useEffect(() => {
-    loadBackups()
+    if (canEdit) {
+      loadBackups()
+    }
 
     fetch('/api/db-meta')
       .then((r) => r.json())
@@ -1717,7 +1806,7 @@ export default function Settings() {
       .catch(() => {
         setHostIp(window.location.hostname || '10.133.20.96')
       })
-  }, [])
+  }, [canEdit])
 
   const handleManualCheckpoint = async () => {
     setCreatingCheckpoint(true)
@@ -1943,10 +2032,18 @@ export default function Settings() {
   // Redirect non-SU jika membuka tab security
   useEffect(() => {
     if (!isSuperAdmin && activeTab === 'security') {
-      setActiveTab('backup')
-      setSearchParams({ tab: 'backup' })
+      setActiveTab(canEdit ? 'whatsapp' : 'wifi')
+      setSearchParams({ tab: canEdit ? 'whatsapp' : 'wifi' })
     }
-  }, [isSuperAdmin, activeTab, setSearchParams])
+  }, [isSuperAdmin, canEdit, activeTab, setSearchParams])
+
+  // Guard utama: Sembunyikan & alihkan tab sensitif jika user belum login
+  useEffect(() => {
+    if (!canEdit && (activeTab === 'whatsapp' || activeTab === 'backup' || activeTab === 'security')) {
+      setActiveTab('wifi')
+      setSearchParams({ tab: 'wifi' })
+    }
+  }, [canEdit, activeTab, setSearchParams])
 
   const handleUpdateBranchPin = async () => {
     if (!editPinModal) return
@@ -2017,21 +2114,35 @@ export default function Settings() {
     )
   }, [branchRecords, branchSearch])
 
-  // Navigasi Tab: Urutan disesuaikan dengan frekuensi penggunaan (Backup di paling bawah)
+  // Navigasi Tab: Urutan disesuaikan dengan hak akses & frekuensi penggunaan
+  // Sub menu WhatsApps & Backup hanya ditampilkan jika user sudah login (canEdit = true)
   const menuTabs = useMemo(() => {
-    const base: { id: SettingsTab; title: string; desc: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
-      { id: 'whatsapp', title: 'WhatsApps', desc: `Bot WA (${currentBranch})`, icon: IconWhatsApp },
+    const base: { id: SettingsTab; title: string; desc: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = []
+
+    // Sub menu WhatsApps hanya untuk user login
+    if (canEdit) {
+      base.push({ id: 'whatsapp', title: 'WhatsApps', desc: `Bot WA (${currentBranch})`, icon: IconWhatsApp })
+    }
+
+    // Tab umum yang aman untuk publik/peninjau tanpa login
+    base.push(
       { id: 'wifi', title: 'Koneksi HP & WiFi', desc: 'QR barcode & akses LAN', icon: IconSmartphone },
       { id: 'theme', title: 'Tema Tampilan', desc: 'Mode terang & gelap', icon: IconPalette },
       { id: 'feedback', title: 'Kotak Saran & Bug', desc: 'Ide saran & lapor kendala', icon: IconMessageSquare },
-    ]
-    if (isSuperAdmin) {
+    )
+
+    // Hak Akses & PIN hanya untuk Super Admin yang sudah login
+    if (canEdit && isSuperAdmin) {
       base.push({ id: 'security', title: 'Hak Akses & PIN', desc: 'Tracking PIN seluruh cabang', icon: IconKey })
     }
-    // Backup & Database ditaruh paling bawah karena jarang digunakan
-    base.push({ id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield })
+
+    // Sub menu Backup & Database hanya untuk user login
+    if (canEdit) {
+      base.push({ id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield })
+    }
+
     return base
-  }, [isSuperAdmin, currentBranch])
+  }, [canEdit, isSuperAdmin, currentBranch])
 
   const isPinFormValid = newPinInput.length >= 4 && newPinInput === confirmPinInput
 
@@ -2064,22 +2175,64 @@ export default function Settings() {
             Auto-Backup Aktif
           </span>
 
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              padding: '4px 12px',
-              borderRadius: 20,
-              fontWeight: 700,
-              background: canEdit ? 'rgba(37, 99, 235, 0.12)' : 'rgba(234, 179, 8, 0.12)',
-              color: canEdit ? 'var(--accent)' : '#eab308',
-              border: canEdit ? '1px solid var(--accent-border)' : '1px solid rgba(234, 179, 8, 0.3)',
-            }}
-          >
-            {canEdit ? '👑 Mode Editor' : '🔒 Mode Lihat'}
-          </span>
+          {!canEdit ? (
+            <button
+              type="button"
+              onClick={() => setShowLoginModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12,
+                padding: '4px 12px',
+                borderRadius: 20,
+                fontWeight: 700,
+                background: 'rgba(234, 179, 8, 0.12)',
+                color: '#eab308',
+                border: '1px solid rgba(234, 179, 8, 0.3)',
+                cursor: 'pointer',
+              }}
+              title="Klik untuk Masuk Mode Editor dengan PIN"
+            >
+              🔒 Mode Lihat (Masuk Login)
+            </button>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12,
+                  padding: '4px 12px',
+                  borderRadius: 20,
+                  fontWeight: 700,
+                  background: 'rgba(37, 99, 235, 0.12)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent-border)',
+                }}
+              >
+                👑 Mode Editor
+              </span>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => {
+                  logout()
+                  notify('Keluar dari Mode Editor')
+                }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 8px',
+                  color: 'var(--danger)',
+                  borderColor: 'var(--danger-border, rgba(239,68,68,0.3))',
+                }}
+                title="Keluar dari Mode Editor"
+              >
+                🚪 Keluar
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -2137,10 +2290,62 @@ export default function Settings() {
 
         {/* AREA KONTEN KANAN */}
         <main className="settings-body">
+          {/* FALLBACK PROTEKSI JIKA USER TANPA LOGIN MENCOBA AKSES TAB SENSITIF */}
+          {!canEdit && (activeTab === 'whatsapp' || activeTab === 'backup' || activeTab === 'security') && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '48px 24px',
+                textAlign: 'center',
+                background: 'var(--panel)',
+                border: '1px solid var(--border)',
+                borderRadius: 16,
+                boxShadow: 'var(--shadow-sm)',
+                gap: 16,
+                margin: '20px 0',
+              }}
+            >
+              <div
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: '50%',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 26,
+                }}
+              >
+                🔒
+              </div>
+              <div style={{ maxWidth: 440 }}>
+                <h3 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700 }}>
+                  Sub Menu Terkunci &amp; Terbatas
+                </h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 }}>
+                  Sub menu ini disembunyikan untuk user tanpa login demi keamanan data operasional. Silakan masuk ke <strong>Mode Editor</strong> untuk mengakses data dan konfigurasi ini.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => setShowLoginModal(true)}
+                style={{ fontWeight: 700, padding: '10px 22px', borderRadius: 10 }}
+              >
+                🔐 Masuk Mode Editor (PIN)
+              </button>
+            </div>
+          )}
+
           {/* ========================================================================= */}
           {/* TAB 1: BACKUP & DATABASE (PREMIUM REFINED) */}
           {/* ========================================================================= */}
-          {activeTab === 'backup' && (
+          {canEdit && activeTab === 'backup' && (
             <>
               {/* HERO STATUS BANNER */}
               <section className="settings-hero-card">
@@ -2464,7 +2669,7 @@ export default function Settings() {
           {/* ========================================================================= */}
           {/* TAB: WHATSAPPS (FONNTE CLOUD & BAILEYS) */}
           {/* ========================================================================= */}
-          {activeTab === 'whatsapp' && (
+          {canEdit && activeTab === 'whatsapp' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               {/* SUB-NAVIGASI WHATSAPP: GATEWAY VS CUSTOM TEMPLATE PESAN WA */}
               <div
@@ -3355,7 +3560,6 @@ export default function Settings() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                         <select
                           value={dailySendTime.split(':')[0] || '08'}
-                          disabled={savingAlertSettings}
                           onChange={(e) => {
                             const m = dailySendTime.split(':')[1] || '30'
                             handleTimeChange(e.target.value, m)
@@ -3371,7 +3575,7 @@ export default function Settings() {
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
                             border: '1.5px solid var(--accent, #3b82f6)',
                             borderRadius: 6,
-                            cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
+                            cursor: 'pointer',
                             textAlign: 'center',
                           }}
                           title="Pilih Jam (00 - 23 WIB) - Langsung tersimpan otomatis"
@@ -3394,7 +3598,6 @@ export default function Settings() {
                         <span style={{ fontWeight: 900, fontSize: 15, color: 'var(--text, #f8fafc)' }}>:</span>
                         <select
                           value={dailySendTime.split(':')[1] || '30'}
-                          disabled={savingAlertSettings}
                           onChange={(e) => {
                             const h = dailySendTime.split(':')[0] || '08'
                             handleTimeChange(h, e.target.value)
@@ -3410,7 +3613,7 @@ export default function Settings() {
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
                             border: '1.5px solid var(--accent, #3b82f6)',
                             borderRadius: 6,
-                            cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
+                            cursor: 'pointer',
                             textAlign: 'center',
                           }}
                           title="Pilih Menit (00 - 59) - Langsung tersimpan otomatis"
@@ -5876,6 +6079,9 @@ export default function Settings() {
           </div>
         </Modal>
       )}
+
+      {/* Login Modal jika user ingin masuk mode editor dari halaman Settings */}
+      {showLoginModal && <LoginModal onClose={() => setShowLoginModal(false)} />}
     </div>
   )
 }

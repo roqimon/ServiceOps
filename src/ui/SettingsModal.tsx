@@ -492,52 +492,54 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
           </div>
         </div>
 
-        {/* 4. WHATSAPPS */}
-        <div
-          style={{
-            padding: 14,
-            borderRadius: 'var(--radius)',
-            border: '1px solid var(--border)',
-            background: 'var(--panel)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: 14 }}>🤖 WhatsApps</strong>
-              <span
-                style={{
-                  fontSize: 10.5,
-                  padding: '2px 7px',
-                  borderRadius: 4,
-                  background: 'rgba(34, 197, 94, 0.15)',
-                  color: '#10b981',
-                  fontWeight: 700,
-                }}
-              >
-                100% Gratis &amp; Otomatis
+        {/* 4. WHATSAPPS (Hanya untuk User yang Sudah Login / Editor) */}
+        {canEdit && (
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 'var(--radius)',
+              border: '1px solid var(--border)',
+              background: 'var(--panel)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <strong style={{ fontSize: 14 }}>🤖 WhatsApps</strong>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    padding: '2px 7px',
+                    borderRadius: 4,
+                    background: 'rgba(34, 197, 94, 0.15)',
+                    color: '#10b981',
+                    fontWeight: 700,
+                  }}
+                >
+                  100% Gratis &amp; Otomatis
+                </span>
+              </div>
+              <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
+                Status Baileys lokal, scan QR code, dan auto-alert pengingat MOM saat jam kerja.
               </span>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
-              Status Baileys lokal, scan QR code, dan auto-alert pengingat MOM saat jam kerja.
-            </span>
-          </div>
 
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={() => {
-              onClose()
-              navigate('/settings?tab=whatsapp')
-            }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, fontWeight: 700 }}
-          >
-            <span>Buka WhatsApps ↗</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => {
+                onClose()
+                navigate('/settings?tab=whatsapp')
+              }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, fontWeight: 700 }}
+            >
+              <span>Buka WhatsApps ↗</span>
+            </button>
+          </div>
+        )}
 
         {/* 5. KOTAK SARAN & TEMUAN BUG */}
         <div

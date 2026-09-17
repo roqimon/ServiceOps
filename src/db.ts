@@ -16,6 +16,8 @@ import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/s
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
 import { reallocatePplbStockToAllPlans } from './partsCalc'
 export { reallocatePplbStockToAllPlans } from './partsCalc'
+import { isEditAllowed } from './utils/authCheck'
+export { isEditAllowed } from './utils/authCheck'
 import { useEffect } from 'react'
 
 /**
@@ -1436,6 +1438,10 @@ export function ensureRentalMatrix(database: DB = db): boolean {
  * dengan standar suku cadang terbaru dari Service Matrix.
  */
 export function syncAllOpenPlansWithMatrix(): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyelaraskan data. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   let updatedCount = 0
   if (!db.servicePlans || !db.serviceMatrix) return 0
 
@@ -2082,6 +2088,7 @@ export function scheduleDiskSync(
   options?: { forceOverwrite?: boolean }
 ): void {
   if (typeof window === 'undefined') return
+  if (!isEditAllowed()) return
   if (diskSyncTimer) {
     clearTimeout(diskSyncTimer)
     diskSyncTimer = null
@@ -2856,8 +2863,8 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   const code = branchCode.trim().toUpperCase()
   const prevBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
-  // 1. Simpan kondisi DB cabang sebelumnya ke Supabase jika bukan HO
-  if (isSupabaseConfigured && prevBranch !== 'HO') {
+  // 1. Simpan kondisi DB cabang sebelumnya ke Supabase jika bukan HO dan user adalah editor
+  if (isSupabaseConfigured && prevBranch !== 'HO' && isEditAllowed()) {
     await saveBranchDbToSupabase(prevBranch, db)
   }
 
@@ -2926,7 +2933,7 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
       momActions: [],
       materials: [],
     }
-    if (isSupabaseConfigured) {
+    if (isSupabaseConfigured && isEditAllowed()) {
       await saveBranchDbToSupabase(code, loadedBranchDb)
     }
   }
@@ -3411,6 +3418,10 @@ try {
 // ---------------------------------------------------------------- mutations
 
 export function upsert<T extends { id: ID }>(table: Table, item: T): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   // Pre-process item agar data valid sebelum masuk array
   if (table === 'units') {
     const u = item as unknown as Unit
@@ -3528,6 +3539,10 @@ let lastCascadeUndo: Map<ID, { plannedDate?: string; baseDate?: string }> | null
  * supaya rantai tidak tertinggal dalam keadaan pincang. Mengembalikan jumlah plan yang dipulihkan.
  */
 export function undoLastCascade(): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   if (!lastCascadeUndo || lastCascadeUndo.size === 0) return 0
   let restored = 0
   for (const p of db.servicePlans) {
@@ -3548,6 +3563,10 @@ export function undoLastCascade(): number {
 
 /** Perbarui atau tambahkan banyak data sekaligus (bulk upsert) dengan satu kali persist */
 export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   if (!items || items.length === 0) return
   const itemMap = new Map(items.map((it) => [it.id, it]))
   const arr = [...(db[table] as unknown as T[])]
@@ -3631,6 +3650,10 @@ export function updateUnitsServiceBasis(
   updateFuturePlans: boolean = true,
   options?: UpdateUnitsBasisOptions,
 ): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   if (!unitIds || unitIds.length === 0) return
   const set = new Set(unitIds)
   const targets = db.units.filter((u) => set.has(u.id))
@@ -3711,6 +3734,10 @@ function getUnitFuturePlanTargets(unitIds: Set<ID>): ServicePlan[] {
  * target HM sendiri mengambil target dari matriks servis (PS1/PS2/PS3) bila tersedia.
  */
 export function updateUnitFuturePlans(plans: ServicePlan[], basis: PlanBasis): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   if (plans.length === 0) return
   const updatedPlans: ServicePlan[] = []
   for (const p of plans) {
@@ -3735,12 +3762,20 @@ export function updateUnitFuturePlans(plans: ServicePlan[], basis: PlanBasis): v
 }
 
 export function insert<T>(table: Table, item: T): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menambah data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   const arr = [...(db[table] as unknown as T[]), item]
   ;(db as unknown as Record<string, unknown>)[table] = arr
   persist()
 }
 
 export function remove(table: Table, id: ID): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   sessionDeletedIds.add(id)
   cascadeDeleteRelational(table, new Set([id]))
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => x.id !== id)
@@ -3750,6 +3785,10 @@ export function remove(table: Table, id: ID): void {
 
 /** Hapus banyak data sekaligus (bulk delete) dengan satu kali persist */
 export function removeMany(table: Table, ids: ID[]): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   if (!ids || ids.length === 0) return 0
   const idSet = new Set(ids)
   for (const id of ids) sessionDeletedIds.add(id)
@@ -3763,6 +3802,10 @@ export function removeMany(table: Table, ids: ID[]): number {
 
 /** Hapus dari dua tabel sekaligus dalam satu persist atomik. */
 export function removeFromTwoTables(tableA: Table, idsA: ID[], tableB: Table, idsB: ID[]): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
+    return
+  }
   for (const id of idsA) sessionDeletedIds.add(id)
   for (const id of idsB) sessionDeletedIds.add(id)
   const setA = new Set(idsA)
@@ -3800,6 +3843,10 @@ export function bulkImportCustomers(
   items: CustomerImportRow[],
   targetBranch?: string,
 ): { added: number; updated: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor customer. Silakan login sebagai Editor.', 'err')
+    return { added: 0, updated: 0 }
+  }
   let added = 0
   let updated = 0
   const branch = targetBranch ? normalizeBranchCode(targetBranch) || targetBranch : undefined
@@ -3874,6 +3921,10 @@ export function bulkImportEmployees(
   items: EmployeeImportRow[],
   targetBranch?: string,
 ): { added: number; updated: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor karyawan. Silakan login sebagai Editor.', 'err')
+    return { added: 0, updated: 0 }
+  }
   let added = 0
   let updated = 0
   const branch = targetBranch ? normalizeBranchCode(targetBranch) || targetBranch : undefined
@@ -3936,6 +3987,7 @@ export function bulkImportEmployees(
 
 /** Touch updatedAt on operational records. */
 export function touch(id: ID, table: 'servicePlans'): void {
+  if (!isEditAllowed()) return
   const arr = (db[table] as unknown as Array<{ id: ID; updatedAt: string }>).map((r) =>
     r.id === id ? { ...r, updatedAt: new Date().toISOString() } : r
   )
@@ -3948,6 +4000,10 @@ export function savePlanParts(
   partStatus: PartStatus,
   parts: Array<{ id?: ID; material: string; description: string; qty: number; uom?: string }>,
 ): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah kebutuhan part. Silakan login sebagai Editor.', 'err')
+    return
+  }
   // 1. Update status pada servicePlans
   db.servicePlans = db.servicePlans.map((p) =>
     p.id === planId
@@ -3985,6 +4041,10 @@ export function savePlanParts(
 
 /** Perbarui status kesiapan part (partStatus) untuk banyak plan sekaligus — satu kali persist. */
 export function updatePlansPartStatus(planIds: ID[], partStatus: PartStatus): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah status part. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   if (!planIds || planIds.length === 0) return 0
   const idSet = new Set(planIds)
   const now = new Date().toISOString()
@@ -4009,6 +4069,10 @@ export function updatePlansPartStatus(planIds: ID[], partStatus: PartStatus): nu
 
 /** Perbarui status kesiapan part (partStatus) berdasarkan pemetaan planId -> status target dalam 1 kali simpan. */
 export function updatePlansPartStatusMap(planStatusMap: Record<string, PartStatus>): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah status part. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   const keys = Object.keys(planStatusMap)
   if (keys.length === 0) return 0
   const now = new Date().toISOString()
@@ -4041,6 +4105,10 @@ export function saveStockPplb(
   stocks: Record<string, StockItem>,
   sourceFileName?: string
 ): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah data stok gudang. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   const now = new Date().toISOString()
   let count = 0
   // Snapshot baru menggantikan seluruh data stok sebelumnya (full overwrite, tidak di-merge)
@@ -4100,6 +4168,10 @@ export function importBulkData(
   customersCount: number
   partsCount: number
 } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor data. Silakan login sebagai Editor.', 'err')
+    return { plansCount: 0, unitsCount: 0, customersCount: 0, partsCount: 0 }
+  }
   let customersCreated = 0
   let unitsCreated = 0
   let plansCreated = 0
@@ -4675,6 +4747,10 @@ export function importBulkData(
   }
 
 export function resetDB(): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mereset database. Silakan login sebagai Editor.', 'err')
+    return
+  }
   db = seedFresh()
   persist(true, { forceOverwrite: true })
   notify('Data di-reset ke seed awal')
@@ -4683,6 +4759,10 @@ export function resetDB(): void {
 /** Hapus data hasil import file (plan & unit hasil import).
  *  Master data Customer, Karyawan/Mekanik, dan Service Matrix 100% TERLINDUNGI. */
 export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { plansRemoved: number; unitsRemoved: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
+    return { plansRemoved: 0, unitsRemoved: 0 }
+  }
   const importedPlans = db.servicePlans.filter((p) => p.importedFrom === 'import')
   const plansToRemove = mode === 'all' ? importedPlans : importedPlans.filter((p) => p.status === 'done')
   const importedPlanIds = new Set(plansToRemove.map((p) => p.id))
@@ -4721,6 +4801,10 @@ export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { pl
 /** Bersihkan Customer yang tidak memiliki unit dan plan service di cabang aktif.
  *  Berguna membersihkan data sisa sinkronisasi / customer hantu. */
 export function clearOrphanCustomers(branchCode?: string): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus customer. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
   const isBranchSpecific = normBranch && normBranch !== 'HO'
   const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
@@ -4750,6 +4834,10 @@ export function clearOrphanCustomers(branchCode?: string): number {
 /** Hapus SELURUH Plan Service, Kebutuhan Part, Data Unit, dan Customer tanpa unit cabang aktif.
  *  Data Karyawan/Mekanik, Service Matrix, dan Customer Input Manual 100% TERLINDUNGI. */
 export function clearAllPlans(branchCode?: string): { plansRemoved: number; unitsRemoved: number; partsRemoved: number; customersRemoved: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat membersihkan data operasional. Silakan login sebagai Editor.', 'err')
+    return { plansRemoved: 0, unitsRemoved: 0, partsRemoved: 0, customersRemoved: 0 }
+  }
   const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
   const isBranchSpecific = normBranch && normBranch !== 'HO'
 
@@ -4815,6 +4903,10 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
 
 /** Pulihkan data Service Matrix ke standar bawaan pabrik (Komatsu, Kubota, Bomag, dll) */
 export function restoreDefaultServiceMatrix(): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memulihkan Service Matrix. Silakan login sebagai Editor.', 'err')
+    return
+  }
   const fresh = seedFresh()
   db.serviceMatrix = fresh.serviceMatrix
   persist(true, { forceOverwrite: true })
@@ -4823,6 +4915,10 @@ export function restoreDefaultServiceMatrix(): void {
 
 /** Pulihkan master data Karyawan ke standar bawaan pabrik (21 karyawan) */
 export function restoreDefaultEmployees(): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memulihkan data karyawan. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   const fresh = seedDB()
   db.mechanics = fresh.mechanics.map((m) => ({ ...m }))
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
@@ -4888,6 +4984,10 @@ export function parseBackupFile(json: string): {
 }
 
 export function rollbackEmergencySnapshot(): { ok: boolean; error?: string } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memulihkan snapshot.', 'err')
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only).' }
+  }
   const snap = getEmergencySnapshot()
   if (!snap || !snap.db) return { ok: false, error: 'Tidak ada snapshot cadangan darurat' }
   db = snap.db
@@ -4963,6 +5063,7 @@ export function bundleCurrentSettingsAndExtras(branchCode?: string): {
 
 /** Pulihkan seluruh konfigurasi WhatsApp & pengaturan sistem dari file/snapshot backup */
 export function restoreSettingsAndExtrasFromBackup(data: any, branchCode?: string): void {
+  if (!isEditAllowed()) return
   if (!data || typeof data !== 'object') return
   const branch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).toUpperCase()
 
@@ -5038,6 +5139,9 @@ export function exportDBJson(): string {
 
 /** Import JSON hasil export — mengganti seluruh DB & Pengaturan (restore penuh, data identik). */
 export function importDBJson(json: string): { ok: boolean; error?: string } {
+  if (!isEditAllowed()) {
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memulihkan database. Silakan login sebagai Editor.' }
+  }
   try {
     const parsed = JSON.parse(json)
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
@@ -5093,6 +5197,10 @@ export function getEditorPin(): string {
 }
 
 export function setEditorPin(newPin: string): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah PIN.', 'err')
+    return
+  }
   db.editorPin = newPin.trim() || '1993'
   persist()
   notify('PIN Editor berhasil diperbarui!')
@@ -5105,6 +5213,10 @@ export function getExecutionForPlan(planId: ID): ServiceExecution | undefined {
 }
 
 export function saveExecution(exec: ServiceExecution): void {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyimpan eksekusi. Silakan login sebagai Editor.', 'err')
+    return
+  }
   if (!db.serviceExecutions) db.serviceExecutions = []
   const idx = db.serviceExecutions.findIndex((e) => e.id === exec.id || e.servicePlanId === exec.servicePlanId)
   const updatedExec: ServiceExecution = {
@@ -5152,6 +5264,10 @@ export function calculateExecutionCosts(exec?: ServiceExecution): {
 
 /** Assign 1 atau lebih mekanik sekaligus ke seluruh plan di area/zona yang sama */
 export function batchAssignMechanicToArea(areaZone: string, mechanicIds: ID[], targetDate?: string): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menugaskan teknisi. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
   if (!areaZone || mechanicIds.length === 0) return 0
   // Proteksi: Teknisi harus mekanik (hanya karyawan dengan role Mekanik yang boleh ditugaskan)
   const validMechanicIds = mechanicIds.filter((id) => {
@@ -5243,6 +5359,9 @@ export function getCloudCheckpoints(branchCode: string): CloudCheckpointItem[] {
 }
 
 export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: boolean; message?: string } {
+  if (!isEditAllowed()) {
+    return { ok: false, message: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat membuat snapshot.' }
+  }
   try {
     const list = getCloudCheckpoints(branchCode)
     const now = new Date()
@@ -5328,6 +5447,9 @@ export async function fetchBackupList(): Promise<BackupListResponse> {
 }
 
 export async function createManualCheckpoint(): Promise<{ ok: boolean; message?: string }> {
+  if (!isEditAllowed()) {
+    return { ok: false, message: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat membuat checkpoint.' }
+  }
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
   const isCloud = typeof window !== 'undefined' && (
     window.location.hostname.includes('vercel.app') ||
@@ -5359,6 +5481,9 @@ export async function restoreFromServerBackup(
   type: 'daily' | 'intraday',
   filename: string,
 ): Promise<{ ok: boolean; error?: string; data?: DB }> {
+  if (!isEditAllowed()) {
+    return { ok: false, error: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memulihkan backup. Silakan login sebagai Editor.' }
+  }
   try {
     const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
     // Simpan emergency snapshot lokal sebelum restore
@@ -5447,6 +5572,10 @@ export async function restoreFromServerBackup(
  * serta sinkronkan ke unit-unit terkait di seluruh Indonesia (menyederhanakan alamat jalan panjang jadi nama kota/site bersih).
  */
 export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: number; updatedUnits: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memperbarui lokasi site.', 'err')
+    return { updatedCustomers: 0, updatedUnits: 0 }
+  }
   const d = targetDb || db
   let updatedCustomers = 0
   let updatedUnits = 0
@@ -5607,6 +5736,10 @@ export function autoDetectAllCustomerSites(targetDb?: DB): { updatedCustomers: n
  * Sinkronisasi cepat 13 unit rental unit Palembang ke database lokal & cloud
  */
 export function quickSyncRentalPalembang(): { unitsAdded: number; plansAdded: number; partsAdded: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyinkronkan rental.', 'err')
+    return { unitsAdded: 0, plansAdded: 0, partsAdded: 0 }
+  }
   const generated = buildRentalEntities(PALEMBANG_RENTAL_RAW_DATA, 'PLB')
   const stats = applyRentalData(db, generated)
   persist()
@@ -5617,6 +5750,17 @@ export function quickSyncRentalPalembang(): { unitsAdded: number; plansAdded: nu
  * Import file Excel Rental Fleet (misal: 00. Plan PS Sept 2026.xlsx) untuk cabang tertentu
  */
 export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): RentalImportResult {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor rental.', 'err')
+    return {
+      units: [],
+      plans: [],
+      parts: [],
+      customer: { id: '', name: '', code: '' } as any,
+      branch: targetBranch,
+      totalRows: 0,
+    }
+  }
   let targetWs = workbook.Sheets['PLAN PS Rental 2026'] || workbook.Sheets['Plan PS Rental 2026'] || workbook.Sheets['Rental']
   if (!targetWs) {
     for (const name of workbook.SheetNames) {

@@ -752,6 +752,10 @@ export default function Units() {
    * servis yang berubah langsung disinkronkan ke rencana servis mendatang.
    */
   const saveUnitEdit = (target: Unit, form: UnitFormValues): Unit => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data unit.', 'err')
+      return target
+    }
     const cust = customersById.get(form.customerId || target.customerId)
     const locVal = form.location.trim()
     const zoneVal = (form.areaZone ?? '').trim()
@@ -816,6 +820,10 @@ export default function Units() {
 
   // Save Unit (Modal 2)
   const handleSaveUnit = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data unit.', 'err')
+      return
+    }
     const activeBranch = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
 
     if (editingUnit === 'new') {
@@ -948,6 +956,10 @@ export default function Units() {
 
   // Delete Unit
   const handleDeleteUnit = (unit: Unit) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus unit.', 'err')
+      return
+    }
     if (confirm(`Apakah Anda yakin ingin menghapus unit ${unit.model} (SN: ${unit.serial})?`)) {
       remove('units', unit.id)
       if (selectedUnit && selectedUnit.id === unit.id) {
@@ -1049,6 +1061,10 @@ export default function Units() {
 
   // Submit Edit for Selected Units
   const handleBulkEditSubmit = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data unit.', 'err')
+      return
+    }
     if (selectedUnits.length === 0) {
       notify('Tidak ada unit yang dipilih', 'err')
       return

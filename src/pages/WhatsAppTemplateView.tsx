@@ -187,7 +187,7 @@ export function WhatsAppTemplateView() {
         // PIC: format sopan dan tidak mengarang nama asal
         let pic = formatCustomerSalutation(c.contact)
         if (!c.contact || c.contact === '-' || c.contact === '—') {
-          pic = custBranch === 'PLB' ? 'Pak Andre Batubara' : 'Bapak/Ibu'
+          pic = custBranch === 'PLB' ? 'Pak Rohim' : 'Bapak/Ibu'
         }
 
         // Lokasi site riil sesuai data master customer / area operasional
@@ -239,7 +239,7 @@ export function WhatsAppTemplateView() {
       return [
         {
                   salam: 'Selamat siang',
-                  pic: 'Pak Andre Batubara',
+                  pic: 'Pak Rohim',
                   customer: 'PT WIRA WISESA PRATAMA INDONESIA',
           model: 'MX5100',
           sn: 'KBUL7BDRAN8G73499',
@@ -258,7 +258,7 @@ export function WhatsAppTemplateView() {
         },
         {
           salam: 'Selamat sore',
-          pic: 'Pak Andre Batubara',
+          pic: 'Pak Rohim',
           customer: 'PT HINDOLI',
           model: 'L3800',
           sn: 'KBUL6BDRAN8J82656',
@@ -277,7 +277,7 @@ export function WhatsAppTemplateView() {
         },
         {
           salam: 'Selamat pagi',
-          pic: 'Pak Andre Batubara',
+          pic: 'Pak Rohim',
           customer: 'PT PUTRA PERKASA ABADI',
           model: 'EGS380-6',
           sn: '61530',
@@ -296,7 +296,7 @@ export function WhatsAppTemplateView() {
         },
         {
           salam: 'Selamat pagi',
-          pic: 'Pak Andre Batubara',
+          pic: 'Pak Rohim',
           customer: 'PT SELUMA SAWIT LESTARI',
           model: 'EGS380-6',
           sn: '61535',

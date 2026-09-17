@@ -1059,7 +1059,7 @@ export function PlanServiceModal({
     if (!customer) {
       const newCustId = newId()
       const branchPic = (!currentBranch || currentBranch === 'PLB')
-        ? { contact: 'Andre Batubara', phone: '0821-4315-9596' }
+        ? { contact: 'Rohim', phone: '0821-8968-2825' }
         : (() => {
             const spv = db.mechanics.find((m) => m.active && (m.role?.toLowerCase().includes('spv') || m.role?.toLowerCase().includes('admin') || m.role?.toLowerCase().includes('service')))
             return {

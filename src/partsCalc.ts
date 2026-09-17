@@ -1,7 +1,7 @@
 import type { DB, ServicePlan, Unit, Customer, PartRequirement, PartStatus } from './types'
 import { resolvePlanUnit, resolvePlanCustomer, customerName } from './selectors'
-import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate } from './rules'
-import { addDays, startOfWeek } from './dates'
+import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate, standardJobKey } from './rules'
+import { addDays, startOfWeek, todayISO } from './dates'
 
 const RENTAL_CUSTOMER_ID = 'cust-rental'
 
@@ -226,3 +226,133 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
       }
     })
 }
+
+/**
+ * Mengalokasikan ulang stok fisik gudang PPLB (db.stockPplb) ke seluruh Service Plan aktif (Planned + Overdue)
+ * secara dinamis dengan prioritas utama kronologis tanggal servis terdekat (FIFO).
+ *
+ * Dipanggil secara otomatis ketika:
+ * 1. Upload data stok SAP fisik terbaru di halaman /parts
+ * 2. Input/edit Unit atau Service Plan manual baru
+ * 3. Upload/import file Plan Service baru
+ *
+ * Mengembalikan jumlah plan yang mengalami perubahan status kesiapan part (partStatus / partReady).
+ */
+export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()): number {
+  const stockPplb = db.stockPplb
+  if (!stockPplb || Object.keys(stockPplb).length === 0) {
+    return 0
+  }
+
+  // 1. Inisialisasi stok virtual yang tersedia di gudang PPLB
+  const virtualStock = new Map<string, number>()
+  for (const [mat, item] of Object.entries(stockPplb)) {
+    if (item && typeof item.qty === 'number' && item.qty > 0) {
+      const key = mat.trim().toUpperCase()
+      virtualStock.set(key, (virtualStock.get(key) || 0) + item.qty)
+    }
+  }
+
+  // 2. Ambil semua plan aktif yang belum selesai (status !== 'done') beserta kebutuhan part-nya
+  const allOpenPlans = getPlansWithCalculatedParts(db, today)
+  if (allOpenPlans.length === 0) return 0
+
+  // 3. Urutkan seluruh plan secara kronologis (FIFO: tanggal servis terdekat memiliki prioritas stok utama)
+  const sortedPlans = [...allOpenPlans].sort((a, b) => {
+    const da = a.effectiveDate || a.plan.plannedDate || ''
+    const dbDate = b.effectiveDate || b.plan.plannedDate || ''
+    return da.localeCompare(dbDate)
+  })
+
+  // 4. Alokasikan stok ke setiap plan secara berurutan
+  const statusMapToApply: Record<string, PartStatus> = {}
+
+  for (const item of sortedPlans) {
+    const { plan, parts } = item
+
+    // Filter part: hanya part yang bersumber dari Bina Pertiwi (bukan By Customer)
+    const relevantParts = parts.filter((pt) => {
+      const sup = (pt.support || '').toLowerCase()
+      if (sup.includes('customer')) return false
+      return true
+    })
+
+    const stKey = standardJobKey(plan.job)
+    const isStandardPeriodicJob = ['FGC', 'PS1', 'PS2', 'PS3'].includes(stKey)
+
+    // PROTEKSI PLAN MANUAL NON-PERIODIK (BUKAN FGC-PS3):
+    // Jika plan adalah pekerjaan di luar servis berkala standar (misal: Call service, Trouble Warranty, Perbaikan)
+    // dan status part diatur secara manual (misal: 'ready', 'partial', 'by-customer'),
+    // maka hormati status manual dari user dan JANGAN ditimpa/diturunkan oleh kalkulasi stok gudang SAP.
+    if (!isStandardPeriodicJob && plan.partStatus) {
+      statusMapToApply[plan.id] = plan.partStatus
+      // Jika part tersebut kebetulan ada di gudang, kurangi stok virtual agar tidak double-count ke plan lain
+      for (const pt of relevantParts) {
+        const matKey = (pt.material || '').trim().toUpperCase()
+        const needed = pt.qty || 1
+        const currentAvail = virtualStock.get(matKey) || 0
+        if (currentAvail >= needed) {
+          virtualStock.set(matKey, currentAvail - needed)
+        } else if (currentAvail > 0) {
+          virtualStock.set(matKey, 0)
+        }
+      }
+      continue
+    }
+
+    if (relevantParts.length === 0) {
+      // Jika tidak butuh part sama sekali -> ready. Jika ada part tapi semua by customer -> by-customer
+      const newSt: PartStatus = parts.length === 0 ? 'ready' : 'by-customer'
+      statusMapToApply[plan.id] = newSt
+      continue
+    }
+
+    let fulfilledCount = 0
+    let hasPartialAllocation = false
+
+    for (const pt of relevantParts) {
+      const matKey = (pt.material || '').trim().toUpperCase()
+      const needed = pt.qty || 1
+
+      const currentAvail = virtualStock.get(matKey) || 0
+      if (currentAvail >= needed) {
+        virtualStock.set(matKey, currentAvail - needed)
+        fulfilledCount++
+      } else if (currentAvail > 0) {
+        virtualStock.set(matKey, 0)
+        hasPartialAllocation = true
+      }
+    }
+
+    let newStatus: PartStatus = 'not-ready'
+    if (fulfilledCount === relevantParts.length) {
+      newStatus = 'ready'
+    } else if (fulfilledCount > 0 || hasPartialAllocation) {
+      newStatus = 'partial'
+    } else {
+      newStatus = 'not-ready'
+    }
+
+    statusMapToApply[plan.id] = newStatus
+  }
+
+  // 5. Terapkan perubahan status ke db.servicePlans
+  const now = new Date().toISOString()
+  let changedCount = 0
+  db.servicePlans = db.servicePlans.map((p) => {
+    const targetStatus = statusMapToApply[p.id]
+    if (targetStatus && (targetStatus !== p.partStatus || (targetStatus === 'ready') !== p.partReady)) {
+      changedCount++
+      return {
+        ...p,
+        partStatus: targetStatus,
+        partReady: targetStatus === 'ready',
+        updatedAt: now,
+      }
+    }
+    return p
+  })
+
+  return changedCount
+}
+

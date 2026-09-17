@@ -14,6 +14,8 @@ import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliver
 import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
+import { reallocatePplbStockToAllPlans } from './partsCalc'
+export { reallocatePplbStockToAllPlans } from './partsCalc'
 import { useEffect } from 'react'
 
 /**
@@ -1761,27 +1763,17 @@ function load(): DB {
       }
     }
 
-    // Testing PLB: Set kontak default Andre Batubara hanya untuk customer cabang PLB
-    // Cabang selain PLB: pastikan kontak Sales Employee / BC Bina Pertiwi & Andre Batubara dibersihkan dari PIC Customer
+    // Testing: Set kontak PIC Rohim dan nomor HP Rohim (0821-8968-2825) untuk semua customer
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
       let custUpdated = false
       for (const c of loadedDb.customers) {
-        if (c.branch === 'PLB' || !c.branch) {
-          if (!c.contact || !c.contact.trim()) {
-            c.contact = 'Andre Batubara'
-            custUpdated = true
-          }
-          if (!c.phone || !c.phone.trim()) {
-            c.phone = '0821-4315-9596'
-            custUpdated = true
-          }
-        } else {
-          // Cabang selain PLB: kosongkan PIC & No HP jika terisi nama Sales Employee / BC atau Andre Batubara
-          if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara')) {
-            c.contact = ''
-            c.phone = ''
-            custUpdated = true
-          }
+        if (c.contact !== 'Rohim') {
+          c.contact = 'Rohim'
+          custUpdated = true
+        }
+        if (c.phone !== '0821-8968-2825') {
+          c.phone = '0821-8968-2825'
+          custUpdated = true
         }
       }
       if (custUpdated) {
@@ -3486,6 +3478,14 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
     if (saved.unitId) applyCascadeWithFeedback(new Set([saved.unitId]), saved.id, prevPlan)
   }
   if (table === 'units') coerceUnitBasis(item as unknown as Unit)
+
+  // Otomatis alokasi ulang stok fisik PPLB secara FIFO jika unit atau plan servis baru/diedit
+  if (table === 'units' || table === 'servicePlans') {
+    if (db.stockPplb && Object.keys(db.stockPplb).length > 0) {
+      reallocatePplbStockToAllPlans(db)
+    }
+  }
+
   persist()
 }
 
@@ -3607,6 +3607,14 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
     }
     if (unitIds.size > 0) cascadePlanChain(db, unitIds)
   }
+
+  // Otomatis alokasi ulang stok fisik PPLB secara FIFO jika unit atau plan servis diubah massal
+  if (table === 'units' || table === 'servicePlans') {
+    if (db.stockPplb && Object.keys(db.stockPplb).length > 0) {
+      reallocatePplbStockToAllPlans(db)
+    }
+  }
+
   persist()
 }
 
@@ -3833,8 +3841,8 @@ export function bulkImportCustomers(
         id: newId(),
         name,
         code: getCustomerCode(name),
-        contact: it.contact?.trim() || (isPlb ? 'Andre Batubara' : ''),
-        phone: cleanPhone || (isPlb ? '0821-4315-9596' : ''),
+        contact: it.contact?.trim() || (isPlb ? 'Rohim' : ''),
+        phone: cleanPhone || (isPlb ? '0821-8968-2825' : ''),
         location: it.location?.trim() || '',
         areaZone: it.areaZone?.trim() || '',
         branch: branch || 'PLB',
@@ -4026,16 +4034,17 @@ export function updatePlansPartStatusMap(planStatusMap: Record<string, PartStatu
 
 /**
  * Menyimpan data stok fisik gudang PPLB (hasil upload SAP Excel).
- * Menghasilkan snapshot data stok yang tersimpan di sistem.
+ * Data stok selalu digantikan secara menyeluruh (full replace / overwrite) tanpa di-merge,
+ * karena setiap file upload mencerminkan snapshot stok aktual fisik terkini di gudang PPLB.
  */
 export function saveStockPplb(
   stocks: Record<string, StockItem>,
   sourceFileName?: string
 ): number {
-  if (!db.stockPplb) db.stockPplb = {}
   const now = new Date().toISOString()
   let count = 0
-  const updated: Record<string, StockItem> = { ...(db.stockPplb || {}) }
+  // Snapshot baru menggantikan seluruh data stok sebelumnya (full overwrite, tidak di-merge)
+  const updated: Record<string, StockItem> = {}
   for (const [mat, item] of Object.entries(stocks)) {
     updated[mat] = {
       ...item,
@@ -4045,9 +4054,8 @@ export function saveStockPplb(
     count++
   }
   db.stockPplb = updated
-  if (count > 0) {
-    persist()
-  }
+  reallocatePplbStockToAllPlans(db)
+  persist()
   return count
 }
 
@@ -4217,9 +4225,9 @@ export function importBulkData(
         // Aturan:
         // 1. Semua cabang selain PLB: isi PIC & No HP HANYA jika kolom PIC Customer aktual ada di file.
         //    Jika file hanya berisi Sales Employee, PIC & No HP dikosongkan agar diisi kontak resmi customer di Master.
-        // 2. Andre Batubara (0821-4315-9596) HANYA untuk testing di cabang PLB saja.
-        contact: validContact || (isPlb ? 'Andre Batubara' : ''),
-        phone: validPhone || (isPlb ? '0821-4315-9596' : ''),
+        // 2. Rohim (0821-8968-2825) untuk testing di cabang PLB saja.
+        contact: validContact || (isPlb ? 'Rohim' : ''),
+        phone: validPhone || (isPlb ? '0821-8968-2825' : ''),
         isManual: false,
         importedFrom: 'excel',
       }
@@ -4243,14 +4251,14 @@ export function importBulkData(
           if (validContact) {
             customer.contact = validContact
           } else if (isPlb) {
-            customer.contact = 'Andre Batubara'
+            customer.contact = 'Rohim'
           }
         }
         if (!customer.phone || !customer.phone.trim()) {
           if (validPhone) {
             customer.phone = validPhone
           } else if (isPlb) {
-            customer.phone = '0821-4315-9596'
+            customer.phone = '0821-8968-2825'
           }
         }
         if (!customer.branch) {
@@ -4651,6 +4659,11 @@ export function importBulkData(
           }
         }
       }
+
+    // Otomatis alokasi ulang stok fisik PPLB secara FIFO ke seluruh plan (termasuk plan yang baru diimpor)
+    if (db.stockPplb && Object.keys(db.stockPplb).length > 0) {
+      reallocatePplbStockToAllPlans(db)
+    }
 
     persist(true, mode === 'replace' ? { forceOverwrite: true } : undefined)
     return {
@@ -5618,6 +5631,9 @@ export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Rent
   }
   const result = parseRentalWorksheet(targetWs, targetBranch)
   applyRentalData(db, result)
+  if (db.stockPplb && Object.keys(db.stockPplb).length > 0) {
+    reallocatePplbStockToAllPlans(db)
+  }
   persist()
   return result
 }

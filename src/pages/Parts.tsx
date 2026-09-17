@@ -2,7 +2,7 @@ import { useMemo, useState, useRef, useEffect, Fragment, useCallback } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../useApp'
 import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } from '../types'
-import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate } from '../rules'
+import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
 import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem } from '../db'
@@ -1048,6 +1048,48 @@ export default function Parts() {
           if (sup.includes('customer')) return false
           return true
         })
+
+        const stKey = standardJobKey(plan.serviceType || plan.job)
+        const isStandardPeriodic = ['FGC', 'PS1', 'PS2', 'PS3'].includes(stKey)
+
+        // PROTEKSI PLAN MANUAL NON-PERIODIK (BUKAN FGC-PS3):
+        // Jika plan adalah pekerjaan di luar servis berkala standar dan statusnya sudah diatur manual,
+        // pertahankan status manual dari user (jangan ditimpa).
+        if (!isStandardPeriodic && plan.partStatus) {
+          const manualSt = plan.partStatus as PartStatus
+          if (manualSt === 'ready' || manualSt === 'by-customer') readyCount++
+          else if (manualSt === 'partial') partialCount++
+          else notReadyCount++
+
+          unchangedCount++
+
+          // Deduct virtualStock if any parts match
+          for (const pt of relevantParts) {
+            const matKey = pt.material.trim().toUpperCase()
+            const needed = pt.qty || 1
+            const currentAvail = virtualStock.get(matKey) || 0
+            if (currentAvail >= needed) {
+              virtualStock.set(matKey, currentAvail - needed)
+            } else if (currentAvail > 0) {
+              virtualStock.set(matKey, 0)
+            }
+          }
+
+          simulationPlans.push({
+            planId: plan.id,
+            customer: item.customerDisplayName,
+            model: item.cleanedModel,
+            serial: item.unit?.serial || plan.serial || '—',
+            date: item.effectiveDate || plan.plannedDate,
+            job: plan.serviceType || plan.job || 'Servis',
+            oldStatus: manualSt,
+            newStatus: manualSt,
+            totalPartsNeeded: relevantParts.length,
+            partsFulfilled: relevantParts.length,
+            missingParts: [],
+          })
+          continue
+        }
 
         if (relevantParts.length === 0) {
           const oldSt = (plan.partStatus as PartStatus) || 'not-ready'

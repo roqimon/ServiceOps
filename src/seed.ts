@@ -130,8 +130,8 @@ export function seedDB(): DB {
       id: c.id,
       name: c.name,
       code: c.code,
-      contact: 'Andre Batubara',
-      phone: '0821-4315-9596',
+      contact: 'Rohim',
+      phone: '0821-8968-2825',
       areaZone: geo.zone,
       location: geo.location || cleanZoneName(geo.zone) || 'Palembang',
     }

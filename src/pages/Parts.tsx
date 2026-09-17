@@ -1849,7 +1849,6 @@ export default function Parts() {
               }}
               align="right"
               formatMode={viewMode === 'pn' ? 'pn' : 'customer'}
-              enableDropdown
             />
             <PartsDownloadDropdown
               plans={filteredPlans}

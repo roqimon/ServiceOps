@@ -326,7 +326,7 @@ export function PartsCopyDropdown({
             </span>
           ) : (
             <span style={{ display: 'inline-flex', alignItems: 'center', opacity: 0.9 }}>
-              <IconCopy size={buttonClassName.includes('small') ? 12 : 14} />
+              <IconCopy size={buttonClassName.includes('small') ? 13.5 : 15} />
             </span>
           )}
           <span>{copied ? copyMessage : label}</span>

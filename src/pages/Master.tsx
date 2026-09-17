@@ -33,14 +33,13 @@ import { Badge } from '../ui/Badge'
 import { Modal, Field } from '../ui'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { UploadDataView } from './UploadDataView'
-import { WhatsAppTemplateView } from './WhatsAppTemplateView'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanWhatsAppNumber } from '../reminders'
 import { PaginationBar } from '../ui/PaginationBar'
 import { useIsMobile } from '../utils/useIsMobile'
 
-type Tab = 'import' | 'customers' | 'mechanics' | 'matrix' | 'whatsapp'
+type Tab = 'import' | 'customers' | 'mechanics' | 'matrix'
 type CustSortField = 'code' | 'name' | 'areaZone' | 'location' | 'contact' | 'phone'
 type SortDir = 'asc' | 'desc'
 
@@ -62,17 +61,21 @@ export default function Master() {
   const navigate = useNavigate()
   const tabParam = searchParams.get('tab') as Tab | null
   const [tab, setTab] = useState<Tab>(() => {
-    if (tabParam && ['import', 'customers', 'mechanics', 'matrix', 'whatsapp'].includes(tabParam)) {
+    if (tabParam && ['import', 'customers', 'mechanics', 'matrix'].includes(tabParam)) {
       return tabParam
     }
     return 'matrix'
   })
 
   useEffect(() => {
-    if (tabParam && ['import', 'customers', 'mechanics', 'matrix', 'whatsapp'].includes(tabParam)) {
+    if (tabParam === ('whatsapp' as unknown as Tab)) {
+      navigate('/settings?tab=whatsapp', { replace: true })
+      return
+    }
+    if (tabParam && ['import', 'customers', 'mechanics', 'matrix'].includes(tabParam)) {
       setTab(tabParam)
     }
-  }, [tabParam])
+  }, [tabParam, navigate])
 
   const handleSelectTab = (newTab: Tab) => {
     setTab(newTab)
@@ -692,7 +695,6 @@ export default function Master() {
       { key: 'matrix' as const, label: 'Matrix Part', icon: '📊' },
       { key: 'customers' as const, label: 'Data Customer', icon: '🏢', count: db.customers.length },
       { key: 'mechanics' as const, label: 'Data Karyawan', icon: '👥', count: db.mechanics.length },
-      { key: 'whatsapp' as const, label: 'Custom Pesan WA', icon: '💬' },
       { key: 'import' as const, label: 'Import/Export', icon: '📥' },
     ]
   }, [canEdit, db.customers.length, db.mechanics.length])
@@ -1427,7 +1429,7 @@ export default function Master() {
               )}
 
         {/* Search Toolbar (Hanya untuk Customers, Karyawan, Matrix) */}
-        {tab !== 'import' && tab !== 'whatsapp' && (
+        {tab !== 'import' && (
           <div className="toolbar" style={{ marginBottom: isMobileReadOnly ? 8 : 14, flexWrap: 'wrap', gap: 10 }}>
             <div className="search" style={{ width: isMobile ? '100%' : 340, maxWidth: '100%' }}>
               <span className="mag">🔍</span>
@@ -1517,44 +1519,6 @@ export default function Master() {
           </div>
         )}
 
-        {/* TAB: CUSTOM PESAN WHATSAPP */}
-        {canEdit && tab === 'whatsapp' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
-            {/* Banner Sinkronisasi WhatsApp Gateway */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 10,
-                padding: '10px 16px',
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.28)',
-                borderRadius: 10,
-                fontSize: 12.5,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
-                <span>
-                  <strong>Sinkronisasi Penuh WhatsApp:</strong> Format template kustom di bawah ini langsung aktif pada{' '}
-                  <strong style={{ color: 'var(--accent)' }}>Gateway WhatsApp (/settings?tab=whatsapp)</strong>, antrean pengiriman pesan, dan cron cloud Supabase untuk <strong>Cabang {currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'}</strong>.
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={() => navigate('/settings?tab=whatsapp')}
-                style={{ fontSize: 11.5, fontWeight: 750, padding: '4px 14px' }}
-              >
-                📡 Buka Gateway WhatsApp ↗
-              </button>
-            </div>
-
-            <WhatsAppTemplateView />
-          </div>
-        )}
 
         {/* TAB 1: IMPORT & EXPORT (SIMPLE & CLEAN BUTTON TOOLBAR) */}
         {canEdit && tab === 'import' && (

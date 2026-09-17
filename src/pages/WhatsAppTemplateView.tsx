@@ -125,7 +125,11 @@ const TEMPLATE_METAS: TemplateMeta[] = [
   },
 ]
 
-export function WhatsAppTemplateView() {
+interface WhatsAppTemplateViewProps {
+  onSwitchToGateway?: () => void
+}
+
+export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateViewProps = {}) {
   const navigate = useNavigate()
   const { db } = useApp()
   const { canEdit, currentBranch } = useAuth()
@@ -602,7 +606,7 @@ export function WhatsAppTemplateView() {
           <button
             type="button"
             className="btn ghost small"
-            onClick={() => navigate('/settings?tab=whatsapp')}
+            onClick={() => (onSwitchToGateway ? onSwitchToGateway() : navigate('/settings?tab=whatsapp'))}
             style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
             title="Buka Pusat Pengaturan & Gateway WhatsApp"
           >
@@ -669,7 +673,7 @@ export function WhatsAppTemplateView() {
         </div>
         <button
           type="button"
-          onClick={() => navigate('/settings?tab=whatsapp')}
+          onClick={() => (onSwitchToGateway ? onSwitchToGateway() : navigate('/settings?tab=whatsapp'))}
           className="btn ghost small"
           style={{ fontSize: 11, padding: '3px 10px', fontWeight: 750, color: 'var(--accent)', borderColor: 'var(--accent-border)' }}
         >

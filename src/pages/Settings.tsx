@@ -2448,21 +2448,11 @@ export default function Settings() {
                   <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                     Cabang: <strong style={{ color: 'var(--text)' }}>{currentBranch || 'PLB'}</strong>
                   </span>
-                  <span style={{ color: 'var(--border)' }}>•</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/master?tab=whatsapp')}
-                    className="btn ghost small"
-                    style={{ fontSize: 11, padding: '2px 8px', fontWeight: 650 }}
-                    title="Buka menu template di halaman Master Raw Data"
-                  >
-                    Buka di Menu Master ↗
-                  </button>
                 </div>
               </div>
 
               {waSubTab === 'templates' ? (
-                <WhatsAppTemplateView />
+                <WhatsAppTemplateView onSwitchToGateway={() => handleSelectWaSubTab('gateway')} />
               ) : (
                 <>
                   {/* HERO BANNER CARD - FONNTE CLOUD FIRST */}

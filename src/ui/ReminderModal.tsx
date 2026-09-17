@@ -100,13 +100,16 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         const job = item.plan.job.toLowerCase()
         const loc = item.unit?.location?.toLowerCase() ?? ''
         const mechs = item.mechanics.map((m) => m.name.toLowerCase()).join(' ')
+        const planDateFmt = item.plan.plannedDate ? fmt(item.plan.plannedDate).toLowerCase() : ''
         return (
           cust.includes(q) ||
           model.includes(q) ||
           serial.includes(q) ||
           job.includes(q) ||
           loc.includes(q) ||
-          mechs.includes(q)
+          mechs.includes(q) ||
+          planDateFmt.includes(q) ||
+          (item.plan.plannedDate && item.plan.plannedDate.includes(q))
         )
       }
     })
@@ -974,7 +977,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                   >
                     {/* Header bar of reminder item */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span
                           style={{
                             fontSize: 11,
@@ -985,8 +988,10 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                             color: borderTone,
                             letterSpacing: '0.02em',
                           }}
+                          title={item.plan.plannedDate ? `Tanggal Rencana: ${fmt(item.plan.plannedDate)}` : undefined}
                         >
                           {item.urgencyLabel}
+                          {item.plan.plannedDate ? ` (${fmt(item.plan.plannedDate)})` : ''}
                         </span>
                         <span style={{ fontWeight: 750, fontSize: 13.5, color: 'var(--text)' }}>
                           🚜 {item.plan.job}

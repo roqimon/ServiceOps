@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ServicePlan, PartRequirement, Unit, Customer, ServiceMatrixEntry, PlanBasis } from '../types'
+import type { ServicePlan, PartRequirement, Unit, Customer, ServiceMatrixEntry, PlanBasis, Mechanic } from '../types'
 import { newId, upsert, remove } from '../db'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { Modal, DatePicker } from '../ui'
-import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP, buildLocationSuggestions } from '../rules'
+import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP, buildLocationSuggestions, normalizeBranchCode } from '../rules'
 import { fmt, todayISO, MONTHS } from '../dates'
 import { notify } from '../export'
 import { getCustomerCode, getCustomerAliases } from '../customerColors'
@@ -1012,13 +1012,76 @@ export function PlanServiceModal({
     setPartItems((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
   }
 
-  function toggleMechanic(mId: string) {
-    const m = db.mechanics.find((x) => x.id === mId)
-    if (m && !isMechanic(m)) return // Syarat mutlak: hanya bagian Mekanik yang dapat ditugaskan
-    setMechanicIds((prev) =>
-      prev.includes(mId) ? prev.filter((id) => id !== mId) : [...prev, mId]
-    )
+  // Target cabang untuk penugasan & isolasi: unit -> customer -> plan -> currentBranch
+  const modalBranch = useMemo(() => {
+    const raw = effectiveUnit?.branch || activeCustomer?.branch || plan?.branch || (currentBranch !== 'HO' ? currentBranch : '')
+    return normalizeBranchCode(raw)
+  }, [effectiveUnit?.branch, activeCustomer?.branch, plan?.branch, currentBranch])
+
+  const displayMechanics = useMemo(() => {
+    const activeMechs = (db.mechanics || []).filter((m) => m && m.active && isMechanic(m))
+
+    // 1. Saring berdasarkan cabang jika cabang target spesifik diketahui
+    let branchFiltered = activeMechs
+    if (modalBranch) {
+      branchFiltered = activeMechs.filter((m) => {
+        const mb = normalizeBranchCode(m.branch)
+        if (mb) return mb === modalBranch
+        return modalBranch === 'PLB' // Mekanik legacy tanpa branch default ke PLB
+      })
+      // Jika di cabang non-PLB belum ada data mekanik spesifik, fallback ke activeMechs
+      if (branchFiltered.length === 0 && modalBranch !== 'PLB') {
+        branchFiltered = activeMechs
+      }
+    }
+
+    // 2. Wajib deduplikasi berdasarkan NAMA agar mekanik tidak pernah muncul berulang
+    const seenNames = new Set<string>()
+    const deduped: Mechanic[] = []
+    for (const m of branchFiltered) {
+      const norm = (m.name || '').trim().toUpperCase()
+      if (!norm || seenNames.has(norm)) continue
+      seenNames.add(norm)
+      deduped.push(m)
+    }
+
+    return deduped.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+  }, [db.mechanics, modalBranch])
+
+  const isMechanicSelected = (m: Mechanic): boolean => {
+    const normName = (m.name || '').trim().toUpperCase()
+    return mechanicIds.some((id) => {
+      if (id === m.id) return true
+      const existing = db.mechanics.find((x) => x.id === id)
+      return existing && (existing.name || '').trim().toUpperCase() === normName
+    })
   }
+
+  function toggleMechanic(m: Mechanic) {
+    if (!isMechanic(m)) return // Syarat mutlak: hanya bagian Mekanik yang dapat ditugaskan
+    const normName = (m.name || '').trim().toUpperCase()
+    const currentlySelected = isMechanicSelected(m)
+
+    if (currentlySelected) {
+      setMechanicIds((prev) =>
+        prev.filter((id) => {
+          if (id === m.id) return false
+          const existing = db.mechanics.find((x) => x.id === id)
+          return !existing || (existing.name || '').trim().toUpperCase() !== normName
+        })
+      )
+    } else {
+      setMechanicIds((prev) => [...prev, m.id])
+    }
+  }
+
+  const selectedCount = useMemo(() => {
+    let count = 0
+    for (const m of displayMechanics) {
+      if (isMechanicSelected(m)) count++
+    }
+    return count
+  }, [displayMechanics, mechanicIds, db.mechanics])
 
   function handleSave() {
     if (!canEdit) {
@@ -1655,19 +1718,22 @@ export function PlanServiceModal({
         <div className="card panel" style={{ padding: '12px 16px', background: 'var(--panel)' }}>
           <div>
             <label className="label" style={{ fontWeight: 700, marginBottom: 6, display: 'block' }}>
-              👨‍🔧 Penugasan Mekanik ({mechanicIds.length} dipilih):
+              👨‍🔧 Penugasan Mekanik ({selectedCount} dipilih):
             </label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {db.mechanics
-                .filter((m) => m.active && isMechanic(m))
-                .map((m) => {
-                  const isSelected = mechanicIds.includes(m.id)
+              {displayMechanics.length === 0 ? (
+                <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+                  Belum ada personil mekanik aktif untuk cabang ini.
+                </span>
+              ) : (
+                displayMechanics.map((m) => {
+                  const isSelected = isMechanicSelected(m)
                   return (
                     <button
                       key={m.id}
                       type="button"
                       className={`btn small ${isSelected ? 'primary' : 'ghost'}`}
-                      onClick={() => toggleMechanic(m.id)}
+                      onClick={() => toggleMechanic(m)}
                       style={{
                         padding: '4px 10px',
                         fontSize: 12,
@@ -1678,7 +1744,8 @@ export function PlanServiceModal({
                       <span>{m.name}</span>
                     </button>
                   )
-                })}
+                })
+              )}
             </div>
           </div>
         </div>

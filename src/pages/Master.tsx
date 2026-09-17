@@ -917,7 +917,28 @@ export default function Master() {
     const qDigits = q.replace(/\D/g, '')
     const cleanQ = cleanWhatsAppNumber(q)
 
-    const mechs = Array.isArray(db.mechanics) ? db.mechanics : []
+    const allMechs = Array.isArray(db.mechanics) ? db.mechanics : []
+    const activeBranchFilter = currentBranch && currentBranch !== 'HO' ? currentBranch : selectedCustBranchFilter
+    const branchMechs = activeBranchFilter !== 'ALL'
+      ? allMechs.filter((m) => {
+          const mb = normalizeBranchCode(m.branch)
+          if (mb) return mb === activeBranchFilter
+          return activeBranchFilter === 'PLB'
+        })
+      : allMechs
+
+    // Deduplikasi per cabang jika ada entri dengan nama dan cabang sama
+    const seenBranchKeys = new Set<string>()
+    const mechs: Mechanic[] = []
+    for (const m of branchMechs) {
+      if (!m) continue
+      const b = normalizeBranchCode(m.branch) || 'PLB'
+      const key = `${b}__${(m.name || '').trim().toUpperCase()}`
+      if (seenBranchKeys.has(key)) continue
+      seenBranchKeys.add(key)
+      mechs.push(m)
+    }
+
     const list = mechs.filter((m) => {
       if (!m) return false
       if (!q) return true
@@ -962,7 +983,7 @@ export default function Master() {
     }
 
     return list
-  }, [db.mechanics, q, empSortField, empSortDir])
+  }, [db.mechanics, q, empSortField, empSortDir, currentBranch, selectedCustBranchFilter])
 
   // Employee / Mechanics Pagination State (Min. 25 data per halaman)
   const [pageMech, setPageMech] = useState(1)

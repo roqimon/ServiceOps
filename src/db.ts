@@ -961,9 +961,30 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
     }
   }
 
-  // 6. Sinkronkan data mekanik cabang
+  // 6. Bersihkan, isolasi, dan sinkronkan data mekanik cabang
   if (Array.isArray(d.mechanics)) {
+    const prevMechsCount = d.mechanics.length
+    d.mechanics = d.mechanics.filter((m) => {
+      const mb = normalizeBranchCode(m.branch) || (m.branch ? m.branch.trim().toUpperCase() : undefined)
+      // Jika mekanik memiliki cabang eksplisit dan bukan cabang ini, tolak!
+      if (mb && mb !== code) return false
+      // Jika mekanik tidak memiliki cabang dan kita bukan di PLB, jangan biarkan seed mekanik Palembang bocor ke cabang lain!
+      if (!mb && code !== 'PLB') return false
+      return true
+    })
+    if (d.mechanics.length !== prevMechsCount) changed = true
+
+    // Sinkronkan data mekanik cabang dan buang duplikat nama
+    const seenMechNames = new Set<string>()
+    const dedupedMechs: Mechanic[] = []
     for (const m of d.mechanics) {
+      const normName = (m.name || '').trim().toUpperCase()
+      if (!normName || seenMechNames.has(normName)) {
+        changed = true
+        continue
+      }
+      seenMechNames.add(normName)
+
       if (code === 'SDP') {
         if (m.location === 'Palembang' || m.areaZone === 'Palembang' || m.areaZone === 'Zona Palembang') {
           m.location = 'Sidrap'
@@ -979,7 +1000,13 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
           changed = true
         }
       }
+      if (!m.branch || normalizeBranchCode(m.branch) !== code) {
+        m.branch = code
+        changed = true
+      }
+      dedupedMechs.push(m)
     }
+    d.mechanics = dedupedMechs
   }
 
   return changed
@@ -2723,6 +2750,7 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
         const seenCust = new Set<string>()
         const seenUnit = new Set<string>()
         const seenPlan = new Set<string>()
+        const seenMech = new Set<string>()
         const seenPr = new Set<string>()
         const seenExec = new Set<string>()
         const seenMom = new Set<string>()
@@ -2775,7 +2803,14 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
             }
           })
           mechanics.forEach((m: any) => {
-            combinedMechanics.push({ ...m, branch: bCode })
+            const normName = (m.name || '').trim().toUpperCase()
+            if (!normName) return
+            const mechBranch = normalizeBranchCode(m.branch) || bCode
+            const mechKey = `${mechBranch}_${normName}`
+            if (!seenMech.has(mechKey)) {
+              seenMech.add(mechKey)
+              combinedMechanics.push({ ...m, id: m.id || `${bCode}_m_${normName}`, branch: mechBranch })
+            }
           })
           partReqs.forEach((pr: any) => {
             const prid = pr.id || `${bCode}_pr_${Math.random()}`

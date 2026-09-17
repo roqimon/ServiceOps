@@ -1789,10 +1789,24 @@ export default function Plans() {
   }
 
   const allActiveMechs = useMemo(() => {
-    return db.mechanics.filter(
-      (m) => m.active && isMechanic(m)
-    )
-  }, [db.mechanics])
+    const raw = (db.mechanics || []).filter((m) => m && m.active && isMechanic(m))
+    const bFiltered = currentBranch && currentBranch !== 'HO'
+      ? raw.filter((m) => {
+          const mb = normalizeBranchCode(m.branch)
+          if (mb) return mb === currentBranch
+          return currentBranch === 'PLB'
+        })
+      : raw
+    const seen = new Set<string>()
+    const deduped: Mechanic[] = []
+    for (const m of bFiltered) {
+      const key = (m.name || '').trim().toUpperCase()
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      deduped.push(m)
+    }
+    return deduped.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+  }, [db.mechanics, currentBranch])
 
   const filteredActiveMechs = useMemo(() => {
     const q = mechanicSearchQuery.trim().toLowerCase()

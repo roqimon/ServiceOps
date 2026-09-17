@@ -483,6 +483,7 @@ async function sendFonnteMessage(
 export default async function handler(req: any, res: any) {
   const url = new URL(req.url, `https://${req.headers?.host || 'localhost'}`)
   const isForce = url.searchParams.get('force') === 'true'
+  const isDryRun = url.searchParams.get('dryRun') === 'true'
   const filterBranch = url.searchParams.get('branch')?.toUpperCase()
 
   const now = new Date()
@@ -572,7 +573,7 @@ export default async function handler(req: any, res: any) {
       const dailyDispatchedCounts: Record<string, Record<string, number>> = cfg.dailyDispatchedCounts || {}
       const todayCounts: Record<string, number> = { ...(dailyDispatchedCounts[todayYMD] || {}) }
 
-      if (!isForce && cfg.lastDispatchedSchedule === scheduleKey) {
+      if (!isForce && !isDryRun && cfg.lastDispatchedSchedule === scheduleKey) {
         results.push({
           branch: branchCode,
           status: 'skipped',
@@ -594,7 +595,7 @@ export default async function handler(req: any, res: any) {
         return sent < maxLimit
       })
 
-      if (!isForce && !hasAnyQuotaLeft) {
+      if (!isForce && !isDryRun && !hasAnyQuotaLeft) {
         results.push({
           branch: branchCode,
           status: 'skipped',
@@ -828,6 +829,25 @@ export default async function handler(req: any, res: any) {
           status: 'completed_empty',
           message: 'Semua kuota harian kategori sudah terpenuhi atau tidak ada antrean yang perlu dikirim hari ini',
           sentCount: 0,
+        })
+        continue
+      }
+
+      if (isDryRun) {
+        results.push({
+          branch: branchCode,
+          status: 'dry_run',
+          mode,
+          targetRouting,
+          queueTotal: queue.length,
+          queue: queue.map((q) => ({
+            id: q.id,
+            category: q.category,
+            name: q.name,
+            phone: q.phone,
+            title: q.title,
+            text: q.text,
+          })),
         })
         continue
       }

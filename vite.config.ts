@@ -889,10 +889,17 @@ function diskStoragePlugin() {
 
               // Mechanics
               mechanics.forEach((m: any) => {
-                const mid = m.id || `${branchCode}_m_${m.name}`
-                if (!seenMechIds.has(mid)) {
-                  seenMechIds.add(mid)
-                  combinedMechanics.push({ ...m, id: mid, branch: branchCode })
+                const normName = (m.name || '').trim().toUpperCase()
+                if (!normName) return
+                const mechBranch = (m.branch ? String(m.branch).trim().toUpperCase() : '') || branchCode
+                const mechKey = `${mechBranch}_${normName}`
+                if (!seenMechIds.has(mechKey)) {
+                  seenMechIds.add(mechKey)
+                  combinedMechanics.push({
+                    ...m,
+                    id: m.id || `${branchCode}_m_${normName}`,
+                    branch: mechBranch,
+                  })
                 }
               })
 

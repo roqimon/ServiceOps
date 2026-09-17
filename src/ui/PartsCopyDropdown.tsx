@@ -220,20 +220,37 @@ export function PartsCopyDropdown({
 
   const copyPnOnly = () => {
     if (plans.length === 0) return
-    // Kumpulkan PN unik sesuai urutan plan (sama dengan copy biasa), bukan sort A-Z
-    const seen = new Set<string>()
-    const ordered: string[] = []
-    for (const p of plans) {
-      for (const pt of p.parts) {
-        const mat = pt.material.trim()
-        if (mat && !seen.has(mat)) {
-          seen.add(mat)
-          ordered.push(mat)
-        }
+
+    if (formatMode === 'pn') {
+      if (plans.length === 1 && plans[0].parts.length > 0) {
+        const p = plans[0]
+        const ordered = p.parts.map((pt) => pt.material.trim()).filter(Boolean)
+        const result = ordered.join('\n')
+        copyText(result, `Disalin (PN Only): ${ordered.length} Part Number`)
+        return
       }
+
+      const aggregated = aggregatePartsByMaterial(plans)
+      const ordered = aggregated.map((item) => item.material.trim()).filter(Boolean)
+      const result = ordered.join('\n')
+      copyText(result, `Disalin (PN Only): ${ordered.length} Part Number`)
+      return
     }
+
+    // formatMode === 'customer'
+    const sortedPlans = [...plans].sort((a, b) =>
+      a.customerDisplayName.localeCompare(b.customerDisplayName) ||
+      (a.effectiveDate || '').localeCompare(b.effectiveDate || '') ||
+      cleanModel(a.unit?.model || a.plan.unitModel).localeCompare(cleanModel(b.unit?.model || b.plan.unitModel))
+    )
+    const ordered = sortedPlans.flatMap((it) => {
+      if (it.parts.length === 0) {
+        return ['—']
+      }
+      return it.parts.map((p) => p.material.trim()).filter(Boolean)
+    })
     const result = ordered.join('\n')
-    copyText(result, `Disalin (PN Only): ${seen.size} Part Number`)
+    copyText(result, `Disalin (PN Only): ${ordered.length} Part Number`)
   }
 
   const isDisabled = plans.length === 0

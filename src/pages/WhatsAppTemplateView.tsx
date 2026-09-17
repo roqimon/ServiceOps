@@ -148,28 +148,34 @@ export function WhatsAppTemplateView() {
     const branchCode = currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'
     const defaultBranchText = `Cabang ${branchCode}`
 
+    const mechanics = Array.isArray(db?.mechanics) ? db.mechanics : []
+    const customers = Array.isArray(db?.customers) ? db.customers : []
+    const units = Array.isArray(db?.units) ? db.units : []
+    const servicePlans = Array.isArray(db?.servicePlans) ? db.servicePlans : []
+
     // SYARAT MUTLAK: Hanya personil dengan bagian/role MEKANIK yang dijadikan contoh penugasan teknisi.
-    const activeMechsOnly = db.mechanics.filter((m) => m.active && isMechanic(m))
+    const activeMechsOnly = mechanics.filter((m) => m && m.active && isMechanic(m))
     const branchMechs = activeMechsOnly.filter((m) => !m.branch || m.branch === branchCode)
     const mechPool = branchMechs.length > 0 ? branchMechs : activeMechsOnly
 
     // Filter customer yang sesuai dengan cabang aktif
-    const branchCustomers = db.customers.filter((c) => {
+    const branchCustomers = customers.filter((c) => {
+      if (!c) return false
       if (c.branch && c.branch === branchCode) return true
-      return db.units.some((u) => u.customerId === c.id && u.branch === branchCode)
+      return units.some((u) => u && u.customerId === c.id && u.branch === branchCode)
     })
 
-    const candidateCustomers = branchCustomers.length > 0 ? branchCustomers : db.customers
+    const candidateCustomers = branchCustomers.length > 0 ? branchCustomers : customers
 
     if (candidateCustomers.length > 0) {
       // Prioritaskan customer yang memiliki unit resmi di database
-      const withUnits = candidateCustomers.filter((c) => db.units.some((u) => u.customerId === c.id))
+      const withUnits = candidateCustomers.filter((c) => c && units.some((u) => u && u.customerId === c.id))
       const listToMap = withUnits.length > 0 ? withUnits.slice(0, 8) : candidateCustomers.slice(0, 8)
 
       return listToMap.map((c, i) => {
-        const custUnits = db.units.filter((u) => u.customerId === c.id)
+        const custUnits = units.filter((u) => u && u.customerId === c.id)
         const unit = custUnits.find((u) => u.branch === branchCode) || custUnits[0]
-        const plan = db.servicePlans.find((p) => (unit?.id && p.unitId === unit.id) || (unit?.serial && p.serial === unit.serial) || p.customerName === c.name)
+        const plan = servicePlans.find((p) => p && ((unit?.id && p.unitId === unit.id) || (unit?.serial && p.serial === unit.serial) || p.customerName === c.name))
         const mech = mechPool.length > 0 ? mechPool[i % mechPool.length] : undefined
         const model = cleanModel(unit?.model || plan?.unitModel) || 'MX5100'
         const sn = unit?.serial || plan?.serial || (i === 0 ? '61555' : 'KBUL7BDRAN8G73499')

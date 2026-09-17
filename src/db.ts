@@ -2192,6 +2192,24 @@ let lastCloudSyncTimestamp = Date.now()
 export let lastKnownCloudUpdatedAt: string | null = null
 let isPullingFromCloud = false
 
+function normalizeLoadedBranchDb(data: any): DB {
+  return {
+    ...data,
+    customers: Array.isArray(data.customers) ? data.customers : [],
+    units: Array.isArray(data.units) ? data.units : [],
+    servicePlans: Array.isArray(data.servicePlans) ? data.servicePlans : [],
+    partRequirements: Array.isArray(data.partRequirements) ? data.partRequirements : [],
+    materials: Array.isArray(data.materials) ? data.materials : [],
+    mechanics: Array.isArray(data.mechanics) ? data.mechanics : [],
+    serviceMatrix: Array.isArray(data.serviceMatrix) && data.serviceMatrix.length > 0 ? data.serviceMatrix : seedFresh().serviceMatrix,
+    moms: Array.isArray(data.moms) ? data.moms : [],
+    momActions: Array.isArray(data.momActions) ? data.momActions : [],
+    serviceExecutions: Array.isArray(data.serviceExecutions) ? data.serviceExecutions : [],
+    pendingParts: Array.isArray(data.pendingParts) ? data.pendingParts : [],
+    stockPplb: data.stockPplb && typeof data.stockPplb === 'object' ? data.stockPplb : {},
+  }
+}
+
 /** Memuat pembaruan database cabang dari cloud Supabase secara real-time */
 export async function pullBranchFromCloud(branchCode?: string): Promise<boolean> {
   if (isPullingFromCloud || typeof window === 'undefined') return false
@@ -2213,11 +2231,7 @@ export async function pullBranchFromCloud(branchCode?: string): Promise<boolean>
 
     const remoteData = await loadBranchDbFromSupabase(currentBranch)
     if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
-      db = {
-        ...remoteData,
-        serviceExecutions: remoteData.serviceExecutions || [],
-        pendingParts: remoteData.pendingParts || [],
-      }
+      db = normalizeLoadedBranchDb(remoteData)
       if (currentBranch !== 'HO') {
         sanitizeBranchDatabase(db, currentBranch)
       }
@@ -2502,11 +2516,7 @@ export async function initDiskSync(): Promise<void> {
 
         // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
         if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
-          db = {
-            ...remoteData,
-            serviceExecutions: remoteData.serviceExecutions || [],
-            pendingParts: remoteData.pendingParts || [],
-          }
+          db = normalizeLoadedBranchDb(remoteData)
           if (currentBranch !== 'HO') {
             sanitizeBranchDatabase(db, currentBranch)
           }
@@ -2875,7 +2885,7 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   if (isSupabaseConfigured) {
     const remoteData = await loadBranchDbFromSupabase(code)
     if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
-      loadedBranchDb = remoteData as DB
+      loadedBranchDb = normalizeLoadedBranchDb(remoteData)
       if (remoteData._cloudUpdatedAt) {
         lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
       }

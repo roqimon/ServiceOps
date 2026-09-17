@@ -52,9 +52,9 @@ export function Layout() {
   const [showMaintenanceModal, setShowMaintenanceModal] = useState(false)
 
   const reminders = useMemo(() => getReminders(db, sysToday), [db, sysToday])
-  const openPlansCount = useMemo(() => db.servicePlans.filter((p) => p.status !== 'done').length, [db.servicePlans])
-  const openMomCount = useMemo(() => db.momActions.filter((a) => !a.hidden && a.status === 'open').length, [db.momActions])
-  const pendingPartsCount = useMemo(() => db.pendingParts.filter((p) => p.status === 'pending').length, [db.pendingParts])
+  const openPlansCount = useMemo(() => (db.servicePlans || []).filter((p) => p && p.status !== 'done').length, [db.servicePlans])
+  const openMomCount = useMemo(() => (db.momActions || []).filter((a) => a && !a.hidden && a.status === 'open').length, [db.momActions])
+  const pendingPartsCount = useMemo(() => (db.pendingParts || []).filter((p) => p && p.status === 'pending').length, [db.pendingParts])
 
   const navItems = useMemo(() => [
     { to: '/', label: 'Dashboard', icon: IconGrid },

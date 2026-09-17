@@ -785,10 +785,13 @@ export default function Master() {
   }, [db.customers, db.units])
 
   const orphanCustCount = useMemo(() => {
-    const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+    const units = Array.isArray(db.units) ? db.units : []
+    const customers = Array.isArray(db.customers) ? db.customers : []
+    const activeUnitCustIds = new Set(units.map((u) => u && u.customerId).filter(Boolean))
     const normBranch = currentBranch ? normalizeBranchCode(currentBranch) : undefined
     const isBranchSpecific = normBranch && normBranch !== 'HO'
-    return db.customers.filter((c) => {
+    return customers.filter((c) => {
+      if (!c) return false
       if (activeUnitCustIds.has(c.id)) return false
       if (isBranchSpecific) {
         const b = c.branch ? normalizeBranchCode(c.branch) : undefined
@@ -801,11 +804,14 @@ export default function Master() {
   const filteredCustomers = useMemo(() => {
     const qDigits = q.replace(/\D/g, '')
     const cleanQ = cleanWhatsAppNumber(q)
+    const customers = Array.isArray(db.customers) ? db.customers : []
+    const units = Array.isArray(db.units) ? db.units : []
 
     // 1. Filter by search query & branch
-    const filtered = db.customers.filter((c) => {
+    const filtered = customers.filter((c) => {
+      if (!c) return false
       if (selectedCustBranchFilter !== 'ALL') {
-        const cUnits = db.units.filter((u) => u.customerId === c.id)
+        const cUnits = units.filter((u) => u && u.customerId === c.id)
         const hasUnitInBranch = cUnits.some((u) => (u.branch || '').toUpperCase() === selectedCustBranchFilter)
         const b = getCustomerBranch(c, cUnits)
         if (!hasUnitInBranch && b !== selectedCustBranchFilter) return false
@@ -909,7 +915,9 @@ export default function Master() {
     const qDigits = q.replace(/\D/g, '')
     const cleanQ = cleanWhatsAppNumber(q)
 
-    const list = db.mechanics.filter((m) => {
+    const mechs = Array.isArray(db.mechanics) ? db.mechanics : []
+    const list = mechs.filter((m) => {
+      if (!m) return false
       if (!q) return true
       const roleText = (m.role || m.specialty || '').toLowerCase()
       const locText = cleanZoneName(m.location || m.areaZone).toLowerCase()

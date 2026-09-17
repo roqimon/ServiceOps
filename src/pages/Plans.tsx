@@ -28,6 +28,7 @@ import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { matchPeriodFilter } from '../partsCalc'
 import { getReminders } from '../reminders'
 import CalendarView from '../ui/CalendarView'
+import TimeframeView from '../ui/TimeframeView'
 import { PaginationBar } from '../ui/PaginationBar'
 
 /* Filter buckets — bayangan dari codex (weekBucket) diperluas dengan status selesai 'done', w1-w4, m1-m3. */
@@ -357,7 +358,7 @@ function MechanicMultiSelectDropdown({
 export default function Plans() {
   const { db } = useApp()
   const { canEdit, currentBranch, isSuperAdmin } = useAuth()
-  const [viewMode, setViewMode] = useState<'timeline' | 'area' | 'calendar'>('timeline')
+  const [viewMode, setViewMode] = useState<'timeline' | 'area' | 'calendar' | 'timeframe'>('timeline')
 
   // Screen size detection: unmount mobile DOM on desktop, unmount desktop DOM on mobile
   const isMobile = useIsMobile(768)
@@ -1949,10 +1950,34 @@ export default function Plans() {
               <span>📅</span>
               {!isMobile && <span className="desktop-only">Calendar</span>}
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('timeframe')}
+              title="Timeframe"
+              style={{
+                padding: isMobile ? '6px 11px' : '6px 14px',
+                fontSize: '12.5px',
+                fontWeight: viewMode === 'timeframe' ? 800 : 600,
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'timeframe' ? 'var(--panel)' : 'transparent',
+                color: viewMode === 'timeframe' ? 'var(--accent)' : 'var(--muted)',
+                boxShadow: viewMode === 'timeframe' ? 'var(--shadow-xs)' : 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                whiteSpace: 'nowrap',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <span>⏳</span>
+              {!isMobile && <span className="desktop-only">Timeframe</span>}
+            </button>
           </div>
 
           {/* Tombol Toggle Filter Mobile (sejajar dengan sub-menu switcher) */}
-          {isMobile && viewMode !== 'calendar' && (
+          {isMobile && viewMode !== 'calendar' && viewMode !== 'timeframe' && (
             <button
               type="button"
               className={`btn small ${mobileFilterOpen || activeFilterCount > 0 ? 'primary' : 'ghost'}`}
@@ -2127,8 +2152,8 @@ export default function Plans() {
 
       <div className="content">
         <div className="panel">
-          {/* Filter Row: Hanya muncul pada By Timeline dan By Area, disembunyikan pada Calendar */}
-          {viewMode !== 'calendar' && (
+          {/* Filter Row: Hanya muncul pada By Timeline dan By Area, disembunyikan pada Calendar & Timeframe */}
+          {viewMode !== 'calendar' && viewMode !== 'timeframe' && (
             <>
               {(!isMobile || mobileFilterOpen) && (
                 <div className={isMobile ? 'mobile-filter-drawer' : 'part-filter-row'}>
@@ -3122,10 +3147,17 @@ export default function Plans() {
 
             {/* VIEW 3: CALENDAR */}
             {viewMode === 'calendar' && (
-                          <div style={{ marginTop: '0px' }}>
-                            <CalendarView plans={plans} />
-                          </div>
-                        )}
+              <div style={{ marginTop: '0px' }}>
+                <CalendarView plans={plans} />
+              </div>
+            )}
+
+            {/* VIEW 4: TIMEFRAME */}
+            {viewMode === 'timeframe' && (
+              <div style={{ marginTop: '0px' }}>
+                <TimeframeView plans={plans} />
+              </div>
+            )}
 
 
                         {/* VIEW 2: FLAT TIMELINE TABLE */}

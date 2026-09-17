@@ -6,6 +6,7 @@ import { fmt } from '../dates'
 import { cleanModel, getMatrixPartsForPlan } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { notify } from '../export'
+import { useAuth } from '../auth'
 import { Modal } from './Modal'
 import { IconCheckCircle, IconAlertCircle, IconClock, IconBox } from './Icons'
 
@@ -80,6 +81,7 @@ export function EditPlanPartsModal({
   onClose: () => void
 }) {
   const { db } = useApp()
+  const { canEdit } = useAuth()
 
   const plan = useMemo(() => db.servicePlans.find((p) => p.id === planId), [db.servicePlans, planId])
   const unit = useMemo(() => (plan && plan.unitId ? db.units.find((u) => u.id === plan.unitId) : undefined), [db.units, plan])
@@ -334,6 +336,10 @@ export function EditPlanPartsModal({
 
   // Save changes
   const handleSave = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah kebutuhan part.', 'err')
+      return
+    }
     const cleanParts = parts
       .map((p) => ({
         ...p,
@@ -394,18 +400,24 @@ export function EditPlanPartsModal({
               {activeOption.label}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <button type="button" className="btn ghost" onClick={onClose}>
-              Batal
+              {canEdit ? 'Batal' : 'Tutup'}
             </button>
-            <button type="button" className="btn primary" onClick={handleSave}>
-              ✓ Simpan Kebutuhan Part
-            </button>
+            {canEdit ? (
+              <button type="button" className="btn primary" onClick={handleSave}>
+                ✓ Simpan Kebutuhan Part
+              </button>
+            ) : (
+              <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                🔒 Mode Lihat
+              </span>
+            )}
           </div>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <fieldset disabled={!canEdit} style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* =========================================================================
             1. TOP INFORMATION BANNER (CLEAN: TANPA LOKASI / AREA)
             ========================================================================= */}
@@ -1118,7 +1130,7 @@ export function EditPlanPartsModal({
             </div>
           )}
         </div>
-      </div>
+      </fieldset>
     </Modal>
   )
 }

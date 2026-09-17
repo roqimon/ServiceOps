@@ -12,6 +12,7 @@ import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, 
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
 import { getRentalPartsForPlan } from '../rentalBom'
 import { useAuth } from '../auth'
+import { notify } from '../notify'
 import type { Customer, Unit } from '../types'
 
 /**
@@ -237,7 +238,7 @@ export function UploadDataView({
   onSwitchTab?: (tab: 'import' | 'customers' | 'mechanics' | 'matrix') => void
 } = {}) {
   const { db } = useApp()
-  const { currentBranch, branchName, isSuperAdmin } = useAuth()
+  const { canEdit, currentBranch, branchName, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
 
   const [inputMode, setInputMode] = useState<'file' | 'text'>('file')
@@ -1611,6 +1612,10 @@ export function UploadDataView({
 
         // Execute Final Import after Confirmation — hanya data yang TAMPIL (hasil filter) yang masuk
     const handleConfirmAndSave = () => {
+      if (!canEdit) {
+        notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor data.', 'err')
+        return
+      }
       if (filteredPreview.length === 0) return
       const res = importBulkData(filteredPreview, importMode, autoLinkParts, currentBranch)
       setShowConfirmModal(false)
@@ -1619,6 +1624,29 @@ export function UploadDataView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Read-Only Mode Banner */}
+      {!canEdit && (
+        <div
+          style={{
+            background: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid var(--danger, #ef4444)',
+            borderRadius: 'var(--radius, 12px)',
+            padding: '12px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            color: 'var(--danger, #ef4444)',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <span style={{ fontSize: 20 }}>🔒</span>
+          <div>
+            <strong>Mode Lihat (Read-Only) Terkunci:</strong> Anda sedang dalam mode tinjau baca. Fitur import dan modifikasi data dinonaktifkan. Silakan login sebagai <strong>Editor</strong> untuk mengunggah file.
+          </div>
+        </div>
+      )}
+
       {/* Intro Banner */}
       <div
         style={{
@@ -1709,11 +1737,11 @@ export function UploadDataView({
       {errorMsg && (
         <div
           style={{
-            background: 'var(--danger-soft)',
-            border: '1px solid var(--danger)',
-            color: 'var(--danger)',
+            background: 'var(--bad-soft)',
+            border: '1px solid var(--bad)',
             borderRadius: 'var(--radius, 12px)',
-            padding: '12px 18px',
+            padding: '14px 18px',
+            color: 'var(--bad)',
             fontSize: 13,
             fontWeight: 600,
           }}
@@ -1730,12 +1758,16 @@ export function UploadDataView({
             <div
               onDragOver={(e) => {
                 e.preventDefault()
-                setIsDragging(true)
+                if (canEdit) setIsDragging(true)
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={(e) => {
                 e.preventDefault()
                 setIsDragging(false)
+                if (!canEdit) {
+                  notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah file.', 'err')
+                  return
+                }
                 if (e.dataTransfer.files && e.dataTransfer.files[0]) {
                   processFile(e.dataTransfer.files[0])
                 }
@@ -1745,11 +1777,13 @@ export function UploadDataView({
               <input
                 id="file-upload-input"
                 type="file"
+                disabled={!canEdit}
                 style={{ display: 'none' }}
                 onClick={(e) => {
                   (e.target as HTMLInputElement).value = ''
                 }}
                 onChange={(e) => {
+                  if (!canEdit) return
                   const file = e.target.files?.[0]
                   if (file) {
                     setTimeout(() => processFile(file), 50)
@@ -1757,7 +1791,7 @@ export function UploadDataView({
                 }}
               />
               <label
-                htmlFor="file-upload-input"
+                htmlFor={canEdit ? "file-upload-input" : undefined}
                 style={{
                   display: 'block',
                   border: isDragging ? '2px dashed var(--accent)' : '2px dashed var(--border-strong)',
@@ -1765,13 +1799,16 @@ export function UploadDataView({
                   borderRadius: 'var(--radius-lg, 16px)',
                   padding: '40px 20px',
                   textAlign: 'center',
-                  cursor: 'pointer',
+                  cursor: canEdit ? 'pointer' : 'not-allowed',
+                  opacity: canEdit ? 1 : 0.65,
                   transition: 'all 0.2s ease',
                 }}
               >
-                <div style={{ fontSize: 40, marginBottom: 8 }}>📁</div>
+                <div style={{ fontSize: 40, marginBottom: 8 }}>{canEdit ? '📁' : '🔒'}</div>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>
-                  {fileName ? `File Terpilih: ${fileName}` : 'Klik untuk memilih file atau seret file ke area ini'}
+                  {!canEdit
+                    ? 'Upload dinonaktifkan dalam Mode Lihat (Read-Only)'
+                    : (fileName ? `File Terpilih: ${fileName}` : 'Klik untuk memilih file atau seret file ke area ini')}
                 </div>
                 <div className="faint" style={{ fontSize: 13, marginTop: 4 }}>
                   Mendukung file Excel (<strong>.xlsx</strong>, <strong>.xls</strong>), CSV, atau TXT dengan susunan kolom bebas.
@@ -2637,10 +2674,11 @@ export function UploadDataView({
               <span className="grow" />
               <button
                 className="btn primary"
+                disabled={!canEdit}
                 onClick={handleConfirmAndSave}
-                style={{ fontWeight: 700, padding: '8px 24px' }}
+                style={{ fontWeight: 700, padding: '8px 24px', opacity: !canEdit ? 0.6 : 1, cursor: !canEdit ? 'not-allowed' : 'pointer' }}
               >
-                ✅ Ya, Sudah Sesuai — Simpan Sekarang
+                {canEdit ? '✅ Ya, Sudah Sesuai — Simpan Sekarang' : '🔒 Terkunci (Mode Lihat)'}
               </button>
             </>
           }

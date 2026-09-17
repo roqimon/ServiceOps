@@ -2113,7 +2113,12 @@ export default function Units() {
     }
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, textTransform: 'uppercase' }}>
+      <fieldset disabled={!canEdit} style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 14, textTransform: 'uppercase' }}>
+        {!canEdit && (
+          <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.08)', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, textTransform: 'none' }}>
+            🔒 Mode Lihat (Read-Only): Hanya akun Editor yang dapat mengedit data unit ini.
+          </div>
+        )}
         {/* Read-Only Context Header */}
         <div
           style={{
@@ -2805,7 +2810,7 @@ export default function Units() {
             </div>
           )
         })()}
-      </div>
+      </fieldset>
     )
   }
 
@@ -4643,13 +4648,19 @@ export default function Units() {
                   </button>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <button type="button" className="btn ghost small" onClick={() => setEditingUnit(null)}>
-                  Batal
+                  {canEdit ? 'Batal' : 'Tutup'}
                 </button>
-                <button type="button" className="btn primary small" onClick={handleSaveUnit}>
-                  💾 Simpan Perubahan
-                </button>
+                {canEdit ? (
+                  <button type="button" className="btn primary small" onClick={handleSaveUnit}>
+                    💾 Simpan Perubahan
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    🔒 Mode Lihat
+                  </span>
+                )}
               </div>
             </div>
           }

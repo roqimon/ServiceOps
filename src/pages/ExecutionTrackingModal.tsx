@@ -256,6 +256,10 @@ function compressImage(dataUrl: string, maxWidth = 1280, maxHeight = 1280, quali
 
   // --- Save Handler ---
   const handleSave = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyimpan progres.', 'err')
+      return
+    }
     const execRecord: ServiceExecution = {
       id: existingExec?.id || newId(),
       servicePlanId: plan.id,

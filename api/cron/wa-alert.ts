@@ -58,6 +58,25 @@ function getSalutationTitleFromPic(pic?: string): 'Bapak' | 'Ibu' | 'Bapak/Ibu' 
   return 'Bapak/Ibu'
 }
 
+function formatContactPic(rawContact?: string): { pic: string; honorific: 'Pak' | 'Ibu' | 'Bapak/Ibu' } {
+  if (!rawContact) return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+  const clean = rawContact.trim()
+  if (!clean || clean === '—' || clean === '-') return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+  if (/bapak\s*[\/\\]\s*ibu/i.test(clean) || /customer|pelanggan/i.test(clean)) {
+    return { pic: 'Bapak/Ibu', honorific: 'Bapak/Ibu' }
+  }
+  if (/\b(Pak|Bapak|Bpk\.?|Mas)\b/i.test(clean)) {
+    return { pic: clean, honorific: 'Pak' }
+  }
+  if (/\b(Ibu|Bu\.?|Mbak)\b/i.test(clean)) {
+    return { pic: clean, honorific: 'Ibu' }
+  }
+  const detected = detectSalutationTitle(clean)
+  if (detected === 'Pak') return { pic: `Pak ${clean}`, honorific: 'Pak' }
+  if (detected === 'Ibu') return { pic: `Ibu ${clean}`, honorific: 'Ibu' }
+  return { pic: `Bapak/Ibu ${clean}`, honorific: 'Bapak/Ibu' }
+}
+
 interface WATokenData {
   salam?: string
   pic?: string
@@ -115,6 +134,22 @@ function applyWATokens(template: string, data: WATokenData): string {
       result = result.replace(new RegExp(`\\(${esc}\\)\\s*\\(${esc}\\)`, 'gi'), `(${custClean})`)
     }
   }
+
+  // Bersihkan sapaan ganda Bapak/Ibu jika gender/honorifik PIC telah terdeteksi:
+  if (honorific === 'Bapak' || honorific === 'Pak') {
+    result = result
+      .replace(/\bBapak\/Ibu\b/g, 'Bapak')
+      .replace(/\bbapak\/ibu\b/g, 'bapak')
+      .replace(/\bBpk\/Ibu\b/g, 'Bapak')
+      .replace(/\bPak\/Bu\b/g, 'Pak')
+  } else if (honorific === 'Ibu') {
+    result = result
+      .replace(/\bBapak\/Ibu\b/g, 'Ibu')
+      .replace(/\bbapak\/ibu\b/g, 'ibu')
+      .replace(/\bBpk\/Ibu\b/g, 'Ibu')
+      .replace(/\bPak\/Bu\b/g, 'Bu')
+  }
+
   return result
 }
 
@@ -194,13 +229,223 @@ function pickTemplate(
   return typeof custom === 'string' && custom.trim() ? custom : fallback
 }
 
-function detectSalutation(name: string): string {
-  if (!name) return 'Bapak/Ibu'
-  const lower = name.toLowerCase()
-  if (lower.startsWith('pak ') || lower.startsWith('bapak ')) return ''
-  if (lower.startsWith('ibu ') || lower.startsWith('bu ')) return ''
-  if (lower.startsWith('mas ')) return ''
-  return 'Bapak/Ibu'
+function inferProductFamily(model: string, serial: string = ''): string {
+  const m = (model || '').toUpperCase().trim()
+  if (m.includes('MX5100') || m.includes('M8540') || m.includes('M9540') || m.includes('L4018') || m.includes('L3218') || m.includes('L5018') || m.includes('MU5702') || m.includes('TRAKTOR')) return 'TRACTOR'
+  if (m.includes('DC70') || m.includes('DC35') || m.includes('DC60') || m.includes('DC93') || m.includes('DC105') || m.includes('COMBINE') || m.includes('HARVESTER')) return 'COMBINE'
+  if (m.includes('U50') || m.includes('U35') || m.includes('KX91') || m.includes('KX080') || m.includes('EXCAVATOR') || m.includes('MINI EXCA')) return 'MINI EXCAVATOR'
+  if (m.includes('KG') || m.includes('69WS') || m.includes('110WS') || m.includes('GENERATOR') || m.includes('GENSET')) return 'GENSET'
+  if (m.includes('FD') || m.includes('FG') || m.includes('FORKLIFT')) return 'FORKLIFT'
+  return 'TRACTOR'
+}
+
+function getPartSupportTag(support?: string, job?: string, description?: string): string {
+  const s = (support || '').toLowerCase()
+  const j = (job || '').toUpperCase()
+  const d = (description || '').toLowerCase()
+
+  if (
+    s.includes('support by') ||
+    s.includes('free') ||
+    s.includes('bina pertiwi') ||
+    s.includes('principal') ||
+    s.includes('komatsu') ||
+    s.includes('kirloskar')
+  ) {
+    if (s.includes('ps1') && !s.includes('ps2') && !s.includes('ps3')) {
+      return j.includes('PS1') || j.includes('INITIAL') ? '(Free)' : '(Disediakan user)'
+    }
+    if (s.includes('ps1-ps3')) {
+      return j.includes('PS1') || j.includes('PS2') || j.includes('PS3') || j.includes('INITIAL')
+        ? '(Free)'
+        : '(Disediakan user)'
+    }
+    return '(Free)'
+  }
+
+  if (s.includes('customer') || s.includes('user') || s.includes('provide by')) {
+    return '(Disediakan user)'
+  }
+
+  const isWarrantyPS = j.includes('PS1') || j.includes('PS2') || j.includes('PS3') || j.includes('INITIAL')
+  if (d.includes('filter') || d.includes('element') || d.includes('cartridge')) {
+    return isWarrantyPS ? '(Free)' : '(Disediakan user)'
+  }
+  if (d.includes('oil') || d.includes('oli') || d.includes('lubricant') || d.includes('coolant') || d.includes('solar') || d.includes('grease')) {
+    return '(Disediakan user)'
+  }
+  return '(Disediakan user)'
+}
+
+function formatCleanPartName(desc: string): string {
+  if (!desc) return 'Spare Part'
+  let clean = desc
+    .replace(/,([^\s])/g, ', $1')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  if (clean === clean.toUpperCase()) {
+    clean = clean
+      .toLowerCase()
+      .replace(/(?:^|\s|\/|\(|\))\S/g, (a) => a.toUpperCase())
+      .replace(/\bAssy\b/gi, 'Assy')
+      .replace(/\bOil\b/gi, 'Oil')
+      .replace(/\bUdt13\b/gi, 'UDT13')
+      .replace(/\bKubota\b/gi, 'Kubota')
+      .replace(/\bPc\b/gi, 'PC')
+  }
+  return clean
+}
+
+function formatMatrixPartsForWhatsApp(
+  matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[],
+  planParts?: { material?: string; description?: string; qty?: number; support?: string; uom?: string }[],
+  job: string = 'PS1'
+): string {
+  if (matrixParts && matrixParts.length > 0) {
+    const items = matrixParts.map((p) => {
+      const tag = getPartSupportTag(p.support, job, p.description)
+      const uom = (p.uom && (p.uom.toLowerCase() === 'liter' || p.uom.toLowerCase() === 'l')) ? 'L' : (p.uom || 'pcs')
+      const qtyStr = p.qty > 0 ? ` (${p.qty} ${uom})` : ''
+      const name = formatCleanPartName(p.description || p.material)
+      return {
+        text: `• ${name}${qtyStr} ${tag}`,
+        isFree: tag === '(Free)',
+      }
+    })
+    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
+    return items.map((it) => it.text).join('\n')
+  }
+
+  if (planParts && planParts.length > 0) {
+    const items = planParts.map((p) => {
+      const tag = getPartSupportTag(p.support, job, p.description)
+      const qty = p.qty ?? 0
+      const uom = (p as any).uom ? (p as any).uom : 'pcs'
+      const qtyStr = qty > 0 ? ` (${qty} ${uom})` : ''
+      const name = formatCleanPartName(p.description || p.material || 'Part')
+      return {
+        text: `• ${name}${qtyStr} ${tag}`,
+        isFree: tag === '(Free)',
+      }
+    })
+    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
+    return items.map((it) => it.text).join('\n')
+  }
+
+  const j = job.toUpperCase()
+  if (j.includes('PS3')) {
+    return [
+      '• Cartridge Oil Filter (1 pcs) (Free)',
+      '• Filter Hydraulic (1 pcs) (Free)',
+      '• Cartridge Fuel (1 pcs) (Free)',
+      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+      '• Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
+    ].join('\n')
+  }
+  if (j.includes('PS2')) {
+    return [
+      '• Cartridge Oil Filter (1 pcs) (Free)',
+      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+    ].join('\n')
+  }
+  return [
+    '• Cartridge Oil Filter (1 pcs) (Free)',
+    '• Filter Hydraulic (1 pcs) (Free)',
+    '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
+  ].join('\n')
+}
+
+function getMatrixPartsForPlan(
+  db: any,
+  plan: any,
+  unit?: any
+): { material: string; description: string; qty: number; uom?: string; support?: string }[] {
+  const modelStr = (unit?.model || plan?.unitModel || '').toUpperCase().trim()
+  const MODEL_ALIAS: Record<string, string> = {
+    '69WS50': 'KG62.5W',
+    '110WS50': 'KG100W',
+    'L3228': 'L3218',
+    'BP521LADE-MOD': 'BP511',
+    'BP521LADE-W': 'BP511',
+    'BP521': 'BP511',
+    'ATEX': 'BP511',
+    'ATX': 'BP511',
+    'M8540': 'M9540',
+  }
+  let resolvedModel = MODEL_ALIAS[modelStr] || modelStr
+  if (resolvedModel.includes('ATEX') || resolvedModel.includes('ATX')) resolvedModel = 'BP511'
+
+  const family = (unit?.productFamily || inferProductFamily(unit?.model || plan?.unitModel || '', unit?.serial || plan?.serial || '')).toLowerCase()
+  const serviceMatrix = Array.isArray(db?.serviceMatrix) ? db.serviceMatrix : []
+  let matrix = serviceMatrix.find((m: any) => (m.productFamily || '').toLowerCase() === family)
+
+  if (!matrix || !Array.isArray(matrix.rows) || matrix.rows.length === 0) return []
+
+  const jobStr = (plan?.serviceType || plan?.job || '').toUpperCase().trim()
+  let targetInterval: number | undefined = undefined
+  if (jobStr.includes('PS1') || jobStr.includes('INITIAL')) {
+    targetInterval = matrix.intervals?.[0]
+  } else if (jobStr.includes('PS2')) {
+    targetInterval = matrix.intervals?.[1] || matrix.intervals?.[0]
+  } else if (jobStr.includes('PS3')) {
+    targetInterval = matrix.intervals?.[2] || matrix.intervals?.[1] || matrix.intervals?.[0]
+  } else if (jobStr.includes('PS4')) {
+    targetInterval = matrix.intervals?.[3] || matrix.intervals?.[2]
+  } else if (jobStr.includes('PS5')) {
+    targetInterval = matrix.intervals?.[4] || matrix.intervals?.[3]
+  } else if (jobStr.includes('PS6')) {
+    targetInterval = matrix.intervals?.[5] || matrix.intervals?.[4]
+  } else if (plan?.hmInterval && Array.isArray(matrix.intervals) && matrix.intervals.includes(plan.hmInterval)) {
+    targetInterval = plan.hmInterval
+  }
+
+  if (targetInterval === undefined) return []
+
+  let matchedRows = matrix.rows.filter((r: any) => {
+    if (!r.unitModel || r.unitModel === 'All Models') return false
+    const uM = r.unitModel.toUpperCase().trim()
+    return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+  })
+
+  matchedRows = matchedRows.filter((r: any) => {
+    const m = (r.material || '').trim().toUpperCase()
+    const d = (r.description || '').trim().toUpperCase()
+    if (!m) return false
+    if (m === 'MATERIAL' || d === 'MATERIAL DESCRIPTION' || d === 'DESCRIPTION') return false
+    return true
+  })
+
+  if (matchedRows.length === 0) {
+    matchedRows = matrix.rows.filter((r: any) => {
+      if (!r.unitModel || r.unitModel === 'All Models') return true
+      const prefix = r.unitModel.split(/[-_\s]/)[0]
+      return prefix && resolvedModel.includes(prefix)
+    })
+  }
+
+  const intervalMatched = matchedRows.filter(
+    (r: any) => Array.isArray(r.intervals) && r.intervals.includes(targetInterval),
+  )
+  if (intervalMatched.length > 0) {
+    matchedRows = intervalMatched
+  }
+
+  return matchedRows.map((r: any) => ({
+    material: r.material,
+    description: r.description,
+    qty: Number(r.qty) > 0 ? Number(r.qty) : 1,
+    uom: r.uom || 'PC',
+    support: r.support,
+  }))
+}
+
+function getPartsTextForPlan(dbData: any, plan: any, unit?: any): string {
+  const matrixParts = getMatrixPartsForPlan(dbData, plan, unit)
+  const planParts = (dbData.partRequirements || []).filter(
+    (pr: any) => (plan?.id && pr.servicePlanId === plan.id) || pr.planId === plan?.id
+  )
+  return formatMatrixPartsForWhatsApp(matrixParts, planParts, plan?.job || plan?.serviceType)
 }
 
 async function sendFonnteMessage(
@@ -322,9 +567,12 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // 4. Cek apakah sudah terkirim untuk jadwal jam ini hari ini (Idempotensi)
+      // 4. Cek apakah sudah terkirim untuk jadwal jam ini hari ini (Idempotensi & Kuota Harian)
       const scheduleKey = `${todayYMD}_${targetSendTime}`
-      if (!isForce && (cfg.lastDispatchedSchedule === scheduleKey || cfg.lastDispatchedDate === scheduleKey)) {
+      const dailyDispatchedCounts: Record<string, Record<string, number>> = cfg.dailyDispatchedCounts || {}
+      const todayCounts: Record<string, number> = { ...(dailyDispatchedCounts[todayYMD] || {}) }
+
+      if (!isForce && cfg.lastDispatchedSchedule === scheduleKey) {
         results.push({
           branch: branchCode,
           status: 'skipped',
@@ -333,17 +581,35 @@ export default async function handler(req: any, res: any) {
         continue
       }
 
-      // 4. Bangun Antrean Alert dari data cabang
+      const selectedCats: string[] = Array.isArray(cfg.selectedCategories) && cfg.selectedCategories.length > 0
+        ? cfg.selectedCategories
+        : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+
+      // Cek apakah seluruh kategori sudah mencapai kuota harian maksimum
+      const hasAnyQuotaLeft = selectedCats.some((catKey) => {
+        const maxLimit = typeof (cfg.categoryLimits || {})[catKey] === 'number' && (cfg.categoryLimits || {})[catKey] > 0
+          ? (cfg.categoryLimits || {})[catKey]
+          : 1
+        const sent = todayCounts[catKey] || 0
+        return sent < maxLimit
+      })
+
+      if (!isForce && !hasAnyQuotaLeft) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Batas kuota harian (${todayYMD}) untuk seluruh kategori aktif sudah terpenuhi (maksimal 1 pesan/kategori/hari). Pengiriman baru akan aktif kembali esok hari.`,
+        })
+        continue
+      }
+
+      // 5. Bangun Antrean Alert dari data cabang
       const plans = Array.isArray(dbData.servicePlans) ? dbData.servicePlans : []
       const units = Array.isArray(dbData.units) ? dbData.units : []
       const customers = Array.isArray(dbData.customers) ? dbData.customers : []
       const momActions = Array.isArray(dbData.momActions) ? dbData.momActions : []
       const moms = Array.isArray(dbData.moms) ? dbData.moms : []
       const mechanics = Array.isArray(dbData.mechanics) ? dbData.mechanics : []
-
-      const selectedCats: string[] = Array.isArray(cfg.selectedCategories) && cfg.selectedCategories.length > 0
-        ? cfg.selectedCategories
-        : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
 
       const mode: 'test' | 'trial' | 'active' = cfg.alertMode || 'test'
       const targetRouting: 'test' | 'real' = cfg.targetRouting || 'test'
@@ -378,8 +644,7 @@ export default async function handler(req: any, res: any) {
         const customerName = cust?.name || p.customerName || 'Customer'
         const realPhone = cust?.phone || cust?.picPhone || cust?.contactPhone || ''
         const rawContact = (cust?.contact || '').trim()
-        const salutation = detectSalutation(rawContact)
-        const pic = rawContact ? (salutation ? `${salutation} ${rawContact}` : rawContact) : 'Bapak/Ibu'
+        const { pic, honorific } = formatContactPic(rawContact)
         const model = unit?.model || p.unitModel || 'Unit'
         const sn = unit?.serial || p.serial || '-'
         const job = p.job || p.serviceType || 'Servis Berkala'
@@ -392,7 +657,7 @@ export default async function handler(req: any, res: any) {
           const sisaHari = Math.abs(diff) > 0 ? `Lewat ${Math.abs(diff)} hari` : 'Hari ini'
           const tpl_overdue = pickTemplate(waTpl, 'overdue', '')
           if (tpl_overdue) {
-            msg = applyWATokens(tpl_overdue, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
+            msg = applyWATokens(tpl_overdue, { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
           } else {
             msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit yang telah melewati jadwal:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Tanggal Jadwal: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Status: Melewati jadwal servis rutin\n\nKira-kira kapan unit standby dan ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nTerima kasih banyak atas perhatian dan kerja samanya.`
           }
@@ -400,18 +665,18 @@ export default async function handler(req: any, res: any) {
           const sisaHari = diff === 0 ? 'Hari ini' : `H-${diff} hari lagi`
           const tpl_h7 = pickTemplate(waTpl, 'h7', '')
           if (tpl_h7) {
-            msg = applyWATokens(tpl_h7, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
+            msg = applyWATokens(tpl_h7, { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName })
           } else {
             msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin mengingatkan, unit berikut sudah mendekati jadwal servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal} (${sisaHari})\n• Lokasi Site: ${lokasi}\n• Target HM: ${hm}\n\nKira-kira kapan unit standby atau ada waktu luang agar bisa kami jadwalkan kunjungan teknisi untuk pengerjaannya?\n\nMohon infonya ya Bapak/Ibu, terima kasih banyak atas kerja samanya.`
           }
         } else {
           const sisaHari = `H-${diff} hari lagi`
-          const part = p.partSummary || p.part || 'Paket filter & oli standar'
+          const part = getPartsTextForPlan(dbData, p, unit)
           const tpl_h30 = pickTemplate(waTpl, 'h30', '')
           if (tpl_h30) {
-            msg = applyWATokens(tpl_h30, { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName })
+            msg = applyWATokens(tpl_h30, { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName })
           } else {
-            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan, bulan depan unit berikut dijadwalkan masuk servis berkala:\n\n• Unit: ${model} (SN: ${sn})\n• Pekerjaan: Servis Berkala (${job})\n• Rencana: ${tanggal}\n• Lokasi Site: ${lokasi}\n\n• Kebutuhan Part:\n${part}\n\nSebagai informasi, selama masa garansi unit wajib menggunakan oli/Part resmi (Kubota Genuine Part) agar perlindungan garansi tetap berlaku penuh dan tidak gugur.\n\nKira-kira di tanggal berapa unit standby agar alokasi part dan teknisi kami siapkan?\n\nTerima kasih atas kerja samanya.`
           }
         }
 
@@ -442,8 +707,7 @@ export default async function handler(req: any, res: any) {
           const customerName = cust?.name || 'Customer'
           const realPhone = cust?.phone || cust?.picPhone || ''
           const rawContact = (cust?.contact || '').trim()
-          const salutation = detectSalutation(rawContact)
-          const pic = rawContact ? (salutation ? `${salutation} ${rawContact}` : rawContact) : 'Bapak/Ibu'
+          const { pic, honorific } = formatContactPic(rawContact)
           const model = u.model || 'Unit'
           const sn = u.serial || '-'
           const garansi = fmtDMY(wEnd)
@@ -452,9 +716,9 @@ export default async function handler(req: any, res: any) {
           let msg = ''
           const tpl_warranty30 = pickTemplate(waTpl, 'warranty30', '')
           if (tpl_warranty30) {
-            msg = applyWATokens(tpl_warranty30, { salam, pic, customer: customerName, model, sn, lokasi, garansi, cabang: branchName })
+            msg = applyWATokens(tpl_warranty30, { salam, pic, panggilan: honorific, customer: customerName, model, sn, lokasi, garansi, cabang: branchName })
           } else {
-            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak/Ibu kepada PT Bina Pertiwi.`
           }
 
           const isRedirect = targetRouting === 'test'
@@ -483,6 +747,7 @@ export default async function handler(req: any, res: any) {
           ) || mechanics.find((m: any) => m.name && m.name.toLowerCase().includes(picName.toLowerCase()))
 
           const realName = matchedMech ? matchedMech.name : picName
+          const { pic, honorific } = formatContactPic(realName)
           const realPhone = matchedMech?.phone || ''
           const mom = moms.find((m: any) => m.id === act.momId)
           const tugas = act.description || 'Task Follow-up MOM'
@@ -492,14 +757,14 @@ export default async function handler(req: any, res: any) {
           let msg = ''
           const tpl_mom = pickTemplate(waTpl, 'mom', '')
           if (tpl_mom) {
-            msg = applyWATokens(tpl_mom, { salam, pic: realName, tugas, rapat, tanggal, cabang: branchName })
+            msg = applyWATokens(tpl_mom, { salam, pic, panggilan: honorific, tugas, rapat, tanggal, cabang: branchName })
           } else {
-            msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
+            msg = `${salam} ${pic},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
           }
 
           const isRedirect = targetRouting === 'test'
           const finalPhone = isRedirect ? redirectPhone : realPhone
-          const finalName = isRedirect ? `${redirectName} (Test Mode)` : realName
+          const finalName = isRedirect ? `${redirectName} (Test Mode)` : pic
           const finalMsg = msg
 
           grouped.mom.push({
@@ -513,10 +778,11 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      // D. Buat antrean berdasarkan kategori yang dipilih dan batas pesan per hari
+      // D. Buat antrean berdasarkan kategori yang dipilih dan sisa kuota harian
       const categoryLimits = cfg.categoryLimits || {}
       const waSentMap = cfg.waSentMap || {}
       const queue: any[] = []
+
       for (const catKey of selectedCats) {
         const items = grouped[catKey] || []
         if (items.length === 0) continue
@@ -541,19 +807,26 @@ export default async function handler(req: any, res: any) {
           })
         }
 
-        let limit = candidateItems.length
-        if (categoryLimits && typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey] > 0) {
-          limit = categoryLimits[catKey]
+        const maxLimit = typeof categoryLimits[catKey] === 'number' && categoryLimits[catKey] > 0
+          ? categoryLimits[catKey]
+          : 1 // Default maksimal 1 per kategori per hari
+
+        const alreadySent = typeof todayCounts[catKey] === 'number' ? todayCounts[catKey] : 0
+        const remainingQuota = isForce ? maxLimit : Math.max(0, maxLimit - alreadySent)
+
+        if (remainingQuota <= 0) {
+          // Kategori ini sudah mencapai batas kuota harian untuk hari ini!
+          continue
         }
 
-        queue.push(...candidateItems.slice(0, limit))
+        queue.push(...candidateItems.slice(0, remainingQuota))
       }
 
       if (queue.length === 0) {
         results.push({
           branch: branchCode,
           status: 'completed_empty',
-          message: 'Tidak ada antrean alert yang jatuh tempo hari ini',
+          message: 'Semua kuota harian kategori sudah terpenuhi atau tidak ada antrean yang perlu dikirim hari ini',
           sentCount: 0,
         })
         continue
@@ -587,6 +860,8 @@ export default async function handler(req: any, res: any) {
           if (targetRouting === 'real') {
             waSentMap[item.id] = { sent: true, sentAt: new Date().toISOString() }
           }
+          // Catat kuota harian terkirim untuk kategori bersangkutan
+          todayCounts[item.category] = (todayCounts[item.category] || 0) + 1
         } else {
           failCount++
         }
@@ -597,13 +872,16 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      // F. Simpan Rekam Jejak ke Supabase (Idempotency Lock)
+      // F. Simpan Rekam Jejak ke Supabase (Idempotency Lock & Kuota Harian)
+      dailyDispatchedCounts[todayYMD] = todayCounts
+
       const updatedConfig = {
         ...cfg,
         lastDispatchedDate: todayYMD,
         lastDispatchedSchedule: scheduleKey,
         lastDispatchedAt: new Date().toISOString(),
         lastDispatchedLog: logs,
+        dailyDispatchedCounts,
         waSentMap,
         updatedAt: new Date().toISOString(),
       }

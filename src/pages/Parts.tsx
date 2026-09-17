@@ -957,6 +957,10 @@ export default function Parts() {
 
   // Handler Alokasi Stok SAP (PPLB) ke Plan Servis Terdekat
   const handleStockFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah stok.', 'err')
+      return
+    }
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
@@ -1217,7 +1221,7 @@ export default function Parts() {
 
       // 2. Terapkan otomatis status part readiness ke service plans di database
       let updatedPlanCount = 0
-      if (canEdit !== false && simulationPlans.length > 0) {
+      if (simulationPlans.length > 0) {
         const statusMapToApply: Record<string, PartStatus> = {}
         for (const sp of simulationPlans) {
           statusMapToApply[sp.planId] = sp.newStatus
@@ -1846,35 +1850,39 @@ export default function Parts() {
             </button>
 
             {/* Tombol Upload File Excel Stok SAP (PPLB) */}
-            <input
-              ref={stockFileInputRef}
-              type="file"
-              accept=".xlsx,.xls"
-              style={{ display: 'none' }}
-              onChange={handleStockFileUpload}
-            />
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={isProcessingStockFile}
-              onClick={() => stockFileInputRef.current?.click()}
-              style={{
-                padding: '5px 9px',
-                fontSize: '12px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontWeight: 700,
-                color: 'var(--accent)',
-                borderColor: 'var(--accent)',
-                whiteSpace: 'nowrap',
-                cursor: 'pointer',
-              }}
-              title="Upload file stok SAP (PartSer.XLSX) untuk otomatis mengupdate data stok gudang PPLB dan kesiapan part"
-            >
-              <IconUpload size={13} />
-              <span>{isProcessingStockFile ? 'Memproses…' : (isMobile ? 'Upload' : 'Upload Stok')}</span>
-            </button>
+            {canEdit && (
+              <>
+                <input
+                  ref={stockFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  style={{ display: 'none' }}
+                  onChange={handleStockFileUpload}
+                />
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={isProcessingStockFile}
+                  onClick={() => stockFileInputRef.current?.click()}
+                  style={{
+                    padding: '5px 9px',
+                    fontSize: '12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontWeight: 700,
+                    color: 'var(--accent)',
+                    borderColor: 'var(--accent)',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                  }}
+                  title="Upload file stok SAP (PartSer.XLSX) untuk otomatis mengupdate data stok gudang PPLB dan kesiapan part"
+                >
+                  <IconUpload size={13} />
+                  <span>{isProcessingStockFile ? 'Memproses…' : (isMobile ? 'Upload' : 'Upload Stok')}</span>
+                </button>
+              </>
+            )}
 
 
             {/* Tombol Salin (Copy) & Download (Excel) — Selalu tampil fix di semua mode */}

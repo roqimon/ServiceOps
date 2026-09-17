@@ -5,6 +5,7 @@ import { quickSyncRentalPalembang, importRentalExcelData } from '../db'
 import { parseRentalWorksheet, buildRentalEntities, PALEMBANG_RENTAL_RAW_DATA, type RentalImportResult } from '../rentalImport'
 import { normalizeBranchCode } from '../rules'
 import { notify } from '../notify'
+import { useAuth } from '../auth'
 import { Badge } from '../ui/Badge'
 import { Modal } from '../ui'
 
@@ -14,6 +15,7 @@ interface RentalUploadCardProps {
 
 export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranch = 'PLB' }) => {
   const { db } = useApp()
+  const { canEdit } = useAuth()
   const [isProcessing, setIsProcessing] = useState(false)
   const [previewResult, setPreviewResult] = useState<RentalImportResult | null>(null)
   const [selectedBranch, setSelectedBranch] = useState<string>(() => normalizeBranchCode(currentBranch) || 'PLB')
@@ -27,6 +29,10 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
   }, [db.units])
 
   const handleQuickSync = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyinkronkan rental.', 'err')
+      return
+    }
     try {
       setIsProcessing(true)
       const stats = quickSyncRentalPalembang()
@@ -42,6 +48,10 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
   }
 
   const processFile = async (file: File) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah rental.', 'err')
+      return
+    }
     if (!file.name.match(/\.(xlsx|xls)$/i)) {
       notify('Format file harus Excel (.xlsx atau .xls)', 'err')
       return
@@ -76,6 +86,10 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
   }
 
   const handleConfirmImport = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor rental.', 'err')
+      return
+    }
     if (!previewResult) return
     try {
       setIsProcessing(true)
@@ -148,29 +162,33 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
             type="button"
             className="btn primary"
             onClick={handleQuickSync}
-            disabled={isProcessing}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, padding: '8px 16px', background: 'linear-gradient(135deg, #2563eb, #1d4ed8)' }}
-            title="Muat langsung 13 unit rental Palembang tanpa perlu memilih file Excel"
+            disabled={isProcessing || !canEdit}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, padding: '8px 16px', background: !canEdit ? 'var(--panel-2)' : 'linear-gradient(135deg, #2563eb, #1d4ed8)', opacity: !canEdit ? 0.6 : 1, cursor: !canEdit ? 'not-allowed' : 'pointer' }}
+            title={!canEdit ? 'Fitur dinonaktifkan dalam Mode Lihat' : 'Muat langsung 13 unit rental Palembang tanpa perlu memilih file Excel'}
           >
-            <span>⚡</span> {currentRentalUnits.length > 0 ? 'Sinkronkan Ulang 13 Rental' : 'Muat 13 Unit Rental Palembang'}
+            <span>{canEdit ? '⚡' : '🔒'}</span> {currentRentalUnits.length > 0 ? 'Sinkronkan Ulang 13 Rental' : 'Muat 13 Unit Rental Palembang'}
           </button>
 
           <button
             type="button"
             className="btn ghost"
-            onClick={() => document.getElementById('rental-file-upload-input')?.click()}
-            disabled={isProcessing}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, padding: '8px 14px' }}
+            onClick={() => {
+              if (canEdit) document.getElementById('rental-file-upload-input')?.click()
+            }}
+            disabled={isProcessing || !canEdit}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, padding: '8px 14px', opacity: !canEdit ? 0.6 : 1, cursor: !canEdit ? 'not-allowed' : 'pointer' }}
           >
-            <span>📁</span> Pilih File Excel (.xlsx)
+            <span>{canEdit ? '📁' : '🔒'}</span> Pilih File Excel (.xlsx)
           </button>
 
           <input
             id="rental-file-upload-input"
             type="file"
+            disabled={!canEdit}
             accept=".xlsx,.xls"
             style={{ display: 'none' }}
             onChange={(e) => {
+              if (!canEdit) return
               if (e.target.files && e.target.files[0]) {
                 processFile(e.target.files[0])
               }
@@ -184,24 +202,31 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
       <div
         onDragOver={(e) => {
           e.preventDefault()
-          setIsDragging(true)
+          if (canEdit) setIsDragging(true)
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={(e) => {
           e.preventDefault()
           setIsDragging(false)
+          if (!canEdit) {
+            notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah rental.', 'err')
+            return
+          }
           if (e.dataTransfer.files && e.dataTransfer.files[0]) {
             processFile(e.dataTransfer.files[0])
           }
         }}
-        onClick={() => document.getElementById('rental-file-upload-input')?.click()}
+        onClick={() => {
+          if (canEdit) document.getElementById('rental-file-upload-input')?.click()
+        }}
         style={{
           border: isDragging ? '2px dashed var(--accent, #2563eb)' : '1px dashed var(--border)',
           background: isDragging ? 'var(--accent-soft, rgba(37, 99, 235, 0.05))' : 'var(--panel-2)',
           borderRadius: 8,
           padding: '14px 18px',
           textAlign: 'center',
-          cursor: 'pointer',
+          cursor: canEdit ? 'pointer' : 'not-allowed',
+          opacity: canEdit ? 1 : 0.65,
           transition: 'all 0.2s ease',
           display: 'flex',
           alignItems: 'center',

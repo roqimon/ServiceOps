@@ -223,9 +223,11 @@ export function buildAlertQueue(
 
     const rawContact = (cust?.contact || '').trim()
     const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
+    const hasPrefix = /^(Pak|Bapak|Bpk\.?|Ibu|Bu\.?|Mbak|Mas)\b/i.test(rawContact)
     const pic = rawContact
-      ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Mas') ? rawContact : `${salutation} ${rawContact}`)
+      ? (hasPrefix ? rawContact : `${salutation} ${rawContact}`)
       : 'Bapak/Ibu'
+    const honorific = salutation === 'Pak' ? 'Bapak' : (salutation === 'Ibu' ? 'Ibu' : 'Bapak/Ibu')
 
     const customerName = cust?.name || plan.customerName || 'Customer'
     const model = unit?.model || plan.unitModel || 'Unit'
@@ -244,16 +246,16 @@ export function buildAlertQueue(
     if (catKey === 'overdue') {
       overdueDays = Math.abs(diff)
       const sisaHari = overdueDays > 0 ? `Lewat ${overdueDays} hari` : 'Hari ini'
-      const data: WATokenData = { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName }
+      const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName }
       msg = applyWATokens(templates.serviceOverdue, data)
     } else if (catKey === 'h7') {
       const sisaHari = diff === 0 ? 'Hari ini' : `H-${diff} hari lagi`
-      const data: WATokenData = { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName }
+      const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, cabang: branchName }
       msg = applyWATokens(templates.serviceUpcoming, data)
     } else if (catKey === 'h30') {
       const sisaHari = `H-${diff} hari lagi`
       const part = getPartsTextForPlan(db, plan, unit)
-      const data: WATokenData = { salam, pic, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName }
+      const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, model, sn, job, tanggal, sisaHari, lokasi, hm, part, cabang: branchName }
       msg = applyWATokens(templates.serviceUpcoming30d, data)
     }
 
@@ -298,9 +300,11 @@ export function buildAlertQueue(
 
     const rawContact = (cust?.contact || '').trim()
     const salutation = rawContact ? detectSalutationTitle(rawContact) : 'Bapak/Ibu'
+    const hasPrefix = /^(Pak|Bapak|Bpk\.?|Ibu|Bu\.?|Mbak|Mas)\b/i.test(rawContact)
     const pic = rawContact
-      ? (rawContact.startsWith('Pak') || rawContact.startsWith('Ibu') || rawContact.startsWith('Mas') ? rawContact : `${salutation} ${rawContact}`)
+      ? (hasPrefix ? rawContact : `${salutation} ${rawContact}`)
       : 'Bapak/Ibu'
+    const honorific = salutation === 'Pak' ? 'Bapak' : (salutation === 'Ibu' ? 'Ibu' : 'Bapak/Ibu')
 
     const customerName = cust?.name || 'Customer'
     const model = unit.model || 'Unit'
@@ -308,7 +312,7 @@ export function buildAlertQueue(
     const lokasi = cust?.location || unit.location || unit.areaZone || branchCity
     const garansi = fmtDMY(wEnd)
 
-    const data: WATokenData = { salam, pic, customer: customerName, model, sn, lokasi, garansi, cabang: branchName }
+    const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, model, sn, lokasi, garansi, cabang: branchName }
     const msg = applyWATokens(templates.warrantyReminder, data)
 
     const isRedirect = targetRouting === 'test'

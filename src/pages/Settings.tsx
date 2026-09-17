@@ -619,20 +619,28 @@ export default function Settings() {
   // Jeda antar pesan (detik) - default 60 detik (1 menit)
   const [dispatchDelaySecs, setDispatchDelaySecs] = useState<number>(() => {
     const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
-    return saved ? Math.max(1, parseInt(saved, 10)) : 60
+    if (saved === '') return 0
+    return saved !== null ? Math.max(0, parseInt(saved, 10) || 0) : 60
   })
 
-  // State string input manual agar pengguna leluasa mengetik angka tanpa ter-reset saat backspace
-  const [manualDelayInput, setManualDelayInput] = useState<string>(() => String(dispatchDelaySecs))
-
-  useEffect(() => {
-    setManualDelayInput(String(dispatchDelaySecs))
-  }, [dispatchDelaySecs])
+  // State string input manual agar pengguna leluasa mengetik angka tanpa ter-reset saat backspace atau dikosongkan
+  const [manualDelayInput, setManualDelayInput] = useState<string>(() => {
+    const saved = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
+    if (saved === '') return ''
+    return saved !== null ? saved : '60'
+  })
 
   const handleDelayChange = (rawVal: string) => {
-    setManualDelayInput(rawVal)
-    const parsed = parseInt(rawVal, 10)
-    if (!isNaN(parsed) && parsed >= 1) {
+    // Hanya perbolehkan digit angka
+    const cleaned = rawVal.replace(/\D/g, '')
+    setManualDelayInput(cleaned)
+    if (cleaned === '') {
+      setDispatchDelaySecs(0)
+      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, '')
+      return
+    }
+    const parsed = parseInt(cleaned, 10)
+    if (!isNaN(parsed)) {
       const clamped = Math.min(600, parsed)
       setDispatchDelaySecs(clamped)
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(clamped))
@@ -640,11 +648,19 @@ export default function Settings() {
   }
 
   const handleDelayBlur = () => {
+    if (manualDelayInput.trim() === '') {
+      // Pertahankan tetap kosong jika pengguna memang menghapusnya sampai kosong
+      setDispatchDelaySecs(0)
+      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, '')
+      return
+    }
     const parsed = parseInt(manualDelayInput, 10)
-    const valid = !isNaN(parsed) && parsed >= 1 ? Math.min(600, Math.max(1, parsed)) : 30
-    setManualDelayInput(String(valid))
-    setDispatchDelaySecs(valid)
-    localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(valid))
+    if (!isNaN(parsed)) {
+      const clamped = Math.min(600, Math.max(0, parsed))
+      setManualDelayInput(String(clamped))
+      setDispatchDelaySecs(clamped)
+      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(clamped))
+    }
   }
 
   const handleSelectPresetDelay = (seconds: number) => {
@@ -850,7 +866,10 @@ export default function Settings() {
         setIsSettingsLocked(Boolean(cloudCfg.isLocked))
         if (cloudCfg.targetRouting) setTargetRouting(cloudCfg.targetRouting)
         if (cloudCfg.dailySendTime) setDailySendTime(cloudCfg.dailySendTime)
-        if (cloudCfg.dispatchDelaySecs) setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
+        if (cloudCfg.dispatchDelaySecs !== undefined) {
+          setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
+          setManualDelayInput(cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs))
+        }
         if (cloudCfg.testPhone) setWaTestPhone(cloudCfg.testPhone)
         if (Array.isArray(cloudCfg.selectedCategories)) {
           const cats = cloudCfg.selectedCategories.length > 0
@@ -872,7 +891,7 @@ export default function Settings() {
         localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
         localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
         localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, cloudCfg.dailySendTime)
-        localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(cloudCfg.dispatchDelaySecs))
+        localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs ?? 60))
         return
       }
     } catch {}
@@ -892,7 +911,10 @@ export default function Settings() {
           } else if (s.h7?.sendTime) {
             setDailySendTime(s.h7.sendTime)
           }
-          if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
+          if (s.dispatchDelaySecs !== undefined) {
+            setDispatchDelaySecs(s.dispatchDelaySecs)
+            setManualDelayInput(s.dispatchDelaySecs === 0 ? '' : String(s.dispatchDelaySecs))
+          }
           if (s.waSentMap) setWaSentMap(s.waSentMap)
           return
         }
@@ -902,6 +924,19 @@ export default function Settings() {
     // 3. Fallback localStorage browser
     try {
       const savedDailyTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+      const savedDelay = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
+      if (savedDelay !== null) {
+        if (savedDelay === '') {
+          setDispatchDelaySecs(0)
+          setManualDelayInput('')
+        } else {
+          const parsed = parseInt(savedDelay, 10)
+          if (!isNaN(parsed)) {
+            setDispatchDelaySecs(parsed)
+            setManualDelayInput(String(parsed))
+          }
+        }
+      }
       const saved = localStorage.getItem(`serviceops_alert_settings_${currentBranch}`)
       if (saved) {
         const s = { ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(saved) }
@@ -911,7 +946,10 @@ export default function Settings() {
         } else if (s.h7?.sendTime) {
           setDailySendTime(s.h7.sendTime)
         }
-        if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
+        if (s.dispatchDelaySecs !== undefined && savedDelay === null) {
+          setDispatchDelaySecs(s.dispatchDelaySecs)
+          setManualDelayInput(s.dispatchDelaySecs === 0 ? '' : String(s.dispatchDelaySecs))
+        }
         if (s.waSentMap) setWaSentMap(s.waSentMap)
       } else if (savedDailyTime) {
         setDailySendTime(savedDailyTime)
@@ -934,6 +972,8 @@ export default function Settings() {
       const safeCategories = selectedCategories.length > 0 ? selectedCategories : (['overdue', 'h7', 'h30', 'warranty30', 'mom'] as AlertCategoryKey[])
       if (selectedCategories.length === 0) setSelectedCategories(safeCategories)
 
+      const effectiveDelay = manualDelayInput.trim() === '' ? 0 : dispatchDelaySecs
+
       const updated: WaAlertSettings = { ...alertSettings }
       const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
       for (const c of cats) {
@@ -944,7 +984,7 @@ export default function Settings() {
           testPhone: waTestPhone,
         }
       }
-      updated.dispatchDelaySecs = dispatchDelaySecs
+      updated.dispatchDelaySecs = effectiveDelay
       updated.waSentMap = waSentMap
 
       setAlertSettings(updated)
@@ -953,7 +993,7 @@ export default function Settings() {
       localStorage.setItem(`serviceops_target_routing_${currentBranch}`, targetRouting)
       localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, dailySendTime)
       localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, scheduleDays)
-      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
+      localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, manualDelayInput.trim() === '' ? '' : String(effectiveDelay))
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
       localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
@@ -969,7 +1009,7 @@ export default function Settings() {
         selectedCategories: safeCategories as string[],
         dailySendTime,
         scheduleDays,
-        dispatchDelaySecs,
+        dispatchDelaySecs: effectiveDelay,
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
         categoryLimits,
@@ -1088,7 +1128,7 @@ export default function Settings() {
       const ok = window.confirm(
         `⚠️ KONFIRMASI PENGIRIMAN DATA RIIL\n\n` +
         `Sebanyak ${previewQueue.length} pesan WhatsApp akan dikirimkan LANGSUNG ke nomor HP Customer dan Mekanik asli.\n\n` +
-        `Jeda antar pesan: ${dispatchDelaySecs} detik\n\n` +
+        `Jeda antar pesan: ${dispatchDelaySecs > 0 ? `${dispatchDelaySecs} detik` : 'Tanpa jeda (langsung)'}\n\n` +
         `Apakah Anda yakin ingin memulai pengiriman sekarang?`
       )
       if (!ok) return
@@ -1107,7 +1147,7 @@ export default function Settings() {
     })
 
     // Jeda aman antar pesan: memakai setting manual untuk semua mode
-    const delaySecs = Math.max(1, dispatchDelaySecs || 10)
+    const delaySecs = Math.max(0, dispatchDelaySecs || 0)
 
     for (let i = 0; i < previewQueue.length; i++) {
       if (runnerAbortRef.current) {
@@ -1227,7 +1267,7 @@ export default function Settings() {
       }
 
       // Jika bukan pesan terakhir dan belum dihentikan, tunggu jeda aman (countdown)
-      if (i < previewQueue.length - 1 && !runnerAbortRef.current) {
+      if (i < previewQueue.length - 1 && !runnerAbortRef.current && delaySecs > 0) {
         setRunnerState((prev) => ({ ...prev, status: 'waiting_delay', countdownSecs: delaySecs }))
         for (let s = delaySecs; s > 0; s--) {
           if (runnerAbortRef.current) break
@@ -3362,79 +3402,110 @@ export default function Settings() {
                         background: 'var(--panel-2)',
                         border: '1px solid var(--border)',
                         borderRadius: 6,
-                        padding: '8px 12px',
+                        padding: '10px 14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 8,
+                        gap: 12,
                         flexWrap: 'wrap',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 14 }}>⏱️</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 16 }}>⏱️</span>
                         <div>
-                          <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                          <strong style={{ fontSize: 12.5, color: 'var(--text)' }}>
                             Jeda Antar Pesan:
                           </strong>
-                          <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 1 }}>
-                            Bisa diketik manual bebas (1 - 600 detik)
+                          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                            Ketik manual jeda detik (1 - 600) atau kosongkan untuk tanpa jeda
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <input
-                            type="number"
-                            min={1}
-                            max={600}
-                            value={manualDelayInput}
-                            disabled={isSettingsLocked}
-                            onChange={(e) => handleDelayChange(e.target.value)}
-                            onBlur={handleDelayBlur}
-                            placeholder="60"
-                            style={{
-                              width: 66,
-                              padding: '4px 6px',
-                              fontSize: 13,
-                              fontWeight: 800,
-                              textAlign: 'center',
-                              background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
-                              color: 'var(--text, #f8fafc)',
-                              WebkitTextFillColor: 'var(--text, #f8fafc)',
-                              border: '1.5px solid var(--border-strong, #64748b)',
-                              borderRadius: 6,
-                            }}
-                            title="Ketik manual jeda detik antar pengiriman pesan WhatsApp"
-                          />
-                          <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 700 }}>detik</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              value={manualDelayInput}
+                              disabled={isSettingsLocked}
+                              onChange={(e) => handleDelayChange(e.target.value)}
+                              onBlur={handleDelayBlur}
+                              placeholder="0"
+                              style={{
+                                width: 110,
+                                minWidth: 100,
+                                padding: '6px 26px 6px 12px',
+                                fontSize: 14,
+                                fontWeight: 800,
+                                textAlign: 'center',
+                                background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                                color: 'var(--text, #f8fafc)',
+                                WebkitTextFillColor: 'var(--text, #f8fafc)',
+                                border: '1.5px solid var(--border-strong, #64748b)',
+                                borderRadius: 6,
+                                outline: 'none',
+                                boxSizing: 'border-box',
+                              }}
+                              title="Ketik manual jeda detik antar pengiriman pesan WhatsApp (bisa dihapus sampai kosong)"
+                            />
+                            {manualDelayInput && !isSettingsLocked && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelayChange('')}
+                                title="Hapus sampai kosong (tanpa jeda)"
+                                style={{
+                                  position: 'absolute',
+                                  right: 6,
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: 'var(--muted, #94a3b8)',
+                                  cursor: 'pointer',
+                                  padding: '0 4px',
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  lineHeight: 1,
+                                }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                          <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700 }}>
+                            {manualDelayInput === '' ? '(tanpa jeda)' : 'detik'}
+                          </span>
                         </div>
 
                         {/* Quick preset chips */}
-                        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                          <span style={{ fontSize: 10, color: 'var(--muted)' }}>Preset:</span>
-                          {[5, 10, 15, 30, 60, 120].map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              disabled={isSettingsLocked}
-                              onClick={() => handleSelectPresetDelay(s)}
-                              style={{
-                                fontSize: 10.5,
-                                padding: '2px 7px',
-                                borderRadius: 5,
-                                border: dispatchDelaySecs === s ? '1.5px solid var(--accent, #3b82f6)' : '1px solid var(--border)',
-                                background: dispatchDelaySecs === s ? 'rgba(37, 99, 235, 0.2)' : 'var(--panel)',
-                                color: dispatchDelaySecs === s ? 'var(--accent, #60a5fa)' : 'var(--text, #e2e8f0)',
-                                cursor: isSettingsLocked ? 'default' : 'pointer',
-                                fontWeight: dispatchDelaySecs === s ? 800 : 600,
-                                opacity: isSettingsLocked ? 0.6 : 1,
-                              }}
-                              title={`Pilih cepat jeda ${s} detik`}
-                            >
-                              {s}s
-                            </button>
-                          ))}
+                        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>Preset:</span>
+                          {[5, 10, 15, 30, 60, 120].map((s) => {
+                            const isSelected = manualDelayInput === String(s)
+                            return (
+                              <button
+                                key={s}
+                                type="button"
+                                disabled={isSettingsLocked}
+                                onClick={() => handleSelectPresetDelay(s)}
+                                style={{
+                                  fontSize: 11,
+                                  padding: '3px 8px',
+                                  borderRadius: 5,
+                                  border: isSelected ? '1.5px solid var(--accent, #3b82f6)' : '1px solid var(--border)',
+                                  background: isSelected ? 'rgba(37, 99, 235, 0.2)' : 'var(--panel)',
+                                  color: isSelected ? 'var(--accent, #60a5fa)' : 'var(--text, #e2e8f0)',
+                                  cursor: isSettingsLocked ? 'default' : 'pointer',
+                                  fontWeight: isSelected ? 800 : 600,
+                                  opacity: isSettingsLocked ? 0.6 : 1,
+                                }}
+                                title={`Pilih cepat jeda ${s} detik`}
+                              >
+                                {s}s
+                              </button>
+                            )
+                          })}
                         </div>
                       </div>
                     </div>
@@ -3541,7 +3612,7 @@ export default function Settings() {
                     </span>
                     <span style={{ color: 'var(--muted)' }}>•</span>
                     <span style={{ color: 'var(--text)' }}>
-                      Jeda: <strong>{dispatchDelaySecs}s</strong>
+                      Jeda: <strong>{manualDelayInput.trim() === '' || dispatchDelaySecs === 0 ? '0s (Tanpa jeda)' : `${dispatchDelaySecs}s`}</strong>
                     </span>
                     <span style={{ color: 'var(--muted)' }}>•</span>
                     <span style={{ color: 'var(--text)' }}>

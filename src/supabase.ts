@@ -799,13 +799,12 @@ export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise
   try {
     const { data, error } = await supabase
       .from('branch_databases')
-      .select('data')
+      .select('data->waAlertConfig, data->waAlertSettings')
       .eq('branch_code', branchCode.toUpperCase())
       .maybeSingle()
 
-    if (error || !data || !data.data) return null
-    const bData = data.data as any
-    const cfg = bData.waAlertConfig || bData.waAlertSettings || null
+    if (error || !data) return null
+    const cfg = (data as any).waAlertConfig || (data as any).waAlertSettings || null
     if (cfg && (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0)) {
       cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
     }
@@ -833,7 +832,7 @@ export async function saveWaAlertConfigToSupabase(
       .maybeSingle()
 
     const branchData = existing?.data && typeof existing.data === 'object' ? existing.data : {}
-    const prevConfig = branchData.waAlertConfig || {}
+    const prevConfig = branchData.waAlertConfig || branchData.waAlertSettings || {}
     const safeSelectedCategories =
       Array.isArray(config.selectedCategories) && config.selectedCategories.length > 0
         ? config.selectedCategories
@@ -841,19 +840,21 @@ export async function saveWaAlertConfigToSupabase(
         ? prevConfig.selectedCategories
         : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
 
+    const isTimeChanged = Boolean(config.dailySendTime && prevConfig.dailySendTime && config.dailySendTime !== prevConfig.dailySendTime)
+
     const mergedConfig: CloudWaAlertConfig = {
-      isLocked: config.isLocked,
+      isLocked: config.isLocked !== undefined ? config.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
       alertMode: config.alertMode || prevConfig.alertMode || 'test',
       targetRouting: config.targetRouting || prevConfig.targetRouting || 'test',
       testPhone: config.testPhone || prevConfig.testPhone || '082189682825',
       testName: config.testName || prevConfig.testName || 'Rohim',
       selectedCategories: safeSelectedCategories,
-      dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '06:00',
+      dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '08:30',
       scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
       dispatchDelaySecs: config.dispatchDelaySecs !== undefined ? config.dispatchDelaySecs : (prevConfig.dispatchDelaySecs !== undefined ? prevConfig.dispatchDelaySecs : 5),
       fonnteToken: config.fonnteToken || prevConfig.fonnteToken || '',
-      lastDispatchedDate: config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate,
-      lastDispatchedSchedule: config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule,
+      lastDispatchedDate: isTimeChanged ? undefined : (config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate),
+      lastDispatchedSchedule: isTimeChanged ? '' : (config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
       waSentMap: config.waSentMap || prevConfig.waSentMap || {},

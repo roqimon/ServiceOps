@@ -18,6 +18,7 @@ import {
   type BackupEntry,
 } from '../db'
 import { Modal } from '../ui/Modal'
+import { LoginModal } from '../ui/LoginModal'
 import { PaginationBar } from '../ui/PaginationBar'
 import { notify, copyText, saveWorkbook } from '../export'
 import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '../ui/Icons'
@@ -334,21 +335,46 @@ export default function Settings() {
   const navigate = useNavigate()
   const [acctLockBusy, setAcctLockBusy] = useState(false)
   const [acctLockMsg, setAcctLockMsg] = useState<string | null>(null)
+  const [showLoginModal, setShowLoginModal] = useState(false)
   const tabParam = searchParams.get('tab') as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    if (tabParam && ['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
-      return tabParam
+    if (tabParam) {
+      if (!canEdit && (tabParam === 'whatsapp' || tabParam === 'backup' || tabParam === 'security')) {
+        return 'wifi'
+      }
+      if (tabParam === 'security' && !isSuperAdmin) {
+        return canEdit ? 'whatsapp' : 'wifi'
+      }
+      if (['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
+        return tabParam
+      }
     }
-    return 'whatsapp'
+    return canEdit ? 'whatsapp' : 'wifi'
   })
 
   useEffect(() => {
-    if (tabParam && ['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
-      setActiveTab(tabParam)
+    if (tabParam) {
+      if (!canEdit && (tabParam === 'whatsapp' || tabParam === 'backup' || tabParam === 'security')) {
+        setActiveTab('wifi')
+        return
+      }
+      if (tabParam === 'security' && !isSuperAdmin) {
+        setActiveTab(canEdit ? 'whatsapp' : 'wifi')
+        return
+      }
+      if (['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
+        setActiveTab(tabParam)
+      }
     }
-  }, [tabParam])
+  }, [tabParam, canEdit, isSuperAdmin])
 
   const handleSelectTab = (tab: SettingsTab) => {
+    if (!canEdit && (tab === 'whatsapp' || tab === 'backup' || tab === 'security')) {
+      return
+    }
+    if (tab === 'security' && !isSuperAdmin) {
+      return
+    }
     setActiveTab(tab)
     setSearchParams({ tab })
   }
@@ -384,6 +410,8 @@ export default function Settings() {
 
   // Sinkronkan template saat cabang aktif berganti & muat dari cloud
   useEffect(() => {
+    if (!canEdit) return
+
     setWaTemplates(loadWATemplates(currentBranch))
 
     let cancelled = false
@@ -410,7 +438,7 @@ export default function Settings() {
     return () => {
       cancelled = true
     }
-  }, [currentBranch])
+  }, [currentBranch, canEdit])
 
   // Dengarkan event perubahan template real-time (misal disimpan dari /master)
   useEffect(() => {
@@ -863,7 +891,7 @@ export default function Settings() {
     try {
       const cloudCfg = await loadWaAlertConfigFromSupabase(currentBranch)
       if (cloudCfg) {
-        setIsSettingsLocked(Boolean(cloudCfg.isLocked))
+        setIsSettingsLocked(cloudCfg.isLocked !== false)
         if (cloudCfg.targetRouting) setTargetRouting(cloudCfg.targetRouting)
         if (cloudCfg.dailySendTime) setDailySendTime(cloudCfg.dailySendTime)
         if (cloudCfg.dispatchDelaySecs !== undefined) {
@@ -887,10 +915,10 @@ export default function Settings() {
           setScheduleDays(cloudCfg.scheduleDays)
           localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, cloudCfg.scheduleDays)
         }
-        localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked))
-        localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
-        localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
-        localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, cloudCfg.dailySendTime)
+        localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked !== false))
+        if (cloudCfg.alertMode) localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
+        if (cloudCfg.targetRouting) localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)
+        if (cloudCfg.dailySendTime) localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, cloudCfg.dailySendTime)
         localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs ?? 60))
         return
       }
@@ -923,7 +951,14 @@ export default function Settings() {
 
     // 3. Fallback localStorage browser
     try {
+      const savedLocked = localStorage.getItem(`serviceops_alert_locked_${currentBranch}`)
+      if (savedLocked !== null) {
+        setIsSettingsLocked(savedLocked !== 'false')
+      }
       const savedDailyTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+      if (savedDailyTime) {
+        setDailySendTime(savedDailyTime)
+      }
       const savedDelay = localStorage.getItem(`serviceops_dispatch_delay_${currentBranch}`)
       if (savedDelay !== null) {
         if (savedDelay === '') {
@@ -951,8 +986,6 @@ export default function Settings() {
           setManualDelayInput(s.dispatchDelaySecs === 0 ? '' : String(s.dispatchDelaySecs))
         }
         if (s.waSentMap) setWaSentMap(s.waSentMap)
-      } else if (savedDailyTime) {
-        setDailySendTime(savedDailyTime)
       }
       const savedDays = localStorage.getItem(`serviceops_schedule_days_${currentBranch}`)
       if (savedDays) {
@@ -963,6 +996,66 @@ export default function Settings() {
         setCategoryLimits(JSON.parse(savedLimits))
       }
     } catch {}
+  }
+
+  const handleTimeChange = async (newHour: string, newMinute: string) => {
+    const newTime = `${newHour}:${newMinute}`
+    setDailySendTime(newTime)
+    setIsSettingsLocked(true)
+    localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
+    localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
+    localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+
+    const updated: WaAlertSettings = { ...alertSettings }
+    const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+    for (const c of cats) {
+      if (updated[c]) {
+        updated[c] = { ...updated[c], sendTime: newTime }
+      }
+    }
+    setAlertSettings(updated)
+    localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(updated))
+
+    try {
+      setSavingAlertSettings(true)
+      const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, {
+        dailySendTime: newTime,
+        isLocked: true,
+        lastDispatchedSchedule: '',
+      })
+      if (cloudOk) {
+        setWaFeedback({
+          type: 'ok',
+          message: `⏰ Jam kirim berhasil diubah ke ${newTime} WIB & langsung tersimpan permanen di Cloud (Terkunci & Aktif)!`,
+        })
+      }
+    } catch (err) {
+      console.warn('Auto-save time error:', err)
+    } finally {
+      setSavingAlertSettings(false)
+    }
+  }
+
+  const handleScheduleDaysChange = async (newDays: 'daily' | 'workdays') => {
+    setScheduleDays(newDays)
+    localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, newDays)
+    try {
+      setSavingAlertSettings(true)
+      const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, {
+        scheduleDays: newDays,
+        isLocked: true,
+      })
+      if (cloudOk) {
+        setWaFeedback({
+          type: 'ok',
+          message: `📅 Frekuensi hari berhasil diubah (${newDays === 'workdays' ? 'Senin–Jumat' : 'Setiap Hari'}) & tersimpan di Cloud!`,
+        })
+      }
+    } catch (err) {
+      console.warn('Auto-save schedule days error:', err)
+    } finally {
+      setSavingAlertSettings(false)
+    }
   }
 
   const handleLockAndSaveSettings = async () => {
@@ -1066,7 +1159,7 @@ export default function Settings() {
     } catch {}
     setWaFeedback({
       type: 'ok',
-      message: '🔓 Kunci settingan dibuka. Auto-alert otomatis dinonaktifkan sementara.',
+      message: '⏸️ Auto-alert WhatsApp dijeda sementara. Klik tombol "🔒 Kunci & Simpan" untuk mengaktifkan kembali.',
     })
   }
 
@@ -1345,6 +1438,8 @@ export default function Settings() {
   }
 
   useEffect(() => {
+    if (!canEdit) return
+
     fetchFonnteStatus()
     fetchWaStatus()
     fetchWaHistory()
@@ -1366,11 +1461,11 @@ export default function Settings() {
         clearInterval(fonnteTimer)
       }
     }
-  }, [activeTab, currentBranch])
+  }, [canEdit, activeTab, currentBranch])
 
   // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis HANYA jika jam kirim harian tiba dalam jendela 10 menit
   useEffect(() => {
-    if (!isSettingsLocked) return
+    if (!canEdit || !isSettingsLocked) return
 
     const checkAutoClock = () => {
       if (!isSettingsLocked) return
@@ -2859,32 +2954,43 @@ export default function Settings() {
                         gap: 4,
                       }}
                     >
-                      {isSettingsLocked ? `🔒 Terkunci (${dailySendTime} WIB • ${scheduleDays === 'workdays' ? 'Sen–Jum' : 'Tiap Hari'})` : '🔓 Mode Edit'}
+                      {isSettingsLocked ? `🟢 Terkunci & Aktif (${dailySendTime} WIB • ${scheduleDays === 'workdays' ? 'Sen–Jum' : 'Tiap Hari'})` : '⏸️ Mode Jeda (Nonaktif)'}
                     </span>
                   </div>
 
                   {/* Top Action Buttons */}
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleLockAndSaveSettings}
+                      disabled={savingAlertSettings}
+                      style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                      title="Simpan konfigurasi ke Cloud dan pastikan auto-alert terkunci aktif"
+                    >
+                      {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan'}
+                    </button>
+
                     {isSettingsLocked ? (
                       <button
                         type="button"
                         className="btn ghost small"
                         onClick={handleUnlockSettings}
                         style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
-                        title="Buka kunci untuk mengubah konfigurasi mode, rute, atau jam kirim"
+                        title="Jeda pengiriman otomatis sementara"
                       >
-                        🔓 Buka Kunci
+                        ⏸️ Jeda
                       </button>
                     ) : (
                       <button
                         type="button"
-                        className="btn primary small"
+                        className="btn ghost small"
                         onClick={handleLockAndSaveSettings}
                         disabled={savingAlertSettings}
-                        style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
-                        title="Simpan konfigurasi ke sistem dan kunci settingan"
+                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px', color: '#10b981' }}
+                        title="Aktifkan kembali auto-alert WhatsApp"
                       >
-                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan'}
+                        ▶️ Aktifkan
                       </button>
                     )}
 
@@ -2912,22 +3018,22 @@ export default function Settings() {
                 </div>
 
                 {/* LANGKAH 1: TUJUAN RUTE PENGIRIMAN */}
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
-                                    1. RUTE TUJUAN:
-                                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                    1. RUTE TUJUAN:
+                  </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
                     {/* Rute A: Pengalihan ke Karyawan */}
                     <div
-                      onClick={() => !isSettingsLocked && setTargetRouting('test')}
+                      onClick={() => !savingAlertSettings && setTargetRouting('test')}
                       style={{
                         borderRadius: 8,
                         border: targetRouting === 'test' ? '2px solid var(--accent)' : '1px solid var(--border)',
                         background: targetRouting === 'test' ? 'rgba(37, 99, 235, 0.05)' : 'var(--panel-2)',
                         padding: '10px 12px',
-                        cursor: isSettingsLocked ? 'default' : 'pointer',
-                        opacity: isSettingsLocked && targetRouting !== 'test' ? 0.6 : 1,
+                        cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
+                        opacity: 1,
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -2941,9 +3047,9 @@ export default function Settings() {
                           type="radio"
                           name="target_routing_radio"
                           checked={targetRouting === 'test'}
-                          disabled={isSettingsLocked}
+                          disabled={savingAlertSettings}
                           onChange={() => setTargetRouting('test')}
-                          style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                          style={{ cursor: savingAlertSettings ? 'not-allowed' : 'pointer' }}
                         />
                       </div>
 
@@ -2957,7 +3063,7 @@ export default function Settings() {
                           type="text"
                           className="input"
                           value={waTestPhone}
-                          disabled={isSettingsLocked}
+                          disabled={savingAlertSettings}
                           onChange={(e) => {
                             setWaTestPhone(e.target.value)
                             setShowEmpSuggestions(true)
@@ -2966,7 +3072,7 @@ export default function Settings() {
                             )
                             setSelectedEmpName(matched ? matched.name : '')
                           }}
-                          onFocus={() => !isSettingsLocked && setShowEmpSuggestions(true)}
+                          onFocus={() => !savingAlertSettings && setShowEmpSuggestions(true)}
                           placeholder="Ketik nama karyawan atau no HP..."
                           style={{ width: '100%', fontSize: 12, padding: '4px 8px', paddingRight: selectedEmpName ? 95 : 8 }}
                         />
@@ -2997,7 +3103,7 @@ export default function Settings() {
                         )}
 
                         {/* Dropdown Suggestions */}
-                        {showEmpSuggestions && !isSettingsLocked && filteredEmployees.length > 0 && (
+                        {showEmpSuggestions && !savingAlertSettings && filteredEmployees.length > 0 && (
                           <div
                             style={{
                               position: 'absolute',
@@ -3045,14 +3151,14 @@ export default function Settings() {
 
                     {/* Rute B: Data Riil */}
                     <div
-                      onClick={() => !isSettingsLocked && setTargetRouting('real')}
+                      onClick={() => !savingAlertSettings && setTargetRouting('real')}
                       style={{
                         borderRadius: 8,
                         border: targetRouting === 'real' ? '2px solid #ef4444' : '1px solid var(--border)',
                         background: targetRouting === 'real' ? 'rgba(239, 68, 68, 0.05)' : 'var(--panel-2)',
                         padding: '10px 12px',
-                        cursor: isSettingsLocked ? 'default' : 'pointer',
-                        opacity: isSettingsLocked && targetRouting !== 'real' ? 0.6 : 1,
+                        cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
+                        opacity: 1,
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
@@ -3069,9 +3175,9 @@ export default function Settings() {
                           type="radio"
                           name="target_routing_radio"
                           checked={targetRouting === 'real'}
-                          disabled={isSettingsLocked}
+                          disabled={savingAlertSettings}
                           onChange={() => setTargetRouting('real')}
-                          style={{ cursor: isSettingsLocked ? 'default' : 'pointer' }}
+                          style={{ cursor: savingAlertSettings ? 'not-allowed' : 'pointer' }}
                         />
                       </div>
 
@@ -3091,26 +3197,26 @@ export default function Settings() {
                       2. KATEGORI ALERT &amp; BATAS PESAN PER HARI ({selectedCategories.length}/5):
                     </div>
 
-                    {!isSettingsLocked && (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={selectAllCategories}
-                          style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
-                        >
-                          ✓ Pilih Semua
-                        </button>
-                        <button
-                          type="button"
-                          className="btn ghost small"
-                          onClick={clearAllCategories}
-                          style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
-                        >
-                          ✕ Kosongkan
-                        </button>
-                      </div>
-                    )}
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={savingAlertSettings}
+                        onClick={selectAllCategories}
+                        style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
+                      >
+                        ✓ Pilih Semua
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={savingAlertSettings}
+                        onClick={clearAllCategories}
+                        style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
+                      >
+                        ✕ Kosongkan
+                      </button>
+                    </div>
                   </div>
 
                   {/* Checklist 5 Kategori dengan Limit Maks Pesan Per Hari */}
@@ -3123,20 +3229,20 @@ export default function Settings() {
                       return (
                         <div
                           key={cat.key}
-                          onClick={() => !isSettingsLocked && toggleCategory(cat.key)}
+                          onClick={() => !savingAlertSettings && toggleCategory(cat.key)}
                           style={{
                             borderRadius: 8,
                             border: `1px solid ${isChecked ? cat.badgeBorder : 'var(--border)'}`,
                             background: isChecked ? cat.badgeBg : 'var(--panel-2)',
                             padding: '6px 7px',
-                            cursor: isSettingsLocked ? 'default' : 'pointer',
+                            cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
                             flex: '1 1 140px',
                             minWidth: 0,
                             maxWidth: '100%',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 4,
-                            opacity: isSettingsLocked && !isChecked ? 0.55 : 1,
+                            opacity: !isChecked ? 0.6 : 1,
                             transition: 'all 0.15s ease',
                           }}
                         >
@@ -3146,9 +3252,9 @@ export default function Settings() {
                               <input
                                 type="checkbox"
                                 checked={isChecked}
-                                disabled={isSettingsLocked}
+                                disabled={savingAlertSettings}
                                 onChange={() => toggleCategory(cat.key)}
-                                style={{ cursor: isSettingsLocked ? 'default' : 'pointer', width: 13, height: 13, flexShrink: 0 }}
+                                style={{ cursor: savingAlertSettings ? 'not-allowed' : 'pointer', width: 13, height: 13, flexShrink: 0 }}
                                 onClick={(e) => e.stopPropagation()}
                               />
                               <span style={{ fontWeight: 750, fontSize: 10.5, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -3194,7 +3300,7 @@ export default function Settings() {
                                 min={1}
                                 max={999}
                                 value={currentLimit}
-                                disabled={isSettingsLocked || !isChecked}
+                                disabled={savingAlertSettings || !isChecked}
                                 onChange={(e) => handleCategoryLimitChange(cat.key, parseInt(e.target.value, 10))}
                                 style={{
                                   width: 40,
@@ -3204,7 +3310,7 @@ export default function Settings() {
                                   fontWeight: 750,
                                   borderRadius: 4,
                                   border: '1px solid var(--border)',
-                                  background: isSettingsLocked ? 'var(--panel-2)' : 'var(--panel)',
+                                  background: 'var(--panel)',
                                   color: 'var(--text)',
                                   padding: '1px 3px',
                                 }}
@@ -3249,12 +3355,10 @@ export default function Settings() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                         <select
                           value={dailySendTime.split(':')[0] || '08'}
-                          disabled={isSettingsLocked}
+                          disabled={savingAlertSettings}
                           onChange={(e) => {
                             const m = dailySendTime.split(':')[1] || '30'
-                            const newTime = `${e.target.value}:${m}`
-                            setDailySendTime(newTime)
-                            localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
+                            handleTimeChange(e.target.value, m)
                           }}
                           style={{
                             fontSize: 13,
@@ -3262,15 +3366,15 @@ export default function Settings() {
                             padding: '3px 6px',
                             width: 56,
                             height: 32,
-                            background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                            background: 'var(--panel, #0f172a)',
                             color: 'var(--text, #f8fafc)',
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
-                            border: '1.5px solid var(--border-strong, #64748b)',
+                            border: '1.5px solid var(--accent, #3b82f6)',
                             borderRadius: 6,
-                            cursor: isSettingsLocked ? 'not-allowed' : 'pointer',
+                            cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
                             textAlign: 'center',
                           }}
-                          title="Pilih Jam (00 - 23 WIB)"
+                          title="Pilih Jam (00 - 23 WIB) - Langsung tersimpan otomatis"
                         >
                           {HOURS_24.map((h) => (
                             <option
@@ -3290,12 +3394,10 @@ export default function Settings() {
                         <span style={{ fontWeight: 900, fontSize: 15, color: 'var(--text, #f8fafc)' }}>:</span>
                         <select
                           value={dailySendTime.split(':')[1] || '30'}
-                          disabled={isSettingsLocked}
+                          disabled={savingAlertSettings}
                           onChange={(e) => {
                             const h = dailySendTime.split(':')[0] || '08'
-                            const newTime = `${h}:${e.target.value}`
-                            setDailySendTime(newTime)
-                            localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
+                            handleTimeChange(h, e.target.value)
                           }}
                           style={{
                             fontSize: 13,
@@ -3303,15 +3405,15 @@ export default function Settings() {
                             padding: '3px 6px',
                             width: 56,
                             height: 32,
-                            background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                            background: 'var(--panel, #0f172a)',
                             color: 'var(--text, #f8fafc)',
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
-                            border: '1.5px solid var(--border-strong, #64748b)',
+                            border: '1.5px solid var(--accent, #3b82f6)',
                             borderRadius: 6,
-                            cursor: isSettingsLocked ? 'not-allowed' : 'pointer',
+                            cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
                             textAlign: 'center',
                           }}
-                          title="Pilih Menit (00 - 59)"
+                          title="Pilih Menit (00 - 59) - Langsung tersimpan otomatis"
                         >
                           {MINUTES_60.map((m) => (
                             <option
@@ -3356,8 +3458,8 @@ export default function Settings() {
 
                       <select
                         value={scheduleDays}
-                        disabled={isSettingsLocked}
-                        onChange={(e) => setScheduleDays(e.target.value as 'daily' | 'workdays')}
+                        disabled={savingAlertSettings}
+                        onChange={(e) => handleScheduleDaysChange(e.target.value as 'daily' | 'workdays')}
                         style={{
                           fontSize: 12,
                           fontWeight: 700,
@@ -3365,12 +3467,12 @@ export default function Settings() {
                           height: 32,
                           minWidth: 175,
                           maxWidth: 220,
-                          background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                          background: 'var(--panel, #0f172a)',
                           color: 'var(--text, #f8fafc)',
                           WebkitTextFillColor: 'var(--text, #f8fafc)',
                           border: '1.5px solid var(--border-strong, #64748b)',
                           borderRadius: 6,
-                          cursor: isSettingsLocked ? 'not-allowed' : 'pointer',
+                          cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
                         }}
                         title="Pilih frekuensi hari pengiriman otomatis"
                       >
@@ -3424,7 +3526,7 @@ export default function Settings() {
                             inputMode="numeric"
                             pattern="[0-9]*"
                             value={manualDelayInput}
-                            disabled={isSettingsLocked}
+                            disabled={savingAlertSettings}
                             onChange={(e) => handleDelayChange(e.target.value)}
                             onBlur={handleDelayBlur}
                             placeholder="0"
@@ -3435,7 +3537,7 @@ export default function Settings() {
                               fontSize: 13,
                               fontWeight: 800,
                               textAlign: 'center',
-                              background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                              background: 'var(--panel, #0f172a)',
                               color: 'var(--text, #f8fafc)',
                               WebkitTextFillColor: 'var(--text, #f8fafc)',
                               border: '1.5px solid var(--border-strong, #64748b)',
@@ -3445,7 +3547,7 @@ export default function Settings() {
                             }}
                             title="Ketik manual jeda detik antar pengiriman pesan WhatsApp (bisa dihapus sampai kosong)"
                           />
-                          {manualDelayInput && !isSettingsLocked && (
+                          {manualDelayInput && !savingAlertSettings && (
                             <button
                               type="button"
                               onClick={() => handleDelayChange('')}
@@ -3483,7 +3585,7 @@ export default function Settings() {
                             <button
                               key={s}
                               type="button"
-                              disabled={isSettingsLocked}
+                              disabled={savingAlertSettings}
                               onClick={() => handleSelectPresetDelay(s)}
                               style={{
                                 fontSize: 11,
@@ -3492,9 +3594,9 @@ export default function Settings() {
                                 border: isSelected ? '1.5px solid var(--accent, #3b82f6)' : '1px solid var(--border)',
                                 background: isSelected ? 'rgba(37, 99, 235, 0.2)' : 'var(--panel)',
                                 color: isSelected ? 'var(--accent, #60a5fa)' : 'var(--text, #e2e8f0)',
-                                cursor: isSettingsLocked ? 'default' : 'pointer',
+                                cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
                                 fontWeight: isSelected ? 800 : 600,
-                                opacity: isSettingsLocked ? 0.6 : 1,
+                                opacity: 1,
                                 transition: 'all 0.15s ease',
                               }}
                               title={`Pilih cepat jeda ${s} detik`}
@@ -3516,30 +3618,38 @@ export default function Settings() {
                     </span>
                   </div>
 
-                  {/* Peringatan jika jadwal belum dikunci */}
-                  {!isSettingsLocked && (
-                    <div
-                      style={{
-                        marginTop: 4,
-                        padding: '10px 14px',
-                        background: 'rgba(234, 179, 8, 0.12)',
-                        border: '1px solid rgba(234, 179, 8, 0.4)',
-                        borderRadius: 6,
-                        fontSize: 11.5,
-                        color: '#ca8a04',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 240 }}>
-                        <span style={{ fontSize: 16 }}>⚠️</span>
-                        <span>
-                          Jadwal kirim <strong>{dailySendTime} WIB</strong> berstatus <strong>Belum Dikunci (Mode Edit)</strong>. Auto-alert WhatsApp hanya aktif dan berjalan jika tombol <strong>"🔒 Kunci & Simpan"</strong> ditekan.
-                        </span>
-                      </div>
+                  {/* Status Banner Jadwal */}
+                  <div
+                    style={{
+                      marginTop: 4,
+                      padding: '8px 14px',
+                      background: isSettingsLocked ? 'rgba(16, 185, 129, 0.12)' : 'rgba(234, 179, 8, 0.12)',
+                      border: isSettingsLocked ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(234, 179, 8, 0.4)',
+                      borderRadius: 6,
+                      fontSize: 11.5,
+                      color: isSettingsLocked ? '#10b981' : '#ca8a04',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 240 }}>
+                      <span style={{ fontSize: 16 }}>{isSettingsLocked ? '🔒' : '⚠️'}</span>
+                      <span>
+                        {isSettingsLocked ? (
+                          <>
+                            Jadwal kirim <strong>{dailySendTime} WIB</strong> berstatus <strong>Terkunci &amp; Aktif 24 Jam</strong> ({scheduleDays === 'workdays' ? 'Senin–Jumat' : 'Setiap Hari'}). Pesan otomatis dikirim tanpa perlu membuka web/laptop.
+                          </>
+                        ) : (
+                          <>
+                            Auto-alert WhatsApp berstatus <strong>Dijeda Sementara (Nonaktif)</strong>. Tekan tombol <strong>"🔒 Kunci &amp; Simpan"</strong> untuk mengaktifkan kembali.
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    {!isSettingsLocked && (
                       <button
                         type="button"
                         className="btn primary small"
@@ -3547,10 +3657,10 @@ export default function Settings() {
                         disabled={savingAlertSettings}
                         style={{ fontSize: 11, padding: '4px 12px', background: '#10b981', borderColor: '#10b981', fontWeight: 800 }}
                       >
-                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan Sekarang'}
+                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Aktifkan Sekarang'}
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Info Webhook Eksternal Cloud 24 Jam */}
                   <div
@@ -3629,6 +3739,16 @@ export default function Settings() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      onClick={handleLockAndSaveSettings}
+                      disabled={savingAlertSettings}
+                      style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                    >
+                      {savingAlertSettings ? '⏳...' : '🔒 Kunci & Simpan Settingan'}
+                    </button>
+
                     {isSettingsLocked ? (
                       <button
                         type="button"
@@ -3636,17 +3756,17 @@ export default function Settings() {
                         onClick={handleUnlockSettings}
                         style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
                       >
-                        🔓 Buka Kunci
+                        ⏸️ Jeda
                       </button>
                     ) : (
                       <button
                         type="button"
-                        className="btn primary small"
+                        className="btn ghost small"
                         onClick={handleLockAndSaveSettings}
                         disabled={savingAlertSettings}
-                        style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px', color: '#10b981' }}
                       >
-                        {savingAlertSettings ? '⏳...' : '🔒 Kunci & Simpan Settingan'}
+                        ▶️ Aktifkan
                       </button>
                     )}
 

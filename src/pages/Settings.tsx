@@ -821,8 +821,12 @@ export default function Settings() {
         if (cloudCfg.dailySendTime) setDailySendTime(cloudCfg.dailySendTime)
         if (cloudCfg.dispatchDelaySecs) setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
         if (cloudCfg.testPhone) setWaTestPhone(cloudCfg.testPhone)
-        if (cloudCfg.testName) setSelectedEmpName(cloudCfg.testName)
-        if (Array.isArray(cloudCfg.selectedCategories)) setSelectedCategories(cloudCfg.selectedCategories as any)
+        if (Array.isArray(cloudCfg.selectedCategories)) {
+          const cats = cloudCfg.selectedCategories.length > 0
+            ? (cloudCfg.selectedCategories as AlertCategoryKey[])
+            : (['overdue', 'h7', 'h30', 'warranty30', 'mom'] as AlertCategoryKey[])
+          setSelectedCategories(cats)
+        }
         if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
         if (cloudCfg.categoryLimits) {
           setCategoryLimits(cloudCfg.categoryLimits as any)
@@ -851,7 +855,12 @@ export default function Settings() {
           const s = { ...DEFAULT_ALERT_SETTINGS, ...data.settings }
           setAlertSettings(s)
           localStorage.setItem(`serviceops_alert_settings_${currentBranch}`, JSON.stringify(data.settings))
-          if (s.h7?.sendTime) setDailySendTime(s.h7.sendTime)
+          const savedDailyTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
+          if (savedDailyTime) {
+            setDailySendTime(savedDailyTime)
+          } else if (s.h7?.sendTime) {
+            setDailySendTime(s.h7.sendTime)
+          }
           if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
           if (s.waSentMap) setWaSentMap(s.waSentMap)
           return
@@ -861,13 +870,20 @@ export default function Settings() {
 
     // 3. Fallback localStorage browser
     try {
+      const savedDailyTime = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
       const saved = localStorage.getItem(`serviceops_alert_settings_${currentBranch}`)
       if (saved) {
         const s = { ...DEFAULT_ALERT_SETTINGS, ...JSON.parse(saved) }
         setAlertSettings(s)
-        if (s.h7?.sendTime) setDailySendTime(s.h7.sendTime)
+        if (savedDailyTime) {
+          setDailySendTime(savedDailyTime)
+        } else if (s.h7?.sendTime) {
+          setDailySendTime(s.h7.sendTime)
+        }
         if (s.dispatchDelaySecs) setDispatchDelaySecs(s.dispatchDelaySecs)
         if (s.waSentMap) setWaSentMap(s.waSentMap)
+      } else if (savedDailyTime) {
+        setDailySendTime(savedDailyTime)
       }
       const savedDays = localStorage.getItem(`serviceops_schedule_days_${currentBranch}`)
       if (savedDays) {
@@ -884,11 +900,14 @@ export default function Settings() {
     setSavingAlertSettings(true)
     setWaFeedback(null)
     try {
+      const safeCategories = selectedCategories.length > 0 ? selectedCategories : (['overdue', 'h7', 'h30', 'warranty30', 'mom'] as AlertCategoryKey[])
+      if (selectedCategories.length === 0) setSelectedCategories(safeCategories)
+
       const updated: WaAlertSettings = { ...alertSettings }
       const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
       for (const c of cats) {
         updated[c] = {
-          enabled: selectedCategories.includes(c),
+          enabled: safeCategories.includes(c),
           sendTime: dailySendTime,
           testMode: targetRouting === 'test',
           testPhone: waTestPhone,
@@ -906,6 +925,7 @@ export default function Settings() {
       localStorage.setItem(`serviceops_dispatch_delay_${currentBranch}`, String(dispatchDelaySecs))
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
+      localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
       setIsSettingsLocked(true)
 
       // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & Webhook)
@@ -915,14 +935,20 @@ export default function Settings() {
         targetRouting,
         testPhone: waTestPhone,
         testName: selectedEmpName || 'Rohim',
-        selectedCategories: selectedCategories as string[],
+        selectedCategories: safeCategories as string[],
         dailySendTime,
         scheduleDays,
         dispatchDelaySecs,
         fonnteToken: (fonnteToken || getClientFonnteToken()).trim(),
         waSentMap,
         categoryLimits,
+        lastDispatchedSchedule: '',
       }
+      if (db && typeof db === 'object') {
+        ;(db as any).waAlertConfig = { ...cloudPayload };
+        ;(db as any).waAlertSettings = { ...cloudPayload };
+      }
+
       const cloudOk = await saveWaAlertConfigToSupabase(currentBranch, cloudPayload)
 
       // Coba juga ke server dev lokal jika ada
@@ -956,15 +982,63 @@ export default function Settings() {
   const handleUnlockSettings = async () => {
     setIsSettingsLocked(false)
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'false')
+    if (db && typeof db === 'object') {
+      if ((db as any).waAlertConfig) { (db as any).waAlertConfig.isLocked = false; }
+      if ((db as any).waAlertSettings) { (db as any).waAlertSettings.isLocked = false; }
+    }
     try {
       await saveWaAlertConfigToSupabase(currentBranch, {
         isLocked: false,
+        dailySendTime,
       })
     } catch {}
     setWaFeedback({
       type: 'ok',
       message: '🔓 Kunci settingan dibuka. Auto-alert otomatis dinonaktifkan sementara.',
     })
+  }
+
+  const [testingCloudCron, setTestingCloudCron] = useState(false)
+
+  const handleTriggerCloudCron = async () => {
+    setTestingCloudCron(true)
+    setWaFeedback(null)
+    try {
+      const res = await fetch(`/api/cron/wa-alert?force=true&branch=${encodeURIComponent(currentBranch)}`)
+      const data = await res.json()
+      if (data.ok) {
+        const branchRes = Array.isArray(data.results) ? data.results.find((r: any) => r.branch === currentBranch) || data.results[0] : null
+        if (branchRes?.status === 'dispatched' || branchRes?.status === 'success') {
+          setWaFeedback({
+            type: 'ok',
+            message: `✓ Cron Cloud berhasil dijalankan! Terkirim: ${branchRes.sentCount ?? branchRes.queueTotal ?? 0}, Gagal: ${branchRes.failCount ?? 0}.`,
+          })
+        } else if (branchRes?.status === 'skipped') {
+          setWaFeedback({
+            type: 'ok',
+            message: `ℹ️ Cron Cloud dilewati: ${branchRes.reason}`,
+          })
+        } else {
+          setWaFeedback({
+            type: 'ok',
+            message: `✓ Respons Cron Cloud: ${data.message || 'Selesai diproses.'}`,
+          })
+        }
+        await fetchAlertSettings()
+      } else {
+        setWaFeedback({
+          type: 'err',
+          message: `Gagal menjalankan Cron Cloud: ${data.error || 'Server error'}`,
+        })
+      }
+    } catch (err: any) {
+      setWaFeedback({
+        type: 'err',
+        message: `Gagal memanggil API Cron Cloud: ${err?.message || 'Koneksi terputus'}`,
+      })
+    } finally {
+      setTestingCloudCron(false)
+    }
   }
 
   const handleSaveAlertSettings = handleLockAndSaveSettings
@@ -1250,7 +1324,7 @@ export default function Settings() {
       // 2. Cek apakah jadwal jam ini sudah pernah dieksekusi hari ini
       if (lastSentSchedule === scheduleKey) return
 
-      // 3. Jendela Toleransi Waktu Ketat (Maksimal 10 menit dari jam jadwal)
+      // 3. Jendela Toleransi Waktu (Maksimal 30 menit dari jam jadwal)
       const [targetH, targetM] = dailySendTime.split(':').map(Number)
       const targetTotalMinutes = (isNaN(targetH) ? 8 : targetH) * 60 + (isNaN(targetM) ? 30 : targetM)
       const currentTotalMinutes = now.getHours() * 60 + now.getMinutes()
@@ -1259,19 +1333,19 @@ export default function Settings() {
       // Belum mencapai jam jadwal
       if (diffMinutes < 0) return
 
-      // Sudah melewati batas toleransi 10 menit (misal buka web di siang/malam hari padahal jadwal pagi)
-      if (diffMinutes > 10) {
-        // Tandai jadwal hari ini agar tidak berulang kali log/cek
-        localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
-        console.warn(`[Auto-Alert Watcher] Jadwal ${dailySendTime} WIB hari ini sudah terlewat (> 10 menit). Pengiriman otomatis dibatalkan demi keamanan dan etika komunikasi.`)
+      // Sudah melewati batas toleransi 30 menit (misal buka web jauh setelah jam jadwal)
+      if (diffMinutes > 30) {
         return
       }
 
-      // 4. Masuk dalam jendela aman (0 - 10 menit setelah jam jadwal)
+      // 4. Masuk dalam jendela aman (0 - 30 menit setelah jam jadwal)
       console.log(`[Auto-Alert Watcher] Jam kirim ${dailySendTime} WIB aktif dalam jendela aman (sekarang: ${currentHM} WIB)! Memulai auto-dispatch...`)
       localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
       handleStartDispatch(true)
     }
+
+    // Jalankan satu kali segera saat komponen aktif / setting terkunci
+    checkAutoClock()
 
     const clockTimer = setInterval(checkAutoClock, 15000)
     return () => clearInterval(clockTimer)
@@ -2768,6 +2842,17 @@ export default function Settings() {
 
                     <button
                       type="button"
+                      className="btn secondary small"
+                      onClick={handleTriggerCloudCron}
+                      disabled={testingCloudCron}
+                      style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
+                      title="Uji coba langsung eksekusi Serverless Cron Cloud via API"
+                    >
+                      {testingCloudCron ? '⏳ Menguji...' : '🧪 Tes Cron Cloud'}
+                    </button>
+
+                    <button
+                      type="button"
                       className="btn primary small"
                       onClick={() => handleStartDispatch(false)}
                       disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
@@ -3117,7 +3202,9 @@ export default function Settings() {
                           disabled={isSettingsLocked}
                           onChange={(e) => {
                             const m = dailySendTime.split(':')[1] || '30'
-                            setDailySendTime(`${e.target.value}:${m}`)
+                            const newTime = `${e.target.value}:${m}`
+                            setDailySendTime(newTime)
+                            localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
                           }}
                           style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
                           title="Pilih Jam (00 - 23 WIB)"
@@ -3133,7 +3220,9 @@ export default function Settings() {
                           disabled={isSettingsLocked}
                           onChange={(e) => {
                             const h = dailySendTime.split(':')[0] || '08'
-                            setDailySendTime(`${h}:${e.target.value}`)
+                            const newTime = `${h}:${e.target.value}`
+                            setDailySendTime(newTime)
+                            localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
                           }}
                           style={{ fontSize: 12, fontWeight: 750, padding: '2px 6px', width: 56 }}
                           title="Pilih Menit (00 - 59)"
@@ -3244,10 +3333,46 @@ export default function Settings() {
                   <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
                     <span>🛡️</span>
                     <span>
-                      Jendela toleransi otomatis maksimal <strong>10 menit</strong> dari jam jadwal.
+                      Jendela toleransi otomatis maksimal <strong>30 menit</strong> dari jam jadwal.
                       {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
                     </span>
                   </div>
+
+                  {/* Peringatan jika jadwal belum dikunci */}
+                  {!isSettingsLocked && (
+                    <div
+                      style={{
+                        marginTop: 4,
+                        padding: '10px 14px',
+                        background: 'rgba(234, 179, 8, 0.12)',
+                        border: '1px solid rgba(234, 179, 8, 0.4)',
+                        borderRadius: 6,
+                        fontSize: 11.5,
+                        color: '#ca8a04',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 240 }}>
+                        <span style={{ fontSize: 16 }}>⚠️</span>
+                        <span>
+                          Jadwal kirim <strong>{dailySendTime} WIB</strong> berstatus <strong>Belum Dikunci (Mode Edit)</strong>. Auto-alert WhatsApp hanya aktif dan berjalan jika tombol <strong>"🔒 Kunci & Simpan"</strong> ditekan.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={handleLockAndSaveSettings}
+                        disabled={savingAlertSettings}
+                        style={{ fontSize: 11, padding: '4px 12px', background: '#10b981', borderColor: '#10b981', fontWeight: 800 }}
+                      >
+                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan Sekarang'}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Info Webhook Eksternal Cloud 24 Jam */}
                   <div
@@ -3346,6 +3471,17 @@ export default function Settings() {
                         {savingAlertSettings ? '⏳...' : '🔒 Kunci & Simpan Settingan'}
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      className="btn secondary small"
+                      onClick={handleTriggerCloudCron}
+                      disabled={testingCloudCron}
+                      style={{ fontSize: 11.5, fontWeight: 700, padding: '6px 12px' }}
+                      title="Uji coba langsung eksekusi Serverless Cron Cloud via API"
+                    >
+                      {testingCloudCron ? '⏳ Menguji...' : '🧪 Tes Cron Cloud'}
+                    </button>
 
                     <button
                       type="button"

@@ -75,9 +75,14 @@ export function mergeBranchData(
       diselamatkan[tabel] = hanyaDiCloud.length
     }
 
-    // field terkelola: jangan terhapus kalau sesi ini tidak memuatnya
+    // Field terkelola (waAlertConfig, waAlertSettings, accountLock, maintenanceMode, dll):
+    // Dikelola oleh setter/endpoint khusus di cloud.
+    // Saat menyimpan database tabel (units, plans, customers), SELALU prioritaskan data cloud terbaru
+    // agar settingan yang diubah user tidak tertimpa oleh snapshot memori lokal lama!
     for (const f of MANAGED_FIELDS) {
-      if (merged[f] === undefined && cloud[f] !== undefined) merged[f] = cloud[f]
+      if (cloud[f] !== undefined) {
+        merged[f] = cloud[f]
+      }
     }
   }
 

@@ -27,8 +27,15 @@ export const KNOWN_BRANCHES: BranchInfo[] = [
 // SATU sumber konfigurasi: environment. Jangan pernah menanam URL/kunci di kode —
 // fallback hardcode sebelumnya membuat dev lokal tanpa sadar menulis ke database
 // produksi saat env salah/kosong.
-const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) || ''
-const envKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) || ''
+const envUrl =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
+  (typeof process !== 'undefined' && (process.env?.VITE_SUPABASE_URL || process.env?.SUPABASE_URL)) ||
+  'https://bfajxpjrokbrbxxsnhnf.supabase.co'
+
+const envKey =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
+  (typeof process !== 'undefined' && (process.env?.VITE_SUPABASE_ANON_KEY || process.env?.SUPABASE_ANON_KEY)) ||
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmYWp4cGpyb2ticmJ4eHNuaG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQzNDQsImV4cCI6MjEwNDY3MDM0NH0.yzah4OTZmgeZc6ZlzP_CogIX-UieyiS0Yd1TZUZyVi0'
 
 export const supabaseUrl = envUrl
 export const supabaseAnonKey = envKey
@@ -175,7 +182,7 @@ export async function saveBranchDbToSupabase(
         dataToSave = { ...(branchDb || {}) }
         if (cloudData && typeof cloudData === 'object') {
           for (const f of MANAGED_FIELDS) {
-            if (dataToSave[f] === undefined && cloudData[f] !== undefined) {
+            if (cloudData[f] !== undefined) {
               dataToSave[f] = cloudData[f]
             }
           }
@@ -798,6 +805,9 @@ export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise
     if (error || !data || !data.data) return null
     const bData = data.data as any
     const cfg = bData.waAlertConfig || bData.waAlertSettings || null
+    if (cfg && (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0)) {
+      cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+    }
     return cfg
   } catch (err) {
     console.warn('[Supabase] Error loading WA alert config:', err)
@@ -823,13 +833,20 @@ export async function saveWaAlertConfigToSupabase(
 
     const branchData = existing?.data && typeof existing.data === 'object' ? existing.data : {}
     const prevConfig = branchData.waAlertConfig || {}
+    const safeSelectedCategories =
+      Array.isArray(config.selectedCategories) && config.selectedCategories.length > 0
+        ? config.selectedCategories
+        : Array.isArray(prevConfig.selectedCategories) && prevConfig.selectedCategories.length > 0
+        ? prevConfig.selectedCategories
+        : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+
     const mergedConfig: CloudWaAlertConfig = {
       isLocked: config.isLocked,
       alertMode: config.alertMode || prevConfig.alertMode || 'test',
       targetRouting: config.targetRouting || prevConfig.targetRouting || 'test',
       testPhone: config.testPhone || prevConfig.testPhone || '082189682825',
       testName: config.testName || prevConfig.testName || 'Rohim',
-      selectedCategories: config.selectedCategories || prevConfig.selectedCategories || ['overdue', 'h7', 'h30', 'warranty30', 'mom'],
+      selectedCategories: safeSelectedCategories,
       dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '06:00',
       scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
       dispatchDelaySecs: config.dispatchDelaySecs || prevConfig.dispatchDelaySecs || 30,

@@ -1,31 +1,31 @@
 {
   "overdue": {
     "enabled": false,
-    "sendTime": "09:05",
+    "sendTime": "16:50",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "h7": {
     "enabled": false,
-    "sendTime": "09:05",
+    "sendTime": "16:50",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "h30": {
     "enabled": false,
-    "sendTime": "09:05",
+    "sendTime": "16:50",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "warranty30": {
     "enabled": false,
-    "sendTime": "09:05",
+    "sendTime": "16:50",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "mom": {
     "enabled": false,
-    "sendTime": "09:05",
+    "sendTime": "16:50",
     "testMode": false,
     "testPhone": "082189682825"
   },

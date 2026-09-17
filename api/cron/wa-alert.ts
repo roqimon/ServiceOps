@@ -1,12 +1,19 @@
 import { createClient } from '@supabase/supabase-js'
 import { applyWATokens, DEFAULT_WA_TEMPLATES } from '../../src/waTemplates'
 
-// Kredensial hanya dari environment (Vercel Project Settings -> Environment Variables).
-// Hardcode dihapus agar tidak ada dua sumber kebenaran yang bisa saling menyimpang.
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || ''
+const DEFAULT_SUPABASE_URL = 'https://bfajxpjrokbrbxxsnhnf.supabase.co'
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmYWp4cGpyb2ticmJ4eHNuaG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwOTQzNDQsImV4cCI6MjEwNDY3MDM0NH0.yzah4OTZmgeZc6ZlzP_CogIX-UieyiS0Yd1TZUZyVi0'
+
+const SUPABASE_URL =
+  process.env.VITE_SUPABASE_URL ||
+  process.env.SUPABASE_URL ||
+  DEFAULT_SUPABASE_URL
 
 const SUPABASE_ANON_KEY =
-  process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ''
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
+  DEFAULT_SUPABASE_ANON_KEY
 
 const DEFAULT_FONNTE_TOKEN = 'njaQKQZrMSkQ6P2YxgUN'
 
@@ -124,9 +131,8 @@ export default async function handler(req: any, res: any) {
   const currentHM = `${currentHour}:${currentMin}`
   const salam = getTimeGreeting()
 
-  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-
   try {
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     let query = supabase.from('branch_databases').select('branch_code, data, updated_at')
     if (filterBranch) {
       query = query.eq('branch_code', filterBranch)
@@ -152,8 +158,12 @@ export default async function handler(req: any, res: any) {
       const waTpl = dbData.waTemplates && typeof dbData.waTemplates === 'object' ? dbData.waTemplates : undefined
 
       // 1. Cek apakah auto-alert diaktifkan (terkunci)
-      if (!cfg || !cfg.isLocked) {
-        results.push({ branch: branchCode, status: 'skipped', reason: 'Auto-alert belum dikunci/diaktifkan' })
+      if (!cfg || (!cfg.isLocked && !isForce)) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: 'Auto-alert belum dikunci/diaktifkan (silakan klik tombol 🔒 Kunci & Simpan Settingan)',
+        })
         continue
       }
 

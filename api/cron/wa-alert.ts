@@ -924,7 +924,8 @@ export default async function handler(req: any, res: any) {
         let candidateItems = items
         if (targetRouting === 'real') {
           // Hanya ambil item yang belum pernah dikirim jika onlyPendingAlerts aktif (default true)
-          const onlyPending = cfg.onlyPendingAlerts !== false
+          // Jika force=true (uji coba manual), jangan blokir item agar tes bisa memverifikasi seluruh kategori
+          const onlyPending = !isForce && cfg.onlyPendingAlerts !== false
           if (onlyPending) {
             candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
           }

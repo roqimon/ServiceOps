@@ -1,5 +1,120 @@
 import { createClient } from '@supabase/supabase-js'
-import { applyWATokens, DEFAULT_WA_TEMPLATES } from '../../src/waTemplates'
+
+const FEMALE_NAMES = new Set([
+  'maya', 'ratna', 'sari', 'dewi', 'putri', 'ayu', 'dian', 'siti', 'nur', 'rini', 'rina',
+  'wati', 'fitri', 'ani', 'indah', 'lestari', 'novi', 'novita', 'linda', 'mega', 'wulandari',
+  'rahayu', 'agustina', 'nurul', 'yuni', 'yunita', 'tia', 'lia', 'nia', 'widya', 'retno',
+  'astuti', 'rahma', 'susanti', 'dina', 'mutia', 'hana', 'clara', 'nadia', 'amalia',
+  'intan', 'desi', 'desy', 'shinta', 'sinta', 'nita', 'tika', 'vera', 'anggun', 'silvia',
+  'rachel', 'maria', 'anisa', 'annisa', 'safitri', 'nurhayati', 'kartika', 'utami',
+  'kusuma', 'fatimah', 'aisyah', 'zahrana', 'zahra', 'tiara', 'mira', 'nadira', 'marina',
+  'selvi', 'sheila', 'sherly', 'tari', 'cahya', 'yulia', 'yuliana', 'fani', 'fanny',
+  'marlina', 'triana', 'suci', 'dwi', 'pratiwi', 'anggraini', 'kusumawati', 'handayani'
+])
+
+const MALE_NAMES = new Set([
+  'hendra', 'dedi', 'andi', 'yanto', 'budi', 'agus', 'anton', 'joko', 'bambang', 'rohim',
+  'wira', 'dimas', 'ahmad', 'achmad', 'suratman', 'reza', 'richard', 'sugiono', 'wahidin',
+  'ari', 'aris', 'alam', 'andre', 'andri', 'anggi', 'ikhsan', 'malik', 'putra', 'doni',
+  'eko', 'fajar', 'gilang', 'hadi', 'indra', 'irwan', 'johan', 'kurniawan', 'lukman',
+  'mulyadi', 'nugroho', 'pratama', 'rizki', 'rizky', 'saputra', 'taufik', 'wahyu',
+  'yudi', 'zainal', 'adi', 'aditya', 'arif', 'arifin', 'bagus', 'bayu', 'dani',
+  'deni', 'deny', 'ferry', 'feri', 'firman', 'gunawan', 'hari', 'haryanto', 'hasan',
+  'herman', 'irfan', 'iwan', 'rudy', 'rudi', 'sigit', 'triyono', 'widodo', 'yoga',
+  'yusuf', 'zulkifli', 'fadli', 'ridwan', 'suhendra', 'supri', 'supriyadi', 'hidayat',
+  'muhammad', 'mohamad', 'muh', 'syamsul', 'umar', 'ali', 'chairul', 'faisal', 'heru'
+])
+
+function detectSalutationTitle(name: string): 'Pak' | 'Ibu' | 'Bapak/Ibu' {
+  const clean = name.trim().toLowerCase()
+  if (!clean) return 'Bapak/Ibu'
+  const words = clean.split(/[\s._-]+/).filter(Boolean)
+  const first = words[0] || ''
+  if (FEMALE_NAMES.has(first)) return 'Ibu'
+  if (MALE_NAMES.has(first)) return 'Pak'
+  for (const w of words) {
+    if (FEMALE_NAMES.has(w)) return 'Ibu'
+    if (w.endsWith('wati') || w.endsWith('nita') || w.endsWith('tuti') || w.endsWith('astuti') || w.endsWith('dini')) return 'Ibu'
+  }
+  for (const w of words) {
+    if (MALE_NAMES.has(w)) return 'Pak'
+    if (w.endsWith('yanto') || w.endsWith('yono') || w.endsWith('putro') || w.endsWith('saputra')) return 'Pak'
+  }
+  return 'Bapak/Ibu'
+}
+
+function getSalutationTitleFromPic(pic?: string): 'Bapak' | 'Ibu' | 'Bapak/Ibu' {
+  if (!pic) return 'Bapak/Ibu'
+  const clean = pic.trim()
+  if (!clean || clean === '—' || clean === '-') return 'Bapak/Ibu'
+  if (/bapak\s*[\/\\]\s*ibu/i.test(clean) || /customer|pelanggan/i.test(clean)) return 'Bapak/Ibu'
+  if (/\b(Pak|Bapak|Bpk\.?|Mas)\b/i.test(clean)) return 'Bapak'
+  if (/\b(Ibu|Bu\.?|Mbak)\b/i.test(clean)) return 'Ibu'
+  const detected = detectSalutationTitle(clean)
+  if (detected === 'Pak') return 'Bapak'
+  if (detected === 'Ibu') return 'Ibu'
+  return 'Bapak/Ibu'
+}
+
+interface WATokenData {
+  salam?: string
+  pic?: string
+  panggilan?: string
+  customer?: string
+  model?: string
+  sn?: string
+  job?: string
+  tanggal?: string
+  sisaHari?: string
+  lokasi?: string
+  hm?: string
+  teknisi?: string
+  part?: string
+  cabang?: string
+  garansi?: string
+  tugas?: string
+  catatan?: string
+  rapat?: string
+}
+
+function applyWATokens(template: string, data: WATokenData): string {
+  if (!template) return ''
+  const honorific = data.panggilan || getSalutationTitleFromPic(data.pic)
+  const replacers: [RegExp, string][] = [
+    [/#Salam|\{salam\}|\{\{salam\}\}/gi, data.salam || 'Selamat siang'],
+    [/#PIC|\{pic\}|\{\{pic\}\}/gi, data.pic || 'Bapak/Ibu'],
+    [/#Panggilan|\{panggilan\}|\{\{panggilan\}\}/gi, honorific],
+    [/#Customer|\{customer\}|\{\{customer\}\}/gi, data.customer || 'Customer'],
+    [/#Model|\{model\}|\{\{model\}\}/gi, data.model || 'Unit'],
+    [/#SN|\{sn\}|\{\{sn\}\}/gi, data.sn || '-'],
+    [/#Job|\{job\}|\{\{job\}\}/gi, data.job || 'Servis Berkala'],
+    [/#Tanggal|\{tanggal\}|\{\{tanggal\}\}/gi, data.tanggal || '-'],
+    [/#SisaHari|\{sisahari\}|\{\{sisahari\}\}/gi, data.sisaHari || ''],
+    [/#Lokasi|\{lokasi\}|\{\{lokasi\}\}/gi, data.lokasi || 'Site Operasional'],
+    [/#HM|\{hm\}|\{\{hm\}\}/gi, data.hm || '250 HM'],
+    [/#Teknisi|\{teknisi\}|#Mekanik|\{mekanik\}/gi, data.teknisi || 'Mekanik'],
+    [/#Part|\{part\}|\{\{part\}\}/gi, data.part || 'Paket filter & oli standar'],
+    [/#Cabang|\{cabang\}|\{\{cabang\}\}/gi, data.cabang || 'Bina Pertiwi'],
+    [/#Garansi|\{garansi\}|\{\{garansi\}\}/gi, data.garansi || '-'],
+    [/#Tugas|\{tugas\}|\{\{tugas\}\}/gi, data.tugas || 'Action Item Rapat'],
+    [/#Catatan|\{catatan\}|\{\{catatan\}\}/gi, data.catatan || 'Sedang dalam koordinasi'],
+    [/#Rapat|\{rapat\}|\{\{rapat\}\}/gi, data.rapat || 'Koordinasi Operasional'],
+  ]
+  let result = template
+  for (const [pattern, value] of replacers) {
+    result = result.replace(pattern, value)
+  }
+  result = result.replace(/\n{3,}/g, '\n\n').trim()
+  result = result.replace(/\(\s*\)/g, '').replace(/[ \t]{2,}/g, ' ')
+  if (data.customer) {
+    const custClean = data.customer.trim()
+    if (custClean) {
+      const esc = custClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      result = result.replace(new RegExp(`\\(${esc}\\)\\s*\\(${esc}\\)`, 'gi'), `(${custClean})`)
+    }
+  }
+  return result
+}
 
 const DEFAULT_SUPABASE_URL = 'https://bfajxpjrokbrbxxsnhnf.supabase.co'
 const DEFAULT_SUPABASE_ANON_KEY =
@@ -335,7 +450,7 @@ export default async function handler(req: any, res: any) {
           if (tpl_warranty30) {
             msg = applyWATokens(tpl_warranty30, { salam, pic, customer: customerName, model, sn, lokasi, garansi, cabang: branchName })
           } else {
-            const msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
+            msg = `${salam} ${pic} (${customerName})\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nIzin menginformasikan terkait masa garansi resmi unit Anda:\n\n• Unit: ${model} (SN: ${sn})\n• Lokasi Site: ${lokasi}\n• Batas Akhir Garansi: ${garansi} (kurang dari ${diff} hari lagi)\n\nMengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak servis gratis dan inspeksi berkala telah dimanfaatkan sebelum masa garansi berakhir agar garansi prinsipal tetap tercover sepenuhnya.\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kepercayaan Bapak kepada PT Bina Pertiwi.`
           }
 
           const isRedirect = targetRouting === 'test'
@@ -375,7 +490,7 @@ export default async function handler(req: any, res: any) {
           if (tpl_mom) {
             msg = applyWATokens(tpl_mom, { salam, pic: realName, tugas, rapat, tanggal, cabang: branchName })
           } else {
-            const msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
+            msg = `${salam} ${realName},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
           }
 
           const isRedirect = targetRouting === 'test'

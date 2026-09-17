@@ -3119,21 +3119,40 @@ function cascadeUpdateFromCustomer(cust: Customer): void {
  * Menjamin productFamily selalu terisi dan merambatkan model, serial, lokasi, customerName,
  * serta cabang ke seluruh ServicePlan yang memiliki unitId sama.
  */
-function cascadeUpdateFromUnit(unit: Unit): void {
+/**
+ * Sinkronisasi relasional otomatis saat Unit diperbarui:
+ * Mengalirkan model, serial, nama customer, lokasi, zona, product family, target HM (hmInterval),
+ * serta kebutuhan suku cadang ke seluruh ServicePlan yang memiliki unitId sama.
+ */
+function cascadeUpdateFromUnit(unit: Unit, forceResync?: boolean): void {
   if (!unit || !unit.id) return
-
-  // Pastikan productFamily selalu terisi (auto-infer jika kosong)
-  if (!unit.productFamily || !unit.productFamily.trim()) {
-    unit.productFamily = inferProductFamily(unit.model, unit.serial)
-  }
 
   const cust = unit.customerId ? db.customers.find((c) => c.id === unit.customerId) : undefined
   const custName = cust?.name || ''
+  const inferredFam = inferProductFamily(unit.model, unit.serial, custName)
+
+  // Pastikan productFamily selalu sinkron jika kosong atau jika ada ketidaksesuaian struktural dengan model
+  if (!unit.productFamily || !unit.productFamily.trim()) {
+    unit.productFamily = inferredFam
+  } else if (inferredFam && inferredFam !== 'Rental Fleet' && unit.productFamily !== inferredFam) {
+    const upperModel = (unit.model || '').toUpperCase()
+    const isForklift = upperModel.includes('FD') || upperModel.includes('FB') || upperModel.includes('FORKLIFT') || upperModel.includes('FH')
+    const isKubota = upperModel.includes('MX') || upperModel.includes('MU') || upperModel.includes('M95') || upperModel.includes('M85') || upperModel.includes('B24') || upperModel.includes('L32') || upperModel.includes('L40') || upperModel.includes('DC')
+    const isGenset = upperModel.includes('WPG') || upperModel.includes('EGS') || upperModel.includes('WS') || upperModel.includes('KG')
+    if ((isForklift && unit.productFamily !== 'Komatsu Forklift') ||
+        (isKubota && unit.productFamily !== 'Kubota') ||
+        (isGenset && !unit.productFamily.includes('Genset'))) {
+      unit.productFamily = inferredFam
+    }
+  }
+
+  let modelOrFamilyChanged = Boolean(forceResync)
 
   for (const p of db.servicePlans) {
     if (p.unitId === unit.id) {
       if (unit.model && p.unitModel !== unit.model) {
         p.unitModel = unit.model
+        modelOrFamilyChanged = true
       }
       if (unit.serial && p.serial !== unit.serial) {
         p.serial = unit.serial
@@ -3158,13 +3177,43 @@ function cascadeUpdateFromUnit(unit: Unit): void {
     }
   }
 
-  // Pastikan part requirements terpasang untuk semua plan unit ini jika belum memiliki part
+  // Hitung ulang target HM (hmInterval) & basisLabel untuk seluruh plan terbuka (belum selesai)
+  for (const p of db.servicePlans) {
+    if (p.unitId === unit.id && p.status !== 'done') {
+      const key = standardJobKey(p.job)
+      if (key === 'FGC') {
+        p.hmInterval = undefined
+        p.basisLabel = 'FGC Plan'
+      } else {
+        const hmInfo = resolveMatrixHmInterval(db, p, unit)
+        if (hmInfo.interval > 0) {
+          if (p.hmInterval !== hmInfo.interval) {
+            modelOrFamilyChanged = true
+          }
+          p.hmInterval = hmInfo.interval
+          p.basisLabel = p.basis === 'hm' ? hmInfo.jobLabel : `${p.job} Plan`
+        }
+      }
+    }
+  }
+
+  // Sinkronisasi part requirements
   if (db.partRequirements) {
+    const openPlans = db.servicePlans.filter((p) => p.unitId === unit.id && p.status !== 'done')
+    const openPlanIds = new Set(openPlans.map((p) => p.id))
+
+    // Jika model/family/target HM berubah, bersihkan part lama milik plan terbuka agar part usang dari model sebelumnya hilang
+    if (modelOrFamilyChanged) {
+      db.partRequirements = db.partRequirements.filter((r) => !r.servicePlanId || !openPlanIds.has(r.servicePlanId))
+    }
+
     const existingPartPlanIds = new Set(
       db.partRequirements.filter((r) => r.servicePlanId).map((r) => r.servicePlanId!)
     )
-    for (const p of db.servicePlans) {
-      if (p.unitId === unit.id && standardJobKey(p.job) !== 'FGC' && !existingPartPlanIds.has(p.id)) {
+
+    for (const p of openPlans) {
+      if (standardJobKey(p.job) === 'FGC') continue
+      if (!existingPartPlanIds.has(p.id)) {
         const parts = getMatrixPartsForPlan(db, p, unit)
         if (parts.length > 0) {
           p.partStatus = 'not-ready'
@@ -3183,9 +3232,17 @@ function cascadeUpdateFromUnit(unit: Unit): void {
               note: pr.remarks,
             })
           }
+        } else {
+          p.partStatus = 'ready'
+          p.partReady = true
         }
       }
     }
+  }
+
+  // Jika unit berbasis HM dan model berubah, gulung ulang jadwal rantai tanggal
+  if (unit.serviceBasis === 'hm' && modelOrFamilyChanged) {
+    cascadePlanChainDetailed(db, new Set([unit.id]))
   }
 }
 
@@ -3265,6 +3322,90 @@ function cascadeDeleteRelational(table: Table, idSet: Set<ID>): void {
   }
 }
 
+/**
+ * Memeriksa dan memperbaiki ketidakcocokan antara model unit dan productFamily,
+ * serta memastikan rencana servis dan suku cadangnya tersinkronisasi sempurna.
+ */
+export function healMismatchedUnitFamilies(d: DB = db): boolean {
+  if (!d.units || !Array.isArray(d.units)) return false
+  let changed = false
+  for (const u of d.units) {
+    const cust = u.customerId ? d.customers.find((c) => c.id === u.customerId) : undefined
+    const inferred = inferProductFamily(u.model, u.serial, cust?.name)
+    if (!u.productFamily || !u.productFamily.trim()) {
+      u.productFamily = inferred
+      changed = true
+      cascadeUpdateFromUnit(u, true)
+    } else if (inferred && inferred !== 'Rental Fleet' && u.productFamily !== inferred) {
+      const upperModel = (u.model || '').toUpperCase()
+      const isForklift = upperModel.includes('FD') || upperModel.includes('FB') || upperModel.includes('FORKLIFT') || upperModel.includes('FH')
+      const isKubota = upperModel.includes('MX') || upperModel.includes('MU') || upperModel.includes('M95') || upperModel.includes('M85') || upperModel.includes('B24') || upperModel.includes('L32') || upperModel.includes('L40') || upperModel.includes('DC')
+      const isGenset = upperModel.includes('WPG') || upperModel.includes('EGS') || upperModel.includes('WS') || upperModel.includes('KG')
+      if ((isForklift && u.productFamily !== 'Komatsu Forklift') ||
+          (isKubota && u.productFamily !== 'Kubota') ||
+          (isGenset && !u.productFamily.includes('Genset'))) {
+        u.productFamily = inferred
+        changed = true
+        cascadeUpdateFromUnit(u, true)
+      }
+    }
+  }
+  return changed
+}
+
+/**
+ * Membersihkan spare part yang terlanjur ter-auto-fill untuk pekerjaan non-periodik
+ * (Call service, FGC, Trouble Warranty) seperti pada unit SN 61042.
+ */
+export function cleanInvalidNonPeriodicParts(d: DB = db): boolean {
+  if (!d.servicePlans || !Array.isArray(d.servicePlans)) return false
+  let changed = false
+
+  const targetPlanIds = new Set<string>()
+  for (const p of d.servicePlans) {
+    const j = (p.job || '').toUpperCase().trim()
+    const isExcluded =
+      j.includes('FGC') ||
+      j.includes('FIRST GENERAL CHECK') ||
+      j.includes('CALL') ||
+      j.includes('PANGGILAN') ||
+      j.includes('TROUBLE') ||
+      j.includes('CLAIM') ||
+      (j.includes('WARRANTY') && !j.includes('PS'))
+
+    if (p.id === '05cd45d6-0ad7-4a60-8fce-07a0bc1e506b' || (p.serial === '61042' && isExcluded)) {
+      targetPlanIds.add(p.id)
+    }
+  }
+
+  if (d.partRequirements && Array.isArray(d.partRequirements) && targetPlanIds.size > 0) {
+    const beforeLen = d.partRequirements.length
+    d.partRequirements = d.partRequirements.filter((r) => !r.servicePlanId || !targetPlanIds.has(r.servicePlanId))
+    if (d.partRequirements.length !== beforeLen) {
+      changed = true
+      for (const p of d.servicePlans) {
+        if (targetPlanIds.has(p.id)) {
+          p.partStatus = 'ready'
+          p.partReady = true
+        }
+      }
+    }
+  }
+
+  return changed
+}
+
+// Auto-heal on startup jika ada unit yang model dan family-nya tidak sinkron atau ada part non-periodik yang keliru
+try {
+  const h1 = healMismatchedUnitFamilies(db)
+  const h2 = cleanInvalidNonPeriodicParts(db)
+  if (h1 || h2) {
+    persist(true)
+  }
+} catch {
+  /* non-fatal */
+}
+
 // ---------------------------------------------------------------- mutations
 
 export function upsert<T extends { id: ID }>(table: Table, item: T): void {
@@ -3278,6 +3419,7 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
 
   const arr = [...(db[table] as unknown as T[])]
   const i = arr.findIndex((x) => x.id === item.id)
+  const prevUnit = table === 'units' && i >= 0 ? { ...(arr[i] as unknown as Unit) } : undefined
   // Simpan kondisi SEBELUM ditimpa — dipakai tombol "Batal" agar bisa mengembalikan
   // plan yang diedit sekaligus plan pengikutnya, persis seperti semula.
   const prevPlan = table === 'servicePlans' && i >= 0
@@ -3290,7 +3432,11 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
   // Relational Cascading
   if (table === 'customers') cascadeUpdateFromCustomer(item as unknown as Customer)
   if (table === 'units') {
-    cascadeUpdateFromUnit(item as unknown as Unit)
+    const u = item as unknown as Unit
+    const modelOrFamilyChanged = prevUnit
+      ? prevUnit.model !== u.model || prevUnit.productFamily !== u.productFamily
+      : false
+    cascadeUpdateFromUnit(u, modelOrFamilyChanged)
     ensureFullChainForUnit(item.id)
   }
   if (table === 'servicePlans') {
@@ -3498,17 +3644,15 @@ export function updateUnitsServiceBasis(
         if (u.hoursPerDay && u.hoursPerDay > 0) p.hoursPerDay = u.hoursPerDay
         if (u.daysPerWeek && u.daysPerWeek > 0) p.daysPerWeek = u.daysPerWeek
       }
-      if (basis === 'hm') {
-        const key = standardJobKey(p.job)
-        if (key === 'FGC') {
-          p.hmInterval = undefined
-          p.basisLabel = 'FGC Plan'
-        } else {
-          const matrix = resolveMatrixHmInterval(db, p, u)
-          if (matrix.interval > 0) {
-            p.hmInterval = matrix.interval
-            p.basisLabel = matrix.jobLabel
-          }
+      const key = standardJobKey(p.job)
+      if (key === 'FGC') {
+        p.hmInterval = undefined
+        p.basisLabel = 'FGC Plan'
+      } else {
+        const matrix = resolveMatrixHmInterval(db, p, u)
+        if (matrix.interval > 0) {
+          p.hmInterval = matrix.interval
+          p.basisLabel = basis === 'hm' ? matrix.jobLabel : `${p.job} Plan`
         }
       }
     }

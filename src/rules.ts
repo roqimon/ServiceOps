@@ -348,8 +348,13 @@ export function resolveMatrixHmInterval(
 ): { interval: number; jobLabel: string } {
   const model = unit?.model || plan.unitModel || ''
   const serial = unit?.serial || plan.serial || ''
-  const family = inferProductFamily(model, serial)
-  const matrix = matrixFor(db, family)
+  const inferred = inferProductFamily(model, serial)
+  let family = unit?.productFamily || inferred
+  let matrix = matrixFor(db, family)
+  if ((!matrix || !matrix.intervals || matrix.intervals.length === 0) && inferred && inferred !== family) {
+    matrix = matrixFor(db, inferred)
+    family = inferred
+  }
   const j = (plan.job || '').toUpperCase().trim()
 
   let jobIdx = -1
@@ -426,10 +431,6 @@ export function getMatrixPartsForPlan(
   plan: ServicePlan,
   unit?: Unit,
 ): { material: string; itc?: string; description: string; qty: number; uom?: string; remarks?: string; support?: string }[] {
-  const family = unit?.productFamily || inferProductFamily(plan.unitModel || '', plan.serial || '')
-  const matrix = db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === family.toLowerCase())
-  if (!matrix || !matrix.rows || matrix.rows.length === 0) return []
-
   const modelStr = (unit?.model || plan.unitModel || '').toUpperCase().trim()
 
   // Alias model unit → model matrix (penamaan unit di lapangan beda dari matrix)
@@ -448,10 +449,43 @@ export function getMatrixPartsForPlan(
   if (resolvedModel.includes('ATEX') || resolvedModel.includes('ATX')) {
     resolvedModel = 'BP511'
   }
+
+  const inferred = inferProductFamily(unit?.model || plan.unitModel || '', unit?.serial || plan.serial || '')
+  let family = unit?.productFamily || inferred
+  let matrix = db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === family.toLowerCase())
+
+  // Cek apakah matriks famili saat ini memiliki baris untuk model ini. Jika tidak ada dan inferred famili berbeda, gunakan inferred
+  const modelInMatrix = matrix?.rows?.some((r) => {
+    const uM = (r.unitModel || '').toUpperCase().trim()
+    return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+  })
+  if (!modelInMatrix && inferred && inferred.toLowerCase() !== family.toLowerCase()) {
+    const altMatrix = db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === inferred.toLowerCase())
+    if (altMatrix && altMatrix.rows && altMatrix.rows.some((r) => {
+      const uM = (r.unitModel || '').toUpperCase().trim()
+      return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+    })) {
+      matrix = altMatrix
+      family = inferred
+    }
+  }
+
+  if (!matrix || !matrix.rows || matrix.rows.length === 0) return []
+
   const jobStr = (plan.serviceType || plan.job || '').toUpperCase().trim()
 
-  // FGC tidak memiliki spare part (ikuti matrix) — langsung kosong
-  if (jobStr.includes('FGC')) return []
+  // Pekerjaan non-periodik (Call service, FGC, Trouble Warranty) tidak memiliki spare part otomatis dari matrix.
+  // Spare part untuk pekerjaan ini hanya ada jika di-input manual oleh pengguna.
+  const isExcludedJob =
+    jobStr.includes('FGC') ||
+    jobStr.includes('FIRST GENERAL CHECK') ||
+    jobStr.includes('CALL') ||
+    jobStr.includes('PANGGILAN') ||
+    jobStr.includes('TROUBLE') ||
+    jobStr.includes('CLAIM') ||
+    (jobStr.includes('WARRANTY') && !jobStr.includes('PS'))
+
+  if (isExcludedJob) return []
 
   // 1. Tentukan target interval dari job — PRIORITAS: mapping PS dari matrix (ikuti matrix sebagai acuan)
   let targetInterval: number | undefined = undefined
@@ -467,17 +501,22 @@ export function getMatrixPartsForPlan(
     targetInterval = matrix.intervals[4] || matrix.intervals[3]
   } else if (jobStr.includes('PS6')) {
     targetInterval = matrix.intervals[5] || matrix.intervals[4]
-  } else if (plan.hmInterval) {
-    // Fallback: job bukan PS (custom) — pakai hmInterval plan
+  } else if (jobStr.includes('PM')) {
+    targetInterval = matrix.intervals[0]
+  } else if (plan.hmInterval && matrix.intervals.includes(plan.hmInterval)) {
+    // Fallback: job bukan PS standar namun hmInterval cocok dengan interval matrix
     targetInterval = plan.hmInterval
   } else {
-    const numMatch = jobStr.match(/\d+/)
+    const numMatch = jobStr.match(/\b(\d+)\s*(?:HM)?\b/)
     if (numMatch) {
-      const num = parseInt(numMatch[0], 10)
-      targetInterval = matrix.intervals.find((i) => i === num) || matrix.intervals[0]
-    } else {
-      targetInterval = matrix.intervals[0]
+      const num = parseInt(numMatch[1], 10)
+      targetInterval = matrix.intervals.find((i) => i === num)
     }
+  }
+
+  // Jika bukan servis berkala atau tidak ada interval matrix yang cocok, jangan isi part otomatis!
+  if (targetInterval === undefined) {
+    return []
   }
 
   // 2. Filter baris model yang cocok

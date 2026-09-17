@@ -967,9 +967,20 @@ export function PlanServiceModal({
 
       autoFilledKey.current = key
 
-      // FGC / tidak ada part matrix -> biarkan kosong
+      // FGC / non-periodic (Call service, Trouble Warranty) / tidak ada part matrix -> biarkan kosong
       if (matchingMatrixParts.length === 0) {
-        notify(`Tidak ada spare part untuk ${model} ${j} (ikuti matrix)`)
+        const jUpper = j.toUpperCase()
+        const isExcluded =
+          jUpper.includes('FGC') ||
+          jUpper.includes('FIRST GENERAL CHECK') ||
+          jUpper.includes('CALL') ||
+          jUpper.includes('PANGGILAN') ||
+          jUpper.includes('TROUBLE') ||
+          jUpper.includes('CLAIM') ||
+          (jUpper.includes('WARRANTY') && !jUpper.includes('PS'))
+        if (!isExcluded) {
+          notify(`Tidak ada spare part untuk ${model} ${j} (ikuti matrix)`)
+        }
         return
       }
 
@@ -1199,16 +1210,28 @@ export function PlanServiceModal({
       }
     })
 
-    // 3. AUTO-REGISTER SPARE PART BARU KE SERVICE MATRIX (Untuk auto-fill plan model ini di masa mendatang)
-    if (partItems.length > 0 && rawModel) {
+    // 3. AUTO-REGISTER SPARE PART BARU KE SERVICE MATRIX (Hanya untuk servis berkala / PS)
+    // Call service, FGC, dan Trouble Warranty TIDAK BOLEH auto-register part ke Service Matrix!
+    const jobUpper = job.toUpperCase()
+    const isExcludedJob =
+      jobUpper.includes('FGC') ||
+      jobUpper.includes('FIRST GENERAL CHECK') ||
+      jobUpper.includes('CALL') ||
+      jobUpper.includes('PANGGILAN') ||
+      jobUpper.includes('TROUBLE') ||
+      jobUpper.includes('CLAIM') ||
+      (jobUpper.includes('WARRANTY') && !jobUpper.includes('PS'))
+
+    const psMatch = job.match(/\bPS(\d+)\b/i)
+
+    if (partItems.length > 0 && rawModel && !isExcludedJob && psMatch) {
       const family = inferProductFamily(rawModel, rawSerial)
       const matrixEntry = matrixFor(db, family)
       if (matrixEntry) {
         let matrixUpdated = false
         const currentRows = matrixEntry.rows ? [...matrixEntry.rows] : []
 
-        let intervalPoint = 200
-        const psMatch = job.match(/\bPS(\d+)\b/i)
+        let intervalPoint = matrixEntry.intervals?.[0] ?? 200
         if (psMatch && matrixEntry.intervals && matrixEntry.intervals.length > 0) {
           const idx = Math.min(parseInt(psMatch[1], 10) - 1, matrixEntry.intervals.length - 1)
           if (idx >= 0) intervalPoint = matrixEntry.intervals[idx]
@@ -1389,28 +1412,55 @@ export function PlanServiceModal({
                 required
               />
               <div className="small faint" style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                {effectiveWarrantyEnd && (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <span style={{ color: '#ef4444', fontWeight: 600 }}>
-                      🛡️ Akhir Warranty: <b style={{ color: '#ef4444', fontWeight: 750 }}>{fmt(effectiveWarrantyEnd)}</b>
-                    </span>
-                    {plannedDate !== effectiveWarrantyEnd && (
-                      <button
-                        type="button"
-                        className="btn small ghost"
-                        style={{ padding: '0 6px', height: 20, fontSize: 10.5, color: '#ef4444' }}
-                        onClick={() => {
-                          setPlannedDate(effectiveWarrantyEnd)
-                          setPlannedDateManual(false)
-                          setPlannedDateTouched(false)
-                        }}
-                        title="Gunakan tanggal Equipment Warranty End dari SAP PLB Performance Monitoring"
+                {effectiveWarrantyEnd && (() => {
+                  const isWarrantyActive = effectiveWarrantyEnd >= today
+                  const warrantyColor = isWarrantyActive ? '#16a34a' : '#ef4444'
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                      <span
+                        style={{ color: warrantyColor, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        title={isWarrantyActive ? 'Masa garansi unit masih aktif' : 'Masa garansi unit telah berakhir'}
                       >
-                        ↺ Gunakan Akhir Warranty
-                      </button>
-                    )}
-                  </div>
-                )}
+                        <span>🛡️ Akhir Warranty:</span>
+                        <b style={{ color: warrantyColor, fontWeight: 750 }}>{fmt(effectiveWarrantyEnd)}</b>
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            background: isWarrantyActive ? 'rgba(22, 163, 74, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                            color: warrantyColor,
+                            border: `1px solid ${isWarrantyActive ? 'rgba(22, 163, 74, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                          }}
+                        >
+                          {isWarrantyActive ? 'Masih Garansi' : 'Garansi Habis'}
+                        </span>
+                      </span>
+                      {plannedDate !== effectiveWarrantyEnd && (
+                        <button
+                          type="button"
+                          className="btn small ghost"
+                          style={{
+                            padding: '0 6px',
+                            height: 20,
+                            fontSize: 10.5,
+                            color: warrantyColor,
+                            borderColor: isWarrantyActive ? 'rgba(22, 163, 74, 0.35)' : 'rgba(239, 68, 68, 0.35)',
+                          }}
+                          onClick={() => {
+                            setPlannedDate(effectiveWarrantyEnd)
+                            setPlannedDateManual(false)
+                            setPlannedDateTouched(false)
+                          }}
+                          title="Gunakan tanggal Equipment Warranty End dari SAP PLB Performance Monitoring"
+                        >
+                          ↺ Gunakan Akhir Warranty
+                        </button>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
               {warrantyCheck.isExceeded && (
                 <div

@@ -761,12 +761,20 @@ export default function Units() {
     // hanya tandai manual bila hasilnya berbeda dari hasil resolusi otomatis.
     const autoLoc = getActualSiteLocation({ ...target, location: '', locationManual: false }, cust)
 
+    const newModel = cleanModel(form.model.trim()) || target.model
+    const newSerial = form.serial.trim().toUpperCase() || target.serial
+    const inferredFam = inferProductFamily(newModel, newSerial, cust?.name)
+    let finalFamily = form.productFamily ? form.productFamily.trim() : ''
+    if (!finalFamily || (newModel !== target.model && finalFamily === target.productFamily)) {
+      finalFamily = inferredFam
+    }
+
     const updated: Unit = {
       ...target,
       customerId: form.customerId || target.customerId,
-      model: cleanModel(form.model.trim()) || target.model,
-      serial: form.serial.trim().toUpperCase() || target.serial,
-      productFamily: form.productFamily.trim(),
+      model: newModel,
+      serial: newSerial,
+      productFamily: finalFamily,
       deliveryDate: form.deliveryDate || target.deliveryDate,
       warrantyStartDate: form.warrantyStartDate || undefined,
       warrantyEndDate: form.warrantyEndDate || undefined,
@@ -2262,7 +2270,18 @@ export default function Units() {
               <AutoCompleteInput
                 value={formValues.model ?? unitModel}
                 suggestions={modelSuggestions}
-                onChange={(val) => setFormValue('model', val)}
+                onChange={(val) => {
+                  setFormValue('model', val)
+                  const inferred = inferProductFamily(val, formValues.serial ?? unitSerial, formValues.customerName)
+                  if (inferred) {
+                    setFormValue('productFamily', inferred)
+                    if (formValues.serviceBasis === 'hm') {
+                      const defProfile = getFamilyWorkProfile(inferred)
+                      setFormValue('hoursPerDay', String(defProfile.hoursPerDay))
+                      setFormValue('daysPerWeek', String(defProfile.daysPerWeek))
+                    }
+                  }
+                }}
                 placeholder="e.g. M9540, PC200-8"
                 style={{ width: '100%', padding: '6px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', color: '#1e293b' }}
               />

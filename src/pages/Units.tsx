@@ -3156,12 +3156,7 @@ export default function Units() {
                       </div>
                       <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{rowNo}</span>
                       <div
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', minWidth: 0, overflow: 'hidden' }}
-                        title={`Klik untuk edit data unit ${u.model} (${u.serial})`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleStartEdit(u)
-                        }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}
                       >
                         {item.custCode && (
                           <span
@@ -3506,14 +3501,7 @@ export default function Units() {
                     </td>
 
                     {/* Customer */}
-                    <td
-                      style={{ whiteSpace: 'nowrap', padding: '7px 12px', cursor: 'pointer' }}
-                      title={`Klik untuk edit data unit ${u.model} (${u.serial})`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleStartEdit(u)
-                      }}
-                    >
+                    <td style={{ whiteSpace: 'nowrap', padding: '7px 12px' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                         {item.custCode && (
                           <span

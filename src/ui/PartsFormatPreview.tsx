@@ -3,8 +3,8 @@ import type { PlanWithParts } from './PartsCopyDropdown'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { upsert, updatePlansPartStatus } from '../db'
-import { copyTsv, notify } from '../export'
-import { IconCopy } from './Icons'
+import { copyTsv, copyText, notify } from '../export'
+import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
 import { cleanModel } from '../rules'
 import { fmt } from '../dates'
@@ -290,6 +290,36 @@ export function PartsFormatPreview({
   useEffect(() => {
     onSortedAggPnChange?.(sortedAggPn)
   }, [sortedAggPn, onSortedAggPnChange])
+
+  // Copy helper untuk cek stok SAP: PN No. 1 (Single) & PN No. 2 (Semua sisa tanpa PN 1)
+  const [copiedPnTarget, setCopiedPnTarget] = useState<'row1' | 'remaining' | null>(null)
+
+  const handleCopyPn1 = (material: string) => {
+    const text = material.trim()
+    if (!text) return
+    copyText(text, `Disalin: PN ${text} (PN No. 1)`)
+    setCopiedPnTarget('row1')
+    setTimeout(() => setCopiedPnTarget(null), 1500)
+  }
+
+  const handleCopyRemainingPns = () => {
+    if (!sortedAggPn || sortedAggPn.length <= 1) {
+      notify('Tidak ada PN sisa untuk disalin', 'err')
+      return
+    }
+    const remaining = sortedAggPn
+      .slice(1)
+      .map((item) => item.material.trim())
+      .filter(Boolean)
+    if (remaining.length === 0) {
+      notify('Tidak ada PN sisa untuk disalin', 'err')
+      return
+    }
+    const text = remaining.join('\n')
+    copyText(text, `Disalin: ${remaining.length} PN sisanya (tanpa PN No. 1)`)
+    setCopiedPnTarget('remaining')
+    setTimeout(() => setCopiedPnTarget(null), 1500)
+  }
 
   const renderSortIndicator = (col: PnSortCol, isText = true) => {
     if (pnSortCol !== col) {
@@ -879,7 +909,65 @@ export function PartsFormatPreview({
                 return (
                   <tr key={it.material}>
                     <td style={{ ...pnTdStyle, textAlign: 'center', color: 'var(--muted)', fontSize: '10.5px' }}>{rowNo}</td>
-                    <td style={{ ...pnTdStyle, fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>{it.material}</td>
+                    <td style={{ ...pnTdStyle, fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span>{it.material}</span>
+                        {rowNo === 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleCopyPn1(it.material)
+                            }}
+                            className="icon-btn"
+                            style={{
+                              padding: '2px 6px',
+                              fontSize: '11px',
+                              lineHeight: 1,
+                              borderRadius: '4px',
+                              gap: '3px',
+                              cursor: 'pointer',
+                              color: copiedPnTarget === 'row1' ? '#10b981' : undefined,
+                              borderColor: copiedPnTarget === 'row1' ? '#10b981' : undefined,
+                              background: copiedPnTarget === 'row1' ? 'rgba(16, 185, 129, 0.12)' : undefined,
+                            }}
+                            title={`Salin PN No. 1 ini saja (${it.material}) untuk cek stok SAP`}
+                          >
+                            {copiedPnTarget === 'row1' ? <IconCheckCircle size={12} /> : <IconCopy size={12} />}
+                            <span style={{ fontSize: '10px', fontWeight: 700 }}>
+                              {copiedPnTarget === 'row1' ? 'Tersalin' : 'PN 1'}
+                            </span>
+                          </button>
+                        )}
+                        {rowNo === 2 && sortedAggPn.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleCopyRemainingPns()
+                            }}
+                            className="icon-btn"
+                            style={{
+                              padding: '2px 6px',
+                              fontSize: '11px',
+                              lineHeight: 1,
+                              borderRadius: '4px',
+                              gap: '3px',
+                              cursor: 'pointer',
+                              color: copiedPnTarget === 'remaining' ? '#10b981' : undefined,
+                              borderColor: copiedPnTarget === 'remaining' ? '#10b981' : undefined,
+                              background: copiedPnTarget === 'remaining' ? 'rgba(16, 185, 129, 0.12)' : undefined,
+                            }}
+                            title={`Salin semua ${sortedAggPn.length - 1} PN sisanya (PN No. 2 dst, tanpa PN No. 1) untuk Multiple Selection SAP`}
+                          >
+                            {copiedPnTarget === 'remaining' ? <IconCheckCircle size={12} /> : <IconCopy size={12} />}
+                            <span style={{ fontSize: '10px', fontWeight: 700 }}>
+                              {copiedPnTarget === 'remaining' ? 'Tersalin' : `Sisa (${sortedAggPn.length - 1})`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
                     <td style={pnTdStyle}>{it.description}</td>
                     <td style={{ ...pnTdStyle, fontWeight: 800, textAlign: 'center' }}>{it.totalQty} {it.uom || 'PC'}</td>
                     <td style={{ ...pnTdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>

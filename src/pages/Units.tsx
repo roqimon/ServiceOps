@@ -673,11 +673,13 @@ export default function Units() {
   /** Susun nilai awal form edit unit dari data unit + master customer-nya (satu sumber untuk semua jalur edit). */
   const buildUnitFormValues = (unit: Unit): UnitFormValues => {
     const cust = customersById.get(unit.customerId)
+    const fam = unit.productFamily || inferProductFamily(unit.model, unit.serial)
+    const defProfile = getFamilyWorkProfile(fam)
     return {
       customerId: unit.customerId || '',
       model: unit.model || '',
       serial: unit.serial || '',
-      productFamily: unit.productFamily || '',
+      productFamily: unit.productFamily || fam,
       deliveryDate: unit.deliveryDate || getEquipmentDeliveryDate(unit.serial) || '',
       warrantyStartDate:
         unit.warrantyStartDate ||
@@ -699,8 +701,8 @@ export default function Units() {
       status: unit.status || 'active',
       notes: unit.notes || '',
       serviceBasis: (unit.serviceBasis as PlanBasis) || 'time',
-      hoursPerDay: unit.hoursPerDay ?? '',
-      daysPerWeek: unit.daysPerWeek ?? '',
+      hoursPerDay: unit.hoursPerDay ?? defProfile.hoursPerDay,
+      daysPerWeek: unit.daysPerWeek ?? defProfile.daysPerWeek,
       customerName: cust?.name || '',
       customerCode: cust?.code || '',
       customerContact: cust?.contact || '',
@@ -2300,19 +2302,160 @@ export default function Units() {
               />
             </div>
 
-            {/* Basis Servis */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Basis Servis</label>
-              <select
-                className="select small"
-                style={{ width: '100%', height: 36 }}
-                value={formValues.serviceBasis || 'time'}
-                onChange={(e) => setFormValue('serviceBasis', e.target.value)}
-              >
-                <option value="time">⏱️ Waktu Kalender</option>
-                <option value="hm">⚙️ Hour Meter (HM)</option>
-                <option value="manual">🖐️ Manual</option>
-              </select>
+            {/* ============================================================= */}
+            {/* REFERENSI PERHITUNGAN SERVIS (WAKTU vs JAM KERJA / HM)         */}
+            {/* ============================================================= */}
+            <div
+              style={{
+                gridColumn: isMobile ? '1' : '1 / -1',
+                padding: '12px 14px',
+                borderRadius: 8,
+                background: 'var(--panel-2)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                textTransform: 'none',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>⚙️</span> Referensi Perhitungan Servis
+                </label>
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                  Pilih metode penentuan jadwal servis unit
+                </span>
+              </div>
+
+              {/* 2 Pilihan Kartu: Waktu vs Jam Kerja */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setFormValue('serviceBasis', 'time')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: (formValues.serviceBasis || 'time') === 'time'
+                      ? '2px solid var(--accent, #2563eb)'
+                      : '1px solid var(--border)',
+                    background: (formValues.serviceBasis || 'time') === 'time'
+                      ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))'
+                      : 'var(--panel)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text)' }}>
+                    ⏱️ Waktu (Kalender)
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.35 }}>
+                    Hitung berkala bulanan dari tanggal delivery.
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormValue('serviceBasis', 'hm')
+                    const fam = formValues.productFamily || inferProductFamily(formValues.model || unitModel, formValues.serial || unitSerial)
+                    const defProfile = getFamilyWorkProfile(fam)
+                    if (!formValues.hoursPerDay) {
+                      setFormValue('hoursPerDay', String(defProfile.hoursPerDay))
+                    }
+                    if (!formValues.daysPerWeek) {
+                      setFormValue('daysPerWeek', String(defProfile.daysPerWeek))
+                    }
+                  }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: formValues.serviceBasis === 'hm'
+                      ? '2px solid var(--accent, #2563eb)'
+                      : '1px solid var(--border)',
+                    background: formValues.serviceBasis === 'hm'
+                      ? 'var(--accent-soft, rgba(37, 99, 235, 0.08))'
+                      : 'var(--panel)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text)' }}>
+                    ⚙️ Jam Kerja (Hour Meter)
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.35 }}>
+                    Hitung dinamis dari laju jam kerja &amp; matriks unit.
+                  </div>
+                </button>
+              </div>
+
+              {/* Sub-form Setting Laju Operasi jika Jam Kerja (HM) aktif */}
+              {formValues.serviceBasis === 'hm' && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    background: 'var(--panel)',
+                    borderRadius: 6,
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)' }}>
+                    ⚙️ Pengaturan Kecepatan Operasi Unit
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        Jam Kerja / Hari
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={24}
+                        className="input small"
+                        style={{ width: '100%', height: 34, fontSize: 12 }}
+                        value={formValues.hoursPerDay ?? ''}
+                        onChange={(e) => setFormValue('hoursPerDay', e.target.value)}
+                        placeholder="Contoh: 8"
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>
+                        Hari Kerja / Minggu
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={7}
+                        className="input small"
+                        style={{ width: '100%', height: 34, fontSize: 12 }}
+                        value={formValues.daysPerWeek ?? ''}
+                        onChange={(e) => setFormValue('daysPerWeek', e.target.value)}
+                        placeholder="Contoh: 6"
+                      />
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.4 }}>
+                    💡 Laju: <strong>{formValues.hoursPerDay || 7} jam/hari • {formValues.daysPerWeek || 6} hari/minggu</strong> (~{(Number(formValues.hoursPerDay) || 7) * (Number(formValues.daysPerWeek) || 6)} jam/minggu). Tanggal servis dihitung otomatis berdasarkan akumulasi jam kerja dan matriks unit.
+                  </div>
+                </div>
+              )}
+
+              {/* Info jika Waktu aktif */}
+              {(formValues.serviceBasis || 'time') === 'time' && (
+                <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.4, padding: '6px 8px', background: 'var(--panel)', borderRadius: 6, border: '1px solid var(--border)' }}>
+                  💡 <em>Siklus servis dihitung berkala dari tanggal delivery: FGC saat delivery, PS1 (+1 bulan), PS2 (+3 bulan), dan PS3 (+6 bulan) atau ritme bulanan unit rental.</em>
+                </div>
+              )}
             </div>
 
             {/* Tanggal Delivery (langsung kolom ganti tanggal) */}
@@ -2430,56 +2573,6 @@ export default function Units() {
               />
             </div>
           </div>
-
-          {/* Laju jam kerja hanya relevan untuk basis yang memakai proyeksi HM */}
-          {formValues.serviceBasis === 'hm' && (
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: 'var(--panel-2)',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span>⏱️</span> Laju Jam Kerja Unit (Proyeksi Hour Meter)
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Jam Kerja / Hari</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="24"
-                    className="input small"
-                    style={{ width: '100%' }}
-                    placeholder="default: 7"
-                    value={formValues.hoursPerDay ?? ''}
-                    onChange={(e) => setFormValue('hoursPerDay', e.target.value)}
-                  />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Hari Kerja / Minggu</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="7"
-                    className="input small"
-                    style={{ width: '100%' }}
-                    placeholder="default: 6"
-                    value={formValues.daysPerWeek ?? ''}
-                    onChange={(e) => setFormValue('daysPerWeek', e.target.value)}
-                  />
-                </div>
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                Dipakai menaksir kapan unit mencapai target Hour Meter. Kosongkan untuk memakai default 7 jam/hari &amp; 6 hari/minggu.
-              </div>
-            </div>
-          )}
         </div>
 
         {/* ========================================================================= */}
@@ -3187,35 +3280,44 @@ export default function Units() {
                         />
                       </div>
                       <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{rowNo}</span>
-                      {item.custCode && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 800,
-                            fontFamily: 'var(--mono, monospace)',
-                            padding: '2px 6px',
-                            borderRadius: 4,
-                            background: item.custTheme.bgLight,
-                            color: item.custTheme.accent,
-                            border: `1px solid ${item.custTheme.borderLight}`,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {item.custCode}
-                        </span>
-                      )}
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: 'var(--text)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                      <div
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', minWidth: 0, overflow: 'hidden' }}
+                        title={`Klik untuk edit data unit ${u.model} (${u.serial})`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleStartEdit(u)
                         }}
                       >
-                        {item.custName || '-'}
-                      </span>
+                        {item.custCode && (
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 800,
+                              fontFamily: 'var(--mono, monospace)',
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: item.custTheme.bgLight,
+                              color: item.custTheme.accent,
+                              border: `1px solid ${item.custTheme.borderLight}`,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {item.custCode}
+                          </span>
+                        )}
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: 'var(--text)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {item.custName || '-'}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Warranty pill */}
@@ -3529,7 +3631,14 @@ export default function Units() {
                     </td>
 
                     {/* Customer */}
-                    <td style={{ whiteSpace: 'nowrap', padding: '7px 12px' }}>
+                    <td
+                      style={{ whiteSpace: 'nowrap', padding: '7px 12px', cursor: 'pointer' }}
+                      title={`Klik untuk edit data unit ${u.model} (${u.serial})`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleStartEdit(u)
+                      }}
+                    >
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                         {item.custCode && (
                           <span
@@ -3550,12 +3659,11 @@ export default function Units() {
                               letterSpacing: '0.5px',
                               boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
                             }}
-                            title={`Customer: ${item.custName}`}
                           >
                             {item.custCode}
                           </span>
                         )}
-                        <span style={{ color: 'var(--text)' }}>{item.custName || '-'}</span>
+                        <span style={{ color: 'var(--text)', fontWeight: 600 }}>{item.custName || '-'}</span>
                       </div>
                     </td>
 

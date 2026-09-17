@@ -5998,7 +5998,7 @@
       "hoursPerDay": 8,
       "deliveryDate": "2026-09-17",
       "importedFrom": "manual",
-      "serviceBasis": "hm",
+      "serviceBasis": "time",
       "productFamily": "Kubota",
       "locationManual": false,
       "warrantyEndDate": "2027-09-17",
@@ -8453,7 +8453,7 @@
       "storageLocation": "PPLB"
     }
   },
-  "updatedAt": "2026-09-17T04:38:46.487Z",
+  "updatedAt": "2026-09-17T04:58:25.973Z",
   "momActions": [],
   "waTemplates": {
     "momFollowup": "#Salam Mas #PIC\n\nIzin follow-up action item rapat #Rapat:\n\n• Tugas: #Tugas\n• Customer: #Customer\n• Target Selesai: #Tanggal\n• Catatan: #Catatan\n\nGimana progres pengerjaannya Mas, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!",
@@ -31838,7 +31838,7 @@
     {
       "id": "ea383478-b0c5-447b-82f8-4a11e6b5450d",
       "job": "FGC",
-      "basis": "hm",
+      "basis": "time",
       "branch": "PLB",
       "serial": "123",
       "status": "planned",
@@ -31849,7 +31849,7 @@
       "createdAt": "2026-09-17T02:21:10.622Z",
       "partReady": false,
       "unitModel": "DC70",
-      "updatedAt": "2026-09-17T04:38:46.487Z",
+      "updatedAt": "2026-09-17T04:58:25.875Z",
       "autoFilled": true,
       "basisLabel": "FGC Plan",
       "hmInterval": 50,
@@ -31863,7 +31863,7 @@
     {
       "id": "10e972a8-24f6-4407-91a6-915613650824",
       "job": "PS1",
-      "basis": "hm",
+      "basis": "time",
       "branch": "PLB",
       "serial": "123",
       "status": "planned",
@@ -31874,64 +31874,64 @@
       "createdAt": "2026-09-17T02:21:10.622Z",
       "partReady": false,
       "unitModel": "DC70",
-      "updatedAt": "2026-09-17T04:38:46.487Z",
+      "updatedAt": "2026-09-17T04:58:25.875Z",
       "autoFilled": true,
       "basisLabel": "PS1 Plan",
       "hmInterval": 50,
       "partStatus": "not-ready",
       "daysPerWeek": 6,
       "hoursPerDay": 8,
-      "plannedDate": "2026-09-25",
+      "plannedDate": "2026-10-17",
       "customerName": "ROHIM",
       "importedFrom": "manual"
     },
     {
       "id": "3ab8d37d-1cd2-41a9-8b8b-05129b1e7ffb",
       "job": "PS2",
-      "basis": "hm",
+      "basis": "time",
       "branch": "PLB",
       "serial": "123",
       "status": "planned",
       "unitId": "8305b2b1-7bf3-40a1-bedd-d42c704dab9c",
       "areaZone": "Jambi",
-      "baseDate": "2026-09-25",
+      "baseDate": "2026-10-17",
       "location": "Jambi",
       "createdAt": "2026-09-17T02:21:10.622Z",
       "partReady": false,
       "unitModel": "DC70",
-      "updatedAt": "2026-09-17T04:38:46.487Z",
+      "updatedAt": "2026-09-17T04:58:25.875Z",
       "autoFilled": true,
       "basisLabel": "PS2 Plan",
       "hmInterval": 200,
       "partStatus": "not-ready",
       "daysPerWeek": 6,
       "hoursPerDay": 8,
-      "plannedDate": "2026-10-25",
+      "plannedDate": "2027-01-17",
       "customerName": "ROHIM",
       "importedFrom": "manual"
     },
     {
       "id": "2cab7028-4b7f-47fa-8af8-cbd465df30d9",
       "job": "PS3",
-      "basis": "hm",
+      "basis": "time",
       "branch": "PLB",
       "serial": "123",
       "status": "planned",
       "unitId": "8305b2b1-7bf3-40a1-bedd-d42c704dab9c",
       "areaZone": "Jambi",
-      "baseDate": "2026-10-25",
+      "baseDate": "2027-01-17",
       "location": "Jambi",
       "createdAt": "2026-09-17T02:21:10.622Z",
       "partReady": false,
       "unitModel": "DC70",
-      "updatedAt": "2026-09-17T04:38:46.487Z",
+      "updatedAt": "2026-09-17T04:58:25.875Z",
       "autoFilled": true,
       "basisLabel": "PS3 Plan",
       "hmInterval": 400,
       "partStatus": "not-ready",
       "daysPerWeek": 6,
       "hoursPerDay": 8,
-      "plannedDate": "2026-12-23",
+      "plannedDate": "2027-07-17",
       "customerName": "ROHIM",
       "importedFrom": "manual"
     }
@@ -39258,7 +39258,7 @@
     "lastDispatchedDate": "",
     "lastDispatchedSchedule": ""
   },
-  "_cloudUpdatedAt": "2026-09-17T04:38:47.029+00:00",
+  "_cloudUpdatedAt": "2026-09-17T05:08:12.881+00:00",
   "waAlertSettings": {
     "isLocked": true,
     "testName": "Rohim",
@@ -64169,7 +64169,7 @@
       "interval": "PS1",
       "material": "W52SP-30037",
       "description": "KUBOTA ENGINE OIL (5 L)",
-      "requiredDate": "2026-09-25",
+      "requiredDate": "2026-10-17",
       "servicePlanId": "10e972a8-24f6-4407-91a6-915613650824"
     },
     {
@@ -64181,7 +64181,7 @@
       "interval": "PS1",
       "material": "HH164-32430",
       "description": "CARTRIDGE,OIL FILTER",
-      "requiredDate": "2026-09-25",
+      "requiredDate": "2026-10-17",
       "servicePlanId": "10e972a8-24f6-4407-91a6-915613650824"
     },
     {
@@ -64193,7 +64193,7 @@
       "interval": "PS1",
       "material": "HHTA0-59900",
       "description": "ASSY FILTER (HYDRAULIC)",
-      "requiredDate": "2026-09-25",
+      "requiredDate": "2026-10-17",
       "servicePlanId": "10e972a8-24f6-4407-91a6-915613650824"
     },
     {
@@ -64205,7 +64205,7 @@
       "interval": "PS2",
       "material": "W52SP-30037",
       "description": "KUBOTA ENGINE OIL (5 L)",
-      "requiredDate": "2026-10-25",
+      "requiredDate": "2027-01-17",
       "servicePlanId": "3ab8d37d-1cd2-41a9-8b8b-05129b1e7ffb"
     },
     {
@@ -64217,7 +64217,7 @@
       "interval": "PS2",
       "material": "HH164-32430",
       "description": "CARTRIDGE,OIL FILTER",
-      "requiredDate": "2026-10-25",
+      "requiredDate": "2027-01-17",
       "servicePlanId": "3ab8d37d-1cd2-41a9-8b8b-05129b1e7ffb"
     },
     {
@@ -64229,7 +64229,7 @@
       "interval": "PS2",
       "material": "TC422-43012",
       "description": "ASSY.CARTRIDGE (FUEL)",
-      "requiredDate": "2026-10-25",
+      "requiredDate": "2027-01-17",
       "servicePlanId": "3ab8d37d-1cd2-41a9-8b8b-05129b1e7ffb"
     },
     {
@@ -64241,7 +64241,7 @@
       "interval": "PS3",
       "material": "W52SP-30037",
       "description": "KUBOTA ENGINE OIL (5 L)",
-      "requiredDate": "2026-12-23",
+      "requiredDate": "2027-07-17",
       "servicePlanId": "2cab7028-4b7f-47fa-8af8-cbd465df30d9"
     },
     {
@@ -64253,7 +64253,7 @@
       "interval": "PS3",
       "material": "W52SP-30016",
       "description": "KUBOTA OIL UDT13 (18 L)",
-      "requiredDate": "2026-12-23",
+      "requiredDate": "2027-07-17",
       "servicePlanId": "2cab7028-4b7f-47fa-8af8-cbd465df30d9"
     },
     {
@@ -64265,7 +64265,7 @@
       "interval": "PS3",
       "material": "HH164-32430",
       "description": "CARTRIDGE,OIL FILTER",
-      "requiredDate": "2026-12-23",
+      "requiredDate": "2027-07-17",
       "servicePlanId": "2cab7028-4b7f-47fa-8af8-cbd465df30d9"
     },
     {
@@ -64277,7 +64277,7 @@
       "interval": "PS3",
       "material": "HHTA0-59900",
       "description": "ASSY FILTER (HYDRAULIC)",
-      "requiredDate": "2026-12-23",
+      "requiredDate": "2027-07-17",
       "servicePlanId": "2cab7028-4b7f-47fa-8af8-cbd465df30d9"
     },
     {
@@ -64289,7 +64289,7 @@
       "interval": "PS3",
       "material": "TC422-43012",
       "description": "ASSY.CARTRIDGE (FUEL)",
-      "requiredDate": "2026-12-23",
+      "requiredDate": "2027-07-17",
       "servicePlanId": "2cab7028-4b7f-47fa-8af8-cbd465df30d9"
     }
   ],

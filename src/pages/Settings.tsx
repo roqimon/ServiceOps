@@ -2582,48 +2582,34 @@ export default function Settings() {
                   background: 'var(--panel)',
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius-lg)',
-                  padding: '16px 20px',
+                  padding: '14px 18px',
                   display: 'flex',
-                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
                   gap: 12,
+                  flexWrap: 'wrap',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <strong style={{ fontSize: 14, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>☁️ Fonnte Cloud WhatsApp Gateway (Rekomendasi)</span>
-                      {(fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) && (
-                        <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
-                          ONLINE
-                        </span>
-                      )}
-                    </strong>
-                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, display: 'block' }}>
-                      Kirim alert langsung dari cloud (Vercel) ke WhatsApp tujuan tanpa perlu server Windows atau RDP.
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: 13.5, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>☁️ Fonnte Cloud WhatsApp Gateway</span>
+                  </strong>
+                  {(fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) && (
+                    <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+                      ONLINE
                     </span>
-                  </div>
-                  <a
-                    href="https://md.fonnte.com/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn ghost small"
-                    style={{ fontSize: 11.5, fontWeight: 650 }}
-                  >
-                    Buka Dashboard Fonnte ↗
-                  </a>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ flex: '1 1 300px' }}>
-                    <input
-                      type="password"
-                      className="input"
-                      value={fonnteToken}
-                      onChange={(e) => setFonnteToken(e.target.value)}
-                      placeholder="Masukkan Token Fonnte..."
-                      style={{ width: '100%', fontFamily: 'monospace', fontSize: 12.5 }}
-                    />
-                  </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: '1 1 320px', maxWidth: 520 }}>
+                  <input
+                    type="password"
+                    className="input small"
+                    value={fonnteToken}
+                    onChange={(e) => setFonnteToken(e.target.value)}
+                    placeholder="Masukkan Token Fonnte..."
+                    style={{ flex: 1, fontFamily: 'monospace', fontSize: 12.5 }}
+                  />
                   <button
                     type="button"
                     className="btn primary small"
@@ -2632,7 +2618,7 @@ export default function Settings() {
                       fetchFonnteStatus(fonnteToken)
                       setWaFeedback({ type: 'ok', message: 'Token Fonnte berhasil disimpan di browser.' })
                     }}
-                    style={{ fontWeight: 700 }}
+                    style={{ fontWeight: 700, whiteSpace: 'nowrap' }}
                   >
                     Simpan Token
                   </button>
@@ -3236,28 +3222,31 @@ export default function Settings() {
                     3. JADWAL PENGIRIMAN &amp; JEDA ANTAR PESAN:
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8 }}>
+                  {/* Baris 1: Jam Kirim & Frekuensi Hari (2 Kolom Seimbang & Rapi) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 8 }}>
                     {/* Jam Pengiriman Harian */}
                     <div
                       style={{
                         background: 'var(--panel-2)',
                         border: '1px solid var(--border)',
                         borderRadius: 6,
-                        padding: '8px 12px',
+                        padding: '8px 14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 8,
+                        minHeight: 46,
+                        boxSizing: 'border-box',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 14 }}>⏰</span>
-                        <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <span style={{ fontSize: 15 }}>⏰</span>
+                        <strong style={{ fontSize: 12.5, color: 'var(--text)' }}>
                           Jam Kirim:
                         </strong>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                         <select
                           value={dailySendTime.split(':')[0] || '08'}
                           disabled={isSettingsLocked}
@@ -3270,8 +3259,9 @@ export default function Settings() {
                           style={{
                             fontSize: 13,
                             fontWeight: 800,
-                            padding: '4px 8px',
-                            width: 62,
+                            padding: '3px 6px',
+                            width: 56,
+                            height: 32,
                             background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
                             color: 'var(--text, #f8fafc)',
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
@@ -3310,8 +3300,9 @@ export default function Settings() {
                           style={{
                             fontSize: 13,
                             fontWeight: 800,
-                            padding: '4px 8px',
-                            width: 62,
+                            padding: '3px 6px',
+                            width: 56,
+                            height: 32,
                             background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
                             color: 'var(--text, #f8fafc)',
                             WebkitTextFillColor: 'var(--text, #f8fafc)',
@@ -3337,7 +3328,7 @@ export default function Settings() {
                             </option>
                           ))}
                         </select>
-                        <span style={{ fontSize: 11.5, color: 'var(--accent, #3b82f6)', fontWeight: 800 }}>WIB</span>
+                        <span style={{ fontSize: 11.5, color: 'var(--accent, #3b82f6)', fontWeight: 800, marginLeft: 2 }}>WIB</span>
                       </div>
                     </div>
 
@@ -3347,16 +3338,18 @@ export default function Settings() {
                         background: 'var(--panel-2)',
                         border: '1px solid var(--border)',
                         borderRadius: 6,
-                        padding: '8px 12px',
+                        padding: '8px 14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 8,
+                        minHeight: 46,
+                        boxSizing: 'border-box',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 14 }}>📅</span>
-                        <strong style={{ fontSize: 12, color: 'var(--text)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <span style={{ fontSize: 15 }}>📅</span>
+                        <strong style={{ fontSize: 12.5, color: 'var(--text)' }}>
                           Frekuensi Hari:
                         </strong>
                       </div>
@@ -3369,6 +3362,9 @@ export default function Settings() {
                           fontSize: 12,
                           fontWeight: 700,
                           padding: '4px 10px',
+                          height: 32,
+                          minWidth: 175,
+                          maxWidth: 220,
                           background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
                           color: 'var(--text, #f8fafc)',
                           WebkitTextFillColor: 'var(--text, #f8fafc)',
@@ -3386,118 +3382,127 @@ export default function Settings() {
                         </option>
                       </select>
                     </div>
+                  </div>
 
-                    {/* Jeda Antar Pesan Manual */}
-                    <div
-                      style={{
-                        background: 'var(--panel-2)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        padding: '10px 14px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 16 }}>⏱️</span>
-                        <div>
+                  {/* Baris 2: Jeda Antar Pesan Manual (Full-Width Card, Rapi & Elegan) */}
+                  <div
+                    style={{
+                      background: 'var(--panel-2)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 6,
+                      padding: '10px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 200, flex: '1 1 auto' }}>
+                      <span style={{ fontSize: 17, flexShrink: 0 }}>⏱️</span>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 12.5, color: 'var(--text)' }}>
                             Jeda Antar Pesan:
                           </strong>
-                          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                            Ketik manual jeda detik (1 - 600) atau kosongkan untuk tanpa jeda
-                          </div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={manualDelayInput}
-                              disabled={isSettingsLocked}
-                              onChange={(e) => handleDelayChange(e.target.value)}
-                              onBlur={handleDelayBlur}
-                              placeholder="0"
-                              style={{
-                                width: 110,
-                                minWidth: 100,
-                                padding: '6px 26px 6px 12px',
-                                fontSize: 14,
-                                fontWeight: 800,
-                                textAlign: 'center',
-                                background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
-                                color: 'var(--text, #f8fafc)',
-                                WebkitTextFillColor: 'var(--text, #f8fafc)',
-                                border: '1.5px solid var(--border-strong, #64748b)',
-                                borderRadius: 6,
-                                outline: 'none',
-                                boxSizing: 'border-box',
-                              }}
-                              title="Ketik manual jeda detik antar pengiriman pesan WhatsApp (bisa dihapus sampai kosong)"
-                            />
-                            {manualDelayInput && !isSettingsLocked && (
-                              <button
-                                type="button"
-                                onClick={() => handleDelayChange('')}
-                                title="Hapus sampai kosong (tanpa jeda)"
-                                style={{
-                                  position: 'absolute',
-                                  right: 6,
-                                  background: 'transparent',
-                                  border: 'none',
-                                  color: 'var(--muted, #94a3b8)',
-                                  cursor: 'pointer',
-                                  padding: '0 4px',
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  lineHeight: 1,
-                                }}
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-                          <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700 }}>
-                            {manualDelayInput === '' ? '(tanpa jeda)' : 'detik'}
+                          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                            (Jeda aman anti-spam)
                           </span>
                         </div>
-
-                        {/* Quick preset chips */}
-                        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-                          <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>Preset:</span>
-                          {[5, 10, 15, 30, 60, 120].map((s) => {
-                            const isSelected = manualDelayInput === String(s)
-                            return (
-                              <button
-                                key={s}
-                                type="button"
-                                disabled={isSettingsLocked}
-                                onClick={() => handleSelectPresetDelay(s)}
-                                style={{
-                                  fontSize: 11,
-                                  padding: '3px 8px',
-                                  borderRadius: 5,
-                                  border: isSelected ? '1.5px solid var(--accent, #3b82f6)' : '1px solid var(--border)',
-                                  background: isSelected ? 'rgba(37, 99, 235, 0.2)' : 'var(--panel)',
-                                  color: isSelected ? 'var(--accent, #60a5fa)' : 'var(--text, #e2e8f0)',
-                                  cursor: isSettingsLocked ? 'default' : 'pointer',
-                                  fontWeight: isSelected ? 800 : 600,
-                                  opacity: isSettingsLocked ? 0.6 : 1,
-                                }}
-                                title={`Pilih cepat jeda ${s} detik`}
-                              >
-                                {s}s
-                              </button>
-                            )
-                          })}
+                        <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 1 }}>
+                          Ketik manual jeda detik (1 - 600) atau pilih preset di samping
                         </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={manualDelayInput}
+                            disabled={isSettingsLocked}
+                            onChange={(e) => handleDelayChange(e.target.value)}
+                            onBlur={handleDelayBlur}
+                            placeholder="0"
+                            style={{
+                              width: 80,
+                              height: 30,
+                              padding: '4px 22px 4px 8px',
+                              fontSize: 13,
+                              fontWeight: 800,
+                              textAlign: 'center',
+                              background: isSettingsLocked ? 'var(--panel-2, #1e293b)' : 'var(--panel, #0f172a)',
+                              color: 'var(--text, #f8fafc)',
+                              WebkitTextFillColor: 'var(--text, #f8fafc)',
+                              border: '1.5px solid var(--border-strong, #64748b)',
+                              borderRadius: 6,
+                              outline: 'none',
+                              boxSizing: 'border-box',
+                            }}
+                            title="Ketik manual jeda detik antar pengiriman pesan WhatsApp (bisa dihapus sampai kosong)"
+                          />
+                          {manualDelayInput && !isSettingsLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelayChange('')}
+                              title="Hapus sampai kosong (tanpa jeda)"
+                              style={{
+                                position: 'absolute',
+                                right: 5,
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--muted, #94a3b8)',
+                                cursor: 'pointer',
+                                padding: '0 2px',
+                                fontSize: 11,
+                                fontWeight: 700,
+                                lineHeight: 1,
+                              }}
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                        <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                          {manualDelayInput === '' ? '(tanpa jeda)' : 'detik'}
+                        </span>
+                      </div>
+
+                      <div style={{ width: 1, height: 18, background: 'var(--border)' }} />
+
+                      {/* Quick preset chips */}
+                      <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 600 }}>Preset:</span>
+                        {[5, 10, 15, 30, 60, 120].map((s) => {
+                          const isSelected = manualDelayInput === String(s)
+                          return (
+                            <button
+                              key={s}
+                              type="button"
+                              disabled={isSettingsLocked}
+                              onClick={() => handleSelectPresetDelay(s)}
+                              style={{
+                                fontSize: 11,
+                                padding: '3px 8px',
+                                borderRadius: 5,
+                                border: isSelected ? '1.5px solid var(--accent, #3b82f6)' : '1px solid var(--border)',
+                                background: isSelected ? 'rgba(37, 99, 235, 0.2)' : 'var(--panel)',
+                                color: isSelected ? 'var(--accent, #60a5fa)' : 'var(--text, #e2e8f0)',
+                                cursor: isSettingsLocked ? 'default' : 'pointer',
+                                fontWeight: isSelected ? 800 : 600,
+                                opacity: isSettingsLocked ? 0.6 : 1,
+                                transition: 'all 0.15s ease',
+                              }}
+                              title={`Pilih cepat jeda ${s} detik`}
+                            >
+                              {s}s
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                   </div>

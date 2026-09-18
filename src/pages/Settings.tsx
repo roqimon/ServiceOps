@@ -847,6 +847,15 @@ export default function Settings() {
     )
   }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, waTemplates, categoryLimits, waSentMap, onlyPendingAlerts])
 
+  const todayYMD = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  const dailyDispatchedToday: Record<string, number> = useMemo(() => {
+    return (db as any)?.waAlertConfig?.dailyDispatchedCounts?.[todayYMD] || (db as any)?.waAlertSettings?.dailyDispatchedCounts?.[todayYMD] || {}
+  }, [db, todayYMD])
+
+  const totalTodayDispatched = useMemo(() => {
+    return Object.values(dailyDispatchedToday).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0)
+  }, [dailyDispatchedToday])
+
   // Otomatis isi teks uji coba dengan template resmi (Overdue atau item antrean pertama) jika masih kosong
   useEffect(() => {
     if (!waTestText) {
@@ -3499,8 +3508,25 @@ export default function Settings() {
                 {/* LANGKAH 2: KATEGORI ALERT & BATAS MAKS PESAN */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
-                      2. KATEGORI ALERT &amp; BATAS PESAN PER HARI ({selectedCategories.length}/5):
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', letterSpacing: '0.3px' }}>
+                        2. KATEGORI ALERT &amp; BATAS PESAN PER HARI ({selectedCategories.length}/5):
+                      </span>
+                      {totalTodayDispatched > 0 && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 750,
+                            padding: '1px 7px',
+                            borderRadius: 10,
+                            background: 'rgba(16, 185, 129, 0.12)',
+                            color: '#10b981',
+                            border: '1px solid rgba(16, 185, 129, 0.3)',
+                          }}
+                        >
+                          ✓ {totalTodayDispatched} Terkirim Hari Ini
+                        </span>
+                      )}
                     </div>
 
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -3525,12 +3551,17 @@ export default function Settings() {
                     </div>
                   </div>
 
-                  {/* Checklist 5 Kategori dengan Limit Maks Pesan Per Hari */}
+                  {/* Checklist 5 Kategori dengan Limit Maks Pesan Per Hari & Status Terkirim */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {ALERT_CATEGORIES.map((cat) => {
                       const isChecked = selectedCategories.includes(cat.key)
                       const count = categoryCounts[cat.key] || 0
                       const currentLimit = categoryLimits[cat.key] ?? 1
+                      const catItems = (grouped as any)?.[cat.key] || []
+                      const sentCount = catItems.filter((it: any) => waSentMap[it.id]?.sent).length
+                      const pendingCount = Math.max(0, count - sentCount)
+                      const todaySent = dailyDispatchedToday[cat.key] || 0
+                      const isQuotaFull = todaySent >= currentLimit
 
                       return (
                         <div
@@ -3540,14 +3571,14 @@ export default function Settings() {
                             borderRadius: 8,
                             border: `1px solid ${isChecked ? cat.badgeBorder : 'var(--border)'}`,
                             background: isChecked ? cat.badgeBg : 'var(--panel-2)',
-                            padding: '6px 7px',
+                            padding: '7px 9px',
                             cursor: savingAlertSettings ? 'not-allowed' : 'pointer',
-                            flex: '1 1 140px',
+                            flex: '1 1 145px',
                             minWidth: 0,
                             maxWidth: '100%',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 4,
+                            gap: 5,
                             opacity: !isChecked ? 0.6 : 1,
                             transition: 'all 0.15s ease',
                           }}
@@ -3569,7 +3600,7 @@ export default function Settings() {
                             </div>
 
                             <span
-                              title={`Total data tersedia di sistem: ${count} item`}
+                              title={`Total ${count} data unit/task pada kategori ini`}
                               style={{
                                 fontSize: 9.5,
                                 fontWeight: 800,
@@ -3585,7 +3616,66 @@ export default function Settings() {
                             </span>
                           </div>
 
-                          {/* Baris 2: Input Batas Maksimum Pesan / Hari */}
+                          {/* Baris 2: Status Sudah di-WA vs Belum di-WA */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 4,
+                              fontSize: 9.5,
+                              padding: '2px 0',
+                            }}
+                          >
+                            <span
+                              title={`${sentCount} item sudah pernah dikirim / berstatus Sudah di-WA`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                color: sentCount > 0 ? '#10b981' : 'var(--muted)',
+                                fontWeight: 750,
+                              }}
+                            >
+                              <span>✓</span>
+                              <span>{sentCount} Sudah</span>
+                            </span>
+
+                            <span
+                              title={`${pendingCount} item belum pernah dikirim / Belum di-WA`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                color: pendingCount > 0 ? '#f59e0b' : 'var(--muted)',
+                                fontWeight: 750,
+                              }}
+                            >
+                              <span>⏳</span>
+                              <span>{pendingCount} Belum</span>
+                            </span>
+                          </div>
+
+                          {/* Baris 3: Status Kuota Pengiriman Hari Ini */}
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              fontSize: 9,
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: isQuotaFull ? 'rgba(16, 185, 129, 0.12)' : 'var(--panel)',
+                              border: `1px solid ${isQuotaFull ? 'rgba(16, 185, 129, 0.35)' : 'var(--border)'}`,
+                            }}
+                          >
+                            <span style={{ color: 'var(--muted)', fontWeight: 650 }}>Hari ini:</span>
+                            <strong style={{ color: isQuotaFull ? '#10b981' : 'var(--text)', fontWeight: 800 }}>
+                              {todaySent} / {currentLimit} {isQuotaFull ? '✓ Penuh' : 'terkirim'}
+                            </strong>
+                          </div>
+
+                          {/* Baris 4: Input Batas Maksimum Pesan / Hari */}
                           <div
                             onClick={(e) => e.stopPropagation()}
                             style={{

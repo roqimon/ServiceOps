@@ -2683,7 +2683,6 @@ export async function initDiskSync(): Promise<void> {
       console.warn('[Supabase Sync Startup]', err)
     }
   }
-  }
 
   // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini
   if (currentBranch !== 'HO') {

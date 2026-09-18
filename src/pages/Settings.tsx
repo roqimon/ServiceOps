@@ -932,12 +932,40 @@ export default function Settings() {
     saveWaSentMap(next)
   }
 
-  const handleResetAllSentStatus = () => {
-    if (!window.confirm('Apakah Anda yakin ingin mereset seluruh status pengiriman WhatsApp cabang ini menjadi Belum Di-WA?')) return
+  const handleResetAllSentStatus = async () => {
+    if (!window.confirm('Apakah Anda yakin ingin mereset seluruh status pengiriman WhatsApp cabang ini menjadi Belum Di-WA dan menyegarkan kuota hari ini?')) return
     saveWaSentMap({})
+    try {
+      localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+      const todayStr = new Date().toISOString().slice(0, 10)
+      const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
+      const existingDaily = { ...(currentConfig.dailyDispatchedCounts || {}) }
+      delete existingDaily[todayStr]
+
+      if (db && typeof db === 'object') {
+        if ((db as any).waAlertConfig) {
+          ;(db as any).waAlertConfig.dailyDispatchedCounts = existingDaily
+          ;(db as any).waAlertConfig.lastDispatchedSchedule = ''
+          ;(db as any).waAlertConfig.waSentMap = {}
+        }
+        if ((db as any).waAlertSettings) {
+          ;(db as any).waAlertSettings.dailyDispatchedCounts = existingDaily
+          ;(db as any).waAlertSettings.lastDispatchedSchedule = ''
+          ;(db as any).waAlertSettings.waSentMap = {}
+        }
+      }
+
+      await saveWaAlertConfigToSupabase(currentBranch, {
+        isLocked: isSettingsLocked,
+        waSentMap: {},
+        lastDispatchedSchedule: '',
+        dailyDispatchedCounts: existingDaily,
+      }, db)
+    } catch {}
+
     setWaFeedback({
       type: 'ok',
-      message: '✓ Seluruh riwayat status pengiriman telah direset. Semua data kembali berstatus Belum Di-WA.',
+      message: '✓ Seluruh status pengiriman dan kuota harian hari ini berhasil direset. Semua kategori kembali siap dikirim.',
     })
   }
 
@@ -1157,11 +1185,25 @@ export default function Settings() {
     localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
     localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
 
+    const todayStr = new Date().toISOString().slice(0, 10)
+    const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
+    const existingDaily = { ...(currentConfig.dailyDispatchedCounts || {}) }
+    // Jika jam jadwal diubah ke jam baru pada hari yang sama, refresh kuota hari ini agar jadwal baru bisa dieksekusi
+    delete existingDaily[todayStr]
+
     if (db && typeof db === 'object') {
-      if ((db as any).waAlertConfig) (db as any).waAlertConfig.dailySendTime = newTime
-      if ((db as any).waAlertSettings) (db as any).waAlertSettings.dailySendTime = newTime
-      if ((db as any).waAlertConfig) (db as any).waAlertConfig.isLocked = true
-      if ((db as any).waAlertSettings) (db as any).waAlertSettings.isLocked = true
+      if ((db as any).waAlertConfig) {
+        ;(db as any).waAlertConfig.dailySendTime = newTime
+        ;(db as any).waAlertConfig.isLocked = true
+        ;(db as any).waAlertConfig.lastDispatchedSchedule = ''
+        ;(db as any).waAlertConfig.dailyDispatchedCounts = existingDaily
+      }
+      if ((db as any).waAlertSettings) {
+        ;(db as any).waAlertSettings.dailySendTime = newTime
+        ;(db as any).waAlertSettings.isLocked = true
+        ;(db as any).waAlertSettings.lastDispatchedSchedule = ''
+        ;(db as any).waAlertSettings.dailyDispatchedCounts = existingDaily
+      }
     }
 
     const updated: WaAlertSettings = { ...alertSettings }
@@ -1180,11 +1222,12 @@ export default function Settings() {
         dailySendTime: newTime,
         isLocked: true,
         lastDispatchedSchedule: '',
+        dailyDispatchedCounts: existingDaily,
       }, db)
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
-          message: `⏰ Jam kirim berhasil diubah ke ${newTime} WIB & langsung tersimpan permanen di Cloud (Terkunci & Aktif)!`,
+          message: `⏰ Jam kirim berhasil diubah ke ${newTime} WIB & langsung tersimpan di Cloud! Kuota pengiriman hari ini telah disegarkan untuk jadwal baru ini.`,
         })
       }
     } catch (err) {
@@ -1650,56 +1693,6 @@ export default function Settings() {
     }
   }, [canEdit, activeTab, currentBranch])
 
-  // Clock Watcher: Jika tab terbuka & status Terkunci, trigger otomatis HANYA tepat pada jam dan menit kirim harian
-  useEffect(() => {
-    if (!canEdit || !isSettingsLocked) return
-
-    const checkAutoClock = () => {
-      if (!isSettingsLocked) return
-      if (runnerState.status === 'running' || runnerState.status === 'waiting_delay') return
-
-      const now = new Date()
-
-      // 1. Cek opsi hari kerja (Senin - Jumat)
-      const dayOfWeek = now.getDay() // 0 = Minggu, 6 = Sabtu
-      if (scheduleDays === 'workdays' && (dayOfWeek === 0 || dayOfWeek === 6)) {
-        return // Hari libur akhir pekan, abaikan auto-dispatch
-      }
-
-      const hh = String(now.getHours()).padStart(2, '0')
-      const mm = String(now.getMinutes()).padStart(2, '0')
-      const currentHM = `${hh}:${mm}`
-
-      // HANYA trigger jika jam dan menit saat ini SAMA PERSIS dengan jam jadwal (bukan beberapa menit kemudian saat web baru dibuka)
-      if (currentHM !== dailySendTime) {
-        return
-      }
-
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-      const scheduleKey = `${todayStr}_${dailySendTime}`
-
-      // 2. Cek apakah di database cloud sudah pernah dieksekusi hari ini untuk jadwal ini
-      const cloudLastSchedule = (db as any)?.waAlertConfig?.lastDispatchedSchedule || (db as any)?.waAlertSettings?.lastDispatchedSchedule
-      if (cloudLastSchedule === scheduleKey) return
-
-      // 3. Cek apakah jadwal jam ini sudah pernah dieksekusi hari ini di browser
-      const lastSentSchedule = localStorage.getItem(`serviceops_last_auto_dispatched_${currentBranch}`)
-      if (lastSentSchedule === scheduleKey) return
-
-      // 4. Cek apakah antrean ada item yang bisa dikirim (tidak 0 karena kuota harian habis)
-      if (previewQueue.length === 0) return
-
-      console.log(`[Auto-Alert Watcher] Tepat jam ${dailySendTime} WIB! Memulai auto-dispatch...`)
-      localStorage.setItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
-      handleStartDispatch(true)
-    }
-
-    // Jalankan satu kali segera saat komponen aktif / setting terkunci
-    checkAutoClock()
-
-    const clockTimer = setInterval(checkAutoClock, 15000)
-    return () => clearInterval(clockTimer)
-  }, [isSettingsLocked, dailySendTime, scheduleDays, runnerState.status, previewQueue.length, currentBranch, db])
 
   const handleWaConnect = async () => {
     setWaLoading(true)
@@ -4103,6 +4096,37 @@ export default function Settings() {
                     </button>
                   </div>
                 </div>
+
+                {previewQueue.length === 0 && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '8px 14px',
+                      background: 'rgba(234, 179, 8, 0.09)',
+                      border: '1px solid rgba(234, 179, 8, 0.35)',
+                      borderRadius: 6,
+                      fontSize: 11.5,
+                      color: '#b45309',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span>
+                      ⚠️ <strong>Kuota pengiriman hari ini telah terpenuhi (0 antrean tersisa).</strong> Jika ingin mengirim/mengetes kembali pada hari ini, klik tombol <em>"Segarkan Kuota Hari Ini"</em> di samping.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={handleResetAllSentStatus}
+                      style={{ fontSize: 11, padding: '3px 10px', color: '#b45309', borderColor: '#b45309', fontWeight: 750 }}
+                    >
+                      🔄 Segarkan Kuota Hari Ini
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* ========================================================================= */}

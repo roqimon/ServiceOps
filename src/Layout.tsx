@@ -69,6 +69,58 @@ export function Layout() {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
 
+  // Global WhatsApp Auto-Alert Watcher:
+  // Berjalan di semua halaman selama web ServiceOps dibuka di browser.
+  // Jika mencapai jam jadwal (toleransi 0-2 menit), sistem otomatis mengeksekusi cron WhatsApp backend.
+  useEffect(() => {
+    if (!currentBranch) return
+
+    const checkSchedule = async () => {
+      try {
+        const now = new Date()
+        const dayOfWeek = now.getDay()
+        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
+
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+        const cfg = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
+        const isLocked = cfg.isLocked !== undefined ? cfg.isLocked : (safeGetItem(`serviceops_alert_locked_${currentBranch}`, 'false') === 'true')
+        if (!isLocked) return
+
+        const scheduleDays = cfg.scheduleDays || safeGetItem(`serviceops_schedule_days_${currentBranch}`, 'workdays')
+        if (scheduleDays === 'workdays' && isWeekend) return
+
+        const dailySendTime = cfg.dailySendTime || safeGetItem(`serviceops_daily_send_time_${currentBranch}`, '06:00')
+        if (!dailySendTime) return
+
+        // Hitung selisih menit saat ini terhadap jadwal (toleransi 0 s/d 2 menit agar aman dari throttling browser)
+        const [targetH, targetM] = dailySendTime.split(':').map(Number)
+        const targetTotalMinutes = (isNaN(targetH) ? 6 : targetH) * 60 + (isNaN(targetM) ? 0 : targetM)
+        const currentTotalMinutes = now.getHours() * 60 + now.getMinutes()
+        const diffMinutes = currentTotalMinutes - targetTotalMinutes
+
+        if (diffMinutes < 0 || diffMinutes > 2) return
+
+        const scheduleKey = `${todayStr}_${dailySendTime}`
+        const lastDispatchedSchedule = cfg.lastDispatchedSchedule || safeGetItem(`serviceops_last_auto_dispatched_${currentBranch}`, '')
+        if (lastDispatchedSchedule === scheduleKey) return
+
+        safeSetItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
+
+        console.log(`[ServiceOps Global Watcher] Jadwal ${dailySendTime} WIB tercapai! Menjalankan cron WhatsApp...`)
+        const res = await fetch(`/api/cron/wa-alert?branch=${encodeURIComponent(currentBranch)}`)
+        const json = await res.json()
+        console.log('[ServiceOps Global Watcher] Selesai diproses:', json)
+      } catch (err) {
+        console.warn('[ServiceOps Global Watcher] Error:', err)
+      }
+    }
+
+    const timer = setInterval(checkSchedule, 15000)
+    checkSchedule()
+    return () => clearInterval(timer)
+  }, [currentBranch, db])
+
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
   if (maintenanceMode && !isSuperAdmin) {
     return (

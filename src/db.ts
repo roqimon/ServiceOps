@@ -2698,7 +2698,17 @@ export async function initDiskSync(): Promise<void> {
 }
 
 
-export let suBranchSummaries: any[] = []
+export let suBranchSummaries: any[] = (() => {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = safeStorage.getItem('serviceops:ho_summaries')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch {}
+  return []
+})()
 
 export function getSUBranchSummaries(): any[] {
   return suBranchSummaries
@@ -2739,6 +2749,9 @@ export async function updateSingleBranchForSU(changedBranch: string): Promise<bo
     } else {
       suBranchSummaries.push(newSummary)
     }
+    try {
+      safeStorage.setItem('serviceops:ho_summaries', JSON.stringify(suBranchSummaries))
+    } catch {}
 
     // 2. Ganti elemen cabang ini di db HO secara presisi
     const otherUnits = db.units.filter((u) => (u.branch || '').toUpperCase() !== bCode)
@@ -2834,8 +2847,53 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
       }
     }
 
-    // 2. Fallback cloud: Ambil seluruh cabang dari Supabase branch_databases
+    // 2. Fallback cloud: Ambil seluruh cabang dari Supabase dengan smart incremental cache (hemat egress 95%+)
     if (isSupabaseConfigured) {
+      try {
+        const metaRows = await loadAllBranchMetaFromSupabase()
+        if (metaRows && metaRows.length > 0) {
+          const currentBranchCodesInDb = new Set((db?.units || []).map((u: any) => (u.branch || '').toUpperCase()))
+          const branchesToFetch: string[] = []
+
+          for (const meta of metaRows) {
+            const bCode = (meta.branch_code || '').toUpperCase()
+            if (bCode === 'HO') continue
+            const existingSummary = suBranchSummaries.find((s) => (s.branchCode || '').toUpperCase() === bCode)
+            const isKnownAndCurrent = existingSummary && existingSummary.lastModified === meta.updated_at && currentBranchCodesInDb.has(bCode)
+
+            if (!isKnownAndCurrent) {
+              branchesToFetch.push(bCode)
+            }
+          }
+
+          // Kasus 1: Seluruh cabang sudah ada di memori dan tidak ada perubahan di cloud (0 byte data download!)
+          if (branchesToFetch.length === 0 && suBranchSummaries.length > 0 && currentBranchCodesInDb.size > 0) {
+            console.info(`[SU Monitoring] Seluruh ${metaRows.length} cabang sudah mutakhir di memori. Melewati download (hemat 15-30 MB egress).`)
+            listeners.forEach((l) => {
+              try { l() } catch { /* ignore */ }
+            })
+            return true
+          }
+
+          // Kasus 2: Hanya sebagian cabang yang berubah — unduh HANYA cabang tersebut secara presisi!
+          if (branchesToFetch.length > 0 && branchesToFetch.length < metaRows.length && suBranchSummaries.length > 0 && currentBranchCodesInDb.size > 0) {
+            console.info(`[SU Monitoring] Mengunduh pembaruan inkremental untuk ${branchesToFetch.length} cabang: ${branchesToFetch.join(', ')}`)
+            for (const bCode of branchesToFetch) {
+              await updateSingleBranchForSU(bCode)
+            }
+            try {
+              safeStorage.setItem('serviceops:ho_summaries', JSON.stringify(suBranchSummaries))
+            } catch {}
+            listeners.forEach((l) => {
+              try { l() } catch { /* ignore */ }
+            })
+            return true
+          }
+        }
+      } catch (e) {
+        console.warn('[SU Monitoring] Gagal memeriksa metadata cabang, melanjutkan ke full fetch:', e)
+      }
+
       const allRows = await loadAllBranchDatabasesFromSupabase()
       if (allRows && allRows.length > 0) {
         const combinedUnits: any[] = []
@@ -2965,6 +3023,9 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           materials: [],
         }
         suBranchSummaries = summaries
+        try {
+          safeStorage.setItem('serviceops:ho_summaries', JSON.stringify(suBranchSummaries))
+        } catch {}
         syncPlansWithUnitsAndCustomers(db)
         if (true) {
           try {

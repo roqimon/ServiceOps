@@ -13,6 +13,7 @@ import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
 import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, loadAllBranchMetaFromSupabase } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
+import { idbGet, idbSet } from './utils/idbStorage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
 import { reallocatePplbStockToAllPlans } from './partsCalc'
 export { reallocatePplbStockToAllPlans } from './partsCalc'
@@ -82,10 +83,22 @@ function fnv1a(s: string): string {
 }
 
 /**
- * Safe wrapper for safeStorage.setItem that catches QuotaExceededError,
- * cleans up obsolete / duplicate cache keys, and retries gracefully without crashing.
+ * Safe wrapper for local persistence.
+ * Otomatis mirror ke IndexedDB (kapasitas besar tanpa limit 5MB) dan localStorage sebagai fallback.
  */
 export function safeLocalStorageSet(key: string, value: string): boolean {
+  try {
+    if (typeof window !== 'undefined') {
+      try {
+        const parsed = JSON.parse(value)
+        idbSet(key, parsed?.db || parsed).catch(() => {})
+      } catch {
+        idbSet(key, value).catch(() => {})
+      }
+    }
+  } catch {
+    // non-fatal
+  }
   try {
     return safeStorage.setItem(key, value)
   } catch {
@@ -2548,10 +2561,37 @@ export async function initDiskSync(): Promise<void> {
   if (typeof window === 'undefined' || isInitializedFromDisk) return
   isInitializedFromDisk = true
 
+  // 0. Prioritaskan pembacaan cache dari IndexedDB (kapasitas besar & kebal limit 5MB)
+  try {
+    const idbDb = await idbGet<DB>('serviceops:data')
+    if (idbDb && typeof idbDb === 'object' && Array.isArray(idbDb.units) && idbDb.units.length > 0) {
+      const idbTime = idbDb.updatedAt || idbDb.seededAt || ''
+      const currentDbTime = db?.updatedAt || db?.seededAt || ''
+      if (!currentDbTime || (idbTime && idbTime >= currentDbTime)) {
+        db = idbDb
+        listeners.forEach((l) => {
+          try { l() } catch { /* ignore */ }
+        })
+        console.info('[ServiceOps IDB] Berhasil memuat data lokal dari IndexedDB.')
+      }
+    } else if (db && Array.isArray(db.units) && db.units.length > 0) {
+      // Migrasikan data awal dari localStorage ke IndexedDB
+      idbSet('serviceops:data', db).catch(() => {})
+    }
+  } catch (err) {
+    console.warn('[ServiceOps IDB] Inisialisasi cache IndexedDB:', err)
+  }
+
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
   if (currentBranch === 'HO') {
     try {
+      if (suBranchSummaries.length === 0) {
+        const cachedSummaries = await idbGet<any[]>('serviceops:ho_summaries')
+        if (Array.isArray(cachedSummaries) && cachedSummaries.length > 0) {
+          suBranchSummaries = cachedSummaries
+        }
+      }
       await loadAggregatedBranchesForSU()
     } catch (e) {
       console.warn('[ServiceOps Persistence] Gagal memuat agregasi seluruh cabang saat startup:', e)
@@ -2751,6 +2791,7 @@ export async function updateSingleBranchForSU(changedBranch: string): Promise<bo
     }
     try {
       safeStorage.setItem('serviceops:ho_summaries', JSON.stringify(suBranchSummaries))
+      idbSet('serviceops:ho_summaries', suBranchSummaries).catch(() => {})
     } catch {}
 
     // 2. Ganti elemen cabang ini di db HO secara presisi
@@ -3025,6 +3066,7 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
         suBranchSummaries = summaries
         try {
           safeStorage.setItem('serviceops:ho_summaries', JSON.stringify(suBranchSummaries))
+          idbSet('serviceops:ho_summaries', suBranchSummaries).catch(() => {})
         } catch {}
         syncPlansWithUnitsAndCustomers(db)
         if (true) {

@@ -57,7 +57,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   const [loading, setLoading] = useState(false)
 
   // Test send state
-  const [testPhone, setTestPhone] = useState('0821-8968-2825')
+  const [testPhone, setTestPhone] = useState(() => currentBranch === 'PLB' ? '0821-8968-2825' : '')
   const [testText, setTestText] = useState(
     `Selamat pagi Bapak/Ibu,\n\nSaya Planner dari PT Bina Pertiwi (${currentBranch === 'HO' ? 'Kantor Pusat' : `Cabang ${currentBranch}`}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit:\n\n• Unit: Kubota M8540 (SN: 52410)\n• Pekerjaan: Servis Berkala (PS1 - 250 HM)\n• Tanggal Jadwal: 15/09/2026\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kerja samanya.`
   )
@@ -75,7 +75,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
         setFonnteStatus((prev) => ({
           status: true,
           device_status: prev?.device_status || 'connect',
-          device: prev?.device || '082189682825',
+          device: prev?.device || (currentBranch === 'PLB' ? '082189682825' : undefined),
           name: prev?.name || 'Fonnte Gateway',
           quota: prev?.quota || '1.000',
           reason: 'rate limit',
@@ -97,6 +97,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   useEffect(() => {
     const tok = getClientFonnteToken(currentBranch)
     setFonnteTokenState(tok)
+    setTestPhone(currentBranch === 'PLB' ? '0821-8968-2825' : '')
     fetchFonnteStatus(tok)
   }, [currentBranch])
 
@@ -221,6 +222,24 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
       setFeedback({ type: 'err', message: 'Silakan isi nomor HP tujuan.' })
       return
     }
+
+    const cleanDigits = testPhone.replace(/\D/g, '')
+    if (currentBranch !== 'PLB' && (cleanDigits === '082189682825' || cleanDigits === '6282189682825')) {
+      setFeedback({
+        type: 'err',
+        message: `Nomor 0821-8968-2825 hanya khusus untuk Cabang Palembang (PLB). Untuk Cabang ${currentBranch}, silakan input manual nomor HP tujuan cabang Anda sendiri.`,
+      })
+      return
+    }
+
+    if ((activeTab === 'fonnte' || isCurrentCloud) && !fonnteToken.trim()) {
+      setFeedback({
+        type: 'err',
+        message: `Cabang ${currentBranch} belum memiliki API Key Fonnte. Silakan masukkan token Fonnte cabang Anda terlebih dahulu.`,
+      })
+      return
+    }
+
     setSendingTest(true)
     setFeedback(null)
 
@@ -565,7 +584,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                 className="input"
                 value={testPhone}
                 onChange={(e) => setTestPhone(e.target.value)}
-                placeholder="0821-8968-2825"
+                placeholder={currentBranch === 'PLB' ? '0821-8968-2825' : 'Contoh: 08123456789'}
                 style={{ width: '100%' }}
               />
             </div>

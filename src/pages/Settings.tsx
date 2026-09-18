@@ -100,11 +100,11 @@ export interface WaAlertSettings {
 }
 
 const DEFAULT_ALERT_SETTINGS: WaAlertSettings = {
-  overdue: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
-  h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
-  h30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
-  warranty30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
-  mom: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '0821-8968-2825' },
+  overdue: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
+  h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
+  h30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
+  warranty30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
+  mom: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
   dispatchDelaySecs: 60,
   waSentMap: {},
 }
@@ -463,12 +463,13 @@ export default function Settings() {
 
   // Sinkronkan konfigurasi WhatsApp (Token Fonnte, test phone/recipient) saat cabang aktif berganti
   useEffect(() => {
+    const isPalembang = currentBranch === 'PLB'
     const tok = getClientFonnteToken(currentBranch)
     setFonnteToken(tok)
     const savedPhone = localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`)
-    if (savedPhone) setWaTestPhone(savedPhone)
+    setWaTestPhone(savedPhone !== null ? savedPhone : (isPalembang ? '0821-8968-2825' : ''))
     const savedName = localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`)
-    if (savedName) setSelectedEmpName(savedName)
+    setSelectedEmpName(savedName !== null ? savedName : (isPalembang ? 'Rohim' : ''))
     try {
       const cached = localStorage.getItem(`serviceops_fonnte_status_cache_${currentBranch}`)
       if (cached) {
@@ -477,7 +478,7 @@ export default function Settings() {
         setFonnteStatus({
           status: true,
           device_status: 'connect',
-          device: '082189682825',
+          device: isPalembang ? '082189682825' : undefined,
           name: 'Fonnte Bot',
           quota: '1.000',
         })
@@ -509,8 +510,18 @@ export default function Settings() {
   }, [waHistory, waPage, waPageSize])
   const [waLoading, setWaLoading] = useState(false)
   const [waSendingTest, setWaSendingTest] = useState(false)
-  const [waTestPhone, setWaTestPhone] = useState('0821-8968-2825')
-  const [selectedEmpName, setSelectedEmpName] = useState<string>('Rohim')
+  const [waTestPhone, setWaTestPhone] = useState(() => {
+    if (currentBranch === 'PLB') {
+      return localStorage.getItem('serviceops_wa_test_phone_PLB') || '0821-8968-2825'
+    }
+    return localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`) || ''
+  })
+  const [selectedEmpName, setSelectedEmpName] = useState<string>(() => {
+    if (currentBranch === 'PLB') {
+      return localStorage.getItem('serviceops_wa_test_name_PLB') || 'Rohim'
+    }
+    return localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`) || ''
+  })
   const [showEmpSuggestions, setShowEmpSuggestions] = useState(false)
   const empInputRef = useRef<HTMLDivElement>(null)
 
@@ -559,11 +570,12 @@ export default function Settings() {
       const cached = localStorage.getItem(`serviceops_fonnte_status_cache_${currentBranch}`) || localStorage.getItem('serviceops_fonnte_status_cache')
       if (cached) return JSON.parse(cached)
     } catch {}
-    if (getClientFonnteToken(currentBranch)) {
+    const tok = getClientFonnteToken(currentBranch)
+    if (tok) {
       return {
         status: true,
         device_status: 'connect',
-        device: '082189682825',
+        device: currentBranch === 'PLB' ? '082189682825' : undefined,
         name: 'Fonnte Bot',
         quota: '1.000',
       }
@@ -826,6 +838,7 @@ export default function Settings() {
   })
   const runnerAbortRef = useRef<boolean>(false)
   const runnerPauseRef = useRef<boolean>(false)
+  const [resetKey, setResetKey] = useState<number>(0)
 
   // Live queue preview, counts, allItems, and grouped
   const { queue: rawQueue, categoryCounts, totalPending, allItems, grouped } = useMemo(() => {
@@ -845,12 +858,12 @@ export default function Settings() {
       onlyPendingAlerts,
       dailyCounts
     )
-  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, waTemplates, categoryLimits, waSentMap, onlyPendingAlerts])
+  }, [db, currentBranch, selectedCategories, alertMode, targetRouting, waTestPhone, selectedEmpName, waTemplates, categoryLimits, waSentMap, onlyPendingAlerts, resetKey])
 
   const todayYMD = useMemo(() => new Date().toISOString().slice(0, 10), [])
   const dailyDispatchedToday: Record<string, number> = useMemo(() => {
     return (db as any)?.waAlertConfig?.dailyDispatchedCounts?.[todayYMD] || (db as any)?.waAlertSettings?.dailyDispatchedCounts?.[todayYMD] || {}
-  }, [db, todayYMD])
+  }, [db, todayYMD, resetKey])
 
   const totalTodayDispatched = useMemo(() => {
     return Object.values(dailyDispatchedToday).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0)
@@ -946,6 +959,7 @@ export default function Settings() {
     saveWaSentMap({})
     try {
       localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
+      localStorage.setItem(`serviceops_wa_sent_${currentBranch}`, JSON.stringify({}))
       const todayStr = new Date().toISOString().slice(0, 10)
       const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
       const existingDaily = { ...(currentConfig.dailyDispatchedCounts || {}) }
@@ -962,7 +976,10 @@ export default function Settings() {
           ;(db as any).waAlertSettings.lastDispatchedSchedule = ''
           ;(db as any).waAlertSettings.waSentMap = {}
         }
+        ;(db as any).waSentMap = {}
       }
+
+      setResetKey((k) => k + 1)
 
       await saveWaAlertConfigToSupabase(currentBranch, {
         isLocked: isSettingsLocked,
@@ -1052,18 +1069,42 @@ export default function Settings() {
           setDispatchDelaySecs(cloudCfg.dispatchDelaySecs)
           setManualDelayInput(cloudCfg.dispatchDelaySecs === 0 ? '' : String(cloudCfg.dispatchDelaySecs))
         }
+        const isPlb = currentBranch === 'PLB'
         if (cloudCfg.testPhone) {
-          setWaTestPhone(cloudCfg.testPhone)
-          localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
+          const cleanP = cloudCfg.testPhone.replace(/\D/g, '')
+          if (!isPlb && (cleanP === '082189682825' || cleanP === '6282189682825')) {
+            setWaTestPhone('')
+            localStorage.removeItem(`serviceops_wa_test_phone_${currentBranch}`)
+          } else {
+            setWaTestPhone(cloudCfg.testPhone)
+            localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
+          }
+        } else {
+          const defaultPhone = isPlb ? '0821-8968-2825' : ''
+          setWaTestPhone(defaultPhone)
+          if (!defaultPhone) localStorage.removeItem(`serviceops_wa_test_phone_${currentBranch}`)
         }
         if (cloudCfg.testName) {
-          setSelectedEmpName(cloudCfg.testName)
-          localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, cloudCfg.testName)
+          if (!isPlb && cloudCfg.testName.toLowerCase() === 'rohim') {
+            setSelectedEmpName('')
+            localStorage.removeItem(`serviceops_wa_test_name_${currentBranch}`)
+          } else {
+            setSelectedEmpName(cloudCfg.testName)
+            localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, cloudCfg.testName)
+          }
+        } else {
+          const defaultName = isPlb ? 'Rohim' : ''
+          setSelectedEmpName(defaultName)
+          if (!defaultName) localStorage.removeItem(`serviceops_wa_test_name_${currentBranch}`)
         }
         if (cloudCfg.fonnteToken !== undefined) {
-          setFonnteToken(cloudCfg.fonnteToken)
-          setClientFonnteToken(cloudCfg.fonnteToken, currentBranch)
-          fetchFonnteStatus(cloudCfg.fonnteToken)
+          let tokenToUse = cloudCfg.fonnteToken
+          if (!isPlb && tokenToUse === 'njaQKQZrMSkQ6P2YxgUN') {
+            tokenToUse = ''
+          }
+          setFonnteToken(tokenToUse)
+          setClientFonnteToken(tokenToUse, currentBranch)
+          fetchFonnteStatus(tokenToUse)
         } else {
           const tok = getClientFonnteToken(currentBranch)
           setFonnteToken(tok)
@@ -1095,6 +1136,7 @@ export default function Settings() {
           ;(db as any).waAlertConfig = { ...cloudCfg }
           ;(db as any).waAlertSettings = { ...cloudCfg }
         }
+        setResetKey((k) => k + 1)
         return
       }
     } catch (err) {
@@ -1197,8 +1239,14 @@ export default function Settings() {
     const todayStr = new Date().toISOString().slice(0, 10)
     const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
     const existingDaily = { ...(currentConfig.dailyDispatchedCounts || {}) }
-    // Jika jam jadwal diubah ke jam baru pada hari yang sama, refresh kuota hari ini agar jadwal baru bisa dieksekusi
+    // Jika jam jadwal diubah ke jam baru pada hari yang sama, otomatis refresh kuota hari ini & reset status terkirim
     delete existingDaily[todayStr]
+
+    // Reset status pengiriman ke Belum Di-WA agar seluruh antrean alert siap dikirim pada jam baru
+    setWaSentMap({})
+    try {
+      localStorage.setItem(`serviceops_wa_sent_${currentBranch}`, JSON.stringify({}))
+    } catch {}
 
     if (db && typeof db === 'object') {
       if ((db as any).waAlertConfig) {
@@ -1206,14 +1254,19 @@ export default function Settings() {
         ;(db as any).waAlertConfig.isLocked = true
         ;(db as any).waAlertConfig.lastDispatchedSchedule = ''
         ;(db as any).waAlertConfig.dailyDispatchedCounts = existingDaily
+        ;(db as any).waAlertConfig.waSentMap = {}
       }
       if ((db as any).waAlertSettings) {
         ;(db as any).waAlertSettings.dailySendTime = newTime
         ;(db as any).waAlertSettings.isLocked = true
         ;(db as any).waAlertSettings.lastDispatchedSchedule = ''
         ;(db as any).waAlertSettings.dailyDispatchedCounts = existingDaily
+        ;(db as any).waAlertSettings.waSentMap = {}
       }
+      ;(db as any).waSentMap = {}
     }
+
+    setResetKey((k) => k + 1)
 
     const updated: WaAlertSettings = { ...alertSettings }
     const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
@@ -1232,11 +1285,12 @@ export default function Settings() {
         isLocked: true,
         lastDispatchedSchedule: '',
         dailyDispatchedCounts: existingDaily,
+        waSentMap: {},
       }, db)
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',
-          message: `⏰ Jam kirim berhasil diubah ke ${newTime} WIB & langsung tersimpan di Cloud! Kuota pengiriman hari ini telah disegarkan untuk jadwal baru ini.`,
+          message: `⏰ Jam kirim diubah ke ${newTime} WIB! Status pengiriman & kuota harian otomatis di-reset sehingga seluruh alert (${selectedCategories.length} kategori) langsung siap dikirim.`,
         })
       }
     } catch (err) {
@@ -1315,7 +1369,7 @@ export default function Settings() {
         alertMode,
         targetRouting,
         testPhone: waTestPhone,
-        testName: selectedEmpName || 'Rohim',
+        testName: selectedEmpName || (currentBranch === 'PLB' ? 'Rohim' : ''),
         selectedCategories: safeCategories as string[],
         dailySendTime,
         scheduleDays,
@@ -1615,6 +1669,11 @@ export default function Settings() {
         }
       }
       const updatedDaily = { ...existingDaily, [todayStr]: todayCounts }
+      if (db && typeof db === 'object') {
+        if ((db as any).waAlertConfig) (db as any).waAlertConfig.dailyDispatchedCounts = updatedDaily
+        if ((db as any).waAlertSettings) (db as any).waAlertSettings.dailyDispatchedCounts = updatedDaily
+      }
+      setResetKey((k) => k + 1)
       saveWaAlertConfigToSupabase(currentBranch, {
         isLocked: isSettingsLocked,
         lastDispatchedSchedule: scheduleKey,
@@ -1762,9 +1821,26 @@ export default function Settings() {
       targetPhone = matchedEmp.phone
     }
 
+    const cleanDigits = targetPhone.replace(/\D/g, '')
+    if (currentBranch !== 'PLB' && (cleanDigits === '082189682825' || cleanDigits === '6282189682825')) {
+      setWaFeedback({
+        type: 'err',
+        message: `Nomor 0821-8968-2825 hanya khusus untuk Cabang Palembang (PLB). Untuk Cabang ${currentBranch}, silakan input manual nomor HP tujuan cabang Anda sendiri.`,
+      })
+      return
+    }
+
+    const effectiveToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
+    if (isCurrentCloud && !effectiveToken) {
+      setWaFeedback({
+        type: 'err',
+        message: `Cabang ${currentBranch} belum memiliki API Key Fonnte. Silakan masukkan token Fonnte cabang Anda terlebih dahulu pada kolom Fonnte Token di atas.`,
+      })
+      return
+    }
+
     setWaSendingTest(true)
     setWaFeedback(null)
-    const effectiveToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
 
     try {
       // 1. Jika di Cloud (Vercel) atau jika ada token Fonnte, gunakan Fonnte Cloud API
@@ -3529,7 +3605,7 @@ export default function Settings() {
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <button
                         type="button"
                         className="btn ghost small"
@@ -3547,6 +3623,28 @@ export default function Settings() {
                         style={{ fontSize: 10.5, padding: '2px 6px', fontWeight: 650 }}
                       >
                         ✕ Kosongkan
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={savingAlertSettings}
+                        onClick={handleResetAllSentStatus}
+                        style={{
+                          fontSize: 10.5,
+                          padding: '2px 8px',
+                          fontWeight: 750,
+                          color: '#f59e0b',
+                          borderColor: 'rgba(245, 158, 11, 0.4)',
+                          background: 'rgba(245, 158, 11, 0.08)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          cursor: 'pointer',
+                        }}
+                        title="Reset seluruh status terkirim & refresh kuota harian hari ini agar siap dikirim ulang"
+                      >
+                        <span>🔄</span>
+                        <span>Reset Status &amp; Kuota</span>
                       </button>
                     </div>
                   </div>
@@ -4003,13 +4101,60 @@ export default function Settings() {
                     </div>
                   </div>
 
-                  {/* Catatan Keamanan Jadwal */}
-                  <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                    <span>🛡️</span>
-                    <span>
-                      Jendela toleransi otomatis maksimal <strong>30 menit</strong> dari jam jadwal.
-                      {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
-                    </span>
+                  {/* Catatan Keamanan Jadwal & Auto-Reset Info */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                    <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>🛡️</span>
+                      <span>
+                        Jendela toleransi otomatis maksimal <strong>30 menit</strong> dari jam jadwal.
+                        {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: '#38bdf8',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        background: 'rgba(56, 189, 248, 0.08)',
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: '1px solid rgba(56, 189, 248, 0.25)',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>💡</span>
+                        <span>
+                          <strong>Auto-Reset:</strong> Mengubah jam kirim otomatis me-reset status pengiriman &amp; kuota harian agar jadwal baru langsung siap dikirim.
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={savingAlertSettings}
+                        onClick={handleResetAllSentStatus}
+                        style={{
+                          fontSize: 10,
+                          padding: '2px 8px',
+                          color: '#f59e0b',
+                          borderColor: 'rgba(245, 158, 11, 0.4)',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontWeight: 750,
+                          cursor: 'pointer',
+                        }}
+                        title="Klik untuk reset manual status pengiriman & kuota hari ini"
+                      >
+                        <span>🔄</span>
+                        <span>Reset Manual</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Status Banner Jadwal */}

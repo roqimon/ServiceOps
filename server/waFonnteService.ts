@@ -27,11 +27,11 @@ export interface FonnteDeviceStatus {
 
 const DEFAULT_FONNTE_CONFIG: FonnteConfig = {
   enabled: true,
-  token: 'njaQKQZrMSkQ6P2YxgUN',
+  token: '',
 }
 
 export function getFonnteConfig(branch?: string): FonnteConfig {
-  const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
+  const bCode = branch ? branch.trim().toUpperCase() : null
   let base: FonnteConfig = { ...DEFAULT_FONNTE_CONFIG }
   try {
     if (fs.existsSync(configFile)) {
@@ -42,7 +42,10 @@ export function getFonnteConfig(branch?: string): FonnteConfig {
   if (bCode && base.branchTokens && base.branchTokens[bCode]) {
     return { ...base, token: base.branchTokens[bCode] }
   }
-  return base
+  if (bCode === 'PLB') {
+    return { ...base, token: base.token || 'njaQKQZrMSkQ6P2YxgUN' }
+  }
+  return { ...base, token: '' }
 }
 
 export function saveFonnteConfig(cfg: Partial<FonnteConfig> & { branch?: string }): FonnteConfig {

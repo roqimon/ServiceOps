@@ -830,9 +830,15 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         changed = true
       }
       if (code !== 'PLB') {
-        if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara')) {
-          c.contact = ''
+        if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara' || c.contact === 'Rohim')) {
+          c.contact = c.contact === 'Rohim' ? '-' : ''
           c.phone = ''
+          changed = true
+        }
+        const cleanPhone = (c.phone || '').replace(/\D/g, '')
+        if (cleanPhone === '082189682825' || cleanPhone === '6282189682825') {
+          c.phone = ''
+          if (c.contact === 'Rohim') c.contact = '-'
           changed = true
         }
       }
@@ -1007,6 +1013,27 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
       dedupedMechs.push(m)
     }
     d.mechanics = dedupedMechs
+  }
+
+  // 7. Sanitasi kredensial WhatsApp untuk cabang selain PLB:
+  // Kredensial default (Fonnte Token njaQKQZrMSkQ6P2YxgUN, Test Phone 082189682825, PIC Rohim)
+  // hanya eksklusif untuk Palembang (PLB). Cabang lain wajib input manual sendiri!
+  if (code !== 'PLB') {
+    const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
+    for (const cfg of cfgs) {
+      if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') {
+        cfg.fonnteToken = ''
+        changed = true
+      }
+      if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) {
+        cfg.testPhone = ''
+        changed = true
+      }
+      if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') {
+        cfg.testName = ''
+        changed = true
+      }
+    }
   }
 
   return changed
@@ -1406,6 +1433,28 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
     }
   }
 
+  // 7. Sanitasi kredensial WhatsApp untuk cabang selain PLB:
+  // Kredensial default (Fonnte Token njaQKQZrMSkQ6P2YxgUN, Test Phone 082189682825, PIC Rohim)
+  // hanya eksklusif untuk Palembang (PLB). Cabang lain wajib input manual sendiri!
+  const branchCode = (safeGetItem('serviceops:current_branch', (d as any).systemSettings?.branch || 'PLB') || '').toUpperCase()
+  if (branchCode !== 'PLB') {
+    const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
+    for (const cfg of cfgs) {
+      if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') {
+        cfg.fonnteToken = ''
+        changed = true
+      }
+      if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) {
+        cfg.testPhone = ''
+        changed = true
+      }
+      if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') {
+        cfg.testName = ''
+        changed = true
+      }
+    }
+  }
+
   return changed
 }
 
@@ -1796,17 +1845,33 @@ function load(): DB {
       }
     }
 
-    // Testing: Set kontak PIC Rohim dan nomor HP Rohim (0821-8968-2825) untuk semua customer
+    // Hanya untuk cabang PLB kontak default diset ke Rohim (0821-8968-2825).
+    // Untuk cabang selain PLB, wajib dibersihkan agar tidak salah menggunakan no nomor WA Rohim!
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
+      const isPlb = (currentBranch || '').toUpperCase() === 'PLB'
       let custUpdated = false
       for (const c of loadedDb.customers) {
-        if (c.contact !== 'Rohim') {
-          c.contact = 'Rohim'
-          custUpdated = true
-        }
-        if (c.phone !== '0821-8968-2825') {
-          c.phone = '0821-8968-2825'
-          custUpdated = true
+        if (isPlb) {
+          if (c.contact !== 'Rohim') {
+            c.contact = 'Rohim'
+            custUpdated = true
+          }
+          if (c.phone !== '0821-8968-2825') {
+            c.phone = '0821-8968-2825'
+            custUpdated = true
+          }
+        } else {
+          // Cabang selain PLB: hapus nomor WA dan kontak Rohim
+          const cleanP = (c.phone || '').replace(/\D/g, '')
+          if (cleanP === '082189682825' || cleanP === '6282189682825') {
+            c.phone = ''
+            if (c.contact === 'Rohim') c.contact = '-'
+            custUpdated = true
+          }
+          if (c.contact === 'Rohim') {
+            c.contact = '-'
+            custUpdated = true
+          }
         }
       }
       if (custUpdated) {

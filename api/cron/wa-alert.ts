@@ -747,9 +747,28 @@ export default async function handler(req: any, res: any) {
 
       const mode: 'test' | 'trial' | 'active' = cfg.alertMode || 'test'
       const targetRouting: 'test' | 'real' = cfg.targetRouting || 'test'
-      const redirectPhone = cfg.testPhone || '082189682825'
-      const redirectName = cfg.testName || 'Rohim'
-      const fonnteToken = cfg.fonnteToken || DEFAULT_FONNTE_TOKEN
+      const isPlb = branchCode === 'PLB'
+      const redirectPhone = cfg.testPhone || (isPlb ? '082189682825' : '')
+      const redirectName = cfg.testName || (isPlb ? 'Rohim' : '')
+      const fonnteToken = cfg.fonnteToken || (isPlb ? DEFAULT_FONNTE_TOKEN : '')
+
+      if (!fonnteToken) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Cabang ${branchCode} belum mengatur API Token Fonnte (kredensial default hanya untuk PLB). Masukkan token di menu Settings WA Alert.`,
+        })
+        continue
+      }
+
+      if (targetRouting === 'test' && !redirectPhone) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Cabang ${branchCode} menggunakan mode Uji Coba (test routing) namun belum mengisi nomor HP tujuan uji coba. Masukkan nomor HP di menu Settings WA Alert.`,
+        })
+        continue
+      }
 
       const grouped: Record<string, any[]> = {
         overdue: [],
@@ -776,7 +795,13 @@ export default async function handler(req: any, res: any) {
         const unit = units.find((u: any) => u.id === p.unitId)
         const cust = customers.find((c: any) => c.id === (unit?.customerId || p.customerId))
         const customerName = cust?.name || p.customerName || 'Customer'
-        const realPhone = cust?.phone || cust?.picPhone || cust?.contactPhone || ''
+        let realPhone = cust?.phone || cust?.picPhone || cust?.contactPhone || ''
+        if (!isPlb && realPhone) {
+          const cleanP = realPhone.replace(/\D/g, '')
+          if (cleanP === '082189682825' || cleanP === '6282189682825') {
+            realPhone = ''
+          }
+        }
         const rawContact = (cust?.contact || '').trim()
         const { pic, honorific } = formatContactPic(rawContact)
         const model = unit?.model || p.unitModel || 'Unit'
@@ -839,7 +864,13 @@ export default async function handler(req: any, res: any) {
 
           const cust = customers.find((c: any) => c.id === u.customerId)
           const customerName = cust?.name || 'Customer'
-          const realPhone = cust?.phone || cust?.picPhone || ''
+          let realPhone = cust?.phone || cust?.picPhone || ''
+          if (!isPlb && realPhone) {
+            const cleanP = realPhone.replace(/\D/g, '')
+            if (cleanP === '082189682825' || cleanP === '6282189682825') {
+              realPhone = ''
+            }
+          }
           const rawContact = (cust?.contact || '').trim()
           const { pic, honorific } = formatContactPic(rawContact)
           const model = u.model || 'Unit'
@@ -882,7 +913,13 @@ export default async function handler(req: any, res: any) {
 
           const realName = matchedMech ? matchedMech.name : picName
           const { pic, honorific } = formatContactPic(realName)
-          const realPhone = matchedMech?.phone || ''
+          let realPhone = matchedMech?.phone || ''
+          if (!isPlb && realPhone) {
+            const cleanP = realPhone.replace(/\D/g, '')
+            if (cleanP === '082189682825' || cleanP === '6282189682825') {
+              realPhone = ''
+            }
+          }
           const mom = moms.find((m: any) => m.id === act.momId)
           const tugas = act.description || 'Task Follow-up MOM'
           const tanggal = fmtDMY(act.dueDate)

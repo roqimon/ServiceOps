@@ -13,15 +13,19 @@ export interface FonnteDeviceStatus {
 }
 
 export function getClientFonnteToken(branch?: string): string {
-  if (typeof window === 'undefined') return DEFAULT_FONNTE_TOKEN
+  if (typeof window === 'undefined') return ''
   const bCode = branch && branch !== 'HO' ? branch.trim().toUpperCase() : null
   if (bCode) {
     const branchToken = localStorage.getItem(`serviceops_fonnte_token_${bCode}`)
     if (branchToken && branchToken.trim()) return branchToken.trim()
+    // HANYA Palembang (PLB) yang memiliki default token bawaan.
+    // Cabang lain WAJIB input token manual sendiri agar tidak salah menggunakan WhatsApp.
+    if (bCode === 'PLB') return DEFAULT_FONNTE_TOKEN
+    return ''
   }
   const globalToken = localStorage.getItem('serviceops_fonnte_token')
   if (globalToken && globalToken.trim()) return globalToken.trim()
-  return DEFAULT_FONNTE_TOKEN
+  return ''
 }
 
 export function setClientFonnteToken(token: string, branch?: string): void {

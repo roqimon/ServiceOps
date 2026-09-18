@@ -122,6 +122,66 @@ export function getBranchByCode(code: string | null | undefined): BranchInfo | u
 }
 
 /**
+/**
+ * Ambil timestamp updated_at cabang di Supabase (hanya ~30 bytes, sangat hemat kuota).
+ */
+export async function getBranchRemoteUpdatedAt(branchCode: string): Promise<string | null> {
+  if (!supabase || !branchCode) return null
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('updated_at')
+      .eq('branch_code', branchCode.toUpperCase())
+      .maybeSingle()
+
+    if (error || !data) return null
+    return (data as any).updated_at || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Ambil ringkasan metadata cabang (tanpa mengunduh kolom data JSON).
+ */
+export async function loadBranchMetaFromSupabase(
+  branchCode: string
+): Promise<{ branch_code: string; total_units: number; total_plans: number; last_sync: string; updated_at: string } | null> {
+  if (!supabase || !branchCode) return null
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('branch_code, total_units, total_plans, last_sync, updated_at')
+      .eq('branch_code', branchCode.toUpperCase())
+      .maybeSingle()
+
+    if (error || !data) return null
+    return data as any
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Ambil metadata seluruh cabang sekaligus (hanya ~500 bytes alih-alih 15 MB).
+ */
+export async function loadAllBranchMetaFromSupabase(): Promise<
+  { branch_code: string; total_units: number; total_plans: number; last_sync: string; updated_at: string }[]
+> {
+  if (!supabase) return []
+  try {
+    const { data, error } = await supabase
+      .from('branch_databases')
+      .select('branch_code, total_units, total_plans, last_sync, updated_at')
+
+    if (error || !data) return []
+    return data as any[]
+  } catch {
+    return []
+  }
+}
+
+/**
  * Load remote branch database from Supabase
  */
 export async function loadBranchDbFromSupabase(branchCode: string): Promise<any | null> {
@@ -151,12 +211,13 @@ export async function loadBranchDbFromSupabase(branchCode: string): Promise<any 
 export let lastSavedCloudTimestamp: string | null = null
 
 /**
- * Save branch database to Supabase
+ * Save branch database to Supabase dengan smart conflict merge hemat egress:
+ * Tidak mengunduh blob data jika timestamp cloud tidak berubah sejak bacaan terakhir.
  */
 export async function saveBranchDbToSupabase(
   branchCode: string,
   branchDb: any,
-  options?: { forceOverwrite?: boolean; deletedIds?: Set<string> }
+  options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; baseUpdatedAt?: string }
 ): Promise<boolean> {
   if (!supabase || !branchCode) return false
   if (!isEditAllowed()) {
@@ -167,24 +228,21 @@ export async function saveBranchDbToSupabase(
     const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
     const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
     const nowIso = new Date().toISOString()
+    const bCode = branchCode.toUpperCase()
 
-    // PENTING (multi-sesi / multi-perangkat): sebelum menulis, periksa data cloud.
-    // Jika bukan forceOverwrite, gabungkan per-record agar sesi lain tidak terhapus.
     let dataToSave = branchDb
     let diselamatkanTotal = 0
-    try {
-      const { data: existing } = await supabase
-        .from('branch_databases')
-        .select('data')
-        .eq('branch_code', branchCode.toUpperCase())
-        .maybeSingle()
-      const cloudData = (existing as any)?.data
 
-      if (options?.forceOverwrite) {
-        // OVERWRITE TOTAL (Clear Data / Reset / Upload Baru):
-        // Jangan campurkan record tabel yang sengaja dibersihkan/dihapus!
-        // Tapi TETAP lindungi metadata non-tabel penting (waTemplates, accountLock, dll)
-        dataToSave = { ...(branchDb || {}) }
+    if (options?.forceOverwrite) {
+      // OVERWRITE TOTAL: lindungi metadata penting (waTemplates, accountLock, dll)
+      dataToSave = { ...(branchDb || {}) }
+      try {
+        const { data: existing } = await supabase
+          .from('branch_databases')
+          .select('data')
+          .eq('branch_code', bCode)
+          .maybeSingle()
+        const cloudData = (existing as any)?.data
         if (cloudData && typeof cloudData === 'object') {
           for (const f of MANAGED_FIELDS) {
             if (cloudData[f] !== undefined) {
@@ -192,31 +250,53 @@ export async function saveBranchDbToSupabase(
             }
           }
         }
-      } else {
-        const hasil = mergeBranchData(cloudData, branchDb, options?.deletedIds)
-        dataToSave = hasil.merged
-        diselamatkanTotal = hasil.totalDiselamatkan
-        if (diselamatkanTotal > 0) {
-          console.info(
-            `[Supabase] ${diselamatkanTotal} record dari sesi lain dipertahankan saat menyimpan ` +
-            `(${Object.entries(hasil.diselamatkan).map(([k, v]) => `${k}:+${v}`).join(', ')})`
-          )
-        }
+      } catch {
+        // non-fatal
       }
-    } catch {
-      // non-fatal — simpan apa adanya
+    } else {
+      // HEMAT EGRESS 95%: Periksa dulu updated_at di cloud (hanya ~30 byte).
+      // Jika updated_at di cloud sama dengan timestamp yang kita ketahui (tidak ada perubahan dari user lain),
+      // kita TIDAK PERLU download kolom 'data' (hemat 3-5 MB!).
+      // Hanya download 'data' untuk merge jika benar-benar ada perubahan baru dari perangkat lain.
+      try {
+        const remoteUpdatedAt = await getBranchRemoteUpdatedAt(bCode)
+        const localKnownTime = options?.baseUpdatedAt || branchDb?._cloudUpdatedAt || lastSavedCloudTimestamp
+
+        if (remoteUpdatedAt && localKnownTime && remoteUpdatedAt > localKnownTime) {
+          // Ada mutasi dari sesi/perangkat lain! Ambil data untuk merge
+          const { data: existing } = await supabase
+            .from('branch_databases')
+            .select('data')
+            .eq('branch_code', bCode)
+            .maybeSingle()
+          const cloudData = (existing as any)?.data
+          if (cloudData && typeof cloudData === 'object') {
+            const hasil = mergeBranchData(cloudData, branchDb, options?.deletedIds)
+            dataToSave = hasil.merged
+            diselamatkanTotal = hasil.totalDiselamatkan
+            if (diselamatkanTotal > 0) {
+              console.info(
+                `[Supabase] ${diselamatkanTotal} record dari sesi lain dipertahankan saat menyimpan ` +
+                `(${Object.entries(hasil.diselamatkan).map(([k, v]) => `${k}:+${v}`).join(', ')})`
+              )
+            }
+          }
+        }
+      } catch {
+        // non-fatal — simpan apa adanya
+      }
     }
 
     const { error } = await supabase
       .from('branch_databases')
-          .upsert({
-            branch_code: branchCode.toUpperCase(),
-            data: dataToSave,
-            total_units: totalUnits,
-            total_plans: totalPlans,
-            last_sync: nowIso,
-            updated_at: nowIso,
-          }, { onConflict: 'branch_code' })
+      .upsert({
+        branch_code: bCode,
+        data: dataToSave,
+        total_units: totalUnits,
+        total_plans: totalPlans,
+        last_sync: nowIso,
+        updated_at: nowIso,
+      }, { onConflict: 'branch_code' })
 
     if (error) {
       console.error('[Supabase] Error saving branch data:', error.message)
@@ -224,7 +304,7 @@ export async function saveBranchDbToSupabase(
     }
     lastSavedCloudTimestamp = nowIso
     // Kirim sinyal broadcast instan (< 100 bytes) ke seluruh user/tab lain
-    broadcastBranchSync(branchCode, nowIso)
+    broadcastBranchSync(bCode, nowIso)
     return true
   } catch (err) {
     console.error('[Supabase] Network error saving branch data:', err)
@@ -826,6 +906,11 @@ export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
           cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
         }
+        if (bCode !== 'PLB') {
+          if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') cfg.fonnteToken = ''
+          if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) cfg.testPhone = ''
+          if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') cfg.testName = ''
+        }
         return cfg
       }
     }
@@ -843,6 +928,11 @@ export async function loadWaAlertConfigFromSupabase(branchCode: string): Promise
       if (cfg && typeof cfg === 'object') {
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
           cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+        }
+        if (bCode !== 'PLB') {
+          if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') cfg.fonnteToken = ''
+          if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) cfg.testPhone = ''
+          if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') cfg.testName = ''
         }
         return cfg
       }
@@ -866,6 +956,7 @@ export async function saveWaAlertConfigToSupabase(
   if (!supabase || !branchCode) return false
   try {
     const bCode = branchCode.toUpperCase()
+    const isPlb = bCode === 'PLB'
     let branchData: any = null
 
     // Jika caller sudah punya branchData di memori (misal dari db yang aktif), pakai langsung agar hemat bandwidth & kilat
@@ -881,6 +972,10 @@ export async function saveWaAlertConfigToSupabase(
     }
 
     const prevConfig = branchData.waAlertConfig || branchData.waAlertSettings || {}
+    const cleanPrevTestPhone = prevConfig.testPhone && !isPlb && (prevConfig.testPhone.replace(/\D/g, '') === '082189682825' || prevConfig.testPhone.replace(/\D/g, '') === '6282189682825') ? '' : prevConfig.testPhone
+    const cleanPrevTestName = prevConfig.testName && !isPlb && prevConfig.testName.toLowerCase() === 'rohim' ? '' : prevConfig.testName
+    const cleanPrevToken = prevConfig.fonnteToken && !isPlb && prevConfig.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN' ? '' : prevConfig.fonnteToken
+
     const safeSelectedCategories =
       Array.isArray(config.selectedCategories) && config.selectedCategories.length > 0
         ? config.selectedCategories
@@ -894,13 +989,13 @@ export async function saveWaAlertConfigToSupabase(
       isLocked: config.isLocked !== undefined ? config.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
       alertMode: config.alertMode || prevConfig.alertMode || 'test',
       targetRouting: config.targetRouting || prevConfig.targetRouting || 'test',
-      testPhone: config.testPhone || prevConfig.testPhone || '082189682825',
-      testName: config.testName || prevConfig.testName || 'Rohim',
+      testPhone: config.testPhone !== undefined ? config.testPhone : (cleanPrevTestPhone || (isPlb ? '082189682825' : '')),
+      testName: config.testName !== undefined ? config.testName : (cleanPrevTestName || (isPlb ? 'Rohim' : '')),
       selectedCategories: safeSelectedCategories,
       dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '08:30',
       scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
       dispatchDelaySecs: config.dispatchDelaySecs !== undefined ? config.dispatchDelaySecs : (prevConfig.dispatchDelaySecs !== undefined ? prevConfig.dispatchDelaySecs : 5),
-      fonnteToken: config.fonnteToken !== undefined ? config.fonnteToken : (prevConfig.fonnteToken || ''),
+      fonnteToken: config.fonnteToken !== undefined ? config.fonnteToken : (cleanPrevToken || (isPlb ? 'njaQKQZrMSkQ6P2YxgUN' : '')),
       lastDispatchedDate: isTimeChanged ? undefined : (config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate),
       lastDispatchedSchedule: isTimeChanged ? '' : (config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,

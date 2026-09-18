@@ -11,7 +11,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID } from './supabase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, loadAllBranchMetaFromSupabase } from './supabase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
 import { reallocatePplbStockToAllPlans } from './partsCalc'
@@ -2217,12 +2217,13 @@ export function scheduleDiskSync(
         }
       }
 
-      // Sinkronisasi otomatis ke cloud database Supabase per cabang
+      // Sinkronisasi otomatis ke cloud database Supabase per cabang (dengan smart diff & baseUpdatedAt)
       if (isSupabaseConfigured) {
         try {
           const ok = await saveBranchDbToSupabase(currentBranch, currentDb, {
             forceOverwrite: options?.forceOverwrite,
             deletedIds: sessionDeletedIds,
+            baseUpdatedAt: lastKnownCloudUpdatedAt || (currentDb as any)?._cloudUpdatedAt,
           })
           if (ok) {
             lastCloudSyncTimestamp = Date.now()
@@ -2245,7 +2246,8 @@ export function scheduleDiskSync(
   if (immediate) {
     syncFn()
   } else {
-    diskSyncTimer = setTimeout(syncFn, 400)
+    // Debounce 1200ms: mencegah pengiriman burst JSON berulang saat pengguna mengetik cepat
+    diskSyncTimer = setTimeout(syncFn, 1200)
   }
 }
 
@@ -2301,8 +2303,8 @@ function normalizeLoadedBranchDb(data: any): DB {
   }
 }
 
-/** Memuat pembaruan database cabang dari cloud Supabase secara real-time */
-export async function pullBranchFromCloud(branchCode?: string): Promise<boolean> {
+/** Memuat pembaruan database cabang dari cloud Supabase secara real-time (dengan smart check) */
+export async function pullBranchFromCloud(branchCode?: string, force = false): Promise<boolean> {
   if (isPullingFromCloud || typeof window === 'undefined') return false
   if (diskSyncTimer !== null) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
   // Jangan hidupkan kembali data cloud lama ketika mutasi lokal belum berhasil tersimpan.
@@ -2312,14 +2314,25 @@ export async function pullBranchFromCloud(branchCode?: string): Promise<boolean>
   const pendingAgeMs = Date.now() - lastLocalMutationAt
   if (pendingMutation && pendingAgeMs < 60000) return false
 
+  const currentBranch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).trim().toUpperCase()
+  if (currentBranch === 'HO') {
+    const ok = await loadAggregatedBranchesForSU()
+    return ok
+  }
+
+  // HEMAT EGRESS: Cek updated_at dulu (~30 byte) sebelum mengunduh blob utuh (3-5 MB)
+  if (!force) {
+    try {
+      const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
+      const localTime = lastKnownCloudUpdatedAt || (db as any)?._cloudUpdatedAt
+      if (remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
+        return false // Data lokal sudah mutakhir, hemat kuota
+      }
+    } catch {}
+  }
+
   isPullingFromCloud = true
   try {
-    const currentBranch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).trim().toUpperCase()
-    if (currentBranch === 'HO') {
-      const ok = await loadAggregatedBranchesForSU()
-      return ok
-    }
-
     const remoteData = await loadBranchDbFromSupabase(currentBranch)
     if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
       db = normalizeLoadedBranchDb(remoteData)
@@ -2597,54 +2610,79 @@ export async function initDiskSync(): Promise<void> {
     }
   }
 
-  // Sinkronisasi awal dengan Supabase untuk cabang aktif
+  // Sinkronisasi awal dengan Supabase untuk cabang aktif (dengan smart check hemat egress)
   if (isSupabaseConfigured) {
     try {
-      const remoteData = await loadBranchDbFromSupabase(currentBranch)
-      if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
-        const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
-        const localTime = db?.updatedAt || ''
+      if (currentBranch === 'HO') {
+        await loadAggregatedBranchesForSU()
+      } else {
+        const localCloudTime = (db as any)?._cloudUpdatedAt || db?.updatedAt || ''
+        const hasLocalUnits = db && Array.isArray(db.units) && db.units.length > 0
 
-        // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
-        if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
-          db = normalizeLoadedBranchDb(remoteData)
-          if (currentBranch !== 'HO') {
-            sanitizeBranchDatabase(db, currentBranch)
+        // HEMAT EGRESS: Jika sudah punya cache lokal, periksa updated_at cloud (~30 bytes)
+        let needsDownload = !hasLocalUnits || !localCloudTime
+        if (!needsDownload) {
+          const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
+          if (remoteUpdatedAt) {
+            lastKnownCloudUpdatedAt = remoteUpdatedAt
+            if (remoteUpdatedAt <= localCloudTime) {
+              console.info(`[Supabase Sync Startup] Data lokal cabang ${currentBranch} sudah mutakhir (${remoteUpdatedAt}). Melewati download (hemat kuota).`)
+              needsDownload = false
+            } else {
+              needsDownload = true
+            }
           }
-          // WAJIB: setelah menimpa dari cloud, lengkapi rantai plan unit yang belum ada di cloud
-          // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
-          // Sekaligus backfill id baris matrix: data dari cloud bisa berasal dari versi lama.
-          const rowIdsDariCloud = ensureRentalMatrix(db)
-          cleanObsoleteAutoFilledPlans(db)
-          syncPlansWithUnitsAndCustomers(db)
-          if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db)
-          try {
-            const serialized = JSON.stringify(db)
-            safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-          } catch { /* non-fatal */ }
-          if (remoteData._cloudUpdatedAt) {
-            lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
-          }
-          lastCloudSyncTimestamp = Date.now()
-          listeners.forEach((l) => {
-            try { l() } catch { /* ignore */ }
-          })
+        }
 
-          // Jika server lokal, perbarui file disk agar sinkron dengan cloud
-          if (isLocalServer) {
-            try {
-              fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
-                body: JSON.stringify(db),
-              }).catch(() => {})
-            } catch { /* non-fatal */ }
+        if (needsDownload) {
+          const remoteData = await loadBranchDbFromSupabase(currentBranch)
+          if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
+            const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
+            const localTime = db?.updatedAt || ''
+
+            // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
+            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
+              db = normalizeLoadedBranchDb(remoteData)
+              if (currentBranch !== 'HO') {
+                sanitizeBranchDatabase(db, currentBranch)
+              }
+              // WAJIB: setelah menimpa dari cloud, lengkapi rantai plan unit yang belum ada di cloud
+              // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
+              // Sekaligus backfill id baris matrix: data dari cloud bisa berasal dari versi lama.
+              const rowIdsDariCloud = ensureRentalMatrix(db)
+              cleanObsoleteAutoFilledPlans(db)
+              syncPlansWithUnitsAndCustomers(db)
+              if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db)
+              try {
+                const serialized = JSON.stringify(db)
+                safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+              } catch { /* non-fatal */ }
+              if (remoteData._cloudUpdatedAt) {
+                lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
+              }
+              lastCloudSyncTimestamp = Date.now()
+              listeners.forEach((l) => {
+                try { l() } catch { /* ignore */ }
+              })
+
+              // Jika server lokal, perbarui file disk agar sinkron dengan cloud
+              if (isLocalServer) {
+                try {
+                  fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+                    body: JSON.stringify(db),
+                  }).catch(() => {})
+                } catch { /* non-fatal */ }
+              }
+            }
           }
         }
       }
     } catch (err) {
       console.warn('[Supabase Sync Startup]', err)
     }
+  }
   }
 
   // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini

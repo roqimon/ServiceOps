@@ -404,7 +404,26 @@ export function buildAlertQueue(
     // saring item yang belum terkirim terlebih dahulu SEBELUM dipotong oleh batas limit harian.
     let candidateItems = items
     if (targetRouting === 'real' && onlyPending && waSentMap) {
-      candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
+      const pending = items.filter((it) => !waSentMap[it.id]?.sent)
+      if (pending.length > 0) {
+        candidateItems = pending
+      } else if (items.length > 0) {
+        // Rotasi cerdas: jika seluruh unit dalam kategori ini sudah pernah dikirim sebelumnya,
+        // gunakan rotasi dari unit yang paling lama dikirim (hindari pengiriman ganda pada hari yang sama)
+        candidateItems = [...items]
+          .sort((a, b) => {
+            const tA = waSentMap[a.id]?.sentAt ? new Date(waSentMap[a.id].sentAt!).getTime() : 0
+            const tB = waSentMap[b.id]?.sentAt ? new Date(waSentMap[b.id].sentAt!).getTime() : 0
+            return tA - tB
+          })
+          .filter((it) => {
+            const sentAt = waSentMap[it.id]?.sentAt
+            return !sentAt || !sentAt.startsWith(today)
+          })
+      } else {
+        candidateItems = []
+      }
+
       // Urutkan item yang memiliki no HP valid di depan agar tidak membuang slot kuota harian
       candidateItems.sort((a, b) => {
         const aHasPhone = Boolean(a.targetPhone && a.targetPhone.replace(/\D/g, '').length >= 8)

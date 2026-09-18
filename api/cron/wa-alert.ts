@@ -927,14 +927,32 @@ export default async function handler(req: any, res: any) {
           // Jika force=true (uji coba manual), jangan blokir item agar tes bisa memverifikasi seluruh kategori
           const onlyPending = !isForce && cfg.onlyPendingAlerts !== false
           if (onlyPending) {
-            candidateItems = items.filter((it) => !waSentMap[it.id]?.sent)
+            const pending = items.filter((it: any) => !waSentMap[it.id]?.sent)
+            if (pending.length > 0) {
+              candidateItems = pending
+            } else if (items.length > 0) {
+              // Rotasi cerdas jika seluruh unit dalam kategori ini sudah pernah dikirim sebelumnya:
+              // rotasikan dari yang paling lama dikirim (hindari pengiriman ganda pada hari yang sama)
+              candidateItems = [...items]
+                .sort((a: any, b: any) => {
+                  const tA = waSentMap[a.id]?.sentAt ? new Date(waSentMap[a.id].sentAt).getTime() : 0
+                  const tB = waSentMap[b.id]?.sentAt ? new Date(waSentMap[b.id].sentAt).getTime() : 0
+                  return tA - tB
+                })
+                .filter((it: any) => {
+                  const sentAt = waSentMap[it.id]?.sentAt
+                  return !sentAt || !sentAt.startsWith(todayYMD)
+                })
+            } else {
+              candidateItems = []
+            }
           }
           // Prioritaskan dan saring hanya yang memiliki nomor telepon valid (minimal 8 digit angka)
-          candidateItems = candidateItems.filter((it) => {
+          candidateItems = candidateItems.filter((it: any) => {
             const clean = (it.phone || '').replace(/\D/g, '')
             return clean.length >= 8
           })
-          candidateItems.sort((a, b) => {
+          candidateItems.sort((a: any, b: any) => {
             const aHasPhone = Boolean(a.phone && a.phone.replace(/\D/g, '').length >= 8)
             const bHasPhone = Boolean(b.phone && b.phone.replace(/\D/g, '').length >= 8)
             if (aHasPhone === bHasPhone) return 0

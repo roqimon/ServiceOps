@@ -767,6 +767,25 @@ export default function Settings() {
     try {
       localStorage.setItem(`serviceops_wa_sent_${currentBranch}`, JSON.stringify(updated))
     } catch {}
+    try {
+      if (db && typeof db === 'object') {
+        ;(db as any).waSentMap = updated
+        if ((db as any).waAlertConfig) {
+          ;(db as any).waAlertConfig.waSentMap = updated
+        }
+        if ((db as any).waAlertSettings) {
+          ;(db as any).waAlertSettings.waSentMap = updated
+        }
+      }
+      saveWaAlertConfigToSupabase(
+        currentBranch,
+        {
+          isLocked: isSettingsLocked,
+          waSentMap: updated,
+        },
+        db,
+      ).catch(() => {})
+    } catch {}
   }
 
   // Filter & Multi-choice untuk Rangkuman Alert
@@ -4218,11 +4237,11 @@ export default function Settings() {
                       type="button"
                       className="btn ghost small"
                       onClick={handleResetAllSentStatus}
-                      title="Reset seluruh riwayat status pengiriman agar semua item kembali berstatus Belum Di-WA"
-                      style={{ fontSize: 11, padding: '3px 8px', height: 28, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      title="Reset seluruh status riwayat pengiriman cabang ini menjadi Belum Di-WA (otomatis tersinkron ke Cloud & Backend Cron)"
+                      style={{ fontSize: 11, padding: '3px 8px', height: 28, color: '#f59e0b', borderColor: 'rgba(245,158,11,0.4)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     >
                       <span>🔄</span>
-                      <span>Reset Status</span>
+                      <span>Reset Status Belum Di-WA</span>
                     </button>
                   </div>
                 </div>
@@ -4242,9 +4261,21 @@ export default function Settings() {
                       gap: 8,
                     }}
                   >
-                    <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)' }}>
-                      ✓ {selectedSummaryIds.length} item dipilih
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--accent)' }}>
+                        ✓ {selectedSummaryIds.length} item dipilih
+                      </span>
+                      {selectedSummaryIds.length < filteredSummaryItems.length && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => setSelectedSummaryIds(filteredSummaryItems.map((it) => it.id))}
+                          style={{ fontSize: 11, padding: '2px 8px', color: 'var(--accent)', textDecoration: 'underline' }}
+                        >
+                          Pilih semua {filteredSummaryItems.length} item (seluruh halaman)
+                        </button>
+                      )}
+                    </div>
 
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <button

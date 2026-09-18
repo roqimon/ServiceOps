@@ -905,8 +905,8 @@ export async function saveWaAlertConfigToSupabase(
       lastDispatchedSchedule: isTimeChanged ? '' : (config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
-      dailyDispatchedCounts: config.dailyDispatchedCounts || prevConfig.dailyDispatchedCounts || {},
-      waSentMap: config.waSentMap || prevConfig.waSentMap || {},
+      dailyDispatchedCounts: config.dailyDispatchedCounts !== undefined ? config.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
+      waSentMap: config.waSentMap !== undefined ? config.waSentMap : (prevConfig.waSentMap || {}),
       categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
       onlyPendingAlerts: config.onlyPendingAlerts !== undefined ? config.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
       updatedAt: new Date().toISOString(),
@@ -914,6 +914,7 @@ export async function saveWaAlertConfigToSupabase(
 
     branchData.waAlertConfig = mergedConfig
     branchData.waAlertSettings = mergedConfig
+    branchData.waSentMap = mergedConfig.waSentMap
 
     const nowIso = new Date().toISOString()
     const { error } = await supabase

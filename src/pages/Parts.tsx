@@ -664,8 +664,8 @@ export default function Parts() {
       }
 
       if (exclude !== 'job' && jobFilter.length > 0) {
-        const j = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
-        if (!jobFilter.includes(j)) return false
+        const loc = (item.customer?.location || item.unit?.location || '').trim().toUpperCase()
+        if (loc && !jobFilter.includes(loc)) return false
       }
 
       if (exclude !== 'readiness' && readinessFilter.length > 0) {
@@ -887,16 +887,16 @@ export default function Parts() {
   const jobOptions = useMemo<DropdownOption[]>(() => {
     const counts = new Map<string, number>()
     for (const p of plansExcluding('job')) {
-      const j = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
-      counts.set(j, (counts.get(j) ?? 0) + 1)
+      const loc = (p.customer?.location || p.unit?.location || '').trim().toUpperCase()
+      if (loc) counts.set(loc, (counts.get(loc) ?? 0) + 1)
     }
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([job, count]) => ({
-        value: job,
-        label: `🛠️ ${job}`,
+      .map(([location, count]) => ({
+        value: location,
+        label: `📍 ${location}`,
         sublabel: `${count} plan`,
-        keywords: job,
+        keywords: location,
       }))
   }, [plansExcluding])
 
@@ -1841,36 +1841,6 @@ export default function Parts() {
               </button>
             </div>
 
-            {/* Tombol Shortcut Cek Sourcing Shortage ke Se-IW */}
-            {shortageItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const lines = shortageItems.map((s) => `${s.material} ${s.deficit}`).join('\n')
-                  navigate(`/sourcing?query=${encodeURIComponent(lines)}&auto=1`)
-                }}
-                style={{
-                  padding: isMobile ? '5px 9px' : '5px 12px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
-                  color: '#ffffff',
-                  boxShadow: '0 2px 6px rgba(234, 88, 12, 0.3)',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  whiteSpace: 'nowrap',
-                }}
-                title={`Buka ${shortageItems.length} part shortage di menu Part Sourcing untuk cek stok 12 cabang se-Indonesia`}
-              >
-                <span>⚡</span>
-                <span>Sourcing Shortage ({shortageItems.length})</span>
-              </button>
-            )}
-
             {/* Toggle Button Dashboard Diagram */}
             <button
               type="button"
@@ -2134,11 +2104,11 @@ export default function Parts() {
                   minWidth="100%"
                 />
                 <SearchableDropdown
-                  label="🛠️ Pekerjaan"
+                  label="📍 Lokasi"
                   value={jobFilter}
                   onChange={(vals) => setJobFilter(vals as string[])}
                   options={jobOptions}
-                  placeholder="🛠️ Pekerjaan"
+                  placeholder="📍 Lokasi"
                   minWidth="100%"
                 />
                 <SearchableDropdown
@@ -2251,13 +2221,13 @@ export default function Parts() {
                 minWidth="85px"
               />
 
-              {/* Filter: 🛠️ Pekerjaan */}
+              {/* Filter: 📍 Lokasi */}
               <SearchableDropdown
-                label="🛠️ Pekerjaan"
+                label="📍 Lokasi"
                 value={jobFilter}
                 onChange={(vals) => setJobFilter(vals as string[])}
                 options={jobOptions}
-                placeholder="🛠️ Pekerjaan"
+                placeholder="📍 Lokasi"
                 minWidth="90px"
               />
 

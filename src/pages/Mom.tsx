@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { MOMAction, MOMRecord, MOMAttendanceItem, Mechanic, Customer } from '../types'
-import { newId, upsert, remove, removeFromTwoTables } from '../db'
+import { newId, upsert, remove, removeFromTwoTables, ensureMomDummyData } from '../db'
 import { fmt, todayISO, addDays, currentTimeStr, fmtDateTime, getNextWorkingDay } from '../dates'
 import { Badge } from '../ui/Badge'
 import { Modal, Field, DatePicker } from '../ui'
@@ -155,6 +155,15 @@ export default function Mom() {
       }
     })
   }, [canEdit, db.customers, db.mechanics, db.momActions, momMap, today])
+
+  // Auto-pastikan sesi MOM simulasi dummy (W3 September 2026) tersedia di browser pengguna
+  useEffect(() => {
+    if (!db.moms || !db.moms.some((m) => m.id === 'mom-dummy-2026-09-19')) {
+      if (ensureMomDummyData(db)) {
+        setFilterMomId('mom-dummy-2026-09-19')
+      }
+    }
+  }, [db])
 
   // -------------------------------- Grouping Action Items by Customer --------------------------------
   const customerGroups = useMemo(() => {
@@ -491,8 +500,10 @@ export default function Mom() {
     }
   }
 
-  // Rapat terpilih: jika difilter spesifik gunakan itu, jika 'all' tampilkan sesi rapat terbaru jika ada
-  const activeSelectedMom = filterMomId !== 'all' ? momMap.get(filterMomId) : (db.moms.length > 0 ? db.moms[0] : null)
+  // Rapat terpilih: jika difilter spesifik gunakan itu, jika 'all' utamakan sesi rapat simulasi dummy atau sesi terbaru
+  const activeSelectedMom = filterMomId !== 'all'
+    ? momMap.get(filterMomId)
+    : (db.moms.find((m) => m.id === 'mom-dummy-2026-09-19') || (db.moms.length > 0 ? db.moms[0] : null))
 
   return (
     <div style={{ padding: '8px 16px 40px', maxWidth: '100%', overflowX: 'hidden' }}>
@@ -529,6 +540,20 @@ export default function Mom() {
 
           {/* Tombol Aksi Excel & Rapat */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => {
+                ensureMomDummyData(db)
+                setFilterMomId('mom-dummy-2026-09-19')
+                notify('Sesi MOM simulasi dummy berhasil dimuat!')
+              }}
+              title="Muat atau tampilkan sesi rapat simulasi dummy (W3 September 2026)"
+              style={{ fontSize: 11, height: 30, background: '#fef3c7', color: '#854d0e', border: '1px solid #fde047', fontWeight: 750 }}
+            >
+              ⚡ Muat Contoh MOM
+            </button>
+
             <button
               type="button"
               className="btn small"

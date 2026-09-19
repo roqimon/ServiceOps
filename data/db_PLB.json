@@ -109,67 +109,6 @@
       "title": "PT HINDOLI",
       "discussion": "Project avh",
       "participants": ""
-    },
-    {
-      "id": "mom-2026-09-14",
-      "date": "2026-09-14",
-      "title": "Meeting Produksi PSED - SCM (PLB)",
-      "organizer": "PSED",
-      "venue": "BP Palembang",
-      "time": "13:30 WIB",
-      "agendaPeriod": "Agenda W2 - September",
-      "participants": "Aris (Hadir), Sugi (Hadir), Dimas (Izin), Trio (Hadir), Alam (Izin), Budi (Hadir), Rohim (Hadir), Reza (Hadir), Wira (Izin), Iksan (Hadir), Ari (Izin), Andre (Hadir)",
-      "discussion": "Review progress backlog overhaul, kesiapan part PS warranty, pemantauan PO customer, dan koordinasi seksi PSED, MMM & SCM.",
-      "attendance": [
-        {
-          "name": "Aris",
-          "status": "present"
-        },
-        {
-          "name": "Sugi",
-          "status": "present"
-        },
-        {
-          "name": "Dimas",
-          "status": "absent"
-        },
-        {
-          "name": "Trio",
-          "status": "present"
-        },
-        {
-          "name": "Alam",
-          "status": "absent"
-        },
-        {
-          "name": "Budi",
-          "status": "present"
-        },
-        {
-          "name": "Rohim",
-          "status": "present"
-        },
-        {
-          "name": "Reza",
-          "status": "present"
-        },
-        {
-          "name": "Wira",
-          "status": "absent"
-        },
-        {
-          "name": "Iksan",
-          "status": "present"
-        },
-        {
-          "name": "Ari",
-          "status": "absent"
-        },
-        {
-          "name": "Andre",
-          "status": "present"
-        }
-      ]
     }
   ],
   "units": [
@@ -8741,7 +8680,7 @@
       "storageLocation": "PPLB"
     }
   },
-  "updatedAt": "2026-09-19T10:42:46.441Z",
+  "updatedAt": "2026-09-19T11:32:23.083Z",
   "waSentMap": {},
   "momActions": [
     {
@@ -8755,8 +8694,8 @@
       "status": "hold",
       "holdReason": "Menunggu approval penambahan budget PO Oli & coolant dari Procurement HO",
       "pic": [
-        "Budi",
-        "Rohim"
+        "BUDI SETIAWAN",
+        "ROHIM"
       ],
       "dueDate": "2026-09-24",
       "createdAt": "2026-09-19",
@@ -8775,7 +8714,7 @@
       "description": "Monitoring ekspedisi spare part kit piston & liner kiriman dari DC Balikpapan",
       "status": "open",
       "pic": [
-        "Trio"
+        "TRIO PRADITYA"
       ],
       "dueDate": "2026-09-22",
       "createdAt": "2026-09-19",
@@ -8791,8 +8730,8 @@
       "description": "Pelaksanaan servis berkala PS2 500 HM unit Forklift #02 area Gudang Finished Goods",
       "status": "open",
       "pic": [
-        "Sugi",
-        "Andre"
+        "SUGIONO",
+        "ANDRE PRANATA"
       ],
       "dueDate": "2026-09-21",
       "createdAt": "2026-09-19",
@@ -8808,7 +8747,7 @@
       "description": "Safety induction sertifikasi K3 mekanik sebelum akses ke ring 1 pabrik makanan",
       "status": "done",
       "pic": [
-        "Sugi"
+        "SUGIONO"
       ],
       "dueDate": "2026-09-19",
       "createdAt": "2026-09-18",
@@ -8825,7 +8764,7 @@
       "status": "hold",
       "holdReason": "Menunggu part pengganti dikirim dari main warehouse Surabaya (ETA 25 September)",
       "pic": [
-        "Reza"
+        "REZA"
       ],
       "dueDate": "2026-09-26",
       "createdAt": "2026-09-19",
@@ -8841,8 +8780,8 @@
       "description": "Penerbitan surat jalan retur modul controller rusak lama ke vendor prinsipal",
       "status": "open",
       "pic": [
-        "Trio",
-        "Aris"
+        "TRIO PRADITYA",
+        "ARIS BUDIANTO"
       ],
       "dueDate": "2026-09-23",
       "createdAt": "2026-09-19",
@@ -8859,7 +8798,7 @@
       "status": "open",
       "pic": [
         "Iksan",
-        "Budi"
+        "BUDI SETIAWAN"
       ],
       "dueDate": "2026-09-17",
       "createdAt": "2026-09-14",
@@ -8874,7 +8813,7 @@
       "description": "Rekonsiliasi berkas Berita Acara Serah Terima (BAST) fisik dan invoice tagihan periode berjalan",
       "status": "open",
       "pic": [
-        "Aris"
+        "ARIS BUDIANTO"
       ],
       "dueDate": "2026-09-25",
       "createdAt": "2026-09-19",
@@ -34152,7 +34091,7 @@
       "status": "planned",
       "unitId": "u-rtl-138268",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-15",
+      "baseDate": "2026-10-15",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34174,7 +34113,7 @@
       "status": "planned",
       "unitId": "u-rtl-138268",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-15",
+      "baseDate": "2026-11-15",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34218,7 +34157,7 @@
       "status": "planned",
       "unitId": "u-rtl-347856",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34240,7 +34179,7 @@
       "status": "planned",
       "unitId": "u-rtl-347856",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34284,7 +34223,7 @@
       "status": "planned",
       "unitId": "u-rtl-138894",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34306,7 +34245,7 @@
       "status": "planned",
       "unitId": "u-rtl-138894",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34350,7 +34289,7 @@
       "status": "planned",
       "unitId": "u-rtl-138960",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34372,7 +34311,7 @@
       "status": "planned",
       "unitId": "u-rtl-138960",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34416,7 +34355,7 @@
       "status": "planned",
       "unitId": "u-rtl-353108",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34438,7 +34377,7 @@
       "status": "planned",
       "unitId": "u-rtl-353108",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34481,7 +34420,7 @@
       "status": "planned",
       "unitId": "u-rtl-103219",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34546,7 +34485,7 @@
       "status": "planned",
       "unitId": "u-rtl-139842",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34568,7 +34507,7 @@
       "status": "planned",
       "unitId": "u-rtl-139842",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34611,7 +34550,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34675,7 +34614,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34739,7 +34678,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34803,7 +34742,7 @@
       "status": "planned",
       "unitId": "u-rtl-360773",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34825,7 +34764,7 @@
       "status": "planned",
       "unitId": "u-rtl-360773",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34868,7 +34807,7 @@
       "status": "planned",
       "unitId": "u-rtl-162215",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34932,7 +34871,7 @@
       "status": "planned",
       "unitId": "u-rtl-369776",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-09-26",
+      "baseDate": "2026-10-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -34954,7 +34893,7 @@
       "status": "planned",
       "unitId": "u-rtl-369776",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.382Z",
       "partReady": false,
@@ -36362,7 +36301,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.696Z",
       "partReady": false,
@@ -36384,7 +36323,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-11-26",
+      "baseDate": "2026-12-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.696Z",
       "partReady": false,
@@ -36406,7 +36345,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-12-26",
+      "baseDate": "2027-01-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.696Z",
       "partReady": false,
@@ -36428,7 +36367,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-01-26",
+      "baseDate": "2027-02-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.696Z",
       "partReady": false,
@@ -36450,7 +36389,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-03-26",
+      "baseDate": "2027-04-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.697Z",
       "partReady": false,
@@ -36472,7 +36411,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-04-26",
+      "baseDate": "2027-05-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.697Z",
       "partReady": false,
@@ -36494,7 +36433,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-05-26",
+      "baseDate": "2027-06-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.697Z",
       "partReady": false,
@@ -36516,7 +36455,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-06-26",
+      "baseDate": "2027-07-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.697Z",
       "partReady": false,
@@ -36538,7 +36477,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763364",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-07-26",
+      "baseDate": "2027-08-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.697Z",
       "partReady": false,
@@ -36560,7 +36499,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36582,7 +36521,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-11-26",
+      "baseDate": "2026-12-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36604,7 +36543,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-12-26",
+      "baseDate": "2027-01-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36626,7 +36565,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-01-26",
+      "baseDate": "2027-02-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36648,7 +36587,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-03-26",
+      "baseDate": "2027-04-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36670,7 +36609,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-04-26",
+      "baseDate": "2027-05-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36692,7 +36631,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-05-26",
+      "baseDate": "2027-06-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36714,7 +36653,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-06-26",
+      "baseDate": "2027-07-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36736,7 +36675,7 @@
       "status": "planned",
       "unitId": "u-rtl-6763054",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-07-26",
+      "baseDate": "2027-08-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.698Z",
       "partReady": false,
@@ -36758,7 +36697,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-10-26",
+      "baseDate": "2026-11-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.704Z",
       "partReady": false,
@@ -36780,7 +36719,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-11-26",
+      "baseDate": "2026-12-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.704Z",
       "partReady": false,
@@ -36802,7 +36741,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2026-12-26",
+      "baseDate": "2027-01-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.704Z",
       "partReady": false,
@@ -36824,7 +36763,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-01-26",
+      "baseDate": "2027-02-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.704Z",
       "partReady": false,
@@ -36846,7 +36785,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-03-26",
+      "baseDate": "2027-04-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.704Z",
       "partReady": false,
@@ -36868,7 +36807,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-04-26",
+      "baseDate": "2027-05-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.705Z",
       "partReady": false,
@@ -36890,7 +36829,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-05-26",
+      "baseDate": "2027-06-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.705Z",
       "partReady": false,
@@ -36912,7 +36851,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-06-26",
+      "baseDate": "2027-07-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.705Z",
       "partReady": false,
@@ -36934,7 +36873,7 @@
       "status": "planned",
       "unitId": "u-rtl-6764246",
       "areaZone": "Sumatera Selatan",
-      "baseDate": "2027-07-26",
+      "baseDate": "2027-08-26",
       "location": "Sumatera Selatan",
       "createdAt": "2026-09-18T00:49:03.705Z",
       "partReady": false,

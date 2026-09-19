@@ -1,5 +1,5 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem } from './types'
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem, MOMRecord, MOMAction } from './types'
 export type { StockItem } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
@@ -1523,6 +1523,186 @@ export function ensureRentalMatrix(database: DB = db): boolean {
 }
 
 /**
+ * Memastikan sesi MOM simulasi dummy (W3 September 2026) tersedia pada database lokal
+ * sehingga pengguna langsung dapat melihat dan menguji fitur MOM modern format kantor.
+ */
+export function ensureMomDummyData(database: DB = db): boolean {
+  if (!database) return false
+  if (!Array.isArray(database.moms)) database.moms = []
+  if (!Array.isArray(database.momActions)) database.momActions = []
+
+  const dummyMomId = 'mom-dummy-2026-09-19'
+  const existingIdx = database.moms.findIndex((m) => m.id === dummyMomId)
+  if (existingIdx >= 0) return false
+
+  const dummyMom: MOMRecord = {
+    id: dummyMomId,
+    date: '2026-09-19',
+    title: '[SIMULASI] Rapat Produksi Mingguan PSED - SCM (W3 September)',
+    organizer: 'PSED & SCM',
+    venue: 'BP Palembang (Ruang Training 1) & Hybrid Zoom',
+    time: '14:00 WIB',
+    agendaPeriod: 'Agenda W3 - September 2026',
+    participants: 'Aris (Hadir), Sugi (Hadir), Dimas (Online), Trio (Hadir), Alam (Dinas Luar), Budi (Hadir), Rohim (Hadir), Reza (Hadir), Wira (Izin), Iksan (Hadir), Ari (Online), Andre (Hadir)',
+    discussion: 'Sesi simulasi koordinasi mingguan operasional Palembang: review kendala on-hold sparepart, tindak lanjut PO customer, jadwal overhaul unit genset & forklift, serta evaluasi presensi tim.',
+    attendance: [
+      { name: 'Aris', status: 'present', note: 'Leader PSED' },
+      { name: 'Sugi', status: 'present', note: 'PIC Lapangan' },
+      { name: 'Dimas', status: 'online', note: 'Join via Zoom site Muara Enim' },
+      { name: 'Trio', status: 'present', note: 'SCM Officer' },
+      { name: 'Alam', status: 'out_office', note: 'Dinas luar audit site Lahat' },
+      { name: 'Budi', status: 'present' },
+      { name: 'Rohim', status: 'present' },
+      { name: 'Reza', status: 'present' },
+      { name: 'Wira', status: 'absent', note: 'Izin cuti tahunan' },
+      { name: 'Iksan', status: 'present' },
+      { name: 'Ari', status: 'online', note: 'Join Zoom HO Jakarta' },
+      { name: 'Andre', status: 'present' },
+    ],
+  }
+
+  // Prepend ke posisi paling atas agar langsung menjadi sesi aktif default
+  database.moms.unshift(dummyMom)
+
+  // Cari ID customer riil dari database
+  const pama = database.customers?.find((c) => c.name.toLowerCase().includes('pama')) || database.customers?.[0]
+  const indofood = database.customers?.find((c) => c.name.toLowerCase().includes('indofood')) || database.customers?.[1]
+  const sip = database.customers?.find((c) => c.name.toLowerCase().includes('sumber indah') || c.name.toLowerCase().includes('sip')) || database.customers?.[2]
+  const hoktong = database.customers?.find((c) => c.name.toLowerCase().includes('hok tong')) || database.customers?.[3]
+
+  const dummyActions: MOMAction[] = [
+    {
+      id: 'act-dummy-pama-01',
+      momId: dummyMomId,
+      customerId: pama?.id,
+      section: 'PSED',
+      topic: 'PO Vendor 5400031890 (Overhaul Komatsu Genset)',
+      category: 'Overhaul',
+      description: 'Perbaikan cylinder head dan penggantian injector unit Genset EGS630 di site Tanjung Enim',
+      status: 'hold',
+      holdReason: 'Menunggu approval penambahan budget PO Oli & coolant dari Procurement HO',
+      pic: ['Budi', 'Rohim'],
+      dueDate: '2026-09-24',
+      createdAt: '2026-09-19',
+      alertDate: '2026-09-21T08:30:00',
+      alertTime: '08:30',
+      alertNote: 'Telepon Pak Hendra (Procurement PAMA) untuk konfirmasi approval',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-pama-02',
+      momId: dummyMomId,
+      customerId: pama?.id,
+      section: 'SCM',
+      topic: 'PO Vendor 5400031890 (Overhaul Komatsu Genset)',
+      category: 'Part & PO',
+      description: 'Monitoring ekspedisi spare part kit piston & liner kiriman dari DC Balikpapan',
+      status: 'open',
+      pic: ['Trio'],
+      dueDate: '2026-09-22',
+      createdAt: '2026-09-19',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-indofood-01',
+      momId: dummyMomId,
+      customerId: indofood?.id,
+      section: 'PSED',
+      topic: 'Periodic Service PS2 - Forklift FD30T',
+      category: 'PS Warranty',
+      description: 'Pelaksanaan servis berkala PS2 500 HM unit Forklift #02 area Gudang Finished Goods',
+      status: 'open',
+      pic: ['Sugi', 'Andre'],
+      dueDate: '2026-09-21',
+      createdAt: '2026-09-19',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-indofood-02',
+      momId: dummyMomId,
+      customerId: indofood?.id,
+      section: 'MMM',
+      topic: 'Periodic Service PS2 - Forklift FD30T',
+      category: 'Admin / AR',
+      description: 'Safety induction sertifikasi K3 mekanik sebelum akses ke ring 1 pabrik makanan',
+      status: 'done',
+      pic: ['Sugi'],
+      dueDate: '2026-09-19',
+      createdAt: '2026-09-18',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-sip-01',
+      momId: dummyMomId,
+      customerId: sip?.id,
+      section: 'PSED',
+      topic: 'Warranty Part Sensor Engine',
+      category: 'Breakdown',
+      description: 'Klaim garansi modul electronic controller unit loader yang error kode E-03',
+      status: 'hold',
+      holdReason: 'Menunggu part pengganti dikirim dari main warehouse Surabaya (ETA 25 September)',
+      pic: ['Reza'],
+      dueDate: '2026-09-26',
+      createdAt: '2026-09-19',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-sip-02',
+      momId: dummyMomId,
+      customerId: sip?.id,
+      section: 'SCM',
+      topic: 'Warranty Part Sensor Engine',
+      category: 'Part & PO',
+      description: 'Penerbitan surat jalan retur modul controller rusak lama ke vendor prinsipal',
+      status: 'open',
+      pic: ['Trio', 'Aris'],
+      dueDate: '2026-09-23',
+      createdAt: '2026-09-19',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-hoktong-01',
+      momId: dummyMomId,
+      customerId: hoktong?.id,
+      section: 'PSED',
+      topic: 'Tire & Mast Forklift FD50',
+      category: 'Breakdown',
+      description: 'Penggantian solid tire roda depan dan rekondisi seal hydraulic tilt cylinder',
+      status: 'open',
+      pic: ['Iksan', 'Budi'],
+      dueDate: '2026-09-17',
+      createdAt: '2026-09-14',
+      hidden: false,
+    },
+    {
+      id: 'act-dummy-internal-01',
+      momId: dummyMomId,
+      section: 'PSE',
+      topic: 'Admin & Billing BAST',
+      category: 'Admin / AR',
+      description: 'Rekonsiliasi berkas Berita Acara Serah Terima (BAST) fisik dan invoice tagihan periode berjalan',
+      status: 'open',
+      pic: ['Aris'],
+      dueDate: '2026-09-25',
+      createdAt: '2026-09-19',
+      hidden: false,
+    },
+  ]
+
+  database.momActions.unshift(...dummyActions)
+
+  // Persist ke localStorage dan IndexedDB jika di browser
+  if (typeof window !== 'undefined') {
+    try {
+      const serialized = JSON.stringify(database)
+      safeLocalStorageSet(KEY, JSON.stringify({ db: database, crc: fnv1a(serialized) }))
+    } catch { /* ignore */ }
+  }
+
+  return true
+}
+
+/**
  * Menyelaraskan seluruh suku cadang pada plan servis terbuka (planned / in-progress)
  * dengan standar suku cadang terbaru dari Service Matrix.
  */
@@ -1642,6 +1822,7 @@ function load(): DB {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
     ensureRentalMatrix(loadedDb)
+    ensureMomDummyData(loadedDb)
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
     let currentBranch = safeGetItem('serviceops:current_branch', '')
@@ -2647,6 +2828,10 @@ export async function initDiskSync(): Promise<void> {
       }
     } catch (err) {
       console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
+    }
+
+    if (ensureMomDummyData(db)) {
+      scheduleDiskSync(db)
     }
   }
 

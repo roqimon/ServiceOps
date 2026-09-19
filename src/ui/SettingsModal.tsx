@@ -556,7 +556,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
         >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: 14 }}>💡 Kotak Saran &amp; Temuan Bug</strong>
+              <strong style={{ fontSize: 14 }}>💬 Kotak Saran</strong>
               <span
                 style={{
                   display: 'inline-block',

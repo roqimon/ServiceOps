@@ -405,7 +405,7 @@ export default function Sourcing() {
           {/* Judul Halaman */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '18px' }}>
-              <span>⚡</span> Part Sourcing
+              Sourcing
             </h1>
             {!isMobile && (
               <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>

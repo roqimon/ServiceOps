@@ -15,12 +15,12 @@ import { useAuth } from './auth'
 import { safeGetItem, safeSetItem } from './utils/storage'
 import { IconGrid, IconWrench, IconBox, IconZap, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
 
-const NAV: { to: string; label: string; icon: (p: { size?: number }) => React.JSX.Element }[] = [
+const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
   { to: '/units', label: 'Data Unit', icon: IconTruck },
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/parts', label: 'Spare Part', icon: IconBox },
-  { to: '/sourcing', label: '⚡ Part Sourcing', icon: IconZap },
+  { to: '/sourcing', label: 'Sourcing' },
   { to: '/mom', label: 'MOM', icon: IconNote },
   { to: '/master', label: 'Raw Data', icon: IconBook },
 ]
@@ -62,7 +62,7 @@ export function Layout() {
     { to: '/units', label: 'Data Unit', icon: IconTruck },
     { to: '/plans', label: 'Plan Service', icon: IconWrench },
     { to: '/parts', label: 'Spare Part', icon: IconBox },
-    { to: '/sourcing', label: '⚡ Part Sourcing', icon: IconZap },
+    { to: '/sourcing', label: 'Sourcing' },
     { to: '/mom', label: 'MOM', icon: IconNote },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
   ], [canEdit])
@@ -196,7 +196,7 @@ export function Layout() {
             type="button"
             className="mobile-bell-btn"
             onClick={() => setShowReminders(true)}
-            aria-label="Alert & Reminders"
+            aria-label="Reminder"
           >
             <IconBell size={18} />
             {reminders.totalCount > 0 && (
@@ -207,8 +207,8 @@ export function Layout() {
             type="button"
             className="mobile-bell-btn"
             onClick={() => setShowFeedback(true)}
-            aria-label="Kotak Saran & Bug"
-            title="Kotak Saran, Temuan Bug & Request Fitur"
+            aria-label="Kotak Saran"
+            title="Kotak Saran & Masukan Sistem"
           >
             <IconMessageSquare size={18} />
           </button>
@@ -293,7 +293,11 @@ export function Layout() {
                 className={({ isActive }) => `nav-link has-tip${isActive ? ' active' : ''}`}
                 data-tip={i.label}
               >
-                <span className="ico"><Ico size={18} /></span>
+                {Ico ? (
+                  <span className="ico"><Ico size={18} /></span>
+                ) : (
+                  <span className="ico" style={{ width: 0, margin: 0 }} />
+                )}
                 <span className="nav-label">{i.label}</span>
                 {badgeCount !== undefined && badgeCount > 0 && (
                   <span className="nav-count-badge">{badgeCount}</span>
@@ -305,12 +309,12 @@ export function Layout() {
           {/* Reminder Bell Navigation Item */}
           <button
             className={`reminder-nav-btn has-tip ${reminders.overdue.length || reminders.momCount ? 'has-overdue' : ''}`}
-            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.momCount} Follow up MOM, ${reminders.overdue.length} Service Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
+            data-tip={`Pusat Reminder: ${reminders.totalCount} pendingan (${reminders.momCount} Follow up MOM, ${reminders.overdue.length} Service Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
             onClick={() => setShowReminders(true)}
             style={{ marginTop: 6 }}
           >
             <span className="ico"><IconBell size={18} /></span>
-            <span className="nav-label">Alert &amp; Reminders</span>
+            <span className="nav-label">Reminder</span>
             {reminders.totalCount > 0 && (
               <span className={`reminder-badge ${reminders.overdue.length > 0 || reminders.momCount > 0 ? 'pulse' : ''}`}>
                 {reminders.totalCount}
@@ -323,7 +327,7 @@ export function Layout() {
           <button
             type="button"
             className="btn ghost small has-tip sidebar-feedback-btn"
-            data-tip="Kotak Saran, Temuan Bug & Request Fitur"
+            data-tip="Kotak Saran & Masukan Sistem"
             onClick={() => setShowFeedback(true)}
             style={{
               width: '100%',
@@ -343,7 +347,7 @@ export function Layout() {
               <IconMessageSquare size={18} />
             </span>
             <span className="footer-txt" style={{ fontWeight: 650, fontSize: 13 }}>
-              Kotak Saran &amp; Bug
+              Kotak Saran
             </span>
             <span
               className="feedback-pulse-dot"
@@ -422,7 +426,6 @@ export function Layout() {
           <span>Spare Part</span>
         </NavLink>
         <NavLink to="/sourcing" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
-          <div className="mobile-nav-icon-wrap"><IconZap size={17} /></div>
           <span>Sourcing</span>
         </NavLink>
         <NavLink to="/units" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>

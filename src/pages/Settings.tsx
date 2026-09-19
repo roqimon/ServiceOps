@@ -2302,7 +2302,7 @@ export default function Settings() {
     base.push(
       { id: 'wifi', title: 'Koneksi HP & WiFi', desc: 'QR barcode & akses LAN', icon: IconSmartphone },
       { id: 'theme', title: 'Tema Tampilan', desc: 'Mode terang & gelap', icon: IconPalette },
-      { id: 'feedback', title: 'Kotak Saran & Bug', desc: 'Ide saran & lapor kendala', icon: IconMessageSquare },
+      { id: 'feedback', title: 'Kotak Saran', desc: 'Ide saran, kendala & lampiran SS', icon: IconMessageSquare },
     )
 
     // Hak Akses & PIN hanya untuk Super Admin yang sudah login
@@ -5809,11 +5809,11 @@ export default function Settings() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                     <span style={{ fontSize: 22 }}>💬</span>
                     <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
-                      Kotak Saran, Temuan Bug &amp; Request Fitur
+                      Kotak Saran
                     </h2>
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-                    Sampaikan saran perbaikan alur kerja, request fitur baru, atau laporkan temuan bug sistem langsung ke tim pengembang.
+                    Sampaikan ide perbaikan, masukan alur, atau kendala sistem langsung ke tim pengembang.
                   </p>
                 </div>
                 <span

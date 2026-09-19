@@ -146,28 +146,22 @@ export function PartsCopyDropdown({
   const copyByPartNumber = () => {
     if (plans.length === 1 && plans[0].parts.length > 0) {
       const p = plans[0]
-      const headers = ['Part Number', 'Material Description', 'Qty', 'Satuan', 'Support', 'Remarks']
+      const headers = ['Part Number', 'Material Description', 'Qty']
       const rows = p.parts.map((pt) => [
         pt.material,
         pt.description,
         String(pt.qty),
-        pt.uom || 'PC',
-        pt.support || '—',
-        pt.remarks || '—',
       ])
       copyTsv(headers, rows, `Disalin (By Part Number): ${rows.length} Part Number unit ini`)
       return
     }
 
-    const headers = ['Part Number', 'Material Description', 'Total Qty', 'Satuan', 'Support', 'Remarks']
+    const headers = ['Part Number', 'Material Description', 'Total Qty']
     const aggregated = (sortedAggPn && sortedAggPn.length > 0) ? sortedAggPn : aggregatePartsByMaterial(plans)
     const rows = aggregated.map((item) => [
       item.material,
       item.description,
       String(item.totalQty),
-      item.uom || 'PC',
-      item.support || '—',
-      item.remarks || '—',
     ])
     const totalQty = aggregated.reduce((s, it) => s + it.totalQty, 0)
     copyTsv(headers, rows, `Disalin (By Part Number): ${aggregated.length} SKU Part Number (${totalQty} pcs)`)

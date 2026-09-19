@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect, Fragment, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } from '../types'
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
@@ -25,6 +25,7 @@ import { useIsMobile } from '../utils/useIsMobile'
 import * as XLSX from 'xlsx'
 import { IconUpload } from '../ui/Icons'
 import { PartsStockUploadModal, type SimulationSummary, type SimulationPlanResult, type SimulationShortage } from '../ui/PartsStockUploadModal'
+import { syncPplbToNationalStock } from '../services/stockSyncService'
 
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
@@ -447,9 +448,10 @@ export default function Parts() {
   const isMobile = useIsMobile(768)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const { db } = useApp()
-  const { canEdit } = useAuth()
+  const { canEdit, currentBranch } = useAuth()
   const today = todayISO()
 
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
   // 1 Baris Filter dengan Searchable Dropdown (multi-select: array kosong = semua)
@@ -615,8 +617,8 @@ export default function Parts() {
     [selectedPlanIds, clearPlanSelection, canEdit],
   )
 
-  // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN) | 'struktur' (tree)
-  const [viewMode, setViewMode] = useState<'customer' | 'pn' | 'struktur'>('customer')
+  // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN)
+  const [viewMode, setViewMode] = useState<'customer' | 'pn'>('customer')
 
   // Sorted items from PartsFormatPreview to keep copy/download aligned with screen order
   const [sortedAggPn, setSortedAggPn] = useState<AggregatedPartItem[] | null>(null)
@@ -1218,6 +1220,10 @@ export default function Parts() {
         }
       }
       saveStockPplb(stockRecords, file.name)
+      // Otomatis sinkronkan ke National Stock DB & RPL Tracker!
+      syncPplbToNationalStock(stockRecords, file.name).catch((err) => {
+        console.warn('[Parts] Sinkronisasi ke database nasional tertunda:', err)
+      })
 
       // 2. Terapkan otomatis status part readiness ke service plans di database
       let updatedPlanCount = 0
@@ -1592,6 +1598,45 @@ export default function Parts() {
   }, [filteredPlans, sortBy, sortDir])
 
   // -------------------------------------------------------------
+  // SHORTAGE CALCULATION FOR 1-CLICK NATIONAL STO SOURCING
+  // -------------------------------------------------------------
+  const shortageItems = useMemo(() => {
+    const map = new Map<string, { material: string; description: string; needed: number; avail: number; uom?: string }>()
+    const pplbStock = db.stockPplb || {}
+
+    for (const p of filteredPlans) {
+      if (p.plan.status === 'done' || p.plan.partStatus === 'by-customer') continue
+
+      for (const pt of p.parts) {
+        if (!pt.material || pt.support === 'customer') continue
+        const mat = pt.material.trim().toUpperCase()
+        const qty = pt.qty || 1
+        const desc = pt.description || ''
+        const uom = pt.uom || 'PC'
+
+        if (!map.has(mat)) {
+          const avail = pplbStock[mat]?.qty || 0
+          map.set(mat, { material: mat, description: desc, needed: 0, avail, uom })
+        }
+        map.get(mat)!.needed += qty
+      }
+    }
+
+    const shortages: { material: string; description: string; deficit: number; uom?: string }[] = []
+    for (const item of map.values()) {
+      if (item.needed > item.avail) {
+        shortages.push({
+          material: item.material,
+          description: item.description,
+          deficit: item.needed - item.avail,
+          uom: item.uom,
+        })
+      }
+    }
+    return shortages
+  }, [filteredPlans, db.stockPplb])
+
+  // -------------------------------------------------------------
   // PAGINATION & VIEWPORT OPTIMIZATION
   // -------------------------------------------------------------
   const [page, setPage] = useState<number>(1)
@@ -1730,7 +1775,7 @@ export default function Parts() {
               marginLeft: isMobile ? undefined : 'auto',
             }}
           >
-            {/* 3-Way View Mode Switcher: List per Cust vs 📦 List per PN vs 🌳 Struktur */}
+            {/* 2-Way View Mode Switcher: List per Cust vs 📦 List per PN */}
             <div
               style={{
                 display: 'inline-flex',
@@ -1794,34 +1839,37 @@ export default function Parts() {
                 <span>📦</span>
                 <span>List per PN</span>
               </button>
+            </div>
 
+            {/* Tombol Shortcut Cek Sourcing Shortage ke Se-IW */}
+            {shortageItems.length > 0 && (
               <button
                 type="button"
-                onClick={() => setViewMode('struktur')}
+                onClick={() => {
+                  const lines = shortageItems.map((s) => `${s.material} ${s.deficit}`).join('\n')
+                  navigate(`/sourcing?query=${encodeURIComponent(lines)}&auto=1`)
+                }}
                 style={{
                   padding: isMobile ? '5px 9px' : '5px 12px',
-                  minWidth: isMobile ? undefined : '96px',
-                  justifyContent: 'center',
                   fontSize: '12px',
                   fontWeight: 700,
                   borderRadius: '6px',
                   border: 'none',
-                  background: viewMode === 'struktur' ? 'var(--panel)' : 'transparent',
-                  color: viewMode === 'struktur' ? 'var(--accent)' : 'var(--muted)',
-                  boxShadow: viewMode === 'struktur' ? 'var(--shadow-xs)' : 'none',
+                  background: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
+                  color: '#ffffff',
+                  boxShadow: '0 2px 6px rgba(234, 88, 12, 0.3)',
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '6px',
                   whiteSpace: 'nowrap',
-                  transition: 'all 0.15s ease',
                 }}
-                title="Tampilan navigasi hierarki pohon (Customer/Tanggal/Zona/Model)"
+                title={`Buka ${shortageItems.length} part shortage di menu Part Sourcing untuk cek stok 12 cabang se-Indonesia`}
               >
-                <span>🌳</span>
-                <span>Struktur</span>
+                <span>⚡</span>
+                <span>Sourcing Shortage ({shortageItems.length})</span>
               </button>
-            </div>
+            )}
 
             {/* Toggle Button Dashboard Diagram */}
             <button
@@ -1884,8 +1932,7 @@ export default function Parts() {
               </>
             )}
 
-
-            {/* Tombol Salin (Copy) & Download (Excel) — Selalu tampil fix di semua mode */}
+            {/* Tombol Salin (Copy) & Download (Excel) */}
             <PartsCopyDropdown
               plans={filteredPlans}
               sortedAggPn={sortedAggPn}
@@ -2335,1039 +2382,6 @@ export default function Parts() {
           />
         )}
 
-        {/* 3. HIERARKI MULTI-LEVEL DINAMIS (MODE STRUKTUR) */}
-        {viewMode === 'struktur' && (
-        <div className="table-card" style={{ borderRadius: '8px', overflow: 'hidden' }}>
-          {/* Header Summary & Expand/Collapse All */}
-          <div
-            style={{
-              padding: '8px 14px',
-              background: 'var(--panel-2)',
-              borderBottom: '1px solid var(--border)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '8px',
-            }}
-          >
-            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text)' }}>
-              🌳 Struktur Kebutuhan Part · Mode Urutan: <b>{sortOptions.find((o) => o.value === sortBy)?.label}</b> ({totalFilteredPlans} Unit ·{' '}
-              <span style={{ color: 'var(--accent)', fontWeight: 800 }}>{totalFilteredQty.toLocaleString()} pcs Total Part</span>)
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button
-                type="button"
-                className="btn small ghost"
-                onClick={() => {
-                  const isAll = filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
-                  if (isAll) {
-                    setSelectedPlanIds(new Set())
-                  } else {
-                    setSelectedPlanIds(new Set(filteredPlans.map((p) => p.plan.id)))
-                  }
-                }}
-                style={{ fontSize: '11px', padding: '2px 8px' }}
-                title={
-                  filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
-                    ? 'Batalkan semua pilihan'
-                    : `Pilih semua ${filteredPlans.length} plan untuk bulk edit`
-                }
-              >
-                {filteredPlans.length > 0 && filteredPlans.every((p) => selectedPlanIds.has(p.plan.id))
-                  ? '☑️ Batal Pilih'
-                  : `☑️ Pilih Semua (${filteredPlans.length})`}
-              </button>
-              <button
-                type="button"
-                className="btn small ghost"
-                onClick={expandAll}
-                style={{ fontSize: '11px', padding: '2px 8px' }}
-              >
-                📂 Buka Semua
-              </button>
-              <button
-                type="button"
-                className="btn small ghost"
-                onClick={collapseAll}
-                style={{ fontSize: '11px', padding: '2px 8px' }}
-              >
-                📁 Tutup Semua
-              </button>
-            </div>
-          </div>
-
-          {/* Tree Container */}
-          <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {filteredPlans.length === 0 ? (
-              <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '12.5px' }}>
-                Tidak ada data kebutuhan spare part yang sesuai dengan filter.
-              </div>
-            ) : sortBy === 'date' ? (
-              /* ============================================================== */
-              /* 1. TAMPILAN BERDASARKAN TANGGAL PLAN (Tanggal -> Customer -> Model Unit -> PN) */
-              /* ============================================================== */
-              paginatedDateGroups.map((dateGrp) => {
-                const dateKey = `date_${dateGrp.date}`
-                const isDateCollapsed = isCollapsed(dateKey)
-
-                return (
-                  <div
-                    key={dateKey}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
-                      background: 'var(--panel)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {/* LEVEL 1: TANGGAL PLAN */}
-                    <div
-                      onClick={() => toggleCollapse(dateKey)}
-                      style={{
-                        padding: '7px 10px',
-                        background: 'var(--bg-soft)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        userSelect: 'none',
-                        borderBottom: isDateCollapsed ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--accent)', width: '14px', textAlign: 'center', fontWeight: 800 }}>
-                          {isDateCollapsed ? '▶' : '▼'}
-                        </span>
-                        <span style={{ fontWeight: 800, fontSize: '13px', color: 'var(--text)' }}>
-                          📅 {dateGrp.formattedDate}
-                        </span>
-                        <span style={{ fontSize: '11px', color: 'var(--muted)', background: 'var(--panel)', padding: '1px 5px', borderRadius: '3px', border: '1px solid var(--border)' }}>
-                          {dateGrp.horizon}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text)' }}>
-                          🏢 {dateGrp.customers.length} Customer · 🚜 {dateGrp.plans.length} Unit
-                        </span>
-                        <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
-                          📦 {dateGrp.totalQty} pcs ({dateGrp.uniqueSkus} SKU)
-                        </span>
-                        <PartsCopyDropdown
-                          plans={dateGrp.plans}
-                          title={`Tanggal: ${dateGrp.formattedDate}`}
-                          label="Salin"
-                          buttonClassName="btn small ghost"
-                          buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
-                          align="right"
-                          formatMode="pn"
-                        />
-                      </div>
-                    </div>
-
-                    {/* LEVEL 2: DAFTAR CUSTOMER PADA TANGGAL TERSEBUT */}
-                    {!isDateCollapsed && (
-                      <div style={{ margin: '4px 6px 6px 16px', padding: '4px 0 4px 12px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: '2.5px solid var(--accent)' }}>
-                        {dateGrp.customers.map((cItem) => {
-                          const custKey = `date_${dateGrp.date}__cust_${cItem.customerName}`
-                          const isCustCollapsed = isCollapsed(custKey)
-                          const theme = getCustomerTheme(cItem.customerName)
-                          const initials = getCustomerInitials(cItem.customerName)
-
-                          return (
-                            <div
-                              key={custKey}
-                              style={{
-                                border: '1px solid var(--border)',
-                                borderRadius: '5px',
-                                background: 'var(--panel-2)',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {/* LEVEL 2 HEADER: NAMA CUSTOMER */}
-                              <div
-                                onClick={() => toggleCollapse(custKey)}
-                                style={{
-                                  padding: '5px 8px',
-                                  background: theme.bgLight,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '6px',
-                                  borderBottom: isCustCollapsed ? 'none' : '1px solid var(--border)',
-                                  userSelect: 'none',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                  <span style={{ fontSize: '9.5px', color: theme.accent, width: '12px', textAlign: 'center', fontWeight: 800 }}>
-                                    {isCustCollapsed ? '▶' : '▼'}
-                                  </span>
-                                  <span
-                                    style={{
-                                      minWidth: '24px',
-                                      height: '18px',
-                                      padding: '0 3px',
-                                      borderRadius: '3px',
-                                      background: theme.accent,
-                                      color: '#fff',
-                                      fontSize: '8.5px',
-                                      fontWeight: 800,
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                    }}
-                                  >
-                                    {initials}
-                                  </span>
-                                  <span style={{ fontWeight: 800, fontSize: '12.5px', color: theme.textLight }}>
-                                    {cItem.customerName}
-                                  </span>
-                                  <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                                    📍 {cItem.zone}
-                                  </span>
-                                </div>
-
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)' }}>
-                                    🚜 {cItem.plans.length} Unit
-                                  </span>
-                                  <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                                    📦 {cItem.totalQty} pcs
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* LEVEL 3 & 4: MODEL UNIT & DAFTAR PART */}
-                              {!isCustCollapsed && (
-                                <div style={{ margin: '6px 8px 8px 38px', padding: '4px 0 4px 12px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: `2px solid ${theme.accent}` }}>
-                                  {cItem.plans.map((pItem) => {
-                                    const planKey = `plan_${pItem.plan.id}`
-                                    const isPlanCollapsed = isCollapsed(planKey)
-                                    const rBadge = readinessBadge(pItem.plan.partStatus)
-                                    const jTone = jobTone(pItem.plan.serviceType || pItem.plan.job)
-                                    const modelUnit = cleanModel(pItem.unit?.model || pItem.plan.unitModel) || 'Unit'
-                                    const serialNumber = pItem.unit?.serial || pItem.plan.serial || 'SN'
-
-                                    return (
-                                      <div key={pItem.plan.id} style={{ border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--panel)', overflow: 'hidden' }}>
-                                        {/* LEVEL 3: MODEL UNIT | SERIAL NUMBER */}
-                                        <div
-                                          onClick={() => toggleCollapse(planKey)}
-                                          style={{
-                                            padding: '4px 6px',
-                                            background: 'var(--bg-soft)',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center',
-                                            flexWrap: 'wrap',
-                                            gap: '4px',
-                                            borderBottom: isPlanCollapsed ? 'none' : '1px solid var(--border)',
-                                            userSelect: 'none',
-                                          }}
-                                        >
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                            <PlanSelectCheckbox
-                                              checked={selectedPlanIds.has(pItem.plan.id)}
-                                              onToggle={() => togglePlanSelection(pItem.plan.id)}
-                                            />
-                                            <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
-                                              {isPlanCollapsed ? '▶' : '▼'}
-                                            </span>
-                                            <span style={{ fontWeight: 800, fontSize: '12px', color: 'var(--text)' }}>
-                                              🚜 {modelUnit} <span style={{ color: 'var(--muted)' }}>|</span> {serialNumber}
-                                            </span>
-                                            <Badge tone={jTone}>{pItem.plan.serviceType || pItem.plan.job}</Badge>
-                                          </div>
-
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--accent)' }}>
-                                              {pItem.parts.length} PN ({pItem.totalQty} pcs)
-                                            </span>
-                                            <span
-                                              style={{
-                                                fontSize: '9.5px',
-                                                fontWeight: 700,
-                                                padding: '1px 4px',
-                                                borderRadius: '3px',
-                                                background: pItem.plan.partStatus === 'ready' ? 'var(--good-soft)' : pItem.plan.partStatus === 'partial' ? 'var(--warn-soft)' : 'var(--danger-soft)',
-                                                color: rBadge.color,
-                                              }}
-                                            >
-                                              ● {rBadge.label}
-                                            </span>
-                                            <PartsCopyDropdown
-                                              plans={[pItem]}
-                                              mode="unit"
-                                              unitInfo={{
-                                                model: modelUnit,
-                                                serial: serialNumber,
-                                                job: pItem.plan.serviceType || pItem.plan.job || 'Servis',
-                                                date: fmt(pItem.effectiveDate),
-                                                customer: pItem.customerDisplayName,
-                                              }}
-                                              label="Salin"
-                                              buttonClassName="btn small ghost"
-                                              buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                              align="right"
-                                              formatMode="pn"
-                                            />
-                                            <button
-                                              type="button"
-                                              className="btn small ghost"
-                                              style={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                              onClick={() => setEditingPlanId(pItem.plan.id)}
-                                            >
-                                              ✏️ Edit
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        {/* LEVEL 4: PN LIST */}
-                                        {!isPlanCollapsed && (
-                                          <div style={{ padding: '4px 6px 4px 16px', background: 'var(--panel)', borderLeft: '2px dashed var(--border)' }}>
-                                            <table className="data" style={{ width: 'auto', maxWidth: '100%', fontSize: '11px', border: 'none' }}>
-                                              <thead>
-                                                <tr style={{ background: 'var(--bg-soft)' }}>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
-                                                </tr>
-                                              </thead>
-                                              <tbody>
-                                                {pItem.parts.length === 0 ? (
-                                                  <tr>
-                                                    <td colSpan={4} style={{ padding: '8px 14px', fontSize: '11px', color: 'var(--muted)', fontStyle: 'italic' }}>
-                                                      ⚠️ PN belum tersedia untuk model ini di Service Matrix.
-                                                    </td>
-                                                  </tr>
-                                                ) : (
-                                                pItem.parts.map((p, pIdx) => (
-                                                  <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
-                                                    <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
-                                                    <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                                    <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
-                                                    <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
-                                                  </tr>
-                                                ))
-                                                )}
-                                              </tbody>
-                                            </table>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            ) : sortBy === 'route' ? (
-              /* ============================================================== */
-              /* 2. TAMPILAN BERDASARKAN RUTE / ZONA WILAYAH (Zona -> Customer -> Model Unit -> PN) */
-              /* ============================================================== */
-              paginatedRouteGroups.map((zoneGrp) => {
-                const zoneKey = `zone_${zoneGrp.zoneName}`
-                const isZoneCollapsed = isCollapsed(zoneKey)
-
-                return (
-                  <div key={zoneKey} style={{ border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--panel)', overflow: 'hidden' }}>
-                    {/* LEVEL 1: ZONA WILAYAH */}
-                    <div
-                      onClick={() => toggleCollapse(zoneKey)}
-                      style={{
-                        padding: '7px 10px',
-                        background: 'var(--bg-soft)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        userSelect: 'none',
-                        borderBottom: isZoneCollapsed ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--accent)', width: '14px', textAlign: 'center', fontWeight: 800 }}>
-                          {isZoneCollapsed ? '▶' : '▼'}
-                        </span>
-                        <span style={{ fontWeight: 800, fontSize: '13px', color: 'var(--text)' }}>
-                          📍 {zoneGrp.zoneName}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text)' }}>
-                          🏢 {zoneGrp.customers.length} Customer · 🚜 {zoneGrp.plans.length} Unit
-                        </span>
-                        <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
-                          📦 {zoneGrp.totalQty} pcs ({zoneGrp.uniqueSkus} SKU)
-                        </span>
-                        <PartsCopyDropdown
-                          plans={zoneGrp.plans}
-                          title={`Zona: ${zoneGrp.zoneName}`}
-                          label="Salin"
-                          buttonClassName="btn small ghost"
-                          buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
-                          align="right"
-                          formatMode="pn"
-                        />
-                      </div>
-                    </div>
-
-                    {/* LEVEL 2: CUSTOMER DI ZONA TERSEBUT */}
-                    {!isZoneCollapsed && (
-                      <div style={{ margin: '4px 6px 6px 16px', padding: '4px 0 4px 12px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: '2.5px solid var(--accent)' }}>
-                        {zoneGrp.customers.map((cItem) => {
-                          const custKey = `zone_${zoneGrp.zoneName}__cust_${cItem.customerName}`
-                          const isCustCollapsed = isCollapsed(custKey)
-                          const theme = getCustomerTheme(cItem.customerName)
-                          const initials = getCustomerInitials(cItem.customerName)
-
-                          return (
-                            <div key={custKey} style={{ border: '1px solid var(--border)', borderRadius: '5px', background: 'var(--panel-2)', overflow: 'hidden' }}>
-                              <div
-                                onClick={() => toggleCollapse(custKey)}
-                                style={{
-                                  padding: '5px 8px',
-                                  background: theme.bgLight,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '6px',
-                                  borderBottom: isCustCollapsed ? 'none' : '1px solid var(--border)',
-                                  userSelect: 'none',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ fontSize: '9.5px', color: theme.accent, width: '12px', textAlign: 'center', fontWeight: 800 }}>
-                                    {isCustCollapsed ? '▶' : '▼'}
-                                  </span>
-                                  <span style={{ minWidth: '24px', height: '18px', padding: '0 3px', borderRadius: '3px', background: theme.accent, color: '#fff', fontSize: '8.5px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                    {initials}
-                                  </span>
-                                  <span style={{ fontWeight: 800, fontSize: '12.5px', color: theme.textLight }}>
-                                    {cItem.customerName}
-                                  </span>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)' }}>
-                                    🚜 {cItem.plans.length} Unit
-                                  </span>
-                                  <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                                    📦 {cItem.totalQty} pcs
-                                  </span>
-                                </div>
-                              </div>
-
-                              {!isCustCollapsed && (
-                                <div style={{ margin: '6px 8px 8px 38px', padding: '4px 0 4px 12px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: `2px solid ${theme.accent}` }}>
-                                  {cItem.plans.map((pItem) => {
-                                    const planKey = `plan_${pItem.plan.id}`
-                                    const isPlanCollapsed = isCollapsed(planKey)
-                                    const rBadge = readinessBadge(pItem.plan.partStatus)
-                                    const jTone = jobTone(pItem.plan.serviceType || pItem.plan.job)
-                                    const modelUnit = cleanModel(pItem.unit?.model || pItem.plan.unitModel) || 'Unit'
-                                    const serialNumber = pItem.unit?.serial || pItem.plan.serial || 'SN'
-
-                                    return (
-                                      <div key={pItem.plan.id} style={{ border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--panel)', overflow: 'hidden' }}>
-                                        <div
-                                          onClick={() => toggleCollapse(planKey)}
-                                          style={{
-                                            padding: '4px 6px',
-                                            background: 'var(--bg-soft)',
-                                            cursor: 'pointer',
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center',
-                                            flexWrap: 'wrap',
-                                            gap: '4px',
-                                            borderBottom: isPlanCollapsed ? 'none' : '1px solid var(--border)',
-                                            userSelect: 'none',
-                                          }}
-                                        >
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                            <PlanSelectCheckbox
-                                              checked={selectedPlanIds.has(pItem.plan.id)}
-                                              onToggle={() => togglePlanSelection(pItem.plan.id)}
-                                            />
-                                            <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
-                                              {isPlanCollapsed ? '▶' : '▼'}
-                                            </span>
-                                            <span style={{ fontWeight: 800, fontSize: '12px', color: 'var(--text)' }}>
-                                              🚜 {modelUnit} <span style={{ color: 'var(--muted)' }}>|</span> {serialNumber}
-                                            </span>
-                                            <Badge tone={jTone}>{pItem.plan.serviceType || pItem.plan.job}</Badge>
-                                            <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                                              📅 {fmt(pItem.effectiveDate)}
-                                            </span>
-                                          </div>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--accent)' }}>
-                                              {pItem.parts.length} PN ({pItem.totalQty} pcs)
-                                            </span>
-                                            <PartsCopyDropdown
-                                              plans={[pItem]}
-                                              mode="unit"
-                                              unitInfo={{
-                                                model: modelUnit,
-                                                serial: serialNumber,
-                                                job: pItem.plan.serviceType || pItem.plan.job || 'Servis',
-                                                date: fmt(pItem.effectiveDate),
-                                                customer: pItem.customerDisplayName,
-                                              }}
-                                              label="Salin"
-                                              buttonClassName="btn small ghost"
-                                              buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                              align="right"
-                                              formatMode="pn"
-                                            />
-                                            <button
-                                              type="button"
-                                              className="btn small ghost"
-                                              style={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                              onClick={() => setEditingPlanId(pItem.plan.id)}
-                                            >
-                                              ✏️ Edit
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        {!isPlanCollapsed && (
-                                          <div style={{ padding: '4px 6px 4px 16px', background: 'var(--panel)', borderLeft: '2px dashed var(--border)' }}>
-                                            <table className="data" style={{ width: 'auto', maxWidth: '100%', fontSize: '11px', border: 'none' }}>
-                                              <thead>
-                                                <tr style={{ background: 'var(--bg-soft)' }}>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
-                                                  <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
-                                                </tr>
-                                              </thead>
-                                              <tbody>
-                                                {pItem.parts.length === 0 ? (
-                                                  <tr>
-                                                    <td colSpan={4} style={{ padding: '8px 14px', fontSize: '11px', color: 'var(--muted)', fontStyle: 'italic' }}>
-                                                      ⚠️ PN belum tersedia untuk model ini di Service Matrix.
-                                                    </td>
-                                                  </tr>
-                                                ) : (
-                                                pItem.parts.map((p, pIdx) => (
-                                                  <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
-                                                    <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
-                                                    <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                                    <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
-                                                    <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
-                                                  </tr>
-                                                ))
-                                                )}
-                                              </tbody>
-                                            </table>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            ) : sortBy === 'model' ? (
-              /* ============================================================== */
-              /* 3. TAMPILAN BERDASARKAN MODEL UNIT (Model -> Customer & SN -> PN) */
-              /* ============================================================== */
-              paginatedModelGroups.map((modGrp) => {
-                const modKey = `model_${modGrp.modelName}`
-                const isModCollapsed = isCollapsed(modKey)
-
-                return (
-                  <div key={modKey} style={{ border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--panel)', overflow: 'hidden' }}>
-                    <div
-                      onClick={() => toggleCollapse(modKey)}
-                      style={{
-                        padding: '7px 10px',
-                        background: 'var(--bg-soft)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        userSelect: 'none',
-                        borderBottom: isModCollapsed ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--accent)', width: '14px', textAlign: 'center', fontWeight: 800 }}>
-                          {isModCollapsed ? '▶' : '▼'}
-                        </span>
-                        <span style={{ fontWeight: 800, fontSize: '13px', color: 'var(--text)' }}>
-                          🚜 {modGrp.modelName}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text)' }}>
-                          {modGrp.plans.length} Unit Terencana
-                        </span>
-                        <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
-                          📦 {modGrp.totalQty} pcs ({modGrp.uniqueSkus} SKU)
-                        </span>
-                        <PartsCopyDropdown
-                          plans={modGrp.plans}
-                          title={`Model: ${modGrp.modelName}`}
-                          label="Salin"
-                          buttonClassName="btn small ghost"
-                          buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
-                          align="right"
-                          formatMode="pn"
-                        />
-                      </div>
-                    </div>
-
-                    {!isModCollapsed && (
-                      <div style={{ padding: '6px 8px 6px 18px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: '3px solid var(--accent)' }}>
-                        {modGrp.plans.map((pItem) => {
-                          const planKey = `plan_${pItem.plan.id}`
-                          const isPlanCollapsed = isCollapsed(planKey)
-                          const rBadge = readinessBadge(pItem.plan.partStatus)
-                          const jTone = jobTone(pItem.plan.serviceType || pItem.plan.job)
-                          const serialNumber = pItem.unit?.serial || pItem.plan.serial || 'SN'
-                          const theme = getCustomerTheme(pItem.customerDisplayName)
-
-                          return (
-                            <div key={pItem.plan.id} style={{ border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--panel)', overflow: 'hidden' }}>
-                              <div
-                                onClick={() => toggleCollapse(planKey)}
-                                style={{
-                                  padding: '4px 6px',
-                                  background: 'var(--bg-soft)',
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '4px',
-                                  borderBottom: isPlanCollapsed ? 'none' : '1px solid var(--border)',
-                                  userSelect: 'none',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                  <PlanSelectCheckbox
-                                    checked={selectedPlanIds.has(pItem.plan.id)}
-                                    onToggle={() => togglePlanSelection(pItem.plan.id)}
-                                  />
-                                  <span style={{ fontSize: '9px', color: 'var(--muted)', width: '10px', textAlign: 'center' }}>
-                                    {isPlanCollapsed ? '▶' : '▼'}
-                                  </span>
-                                  <span style={{ fontWeight: 800, fontSize: '12px', color: theme.accent }}>
-                                    🏢 {pItem.customerDisplayName}
-                                  </span>
-                                  <span style={{ fontSize: '11.5px', color: 'var(--text)', fontWeight: 700 }}>
-                                    SN: {serialNumber}
-                                  </span>
-                                  <Badge tone={jTone}>{pItem.plan.serviceType || pItem.plan.job}</Badge>
-                                  <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                                    📅 {fmt(pItem.effectiveDate)}
-                                  </span>
-                                </div>
-
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--accent)' }}>
-                                    {pItem.parts.length} PN ({pItem.totalQty} pcs)
-                                  </span>
-                                  <span
-                                    style={{
-                                      fontSize: '9.5px',
-                                      fontWeight: 700,
-                                      padding: '1px 4px',
-                                      borderRadius: '3px',
-                                      background: pItem.plan.partStatus === 'ready' ? 'var(--good-soft)' : pItem.plan.partStatus === 'partial' ? 'var(--warn-soft)' : 'var(--danger-soft)',
-                                      color: rBadge.color,
-                                    }}
-                                  >
-                                    ● {rBadge.label}
-                                  </span>
-                                  <PartsCopyDropdown
-                                    plans={[pItem]}
-                                    mode="unit"
-                                    unitInfo={{
-                                      model: modGrp.modelName,
-                                      serial: serialNumber,
-                                      job: pItem.plan.serviceType || pItem.plan.job || 'Servis',
-                                      date: fmt(pItem.effectiveDate),
-                                      customer: pItem.customerDisplayName,
-                                    }}
-                                    label="Salin"
-                                    buttonClassName="btn small ghost"
-                                    buttonStyle={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                    align="right"
-                                    formatMode="pn"
-                                  />
-                                  <button
-                                    type="button"
-                                    className="btn small ghost"
-                                    style={{ fontSize: '9.5px', padding: '1px 4px' }}
-                                    onClick={() => setEditingPlanId(pItem.plan.id)}
-                                  >
-                                    ✏️ Edit
-                                  </button>
-                                </div>
-                              </div>
-
-                              {!isPlanCollapsed && (
-                                <div style={{ padding: '4px 6px 4px 16px', background: 'var(--panel)', borderLeft: '2px dashed var(--border)' }}>
-                                  <table className="data" style={{ width: 'auto', maxWidth: '100%', fontSize: '11px', border: 'none' }}>
-                                    <thead>
-                                      <tr style={{ background: 'var(--bg-soft)' }}>
-                                        <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>No</th>
-                                        <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Part Number (PN)</th>
-                                        <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '2px 14px' }}>Description</th>
-                                        <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 4px' }}>Qty Required</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {pItem.parts.length === 0 ? (
-                                        <tr>
-                                          <td colSpan={4} style={{ padding: '8px 14px', fontSize: '11px', color: 'var(--muted)', fontStyle: 'italic' }}>
-                                            ⚠️ PN belum tersedia untuk model ini di Service Matrix.
-                                          </td>
-                                        </tr>
-                                      ) : (
-                                      pItem.parts.map((p, pIdx) => (
-                                        <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
-                                          <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '3px 4px', whiteSpace: 'nowrap' }}>{pIdx + 1}</td>
-                                          <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.material}</td>
-                                          <td style={{ padding: '3px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
-                                          <td style={{ textAlign: 'center', padding: '3px 4px', whiteSpace: 'nowrap' }}>{renderQtyBadge(p.qty, p.uom)}</td>
-                                        </tr>
-                                      ))
-                                      )}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            ) : (
-              /* ============================================================== */
-              /* 4. TAMPILAN BERDASARKAN CUSTOMER (Customer -> Model Unit -> PN) */
-              /* ============================================================== */
-              paginatedCustomerGroups.map((group) => {
-                const custKey = `cust_${group.customerId}`
-                const isCustCollapsed = isCollapsed(custKey)
-                const theme = getCustomerTheme(group.customerName)
-                const initials = getCustomerInitials(group.customerName)
-
-                return (
-                  <div
-                    key={group.customerId}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
-                      background: 'var(--panel)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {/* LEVEL 1: NAMA CUST */}
-                    <div
-                      onClick={() => toggleCollapse(custKey)}
-                      style={{
-                        padding: '7px 10px',
-                        background: 'var(--bg-soft)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        userSelect: 'none',
-                        borderBottom: isCustCollapsed ? 'none' : '1px solid var(--border)',
-                      }}
-                    >
-                      {/* Left: Chevron + Customer Icon + Name */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--accent)', display: 'inline-block', width: '14px', textAlign: 'center', fontWeight: 800 }}>
-                          {isCustCollapsed ? '▶' : '▼'}
-                        </span>
-
-                        <span
-                          style={{
-                            minWidth: '26px',
-                            height: '19px',
-                            padding: '0 3px',
-                            borderRadius: '4px',
-                            background: theme.accent,
-                            color: '#fff',
-                            fontSize: '9px',
-                            fontWeight: 800,
-                            letterSpacing: '0.3px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {initials}
-                        </span>
-
-                        <span style={{ fontWeight: 800, fontSize: '13px', color: 'var(--text)' }}>
-                          {group.customerName}
-                        </span>
-
-                        <span
-                          style={{
-                            fontSize: '10.5px',
-                            color: 'var(--muted)',
-                            background: 'var(--panel)',
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            border: '1px solid var(--border)',
-                          }}
-                        >
-                          📍 {group.zone}
-                        </span>
-                      </div>
-
-                      {/* Right: Quick Unit & Part Count + Action */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={(e) => e.stopPropagation()}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text)' }}>
-                          🚜 {group.plans.length} Unit
-                        </span>
-
-                        <span style={{ fontSize: '11.5px', fontWeight: 800, color: 'var(--accent)' }}>
-                          📦 {group.totalQty} pcs ({group.uniqueSkuCount} SKU)
-                        </span>
-
-                        {group.notReadyCount === 0 && group.partialCount === 0 ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--good)', background: 'var(--good-soft)', padding: '1px 5px', borderRadius: '3px' }}>
-                            ✓ Ready (100%)
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--danger)', background: 'var(--danger-soft)', padding: '1px 5px', borderRadius: '3px' }}>
-                            ⚠️ {group.notReadyCount} Not Ready
-                          </span>
-                        )}
-
-                        <PartsCopyDropdown
-                          plans={group.plans}
-                          title={`Customer: ${group.customerName}`}
-                          label="Salin"
-                          buttonClassName="btn small ghost"
-                          buttonStyle={{ fontSize: '10.5px', padding: '1px 6px' }}
-                          align="right"
-                          formatMode="pn"
-                        />
-                      </div>
-                    </div>
-
-                    {/* LEVEL 2 & 3: UNIT LIST & PN LIST (INDENTED) */}
-                    {!isCustCollapsed && (
-                      <div style={{ margin: '8px 12px 10px 40px', padding: '4px 0 4px 14px', display: 'flex', flexDirection: 'column', gap: '6px', borderLeft: `2.5px solid ${theme.accent}` }}>
-                        {group.plans.map((pItem) => {
-                          const planKey = `plan_${pItem.plan.id}`
-                          const isPlanCollapsed = isCollapsed(planKey)
-                          const rBadge = readinessBadge(pItem.plan.partStatus)
-                          const jTone = jobTone(pItem.plan.serviceType || pItem.plan.job)
-                          const modelUnit = cleanModel(pItem.unit?.model || pItem.plan.unitModel) || 'Unit'
-                          const serialNumber = pItem.unit?.serial || pItem.plan.serial || 'SN'
-
-                          return (
-                            <div
-                              key={pItem.plan.id}
-                              style={{
-                                border: '1px solid var(--border)',
-                                borderRadius: '5px',
-                                background: 'var(--panel)',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {/* LEVEL 2: MODEL UNIT | SERIAL NUMBER */}
-                              <div
-                                onClick={() => toggleCollapse(planKey)}
-                                style={{
-                                  padding: '5px 8px',
-                                  background: 'var(--panel-2)',
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '6px',
-                                  borderBottom: isPlanCollapsed ? 'none' : '1px solid var(--border)',
-                                  userSelect: 'none',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                  <PlanSelectCheckbox
-                                    checked={selectedPlanIds.has(pItem.plan.id)}
-                                    onToggle={() => togglePlanSelection(pItem.plan.id)}
-                                  />
-                                  <span style={{ fontSize: '9.5px', color: 'var(--muted)', width: '12px', textAlign: 'center' }}>
-                                    {isPlanCollapsed ? '▶' : '▼'}
-                                  </span>
-
-                                  <span style={{ fontWeight: 800, fontSize: '12px', color: 'var(--text)' }}>
-                                    🚜 {modelUnit} <span style={{ color: 'var(--muted)', fontWeight: 600 }}>|</span> {serialNumber}
-                                  </span>
-
-                                  <Badge tone={jTone}>{pItem.plan.serviceType || pItem.plan.job}</Badge>
-
-                                  <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                                    📅 {fmt(pItem.effectiveDate)} ({horizonFor(pItem.effectiveDate, today)})
-                                  </span>
-
-                                  {pItem.unit?.hm !== undefined && (
-                                    <span style={{ fontSize: '10px', color: 'var(--muted)', background: 'var(--panel)', padding: '1px 4px', borderRadius: '3px', border: '1px solid var(--border)' }}>
-                                      ⏱️ HM: {pItem.unit.hm}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent)' }}>
-                                    {pItem.parts.length} PN ({pItem.totalQty} pcs)
-                                  </span>
-
-                                  <span
-                                    style={{
-                                      fontSize: '10px',
-                                      fontWeight: 700,
-                                      padding: '1px 5px',
-                                      borderRadius: '3px',
-                                      background: pItem.plan.partStatus === 'ready' ? 'var(--good-soft)' : pItem.plan.partStatus === 'partial' ? 'var(--warn-soft)' : 'var(--danger-soft)',
-                                      color: rBadge.color,
-                                    }}
-                                  >
-                                    ● {rBadge.label}
-                                  </span>
-
-                                  <PartsCopyDropdown
-                                    plans={[pItem]}
-                                    mode="unit"
-                                    unitInfo={{
-                                      model: modelUnit,
-                                      serial: serialNumber,
-                                      job: pItem.plan.serviceType || pItem.plan.job || 'Servis',
-                                      date: fmt(pItem.effectiveDate),
-                                      customer: group.customerName,
-                                    }}
-                                    label="Salin"
-                                    buttonClassName="btn small ghost"
-                                    buttonStyle={{ fontSize: '10px', padding: '1px 5px' }}
-                                    align="right"
-                                    formatMode="pn"
-                                  />
-                                  <button
-                                    type="button"
-                                    className="btn small ghost"
-                                    style={{ fontSize: '10px', padding: '1px 5px' }}
-                                    onClick={() => setEditingPlanId(pItem.plan.id)}
-                                    title="Edit part requirement & status kesiapan"
-                                  >
-                                    ✏️ Edit
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* LEVEL 3: PN LIST (INDENTED PART LIST) */}
-                              {!isPlanCollapsed && (
-                                <div style={{ padding: '4px 6px 4px 20px', background: 'var(--panel)', borderLeft: '2px dashed var(--border)' }}>
-                                  {pItem.parts.length === 0 ? (
-                                    <div style={{ padding: '6px', fontSize: '11px', color: 'var(--muted)', fontStyle: 'italic' }}>
-                                      ⚠️ PN belum tersedia untuk model ini di Service Matrix. Klik <strong>"✏️ Edit"</strong> untuk menambahkan manual.
-                                    </div>
-                                  ) : (
-                                    <table className="data" style={{ width: 'auto', maxWidth: '100%', fontSize: '11.5px', border: 'none' }}>
-                                      <thead>
-                                        <tr style={{ background: 'var(--bg-soft)' }}>
-                                          <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '3px 6px' }}>No</th>
-                                          <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '3px 14px' }}>Part Number (PN)</th>
-                                          <th style={{ width: 'auto', whiteSpace: 'nowrap', padding: '3px 14px' }}>Description</th>
-                                          <th style={{ width: 'auto', whiteSpace: 'nowrap', textAlign: 'center', padding: '3px 6px' }}>Qty Required</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {pItem.parts.map((p, pIdx) => (
-                                          <tr key={`${pItem.plan.id}-${p.material}-${pIdx}`}>
-                                            <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '10px', padding: '4px 6px', whiteSpace: 'nowrap' }}>
-                                              {pIdx + 1}
-                                            </td>
-                                            <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--accent)', padding: '4px 14px', whiteSpace: 'nowrap' }}>
-                                              {p.material}
-                                            </td>
-                                            <td style={{ padding: '4px 14px', whiteSpace: 'nowrap' }}>{p.description}</td>
-                                            <td style={{ textAlign: 'center', padding: '4px 6px', color: 'var(--text)', whiteSpace: 'nowrap' }}>
-                                               {renderQtyBadge(p.qty, p.uom)}
-                                            </td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-
-          {/* Pagination Bar untuk Mode Struktur */}
-          {activeTotalCount > 0 && (
-            <PaginationBar
-              page={page}
-              pageSize={pageSize}
-              totalCount={activeTotalCount}
-              itemLabel={activeItemLabel}
-              subLabel={activeSubLabel}
-              pageSizeOptions={[25, 50, 100, 'all']}
-              onPageChange={(p) => {
-                setPage(p)
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-              onPageSizeChange={(s) => {
-                setPageSize(s)
-                setPage(1)
-              }}
-            />
-          )}
-        </div>
-        )}
 
         {/* 4. TAMPILAN LIST: PER CUSTOMER */}
         {viewMode === 'customer' && (

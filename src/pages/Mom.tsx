@@ -2,11 +2,12 @@ import { useMemo, useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
-import type { MOMAction, MOMRecord, Mechanic, Customer } from '../types'
+import type { MOMAction, MOMRecord, MOMAttendanceItem, Mechanic, Customer } from '../types'
 import { newId, upsert, remove, removeFromTwoTables } from '../db'
 import { fmt, todayISO, addDays, currentTimeStr, fmtDateTime, getNextWorkingDay } from '../dates'
 import { Badge } from '../ui/Badge'
 import { Modal, Field, DatePicker } from '../ui'
+import { LoginModal } from '../ui/LoginModal'
 import { MOMFollowUpModal } from '../ui/MOMFollowUpModal'
 import { TimeInput24 } from '../ui/TimeInput24'
 import { notify, copyTsv, copyText } from '../export'
@@ -48,11 +49,15 @@ export default function Mom() {
   const today = todayISO()
   const nowTime = currentTimeStr()
 
-  // -------------------------------- State Filter & Search --------------------------------
+  // -------------------------------- State Tampilan & Filter --------------------------------
+  // Mode Tampilan: 'cards' (Story/Card View - Ideal untuk audiens/manajemen) atau 'table' (Grid Spreadsheet Dense ala Excel)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [searchQuery, setSearchQuery] = useState('')
   const [filterMomId, setFilterMomId] = useState<string>('all')
   const [filterCustomer, setFilterCustomer] = useState<string>('all')
   const [filterPic, setFilterPic] = useState<string>('all')
+  const [filterSection, setFilterSection] = useState<string>('all')
+  const [filterStatus, setFilterStatus] = useState<'all' | 'hold' | 'open' | 'done' | 'overdue'>('all')
 
   // Default showDone = false sehingga ketika dicentang langsung autohide
   const [showDone, setShowDone] = useState<boolean>(false)
@@ -69,6 +74,15 @@ export default function Mom() {
   const [alertAction, setAlertAction] = useState<MOMAction | null>(null)
   const [followUpAction, setFollowUpAction] = useState<MOMAction | null>(null)
   const [shareMom, setShareMom] = useState<MOMRecord | null>(null)
+  const [showLoginModal, setShowLoginModal] = useState(false)
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
+  const [actionModalData, setActionModalData] = useState<{
+    action: MOMAction | null
+    defaultMomId?: string
+    defaultCustomerId?: string
+    defaultSection?: string
+    defaultTopic?: string
+  } | null>(null)
 
   // Lookup maps
   const customerMap = useMemo(() => new Map((db.customers || []).map((c) => [c.id, c])), [db.customers])
@@ -86,6 +100,17 @@ export default function Mom() {
     return Array.from(s).sort()
   }, [db.momActions])
 
+  // Daftar Seksi unik (misal: PSED, MMM, PSE, SCM)
+  const allSections = useMemo(() => {
+    const s = new Set<string>()
+    ;(db.momActions || []).forEach((a) => {
+      if (a.section && a.section.trim()) {
+        s.add(a.section.trim())
+      }
+    })
+    return Array.from(s).sort()
+  }, [db.momActions])
+
   // Helper cek alert & overdue
   const isAlertTriggered = (a: MOMAction) => {
     if (!a.alertDate) return false
@@ -95,7 +120,7 @@ export default function Mom() {
   }
 
   const isOverdue = (a: MOMAction) => {
-    return a.status === 'open' && !!a.dueDate && a.dueDate < today
+    return (a.status === 'open' || a.status === 'hold') && !!a.dueDate && a.dueDate < today
   }
 
   // Auto-migrasi data lama agar menggunakan nama customer riil & data karyawan riil
@@ -152,6 +177,11 @@ export default function Mom() {
         // Filter Customer global dropdown
         if (filterCustomer !== 'all' && (a.customerId || 'general') !== filterCustomer) return
 
+        // Filter Seksi (Section)
+        if (filterSection !== 'all' && (a.section || '').toLowerCase() !== filterSection.toLowerCase()) {
+          return
+        }
+
         // Search Query
         if (q) {
           const mom = momMap.get(a.momId)
@@ -161,7 +191,10 @@ export default function Mom() {
           const inPic = (a.pic || []).some((p) => p.toLowerCase().includes(q))
           const inCust = cust ? cust.name.toLowerCase().includes(q) : false
           const inLogs = (a.progressLogs || []).some((l) => l.note.toLowerCase().includes(q))
-          if (!inDesc && !inMom && !inPic && !inCust && !inLogs) return false
+          const inTopic = (a.topic || '').toLowerCase().includes(q)
+          const inHold = (a.holdReason || '').toLowerCase().includes(q)
+          const inSec = (a.section || '').toLowerCase().includes(q)
+          if (!inDesc && !inMom && !inPic && !inCust && !inLogs && !inTopic && !inHold && !inSec) return false
         }
 
         const cid = a.customerId || 'general'
@@ -180,6 +213,19 @@ export default function Mom() {
       groupMap.set(quickAddCustId, [])
     }
 
+    // Jika user memilih sesi rapat tertentu dan belum ada action item pada sesi tersebut,
+    // tampilkan grup customer (atau Umum) agar tabel dan baris input langsung muncul untuk sesi ini
+    if (filterMomId !== 'all' && groupMap.size === 0) {
+      const activeMom = momMap.get(filterMomId)
+      const matchedCust = db.customers.find(
+        (c) =>
+          (c.name && activeMom?.title.toLowerCase().includes(c.name.toLowerCase())) ||
+          (c.code && activeMom?.title.toLowerCase().includes(c.code.toLowerCase()))
+      )
+      const targetCid = matchedCust ? matchedCust.id : (db.customers[0]?.id || 'general')
+      groupMap.set(targetCid, [])
+    }
+
     // Susun array grup customer
     const groups: {
       id: string
@@ -188,6 +234,7 @@ export default function Mom() {
       customer?: Customer
       allActions: MOMAction[]
       visibleActions: MOMAction[]
+      holdCount: number
       openCount: number
       doneCount: number
       overdueCount: number
@@ -198,15 +245,28 @@ export default function Mom() {
       const name = cid === 'general' ? '🏢 Umum / Internal (Non-Customer)' : cust ? cust.name : (db.customers[0]?.name || 'PT HINDOLI')
       const code = cust ? cust.code : undefined
 
+      const holdCount = acts.filter((a) => a.status === 'hold').length
       const openCount = acts.filter((a) => a.status === 'open').length
       const doneCount = acts.filter((a) => a.status === 'done').length
       const overdueCount = acts.filter((a) => isOverdue(a)).length
 
-      // Filter visible actions berdasarkan status autohide (showDone)
+      // Filter visible actions berdasarkan status filter & showDone
       const visible = acts
-        .filter((a) => showDone || a.status === 'open')
+        .filter((a) => {
+          if (filterStatus === 'hold') return a.status === 'hold'
+          if (filterStatus === 'open') return a.status === 'open'
+          if (filterStatus === 'done') return a.status === 'done'
+          if (filterStatus === 'overdue') return isOverdue(a)
+          // filterStatus === 'all'
+          if (!showDone && a.status === 'done') return false
+          return true
+        })
         .sort((a, b) => {
-          if (a.status !== b.status) return a.status === 'open' ? -1 : 1
+          // Priority status: hold (-2), open (-1), done (1)
+          const statusOrder = (s: string) => (s === 'hold' ? 0 : s === 'open' ? 1 : 2)
+          if (statusOrder(a.status) !== statusOrder(b.status)) {
+            return statusOrder(a.status) - statusOrder(b.status)
+          }
           const aOver = isOverdue(a) || isAlertTriggered(a)
           const bOver = isOverdue(b) || isAlertTriggered(b)
           if (aOver && !bOver) return -1
@@ -221,22 +281,26 @@ export default function Mom() {
         customer: cust,
         allActions: acts,
         visibleActions: visible,
+        holdCount,
         openCount,
         doneCount,
         overdueCount,
       })
     })
 
-    // Urutkan grup: yang punya task open terbanyak di atas, grup umum di bawah
+    // Urutkan grup: yang punya task hold/open terbanyak di atas, grup umum di bawah
     return groups.sort((a, b) => {
       if (a.id === 'general') return 1
       if (b.id === 'general') return -1
-      if (b.openCount !== a.openCount) return b.openCount - a.openCount
+      const activeA = a.openCount + a.holdCount
+      const activeB = b.openCount + b.holdCount
+      if (activeB !== activeA) return activeB - activeA
       return a.name.localeCompare(b.name)
     })
-  }, [db.momActions, filterMomId, filterPic, filterCustomer, showDone, searchQuery, customerMap, momMap, quickAddCustId, today, nowTime])
+  }, [db.momActions, filterMomId, filterPic, filterCustomer, filterSection, filterStatus, showDone, searchQuery, customerMap, momMap, quickAddCustId, today, nowTime])
 
   // Metrik Ringkas Keseluruhan
+  const totalHoldAll = useMemo(() => customerGroups.reduce((acc, g) => acc + g.holdCount, 0), [customerGroups])
   const totalOpenAll = useMemo(() => customerGroups.reduce((acc, g) => acc + g.openCount, 0), [customerGroups])
   const totalDoneAll = useMemo(() => customerGroups.reduce((acc, g) => acc + g.doneCount, 0), [customerGroups])
   const totalOverdueAll = useMemo(() => customerGroups.reduce((acc, g) => acc + g.overdueCount, 0), [customerGroups])
@@ -310,13 +374,15 @@ export default function Mom() {
     const headers = [
       'Customer',
       'No',
-      'Tanggal Dibuat',
-      'Sesi Rapat',
-      'Action Item / Deskripsi',
+      'Seksi (S)',
+      'Topik / No. PO',
+      'Action Item / Deskripsi Pekerjaan',
+      'Status',
+      'Alasan Hold / Blocker Kendala',
       'PIC (Karyawan)',
       'Due Date',
-      'Alert Pengingat',
-      'Status',
+      'Tanggal Dibuat',
+      'Sesi Rapat',
       'Catatan Progres Terakhir',
     ]
 
@@ -330,17 +396,20 @@ export default function Mom() {
         const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
         const logStr = lastLog ? `${fmt(lastLog.date)}: ${lastLog.note}` : '—'
         const taskDate = a.createdAt ? fmt(a.createdAt) : mom ? fmt(mom.date) : fmt(today)
+        const statusStr = a.status === 'done' ? 'Selesai' : a.status === 'hold' ? 'On Hold' : isOverdue(a) ? 'Overdue' : 'Open'
 
         rows.push([
           group.name,
           String(idx + 1),
-          taskDate,
-          mom ? mom.title : '—',
+          a.section || '—',
+          a.topic || '—',
           a.description,
+          statusStr,
+          a.holdReason || '—',
           pics,
           a.dueDate ? fmt(a.dueDate) : '—',
-          a.alertDate ? `${fmt(a.alertDate)} ${a.alertTime || ''}` : '—',
-          a.status === 'done' ? 'Selesai' : isOverdue(a) ? 'Overdue' : 'Open',
+          taskDate,
+          mom ? mom.title : '—',
           logStr,
         ])
       })
@@ -355,13 +424,15 @@ export default function Mom() {
       const headers = [
         'Customer',
         'No',
-        'Tanggal Dibuat',
-        'Sesi Rapat',
-        'Action Item / Deskripsi',
+        'Seksi (S)',
+        'Topik / No. PO',
+        'Action Item / Deskripsi Pekerjaan',
+        'Status',
+        'Alasan Hold / Blocker Kendala',
         'PIC (Karyawan)',
         'Due Date',
-        'Alert Pengingat',
-        'Status',
+        'Tanggal Dibuat',
+        'Sesi Rapat',
         'Catatan Progres Terakhir',
       ]
 
@@ -375,17 +446,20 @@ export default function Mom() {
           const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
           const logStr = lastLog ? `${fmt(lastLog.date)}: ${lastLog.note}` : '—'
           const taskDate = a.createdAt ? fmt(a.createdAt) : mom ? fmt(mom.date) : fmt(today)
+          const statusStr = a.status === 'done' ? 'Selesai' : a.status === 'hold' ? 'On Hold' : isOverdue(a) ? 'Overdue' : 'Open'
 
           data.push([
             group.name,
             idx + 1,
-            taskDate,
-            mom ? mom.title : '—',
+            a.section || '—',
+            a.topic || '—',
             a.description,
+            statusStr,
+            a.holdReason || '—',
             pics,
             a.dueDate ? fmt(a.dueDate) : '—',
-            a.alertDate ? `${fmt(a.alertDate)} ${a.alertTime || ''}` : '—',
-            a.status === 'done' ? 'Selesai' : isOverdue(a) ? 'Overdue' : 'Open',
+            taskDate,
+            mom ? mom.title : '—',
             logStr,
           ])
         })
@@ -393,21 +467,23 @@ export default function Mom() {
 
       const ws = XLSX.utils.aoa_to_sheet([headers, ...data])
       ws['!cols'] = [
-        { wch: 26 },
-        { wch: 6 },
-        { wch: 14 },
-        { wch: 28 },
-        { wch: 45 },
-        { wch: 22 },
-        { wch: 14 },
-        { wch: 18 },
-        { wch: 12 },
-        { wch: 35 },
+        { wch: 24 }, // Customer
+        { wch: 6 },  // No
+        { wch: 14 }, // Seksi
+        { wch: 24 }, // Topik / PO
+        { wch: 42 }, // Action Item
+        { wch: 12 }, // Status
+        { wch: 32 }, // Alasan Hold
+        { wch: 20 }, // PIC
+        { wch: 14 }, // Due Date
+        { wch: 14 }, // Tanggal
+        { wch: 28 }, // Sesi Rapat
+        { wch: 35 }, // Progres
       ]
 
       const wb = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(wb, ws, 'MOM_By_Customer')
-      XLSX.writeFile(wb, `MOM_Action_Items_By_Customer_${today}.xlsx`)
+      XLSX.utils.book_append_sheet(wb, ws, 'MOM_Production')
+      XLSX.writeFile(wb, `MOM_Produksi_PSED_SCM_${today}.xlsx`)
       notify('File Excel (.xlsx) berhasil diunduh!')
     } catch (e) {
       console.error(e)
@@ -415,8 +491,8 @@ export default function Mom() {
     }
   }
 
-  // Rapat terpilih jika difilter spesifik
-  const activeSelectedMom = filterMomId !== 'all' ? momMap.get(filterMomId) : null
+  // Rapat terpilih: jika difilter spesifik gunakan itu, jika 'all' tampilkan sesi rapat terbaru jika ada
+  const activeSelectedMom = filterMomId !== 'all' ? momMap.get(filterMomId) : (db.moms.length > 0 ? db.moms[0] : null)
 
   return (
     <div style={{ padding: '8px 16px 40px', maxWidth: '100%', overflowX: 'hidden' }}>
@@ -474,21 +550,137 @@ export default function Mom() {
             </button>
 
             {canEdit && (
-              <button
-                type="button"
-                className="btn small primary"
-                onClick={() => {
-                  setEditMom(null)
-                  setShowMomModal(true)
-                }}
-                style={{ fontSize: 11, height: 30, fontWeight: 700 }}
-              >
-                ＋ Catat Sesi Rapat Baru
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setActionModalData({
+                      action: null,
+                      defaultMomId: filterMomId !== 'all' ? filterMomId : undefined,
+                      defaultCustomerId: filterCustomer !== 'all' ? filterCustomer : undefined,
+                    })
+                  }}
+                  style={{ fontSize: 11, height: 30, fontWeight: 750, background: 'var(--accent)', color: '#fff', border: 'none' }}
+                  title="Tambah catatan atau action item baru"
+                >
+                  ＋ Catatan Baru
+                </button>
+                <button
+                  type="button"
+                  className="btn small primary"
+                  onClick={() => {
+                    setEditMom(null)
+                    setShowMomModal(true)
+                  }}
+                  style={{ fontSize: 11, height: 30, fontWeight: 700 }}
+                  title="Catat sesi rapat / notulen baru"
+                >
+                  ＋ Catat Sesi Rapat Baru
+                </button>
+              </>
             )}
           </div>
         </div>
       )}
+
+      {/* ----------------- EXECUTIVE QUICK HIGHLIGHTS BAR ----------------- */}
+      <div className="mom-kpi-grid" style={{ marginBottom: 12 }}>
+        {/* Card 1: On Hold */}
+        <div
+          className={`mom-kpi-card ${filterStatus === 'hold' ? 'active' : ''}`}
+          onClick={() => setFilterStatus((prev) => (prev === 'hold' ? 'all' : 'hold'))}
+          style={{
+            borderLeft: '4px solid #eab308',
+            background: filterStatus === 'hold' ? 'rgba(234, 179, 8, 0.15)' : 'var(--panel)',
+          }}
+          title="Klik untuk memfilter pekerjaan yang di-HOLD / tertunda"
+        >
+          <div className="mom-kpi-icon" style={{ background: '#fef9c3', color: '#ca8a04' }}>
+            🟡
+          </div>
+          <div>
+            <div className="mom-kpi-val" style={{ color: '#ca8a04' }}>
+              {totalHoldAll}
+            </div>
+            <div className="mom-kpi-label">Tertunda / On Hold</div>
+            <div className="mom-kpi-sub">Menunggu PO / Part / Blocker</div>
+          </div>
+        </div>
+
+        {/* Card 2: Overdue */}
+        <div
+          className={`mom-kpi-card ${filterStatus === 'overdue' ? 'active' : ''}`}
+          onClick={() => setFilterStatus((prev) => (prev === 'overdue' ? 'all' : 'overdue'))}
+          style={{
+            borderLeft: '4px solid #ef4444',
+            background: filterStatus === 'overdue' ? 'rgba(239, 68, 68, 0.12)' : 'var(--panel)',
+          }}
+          title="Klik untuk memfilter pekerjaan yang melewati target due date"
+        >
+          <div className="mom-kpi-icon" style={{ background: 'var(--danger-soft)', color: '#ef4444' }}>
+            🚨
+          </div>
+          <div>
+            <div className="mom-kpi-val" style={{ color: '#ef4444' }}>
+              {totalOverdueAll}
+            </div>
+            <div className="mom-kpi-label">Lewat Target (Overdue)</div>
+            <div className="mom-kpi-sub">Perlu percepatan &amp; follow-up</div>
+          </div>
+        </div>
+
+        {/* Card 3: Open */}
+        <div
+          className={`mom-kpi-card ${filterStatus === 'open' ? 'active' : ''}`}
+          onClick={() => setFilterStatus((prev) => (prev === 'open' ? 'all' : 'open'))}
+          style={{
+            borderLeft: '4px solid var(--accent)',
+            background: filterStatus === 'open' ? 'var(--accent-soft)' : 'var(--panel)',
+          }}
+          title="Klik untuk memfilter pekerjaan aktif yang sedang berjalan"
+        >
+          <div className="mom-kpi-icon" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+            ⚡
+          </div>
+          <div>
+            <div className="mom-kpi-val" style={{ color: 'var(--accent)' }}>
+              {totalOpenAll}
+            </div>
+            <div className="mom-kpi-label">Sedang Berjalan (Open)</div>
+            <div className="mom-kpi-sub">Backlog &amp; progres aktif</div>
+          </div>
+        </div>
+
+        {/* Card 4: Done */}
+        <div
+          className={`mom-kpi-card ${filterStatus === 'done' || (showDone && filterStatus === 'all') ? 'active' : ''}`}
+          onClick={() => {
+            if (filterStatus === 'done') {
+              setFilterStatus('all')
+            } else {
+              setShowDone(true)
+              setFilterStatus('done')
+            }
+          }}
+          style={{
+            borderLeft: '4px solid #10b981',
+            background: filterStatus === 'done' ? 'var(--good-soft)' : 'var(--panel)',
+          }}
+          title="Klik untuk menampilkan pekerjaan yang telah selesai"
+        >
+          <div className="mom-kpi-icon" style={{ background: 'var(--good-soft)', color: '#10b981' }}>
+            ✅
+          </div>
+          <div>
+            <div className="mom-kpi-val" style={{ color: '#10b981' }}>
+              {totalDoneAll}
+            </div>
+            <div className="mom-kpi-label">Selesai (Done)</div>
+            <div className="mom-kpi-sub">{showDone ? 'Ditampilkan' : 'Auto-Hide aktif'}</div>
+          </div>
+        </div>
+      </div>
 
       {/* ----------------- BARIS FILTER & PENCARIAN ----------------- */}
       {isMobile ? (
@@ -527,14 +719,36 @@ export default function Mom() {
               )}
             </div>
 
+            {/* Toggle View Mode Mobile */}
+            <div className="mom-view-toggle" style={{ height: 34 }}>
+              <button
+                type="button"
+                className={`mom-view-btn ${viewMode === 'cards' ? 'active' : ''}`}
+                onClick={() => setViewMode('cards')}
+                title="Mode Kartu"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+              >
+                🗂️
+              </button>
+              <button
+                type="button"
+                className={`mom-view-btn ${viewMode === 'table' ? 'active' : ''}`}
+                onClick={() => setViewMode('table')}
+                title="Mode Tabel"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+              >
+                📊
+              </button>
+            </div>
+
             <button
               type="button"
-              className={`mobile-filter-toggle ${mobileFilterOpen || (filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') ? 'active' : ''}`}
+              className={`mobile-filter-toggle ${mobileFilterOpen || (filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all' || filterSection !== 'all' || filterStatus !== 'all') ? 'active' : ''}`}
               onClick={() => setMobileFilterOpen((o) => !o)}
               style={{ height: 34 }}
             >
               <span>🌪️ Filter</span>
-              {(filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') && (
+              {(filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all' || filterSection !== 'all' || filterStatus !== 'all') && (
                 <span style={{ background: 'var(--accent)', color: '#fff', padding: '1px 5px', borderRadius: 10, fontSize: 10, fontWeight: 800 }}>
                   !
                 </span>
@@ -567,18 +781,35 @@ export default function Mom() {
             </label>
 
             {canEdit && (
-              <button
-                type="button"
-                className="btn small primary"
-                onClick={() => {
-                  setEditMom(null)
-                  setShowMomModal(true)
-                }}
-                style={{ height: 34, padding: '0 10px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}
-                title="Catat sesi rapat baru"
-              >
-                ＋ Rapat
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setActionModalData({
+                      action: null,
+                      defaultMomId: filterMomId !== 'all' ? filterMomId : undefined,
+                      defaultCustomerId: filterCustomer !== 'all' ? filterCustomer : undefined,
+                    })
+                  }}
+                  style={{ height: 34, padding: '0 8px', fontSize: 11, fontWeight: 750, whiteSpace: 'nowrap', flexShrink: 0, background: 'var(--accent)', color: '#fff', border: 'none' }}
+                  title="Tambah catatan / task baru"
+                >
+                  ＋ Catatan
+                </button>
+                <button
+                  type="button"
+                  className="btn small primary"
+                  onClick={() => {
+                    setEditMom(null)
+                    setShowMomModal(true)
+                  }}
+                  style={{ height: 34, padding: '0 8px', fontSize: 11, fontWeight: 750, whiteSpace: 'nowrap', flexShrink: 0 }}
+                  title="Catat sesi rapat baru"
+                >
+                  ＋ Rapat
+                </button>
+              </>
             )}
           </div>
 
@@ -613,6 +844,35 @@ export default function Mom() {
                 ))}
               </select>
 
+              {/* Filter Seksi Mobile */}
+              <select
+                className="select small mom-dropdown-blue"
+                style={{ width: '100%', height: 34 }}
+                value={filterSection}
+                onChange={(e) => setFilterSection(e.target.value)}
+              >
+                <option value="all">📂 Semua Seksi</option>
+                {allSections.map((sec) => (
+                  <option key={sec} value={sec}>
+                    📂 Seksi: {sec}
+                  </option>
+                ))}
+              </select>
+
+              {/* Filter Status Mobile */}
+              <select
+                className="select small mom-dropdown-blue"
+                style={{ width: '100%', height: 34 }}
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value as any)}
+              >
+                <option value="all">🎯 Semua Status ({customerGroups.reduce((a, g) => a + g.allActions.length, 0)})</option>
+                <option value="hold">🟡 On Hold / Tertunda ({totalHoldAll})</option>
+                <option value="open">⚡ Sedang Berjalan ({totalOpenAll})</option>
+                <option value="overdue">🚨 Overdue ({totalOverdueAll})</option>
+                <option value="done">✅ Selesai ({totalDoneAll})</option>
+              </select>
+
               <select
                 className="select small mom-dropdown-blue"
                 style={{ width: '100%', height: 34 }}
@@ -631,7 +891,33 @@ export default function Mom() {
                 })}
               </select>
 
-              {(searchQuery.trim().length > 0 || filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all') && (
+              {canEdit && (
+                <select
+                  className="select small mom-dropdown-blue"
+                  style={{ width: '100%', height: 34, fontWeight: 750 }}
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setQuickAddCustId(e.target.value)
+                      setCollapsedCusts((prev) => {
+                        const next = new Set(prev)
+                        next.delete(e.target.value)
+                        return next
+                      })
+                      setMobileFilterOpen(false)
+                    }
+                  }}
+                >
+                  <option value="">＋ Tambah Task untuk Customer...</option>
+                  {db.customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      🏢 {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {(searchQuery.trim().length > 0 || filterCustomer !== 'all' || filterMomId !== 'all' || filterPic !== 'all' || filterSection !== 'all' || filterStatus !== 'all') && (
                 <button
                   type="button"
                   className="btn small ghost"
@@ -641,6 +927,8 @@ export default function Mom() {
                     setFilterCustomer('all')
                     setFilterMomId('all')
                     setFilterPic('all')
+                    setFilterSection('all')
+                    setFilterStatus('all')
                   }}
                 >
                   ↺ Reset Filter
@@ -664,11 +952,11 @@ export default function Mom() {
           }}
         >
           {/* Search Box */}
-          <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 180 }}>
+          <div style={{ position: 'relative', flex: '1 1 180px', minWidth: 160 }}>
             <input
               type="text"
               className="input small"
-              placeholder="🔍 Cari task, customer, PIC, topik..."
+              placeholder="🔍 Cari task, PO, customer, PIC..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{ width: '100%', height: 30, paddingLeft: 26, fontSize: 11.5 }}
@@ -700,7 +988,7 @@ export default function Mom() {
           {/* Filter Customer */}
           <select
             className="select small mom-dropdown-blue"
-            style={{ maxWidth: 205, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            style={{ maxWidth: 190, height: 32, fontSize: 11.5, fontWeight: 650 }}
             value={filterCustomer}
             onChange={(e) => setFilterCustomer(e.target.value)}
           >
@@ -716,7 +1004,7 @@ export default function Mom() {
           {/* Filter Sesi Rapat */}
           <select
             className="select small mom-dropdown-blue"
-            style={{ maxWidth: 225, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            style={{ maxWidth: 200, height: 32, fontSize: 11.5, fontWeight: 650 }}
             value={filterMomId}
             onChange={(e) => setFilterMomId(e.target.value)}
           >
@@ -728,10 +1016,41 @@ export default function Mom() {
             ))}
           </select>
 
+          {/* Filter Seksi */}
+          {allSections.length > 0 && (
+            <select
+              className="select small mom-dropdown-blue"
+              style={{ maxWidth: 135, height: 32, fontSize: 11.5, fontWeight: 650 }}
+              value={filterSection}
+              onChange={(e) => setFilterSection(e.target.value)}
+            >
+              <option value="all">📂 Semua Seksi</option>
+              {allSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Filter Status */}
+          <select
+            className="select small mom-dropdown-blue"
+            style={{ maxWidth: 155, height: 32, fontSize: 11.5, fontWeight: 700 }}
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value as any)}
+          >
+            <option value="all">🎯 Semua Status</option>
+            <option value="hold">🟡 On Hold ({totalHoldAll})</option>
+            <option value="open">⚡ Berjalan ({totalOpenAll})</option>
+            <option value="overdue">🚨 Overdue ({totalOverdueAll})</option>
+            <option value="done">✅ Selesai ({totalDoneAll})</option>
+          </select>
+
           {/* Filter PIC Karyawan */}
           <select
             className="select small mom-dropdown-blue"
-            style={{ maxWidth: 175, height: 32, fontSize: 11.5, fontWeight: 650 }}
+            style={{ maxWidth: 150, height: 32, fontSize: 11.5, fontWeight: 650 }}
             value={filterPic}
             onChange={(e) => setFilterPic(e.target.value)}
           >
@@ -751,7 +1070,7 @@ export default function Mom() {
           {canEdit && (
             <select
               className="select small mom-dropdown-blue"
-              style={{ maxWidth: 215, height: 32, fontSize: 11.5, fontWeight: 750 }}
+              style={{ maxWidth: 195, height: 32, fontSize: 11.5, fontWeight: 750 }}
               value=""
               onChange={(e) => {
                 if (e.target.value) {
@@ -764,7 +1083,7 @@ export default function Mom() {
                 }
               }}
             >
-              <option value="">＋ Tambah Task untuk Customer...</option>
+              <option value="">＋ Tambah Task Customer...</option>
               {db.customers.map((c) => (
                 <option key={c.id} value={c.id}>
                   🏢 {c.name}
@@ -772,6 +1091,28 @@ export default function Mom() {
               ))}
             </select>
           )}
+
+          {/* TOGGLE VIEW MODE (KARTU / TABEL) */}
+          <div className="mom-view-toggle" style={{ marginLeft: 'auto' }}>
+            <button
+              type="button"
+              className={`mom-view-btn ${viewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => setViewMode('cards')}
+              title="Mode Kartu / Story: Tampilan terstruktur per Topik/PO dengan alasan kendala jelas (sangat ramah audiens)"
+            >
+              <span>🗂️</span>
+              <span>Kartu</span>
+            </button>
+            <button
+              type="button"
+              className={`mom-view-btn ${viewMode === 'table' ? 'active' : ''}`}
+              onClick={() => setViewMode('table')}
+              title="Mode Tabel: Format spreadsheet padat ala Excel"
+            >
+              <span>📊</span>
+              <span>Tabel</span>
+            </button>
+          </div>
 
           {/* TOMBOL BUKA & TUTUP SEMUA CUSTOMER */}
           <button
@@ -788,8 +1129,7 @@ export default function Mom() {
             style={{
               height: 30,
               fontSize: 11.5,
-              padding: '2px 10px',
-              marginLeft: 'auto',
+              padding: '2px 8px',
               fontWeight: 700,
               display: 'inline-flex',
               alignItems: 'center',
@@ -805,8 +1145,8 @@ export default function Mom() {
           >
             <span>
               {customerGroups.length > 0 && customerGroups.every((g) => collapsedCusts.has(g.id))
-                ? '📂 Buka Semua'
-                : '📁 Tutup Semua'}
+                ? '📂 Buka'
+                : '📁 Tutup'}
             </span>
           </button>
 
@@ -818,7 +1158,7 @@ export default function Mom() {
             style={{
               height: 30,
               fontSize: 11.5,
-              padding: '2px 10px',
+              padding: '2px 8px',
               fontWeight: 700,
               display: 'inline-flex',
               alignItems: 'center',
@@ -830,49 +1170,160 @@ export default function Mom() {
                 : 'Klik untuk memunculkan kembali task yang telah dicentang selesai'
             }
           >
-            <span>{showDone ? '👁️ Sembunyikan Selesai' : '👁️ Tampilkan yang Selesai'}</span>
+            <span>{showDone ? '👁️ Sembunyikan' : '👁️ Selesai'}</span>
             <Badge tone={showDone ? 'amber' : 'green'}>{totalDoneAll}</Badge>
           </button>
         </div>
       )}
 
-      {/* ----------------- INFORMASI RAPAT TERPILIH (JIKA DIFILTER PER RAPAT) ----------------- */}
-      {activeSelectedMom && (
+      {/* ----------------- BANNER MODE PENINJAU (JIKA READ-ONLY) ----------------- */}
+      {!canEdit && (
         <div
           style={{
-            background: 'var(--panel)',
-            border: '1px solid var(--border)',
+            background: 'rgba(234, 179, 8, 0.12)',
+            border: '1px solid rgba(234, 179, 8, 0.35)',
             borderRadius: 8,
             padding: '8px 14px',
             marginBottom: 10,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            flexWrap: 'wrap',
+            gap: 10,
             fontSize: 12,
+            color: 'var(--text)',
           }}
         >
-          <div>
-            <span style={{ fontWeight: 750, color: 'var(--text)' }}>
-              📌 {activeSelectedMom.title} ({fmt(activeSelectedMom.date)})
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 16 }}>🔒</span>
+            <span>
+              <strong>Mode Peninjau (Read-Only)</strong>: Anda saat ini dalam mode lihat sehingga tidak dapat menambah atau mengedit sesi rapat &amp; catatan.
             </span>
-            {activeSelectedMom.participants && (
-              <span style={{ color: 'var(--muted)', marginLeft: 10 }}>
-                👥 Peserta: {activeSelectedMom.participants}
+          </div>
+          <button
+            type="button"
+            className="btn small primary"
+            onClick={() => setShowLoginModal(true)}
+            style={{ height: 28, fontSize: 11.5, fontWeight: 700 }}
+          >
+            🔓 Buka Akses Editor (PIN)
+          </button>
+        </div>
+      )}
+
+      {/* ----------------- INFORMASI RAPAT TERPILIH ----------------- */}
+      {activeSelectedMom && (
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            padding: '12px 16px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 260 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>
+                📌 {activeSelectedMom.title}
               </span>
-            )}
+              {activeSelectedMom.organizer && (
+                <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 4, background: 'var(--accent-soft)', color: 'var(--accent)', fontWeight: 750 }}>
+                  🏢 Penyelenggara: {activeSelectedMom.organizer}
+                </span>
+              )}
+              {activeSelectedMom.venue && (
+                <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 4, background: 'var(--panel-2)', border: '1px solid var(--border)', color: 'var(--text)', fontWeight: 650 }}>
+                  📍 {activeSelectedMom.venue}
+                </span>
+              )}
+              {activeSelectedMom.agendaPeriod && (
+                <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 4, background: 'var(--panel-2)', border: '1px solid var(--border)', color: 'var(--muted)', fontWeight: 650 }}>
+                  📅 {activeSelectedMom.agendaPeriod}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+              <span>
+                🕒 Waktu: <strong>{activeSelectedMom.time || '13:30 WIB'}</strong> · {fmt(activeSelectedMom.date)}
+              </span>
+
+              {/* Ringkasan Presensi */}
+              {activeSelectedMom.attendance && activeSelectedMom.attendance.length > 0 ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>👥 Presensi:</span>
+                  <strong style={{ color: 'var(--text)' }}>
+                    {activeSelectedMom.attendance.length} Personel
+                  </strong>
+                  <span style={{ color: 'var(--good)', fontWeight: 650 }}>
+                    ({activeSelectedMom.attendance.filter(a => a.status === 'present').length} Hadir
+                  </span>
+                  {activeSelectedMom.attendance.some(a => a.status === 'online') && (
+                    <span style={{ color: 'var(--accent)' }}>
+                      · {activeSelectedMom.attendance.filter(a => a.status === 'online').length} Online
+                    </span>
+                  )}
+                  {activeSelectedMom.attendance.some(a => a.status === 'out_office' || a.status === 'absent') && (
+                    <span style={{ color: '#ca8a04' }}>
+                      · {activeSelectedMom.attendance.filter(a => a.status === 'out_office' || a.status === 'absent').length} Izin/Dinas
+                    </span>
+                  )}
+                  <span>)</span>
+                </span>
+              ) : activeSelectedMom.participants ? (
+                <span>👥 Peserta: {activeSelectedMom.participants}</span>
+              ) : null}
+            </div>
+
             {activeSelectedMom.discussion && (
-              <div style={{ color: 'var(--muted)', fontSize: 11.5, marginTop: 2, fontStyle: 'italic' }}>
+              <div style={{ color: 'var(--muted)', fontSize: 11.5, marginTop: 4, fontStyle: 'italic', background: 'var(--panel-2)', padding: '4px 10px', borderRadius: 6, borderLeft: '3px solid var(--accent)' }}>
                 Pembahasan: {activeSelectedMom.discussion}
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
+            {/* Tombol Presensi Tim */}
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => setShowAttendanceModal(true)}
+              style={{ fontSize: 11, height: 28, background: 'var(--panel-2)', border: '1px solid var(--border)', fontWeight: 700 }}
+              title="Lihat & update presensi kehadiran peserta rapat"
+            >
+              👥 Presensi Tim
+            </button>
+
+            {canEdit && (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setActionModalData({
+                    action: null,
+                    defaultMomId: activeSelectedMom.id,
+                    defaultCustomerId: filterCustomer !== 'all' ? filterCustomer : undefined,
+                  })
+                }}
+                style={{ fontSize: 11, height: 28, fontWeight: 700 }}
+                title="Tambah catatan atau action item untuk sesi rapat ini"
+              >
+                ＋ Tambah Catatan
+              </button>
+            )}
             <button
               type="button"
               className="btn small ghost"
               onClick={() => setShareMom(activeSelectedMom)}
-              style={{ fontSize: 11, height: 26 }}
+              style={{ fontSize: 11, height: 28 }}
+              title="Salin ringkasan notulen ke format WhatsApp"
             >
               💬 Salin WA
             </button>
@@ -885,7 +1336,8 @@ export default function Mom() {
                     setEditMom(activeSelectedMom)
                     setShowMomModal(true)
                   }}
-                  style={{ fontSize: 11, height: 26 }}
+                  style={{ fontSize: 11, height: 28 }}
+                  title="Edit judul, penyelenggara, dan notulen rapat"
                 >
                   ✎ Edit Notulen
                 </button>
@@ -893,12 +1345,14 @@ export default function Mom() {
                   type="button"
                   className="btn small danger ghost"
                   onClick={() => {
-                    db.momActions.filter((a) => a.momId === activeSelectedMom.id).forEach((a) => remove('momActions', a.id))
-                    remove('moms', activeSelectedMom.id)
-                    setFilterMomId('all')
-                    notify('Sesi rapat berhasil dihapus!')
+                    if (confirm(`Yakin ingin menghapus sesi rapat "${activeSelectedMom.title}" beserta seluruh tasknya?`)) {
+                      db.momActions.filter((a) => a.momId === activeSelectedMom.id).forEach((a) => remove('momActions', a.id))
+                      remove('moms', activeSelectedMom.id)
+                      setFilterMomId('all')
+                      notify('Sesi rapat berhasil dihapus!')
+                    }
                   }}
-                  style={{ fontSize: 11, height: 26, color: '#ef4444', borderColor: '#fca5a5' }}
+                  style={{ fontSize: 11, height: 28, color: '#ef4444', borderColor: '#fca5a5' }}
                   title="Hapus sesi rapat ini beserta tasknya"
                 >
                   🗑️ Hapus Rapat
@@ -916,28 +1370,66 @@ export default function Mom() {
             background: 'var(--panel)',
             border: '1px dashed var(--border)',
             borderRadius: 10,
-            padding: '40px 20px',
+            padding: '36px 20px',
             textAlign: 'center',
             color: 'var(--muted)',
             marginTop: 10,
           }}
         >
-          <div style={{ fontSize: 32, marginBottom: 8 }}>🏢</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>
-            Tidak ada action item yang sesuai filter
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📑</div>
+          <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>
+            {filterMomId !== 'all'
+              ? `Belum ada action item untuk sesi rapat "${activeSelectedMom?.title || 'terpilih'}"`
+              : 'Tidak ada action item atau catatan yang sesuai filter'}
           </div>
-          <div style={{ fontSize: 12, marginTop: 4 }}>
-            Semua task mungkin sudah tuntas atau filter di atas tidak menemukan hasil.
+          <div style={{ fontSize: 12, marginTop: 4, maxWidth: 460, margin: '6px auto 16px', lineHeight: 1.5 }}>
+            {filterMomId !== 'all'
+              ? 'Tambahkan action item/catatan tugas pertama untuk sesi rapat ini agar tindak lanjut dan PIC terpantau.'
+              : 'Anda dapat mencatat sesi rapat baru atau langsung menambahkan catatan/task action item ke customer.'}
           </div>
+
+          {canEdit && (
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => {
+                  setActionModalData({
+                    action: null,
+                    defaultMomId: filterMomId !== 'all' ? filterMomId : undefined,
+                    defaultCustomerId: filterCustomer !== 'all' ? filterCustomer : undefined,
+                  })
+                }}
+                style={{ height: 32, fontSize: 11.5, fontWeight: 750, background: 'var(--accent)', color: '#fff', border: 'none', padding: '0 14px' }}
+              >
+                ＋ Tambah Catatan / Action Item
+              </button>
+
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setEditMom(null)
+                  setShowMomModal(true)
+                }}
+                style={{ height: 32, fontSize: 11.5, fontWeight: 750, padding: '0 14px' }}
+              >
+                ＋ Catat Sesi Rapat Baru
+              </button>
+            </div>
+          )}
+
           {totalDoneAll > 0 && !showDone && (
-            <button
-              type="button"
-              className="btn small primary mt"
-              onClick={() => setShowDone(true)}
-              style={{ marginTop: 12 }}
-            >
-              👁️ Tampilkan {totalDoneAll} Task yang Sudah Selesai
-            </button>
+            <div style={{ marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => setShowDone(true)}
+                style={{ fontSize: 11 }}
+              >
+                👁️ Tampilkan {totalDoneAll} Task yang Sudah Selesai
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -1009,6 +1501,23 @@ export default function Mom() {
 
                 {/* Badges Jumlah Task per Customer */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {group.holdCount > 0 && (
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        padding: '1px 8px',
+                        borderRadius: 12,
+                        background: '#fef9c3',
+                        color: '#854d0e',
+                        border: '1px solid #fde047',
+                        fontWeight: 800,
+                      }}
+                      title={`${group.holdCount} pekerjaan di-HOLD / tertunda kendala`}
+                    >
+                      🟡 {group.holdCount} Hold
+                    </span>
+                  )}
+
                   <Badge tone={group.openCount > 0 ? 'blue' : 'green'}>
                     {group.openCount > 0 ? `${group.openCount} Open` : '✓ Semua Selesai'}
                   </Badge>
@@ -1033,6 +1542,25 @@ export default function Mom() {
                     <Badge tone="green">{group.doneCount} Selesai</Badge>
                   )}
 
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setActionModalData({
+                          action: null,
+                          defaultMomId: filterMomId !== 'all' ? filterMomId : undefined,
+                          defaultCustomerId: group.id === 'general' ? undefined : group.id,
+                        })
+                      }}
+                      style={{ fontSize: 10.5, padding: '1px 8px', height: 22, background: 'var(--panel)', border: '1px solid var(--border)', fontWeight: 700 }}
+                      title={`Tambah task langsung untuk ${group.name}`}
+                    >
+                      ＋ Task
+                    </button>
+                  )}
+
                   {canEdit && group.allActions.length > 0 && (
                     <button
                       type="button"
@@ -1050,12 +1578,15 @@ export default function Mom() {
                 </div>
               </div>
 
-              {/* TABEL EXCEL ACTION ITEMS PER CUSTOMER */}
+              {/* KONTEN ACTION ITEMS: DUAL MODE (CARD VIEW ATAU TABLE VIEW) */}
               {!isCollapsed && (
-                isMobile ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 10px' }}>
+                viewMode === 'cards' || isMobile ? (
+                  /* =======================================================
+                     MODE KARTU / STORY VIEW (TERSTRUKTUR PER TOPIK & BLOKIR)
+                     ======================================================= */
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 12px' }}>
                     {group.visibleActions.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '16px', color: 'var(--muted)', fontSize: 11.5 }}>
+                      <div style={{ textAlign: 'center', padding: '20px', color: 'var(--muted)', fontSize: 12 }}>
                         {group.doneCount > 0 && !showDone ? (
                           <span>
                             ✨ Seluruh <strong>{group.doneCount} task</strong> telah selesai (otomatis disembunyikan).{' '}
@@ -1073,181 +1604,448 @@ export default function Mom() {
                         )}
                       </div>
                     ) : (
-                      group.visibleActions.map((a, idx) => {
-                        const isDone = a.status === 'done'
-                        const isOver = isOverdue(a)
-                        const isAlert = isAlertTriggered(a)
-                        const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
+                      (() => {
+                        // Kelompokkan per Topik / PO Reference
+                        const topicMap = new Map<string, MOMAction[]>()
+                        group.visibleActions.forEach((a) => {
+                          const t = a.topic ? a.topic.trim() : 'Pekerjaan / Tindak Lanjut Umum'
+                          const list = topicMap.get(t) || []
+                          list.push(a)
+                          topicMap.set(t, list)
+                        })
 
-                        return (
-                          <div
-                            key={a.id}
-                            className={`mobile-mom-card ${isDone ? 'is-done' : ''} ${isOver ? 'is-overdue' : ''}`}
-                          >
-                            {/* Top row: Checkbox, Number, Status badges & Alert button */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-                                <input
-                                  type="checkbox"
-                                  checked={isDone}
-                                  disabled={!canEdit}
-                                  onChange={(e) => {
-                                    const nextStatus = e.target.checked ? 'done' : 'open'
-                                    upd(a, { status: nextStatus })
-                                  }}
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    accentColor: 'var(--good, #10b981)',
-                                    cursor: canEdit ? 'pointer' : 'default',
-                                    flexShrink: 0,
-                                  }}
-                                />
-                                <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>#{idx + 1}</span>
-                                {isOver && (
-                                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--danger)', background: 'var(--danger-soft)', padding: '1px 6px', borderRadius: 4 }}>
-                                    Overdue
+                        return Array.from(topicMap.entries()).map(([topicName, topicActions]) => {
+                          const firstAct = topicActions[0]
+                          const hasHoldInTopic = topicActions.some((a) => a.status === 'hold')
+
+                          return (
+                            <div key={topicName} className="mom-topic-group">
+                              {/* Header Topik / PO */}
+                              <div className="mom-topic-head">
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: 14 }}>📦</span>
+                                  <span style={{ fontWeight: 800, fontSize: 13, color: 'var(--text)' }}>
+                                    {topicName}
                                   </span>
-                                )}
-                                {isDone && (
-                                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--good)', background: 'var(--good-soft)', padding: '1px 6px', borderRadius: 4 }}>
-                                    Selesai
-                                  </span>
-                                )}
-                              </div>
-
-                              <button
-                                type="button"
-                                className={`btn small ${isAlert ? 'danger' : a.alertDate ? 'amber' : 'ghost'}`}
-                                disabled={!canEdit}
-                                onClick={() => {
-                                  if (canEdit) setAlertAction(a)
-                                }}
-                                style={{ fontSize: 10, padding: '2px 6px', height: 24 }}
-                              >
-                                <span>⏰</span>
-                                <span>{isAlert ? 'Alert!' : a.alertTime || (a.alertDate ? 'Aktif' : 'Alert')}</span>
-                              </button>
-                            </div>
-
-                            {/* Description */}
-                            <div>
-                              <input
-                                type="text"
-                                className="mom-excel-input"
-                                value={a.description}
-                                readOnly={!canEdit}
-                                onChange={(e) => upd(a, { description: e.target.value })}
-                                style={{
-                                  textDecoration: isDone ? 'line-through' : 'none',
-                                  color: isDone ? 'var(--muted)' : 'var(--text)',
-                                  fontWeight: isDone ? 400 : 650,
-                                  fontSize: 12.5,
-                                  width: '100%',
-                                }}
-                                placeholder="Tuliskan action item..."
-                              />
-                              {lastLog && (
-                                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>
-                                  📜 <strong>{fmt(lastLog.date)}:</strong> {lastLog.note}
+                                  {firstAct?.section && (
+                                    <span
+                                      style={{
+                                        fontSize: 10,
+                                        padding: '2px 7px',
+                                        borderRadius: 4,
+                                        background: 'var(--accent-soft)',
+                                        color: 'var(--accent)',
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      Seksi: {firstAct.section}
+                                    </span>
+                                  )}
+                                  {firstAct?.category && (
+                                    <span
+                                      style={{
+                                        fontSize: 10,
+                                        padding: '2px 7px',
+                                        borderRadius: 4,
+                                        background: 'var(--panel)',
+                                        border: '1px solid var(--border)',
+                                        color: 'var(--muted)',
+                                        fontWeight: 650,
+                                      }}
+                                    >
+                                      {firstAct.category}
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                            </div>
 
-                            {/* PIC & Due Date Row */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 11 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
-                                <span style={{ color: 'var(--muted)' }}>PIC:</span>
-                                <MomExcelPicCell
-                                  pics={a.pic || []}
-                                  onChange={(nextPics) => upd(a, { pic: nextPics })}
-                                  employees={db.mechanics}
-                                  canEdit={canEdit}
-                                  onSendWA={(emp) => handleQuickWA(a, emp)}
-                                />
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                                <span style={{ color: 'var(--muted)' }}>Due:</span>
-                                {canEdit ? (
-                                  <input
-                                    type="date"
-                                    className="mom-excel-input"
-                                    value={a.dueDate || ''}
-                                    onChange={(e) => upd(a, { dueDate: e.target.value || undefined })}
-                                    style={{
-                                      fontSize: 11,
-                                      color: isDone ? 'var(--muted)' : isOver ? '#ef4444' : 'var(--text)',
-                                      fontWeight: isOver ? 750 : 500,
-                                      width: 110,
-                                    }}
-                                  />
-                                ) : (
-                                  <span style={{ fontSize: 11, color: isOver ? '#ef4444' : 'var(--text)', fontWeight: isOver ? 700 : 500 }}>
-                                    {a.dueDate ? fmt(a.dueDate) : '—'}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  {hasHoldInTopic && (
+                                    <span
+                                      style={{
+                                        fontSize: 10.5,
+                                        padding: '2px 8px',
+                                        borderRadius: 12,
+                                        background: '#fef9c3',
+                                        color: '#854d0e',
+                                        border: '1px solid #fde047',
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      🟡 Ada Item On Hold
+                                    </span>
+                                  )}
+                                  <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 650 }}>
+                                    {topicActions.length} item
                                   </span>
-                                )}
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      className="btn small ghost"
+                                      onClick={() => {
+                                        setActionModalData({
+                                          action: null,
+                                          defaultMomId: filterMomId !== 'all' ? filterMomId : undefined,
+                                          defaultCustomerId: group.id === 'general' ? undefined : group.id,
+                                          defaultSection: firstAct?.section,
+                                          defaultTopic: topicName !== 'Pekerjaan / Tindak Lanjut Umum' ? topicName : undefined,
+                                        })
+                                      }}
+                                      style={{ fontSize: 10.5, padding: '2px 8px', height: 22 }}
+                                      title={`Tambah item untuk topik ${topicName}`}
+                                    >
+                                      ＋ Item
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* List Action Item dalam Topik Ini */}
+                              <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                {topicActions.map((a, actIdx) => {
+                                  const isDone = a.status === 'done'
+                                  const isHold = a.status === 'hold'
+                                  const isOver = isOverdue(a)
+                                  const isAlert = isAlertTriggered(a)
+                                  const lastLog =
+                                    a.progressLogs && a.progressLogs.length > 0
+                                      ? a.progressLogs[a.progressLogs.length - 1]
+                                      : null
+
+                                  return (
+                                    <div
+                                      key={a.id}
+                                      className={`mom-task-item ${isDone ? 'is-done' : ''}`}
+                                      style={{
+                                        background: isHold ? 'rgba(254, 249, 195, 0.45)' : isDone ? 'transparent' : 'var(--panel-2)',
+                                        borderColor: isHold ? '#fde047' : isOver ? '#fca5a5' : 'var(--border)',
+                                        flexDirection: 'column',
+                                        alignItems: 'stretch',
+                                        gap: 6,
+                                      }}
+                                    >
+                                      {/* Baris Atas: Checkbox, Status Pill, Deskripsi */}
+                                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                        <input
+                                          type="checkbox"
+                                          checked={isDone}
+                                          disabled={!canEdit}
+                                          onChange={(e) => {
+                                            const nextStatus = e.target.checked ? 'done' : 'open'
+                                            upd(a, { status: nextStatus })
+                                          }}
+                                          style={{
+                                            width: 17,
+                                            height: 17,
+                                            marginTop: 3,
+                                            accentColor: 'var(--good, #10b981)',
+                                            cursor: canEdit ? 'pointer' : 'default',
+                                            flexShrink: 0,
+                                          }}
+                                          title={isDone ? 'Buka kembali task' : 'Tandai selesai (auto-hide)'}
+                                        />
+
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, marginTop: 1 }}>
+                                          {isHold && (
+                                            <span
+                                              style={{
+                                                fontSize: 10,
+                                                padding: '1px 6px',
+                                                borderRadius: 4,
+                                                background: '#fef08a',
+                                                color: '#854d0e',
+                                                fontWeight: 800,
+                                                border: '1px solid #fde047',
+                                              }}
+                                            >
+                                              🟡 HOLD
+                                            </span>
+                                          )}
+                                          {isOver && (
+                                            <span
+                                              style={{
+                                                fontSize: 10,
+                                                padding: '1px 6px',
+                                                borderRadius: 4,
+                                                background: 'var(--danger-soft)',
+                                                color: 'var(--danger)',
+                                                fontWeight: 750,
+                                              }}
+                                            >
+                                              🚨 Overdue
+                                            </span>
+                                          )}
+                                          {!isHold && !isDone && !isOver && (
+                                            <span
+                                              style={{
+                                                fontSize: 10,
+                                                padding: '1px 6px',
+                                                borderRadius: 4,
+                                                background: 'var(--accent-soft)',
+                                                color: 'var(--accent)',
+                                                fontWeight: 700,
+                                              }}
+                                            >
+                                              ⚡ Open
+                                            </span>
+                                          )}
+                                          {isDone && (
+                                            <span
+                                              style={{
+                                                fontSize: 10,
+                                                padding: '1px 6px',
+                                                borderRadius: 4,
+                                                background: 'var(--good-soft)',
+                                                color: 'var(--good)',
+                                                fontWeight: 700,
+                                              }}
+                                            >
+                                              ✓ Selesai
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <input
+                                            type="text"
+                                            className="mom-excel-input"
+                                            value={a.description}
+                                            readOnly={!canEdit}
+                                            onChange={(e) => upd(a, { description: e.target.value })}
+                                            style={{
+                                              textDecoration: isDone ? 'line-through' : 'none',
+                                              color: isDone ? 'var(--muted)' : 'var(--text)',
+                                              fontWeight: isDone ? 400 : 650,
+                                              fontSize: 12.5,
+                                              width: '100%',
+                                            }}
+                                            placeholder="Tuliskan action item..."
+                                          />
+                                        </div>
+                                      </div>
+
+                                      {/* Banner Alasan Hold (Jika Ada atau jika status hold) */}
+                                      {(isHold || a.holdReason) && (
+                                        <div className="mom-hold-banner" style={{ marginLeft: 25 }}>
+                                          <span style={{ fontSize: 13 }}>⚠️</span>
+                                          <div style={{ flex: 1 }}>
+                                            <strong style={{ marginRight: 6 }}>Alasan Hold / Kendala:</strong>
+                                            {canEdit ? (
+                                              <input
+                                                type="text"
+                                                value={a.holdReason || ''}
+                                                onChange={(e) => upd(a, { holdReason: e.target.value })}
+                                                placeholder="Ketik kendala / alasan hold (mis. Waiting part, utilisasi rendah)..."
+                                                style={{
+                                                  background: 'transparent',
+                                                  border: 'none',
+                                                  borderBottom: '1px dashed #ca8a04',
+                                                  color: 'inherit',
+                                                  fontSize: 11.5,
+                                                  fontWeight: 650,
+                                                  width: '80%',
+                                                  outline: 'none',
+                                                }}
+                                              />
+                                            ) : (
+                                              <span>{a.holdReason || 'Pekerjaan ditunda sementara'}</span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* Catatan progres log terakhir (jika ada) */}
+                                      {lastLog && (
+                                        <div
+                                          style={{
+                                            fontSize: 11,
+                                            color: 'var(--muted)',
+                                            marginLeft: 25,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 4,
+                                          }}
+                                        >
+                                          <span>📜</span>
+                                          <span>
+                                            <strong>{fmt(lastLog.date)}:</strong> {lastLog.note}
+                                          </span>
+                                        </div>
+                                      )}
+
+                                      {/* Baris Bawah: PIC, Due Date, Alert, Tombol Aksi */}
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          flexWrap: 'wrap',
+                                          gap: 8,
+                                          marginLeft: 25,
+                                          paddingTop: 4,
+                                          borderTop: '1px dashed var(--border)',
+                                          fontSize: 11,
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            <span style={{ color: 'var(--muted)' }}>PIC:</span>
+                                            <MomExcelPicCell
+                                              pics={a.pic || []}
+                                              onChange={(nextPics) => upd(a, { pic: nextPics })}
+                                              employees={db.mechanics}
+                                              canEdit={canEdit}
+                                              onSendWA={(emp) => handleQuickWA(a, emp)}
+                                            />
+                                          </div>
+
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            <span style={{ color: 'var(--muted)' }}>Target:</span>
+                                            {canEdit ? (
+                                              <input
+                                                type="date"
+                                                className="mom-excel-input"
+                                                value={a.dueDate || ''}
+                                                onChange={(e) => upd(a, { dueDate: e.target.value || undefined })}
+                                                style={{
+                                                  fontSize: 11,
+                                                  color: isDone ? 'var(--muted)' : isOver ? '#ef4444' : 'var(--text)',
+                                                  fontWeight: isOver ? 750 : 500,
+                                                  width: 110,
+                                                }}
+                                              />
+                                            ) : (
+                                              <span
+                                                style={{
+                                                  color: isOver ? '#ef4444' : 'var(--text)',
+                                                  fontWeight: isOver ? 700 : 500,
+                                                }}
+                                              >
+                                                {a.dueDate ? fmt(a.dueDate) : '—'}
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {a.createdAt && (
+                                            <span style={{ color: 'var(--muted)', fontSize: 10.5 }}>
+                                              📅 {fmt(a.createdAt)}
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        {/* Tombol Aksi Cepat */}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                          <button
+                                            type="button"
+                                            className={`btn small ${isAlert ? 'danger' : a.alertDate ? 'amber' : 'ghost'}`}
+                                            disabled={!canEdit}
+                                            onClick={() => {
+                                              if (canEdit) setAlertAction(a)
+                                            }}
+                                            style={{ fontSize: 10, padding: '2px 6px', height: 22 }}
+                                          >
+                                            <span>⏰</span>
+                                            <span>{isAlert ? 'Alert!' : a.alertTime || (a.alertDate ? 'Aktif' : 'Alert')}</span>
+                                          </button>
+
+                                          {canEdit && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                className="btn small ghost"
+                                                onClick={() => setFollowUpAction(a)}
+                                                style={{ fontSize: 10, padding: '2px 6px', height: 22 }}
+                                                title="Catat progres tindak lanjut"
+                                              >
+                                                📝 Progres
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                className="btn small ghost"
+                                                onClick={() => {
+                                                  setActionModalData({
+                                                    action: a,
+                                                    defaultMomId: a.momId,
+                                                    defaultCustomerId: a.customerId,
+                                                    defaultSection: a.section,
+                                                    defaultTopic: a.topic,
+                                                  })
+                                                }}
+                                                style={{ fontSize: 10, padding: '2px 6px', height: 22 }}
+                                                title="Edit item lengkap"
+                                              >
+                                                ✎ Edit
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                className="btn small ghost"
+                                                onClick={() => {
+                                                  const newActId = newId()
+                                                  const nextDue = a.dueDate ? addDays(a.dueDate, 7) : addDays(today, 7)
+                                                  upsert<MOMAction>('momActions', {
+                                                    id: newActId,
+                                                    momId: a.momId,
+                                                    customerId: a.customerId,
+                                                    section: a.section,
+                                                    topic: a.topic,
+                                                    category: a.category,
+                                                    description: `[Lanjutan] ${a.description}`,
+                                                    pic: a.pic,
+                                                    dueDate: nextDue,
+                                                    createdAt: today,
+                                                    alertDate: getNextWorkingDay(today),
+                                                    alertTime: a.alertTime || '08:00',
+                                                    status: 'open',
+                                                    hidden: false,
+                                                  })
+                                                  upsert<MOMAction>('momActions', { ...a, status: 'done' })
+                                                  notify('Task lanjutan fase berikutnya berhasil dibuat!')
+                                                }}
+                                                style={{ fontSize: 10, padding: '2px 6px', height: 22 }}
+                                                title="Tandai selesai & buat fase lanjutan"
+                                              >
+                                                ➕ Lanjut
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                className="btn small ghost"
+                                                onClick={() => del(a)}
+                                                style={{ fontSize: 10, padding: '2px 5px', height: 22, color: 'var(--danger)' }}
+                                                title="Hapus task ini"
+                                              >
+                                                🗑️
+                                              </button>
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )
+                                })}
                               </div>
                             </div>
-
-                            {/* Actions on Mobile */}
-                            {canEdit && (
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, paddingTop: 4, borderTop: '1px dashed var(--border)' }}>
-                                <button
-                                  type="button"
-                                  className="btn small ghost"
-                                  onClick={() => setFollowUpAction(a)}
-                                  style={{ fontSize: 10.5, padding: '2px 7px' }}
-                                >
-                                  📝 Progres
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn small ghost"
-                                  onClick={() => {
-                                    const newActId = newId()
-                                    const nextDue = a.dueDate ? addDays(a.dueDate, 7) : addDays(today, 7)
-                                    upsert<MOMAction>('momActions', {
-                                      id: newActId,
-                                      momId: a.momId,
-                                      customerId: a.customerId,
-                                      description: `[Lanjutan] ${a.description}`,
-                                      pic: a.pic,
-                                      dueDate: nextDue,
-                                      createdAt: today,
-                                      alertDate: getNextWorkingDay(today),
-                                      alertTime: a.alertTime || '08:00',
-                                      status: 'open',
-                                      hidden: false,
-                                    })
-                                    upsert<MOMAction>('momActions', { ...a, status: 'done' })
-                                    notify('Task lanjutan fase berikutnya berhasil dibuat!')
-                                  }}
-                                  style={{ fontSize: 10.5, padding: '2px 7px' }}
-                                >
-                                  ➕ Lanjut
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn small ghost"
-                                  onClick={() => del(a)}
-                                  style={{ fontSize: 10.5, padding: '2px 6px', color: 'var(--danger)' }}
-                                >
-                                  🗑️
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })
+                          )
+                        })
+                      })()
                     )}
 
-                    {/* Quick add row on Mobile */}
+                    {/* Baris Tambah Cepat untuk Customer Ini di Card View */}
                     {canEdit && (
-                      <div style={{ background: 'var(--panel-2)', padding: '8px 10px', borderRadius: 8, border: '1px dashed var(--border)' }}>
+                      <div
+                        style={{
+                          background: 'var(--panel-2)',
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          border: '1px dashed var(--border)',
+                          marginTop: 4,
+                        }}
+                      >
                         <MomMobileQuickAdd
                           customerId={group.id === 'general' ? undefined : group.id}
                           moms={db.moms}
+                          activeMomId={filterMomId !== 'all' ? filterMomId : undefined}
                           today={today}
                           onAdd={(newAct) => {
                             upsert<MOMAction>('momActions', newAct)
@@ -1258,247 +2056,349 @@ export default function Mom() {
                     )}
                   </div>
                 ) : (
-                <div className="mom-excel-table-container">
-                  <table className="mom-excel-table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: 38, textAlign: 'center' }}>No</th>
-                        <th style={{ width: 42, textAlign: 'center' }}>Cek</th>
-                        <th style={{ width: 95, textAlign: 'center', whiteSpace: 'nowrap' }}>Tanggal</th>
-                        <th style={{ minWidth: 280 }}>Action Item / Deskripsi Pekerjaan</th>
-                        <th style={{ width: '1%', whiteSpace: 'nowrap', minWidth: 120 }}>PIC (Data Karyawan)</th>
-                        <th style={{ width: 110, whiteSpace: 'nowrap' }}>Due Date</th>
-                        <th style={{ width: 80, textAlign: 'center', whiteSpace: 'nowrap' }}>Alert</th>
-                        {canEdit && <th style={{ width: 80, textAlign: 'center', whiteSpace: 'nowrap' }}>Aksi</th>}
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {group.visibleActions.length === 0 ? (
+                  /* =======================================================
+                     MODE TABEL / SPREADSHEET GRID DENSE (10 KOLOM OPERASIONAL)
+                     ======================================================= */
+                  <div className="mom-excel-table-container">
+                    <table className="mom-excel-table">
+                      <thead>
                         <tr>
-                          <td colSpan={canEdit ? 8 : 7} style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--muted)', fontSize: 11.5 }}>
-                            {group.doneCount > 0 && !showDone ? (
-                              <span>
-                                ✨ Seluruh <strong>{group.doneCount} action item</strong> untuk customer ini telah selesai (otomatis disembunyikan).{' '}
-                                <button
-                                  type="button"
-                                  className="btn small ghost"
-                                  onClick={() => setShowDone(true)}
-                                  style={{ fontSize: 11, padding: '1px 6px' }}
-                                >
-                                  Tampilkan
-                                </button>
-                              </span>
-                            ) : (
-                              <span>Belum ada action item untuk customer ini. Ketik di baris bawah untuk menambah task.</span>
-                            )}
-                          </td>
+                          <th style={{ width: 36, textAlign: 'center' }}>No</th>
+                          <th style={{ width: 38, textAlign: 'center' }}>Cek</th>
+                          <th style={{ width: 85, textAlign: 'center' }}>Seksi (S)</th>
+                          <th style={{ width: 140 }}>Topik / No. PO</th>
+                          <th style={{ minWidth: 240 }}>Action Item / Deskripsi Pekerjaan</th>
+                          <th style={{ width: 180 }}>Status &amp; Alasan Hold</th>
+                          <th style={{ width: 125 }}>PIC</th>
+                          <th style={{ width: 105 }}>Due Date</th>
+                          <th style={{ width: 65, textAlign: 'center' }}>Alert</th>
+                          {canEdit && <th style={{ width: 85, textAlign: 'center' }}>Aksi</th>}
                         </tr>
-                      ) : (
-                        group.visibleActions.map((a, idx) => {
-                          const isDone = a.status === 'done'
-                          const isOver = isOverdue(a)
-                          const isAlert = isAlertTriggered(a)
-                          const mom = momMap.get(a.momId)
-                          const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
+                      </thead>
 
-                          return (
-                            <tr
-                              key={a.id}
-                              className={`${isDone ? 'is-done' : ''} ${isOver ? 'is-overdue' : ''}`}
-                            >
-                              {/* 1. NO */}
-                              <td className="mom-excel-col-num">{idx + 1}</td>
+                      <tbody>
+                        {group.visibleActions.length === 0 ? (
+                          <tr>
+                            <td colSpan={canEdit ? 10 : 9} style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--muted)', fontSize: 11.5 }}>
+                              {group.doneCount > 0 && !showDone ? (
+                                <span>
+                                  ✨ Seluruh <strong>{group.doneCount} action item</strong> untuk customer ini telah selesai (otomatis disembunyikan).{' '}
+                                  <button
+                                    type="button"
+                                    className="btn small ghost"
+                                    onClick={() => setShowDone(true)}
+                                    style={{ fontSize: 11, padding: '1px 6px' }}
+                                  >
+                                    Tampilkan
+                                  </button>
+                                </span>
+                              ) : (
+                                <span>Belum ada action item untuk customer ini. Ketik di baris bawah untuk menambah task.</span>
+                              )}
+                            </td>
+                          </tr>
+                        ) : (
+                          group.visibleActions.map((a, idx) => {
+                            const isDone = a.status === 'done'
+                            const isHold = a.status === 'hold'
+                            const isOver = isOverdue(a)
+                            const isAlert = isAlertTriggered(a)
+                            const mom = momMap.get(a.momId)
+                            const lastLog = a.progressLogs && a.progressLogs.length > 0 ? a.progressLogs[a.progressLogs.length - 1] : null
 
-                              {/* 2. CEKLIS DENGAN AUTOHIDE */}
-                              <td style={{ textAlign: 'center' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={isDone}
-                                  disabled={!canEdit}
-                                  onChange={(e) => {
-                                    const nextStatus = e.target.checked ? 'done' : 'open'
-                                    upd(a, { status: nextStatus })
-                                  }}
-                                  style={{
-                                    width: 16,
-                                    height: 16,
-                                    accentColor: 'var(--good, #10b981)',
-                                    cursor: canEdit ? 'pointer' : 'default',
-                                  }}
-                                  title={
-                                    isDone
-                                      ? 'Tandai belum selesai (Buka kembali)'
-                                      : 'Centang untuk tandai Selesai (Otomatis tersembunyi / Auto-Hide)'
-                                  }
-                                />
-                              </td>
+                            return (
+                              <tr
+                                key={a.id}
+                                className={`${isDone ? 'is-done' : ''} ${isHold ? 'is-hold' : ''} ${isOver ? 'is-overdue' : ''}`}
+                              >
+                                {/* 1. NO */}
+                                <td className="mom-excel-col-num">{idx + 1}</td>
 
-                              {/* 3. TANGGAL TASK DIBUAT (OTOMATIS HARI INI, FIX & BISA DIEDIT) */}
-                              <td style={{ textAlign: 'center', width: 95 }}>
-                                <MomExcelDateCell
-                                  value={a.createdAt || (mom ? mom.date : today)}
-                                  canEdit={canEdit}
-                                  onChange={(newDate) => upd(a, { createdAt: newDate })}
-                                  title="Tanggal task dibuat. Klik untuk mengubah tanggal."
-                                />
-                              </td>
-
-                              {/* 4. DESKRIPSI ACTION ITEM */}
-                              <td>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                {/* 2. CEKLIS */}
+                                <td style={{ textAlign: 'center' }}>
                                   <input
-                                    type="text"
-                                    className="mom-excel-input"
-                                    value={a.description}
-                                    readOnly={!canEdit}
-                                    onChange={(e) => upd(a, { description: e.target.value })}
-                                    style={{
-                                      textDecoration: isDone ? 'line-through' : 'none',
-                                      color: isDone ? 'var(--muted)' : 'var(--text)',
-                                      fontWeight: isDone ? 400 : 650,
+                                    type="checkbox"
+                                    checked={isDone}
+                                    disabled={!canEdit}
+                                    onChange={(e) => {
+                                      const nextStatus = e.target.checked ? 'done' : 'open'
+                                      upd(a, { status: nextStatus })
                                     }}
-                                    placeholder="Tuliskan action item..."
+                                    style={{
+                                      width: 16,
+                                      height: 16,
+                                      accentColor: 'var(--good, #10b981)',
+                                      cursor: canEdit ? 'pointer' : 'default',
+                                    }}
+                                    title={
+                                      isDone
+                                        ? 'Tandai belum selesai (Buka kembali)'
+                                        : 'Centang untuk tandai Selesai (Otomatis tersembunyi / Auto-Hide)'
+                                    }
                                   />
-                                  {lastLog && (
-                                    <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 6 }}>
-                                      📜 <strong>{fmt(lastLog.date)}:</strong> {lastLog.note}
+                                </td>
+
+                                {/* 3. SEKSI (S) */}
+                                <td style={{ textAlign: 'center', width: 85 }}>
+                                  {canEdit ? (
+                                    <input
+                                      type="text"
+                                      className="mom-excel-input"
+                                      value={a.section || ''}
+                                      onChange={(e) => upd(a, { section: e.target.value })}
+                                      placeholder="Seksi..."
+                                      style={{
+                                        fontSize: 10.5,
+                                        textAlign: 'center',
+                                        fontWeight: 750,
+                                        color: 'var(--accent)',
+                                        padding: '1px 2px',
+                                      }}
+                                    />
+                                  ) : (
+                                    <span style={{ fontSize: 10, fontWeight: 750, color: 'var(--accent)' }}>
+                                      {a.section || '—'}
                                     </span>
                                   )}
-                                </div>
-                              </td>
+                                </td>
 
-                              {/* 5. PIC (DATA KARYAWAN) - AUTOFIT KE DUE DATE */}
-                              <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
-                                <MomExcelPicCell
-                                  pics={a.pic || []}
-                                  onChange={(nextPics) => upd(a, { pic: nextPics })}
-                                  employees={db.mechanics}
-                                  canEdit={canEdit}
-                                  onSendWA={(emp) => handleQuickWA(a, emp)}
-                                />
-                              </td>
+                                {/* 4. TOPIK / NO. PO */}
+                                <td style={{ width: 140 }}>
+                                  {canEdit ? (
+                                    <input
+                                      type="text"
+                                      className="mom-excel-input"
+                                      value={a.topic || ''}
+                                      onChange={(e) => upd(a, { topic: e.target.value })}
+                                      placeholder="Topik / No. PO..."
+                                      style={{ fontSize: 11, fontWeight: 650 }}
+                                    />
+                                  ) : (
+                                    <span style={{ fontSize: 11, fontWeight: 650 }}>
+                                      {a.topic || '—'}
+                                    </span>
+                                  )}
+                                </td>
 
-                              {/* 6. TARGET DUE DATE */}
-                              <td style={{ width: 110, whiteSpace: 'nowrap' }}>
-                                {canEdit ? (
-                                  <input
-                                    type="date"
-                                    className="mom-excel-input"
-                                    value={a.dueDate || ''}
-                                    onChange={(e) => upd(a, { dueDate: e.target.value || undefined })}
-                                    style={{
-                                      fontSize: 11,
-                                      color: isDone ? 'var(--muted)' : isOver ? '#ef4444' : 'var(--text)',
-                                      fontWeight: isOver ? 750 : 500,
-                                    }}
-                                  />
-                                ) : (
-                                  <span style={{ fontSize: 11, color: isOver ? '#ef4444' : 'var(--text)', fontWeight: isOver ? 700 : 500 }}>
-                                    {a.dueDate ? fmt(a.dueDate) : '—'}
-                                  </span>
-                                )}
-                              </td>
-
-                              {/* 7. ALERT PENGINGAT */}
-                              <td style={{ textAlign: 'center', width: 80, whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  className={`btn small ${isAlert ? 'danger' : a.alertDate ? 'amber' : 'ghost'}`}
-                                  disabled={!canEdit}
-                                  onClick={() => {
-                                    if (canEdit) setAlertAction(a)
-                                  }}
-                                  style={{ fontSize: 10, padding: '2px 5px', height: 22 }}
-                                  title={
-                                    a.alertDate
-                                      ? `Alert: ${fmt(a.alertDate.split('T')[0])} ${a.alertTime || ''}`
-                                      : 'Atur pengingat alert'
-                                  }
-                                >
-                                  <span>⏰</span>
-                                  <span>{isAlert ? 'Alert!' : a.alertTime ? a.alertTime : a.alertDate ? 'Aktif' : '—'}</span>
-                                </button>
-                              </td>
-
-                              {/* 8. AKSI CEPAT */}
-                              {canEdit && (
-                                <td style={{ textAlign: 'center', width: 80, whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                                    <button
-                                      type="button"
-                                      className="btn small ghost"
-                                      onClick={() => setFollowUpAction(a)}
-                                      title="Update progres tindak lanjut & reschedule alert"
-                                      style={{ fontSize: 10, padding: '2px 4px', height: 22 }}
-                                    >
-                                      📝
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      className="icon-btn"
-                                      onClick={() => {
-                                        const newActId = newId()
-                                        const nextDue = a.dueDate ? addDays(a.dueDate, 7) : addDays(today, 7)
-                                        upsert<MOMAction>('momActions', {
-                                          id: newActId,
-                                          momId: a.momId,
-                                          customerId: a.customerId,
-                                          description: `[Lanjutan] ${a.description}`,
-                                          pic: a.pic,
-                                          dueDate: nextDue,
-                                          createdAt: today,
-                                          alertDate: getNextWorkingDay(today),
-                                          alertTime: a.alertTime || '08:00',
-                                          status: 'open',
-                                          hidden: false,
-                                        })
-                                        upsert<MOMAction>('momActions', { ...a, status: 'done' })
-                                        notify('Task lanjutan fase berikutnya berhasil dibuat!')
+                                {/* 5. DESKRIPSI ACTION ITEM */}
+                                <td>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                    <input
+                                      type="text"
+                                      className="mom-excel-input"
+                                      value={a.description}
+                                      readOnly={!canEdit}
+                                      onChange={(e) => upd(a, { description: e.target.value })}
+                                      style={{
+                                        textDecoration: isDone ? 'line-through' : 'none',
+                                        color: isDone ? 'var(--muted)' : 'var(--text)',
+                                        fontWeight: isDone ? 400 : 650,
                                       }}
-                                      title="Tandai selesai & buat fase lanjutan"
-                                      style={{ width: 22, height: 22, fontSize: 10 }}
-                                    >
-                                      ➕
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      className="icon-btn"
-                                      onClick={() => del(a)}
-                                      title="Hapus task ini"
-                                      style={{ width: 22, height: 22, fontSize: 11, color: 'var(--danger, #ef4444)' }}
-                                    >
-                                      🗑️
-                                    </button>
+                                      placeholder="Tuliskan action item..."
+                                    />
+                                    {lastLog && (
+                                      <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 6 }}>
+                                        📜 <strong>{fmt(lastLog.date)}:</strong> {lastLog.note}
+                                      </span>
+                                    )}
                                   </div>
                                 </td>
-                              )}
-                            </tr>
-                          )
-                        })
-                      )}
 
-                      {/* BARIS INLINE ADD TASK UNTUK CUSTOMER INI */}
-                      {canEdit && (
-                        <MomInlineAddRow
-                          customerId={group.id === 'general' ? undefined : group.id}
-                          customerName={group.name}
-                          moms={db.moms}
-                          employees={db.mechanics}
-                          today={today}
-                          themeAccent={theme.accent}
-                          themeHeaderBg={theme.headerBg}
-                          onAdd={(newAct) => {
-                            upsert<MOMAction>('momActions', newAct)
-                            notify(`Task baru untuk ${group.name} berhasil ditambahkan!`)
-                          }}
-                        />
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                                {/* 6. STATUS & ALASAN HOLD */}
+                                <td style={{ width: 180 }}>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                      {canEdit ? (
+                                        <select
+                                          value={a.status}
+                                          onChange={(e) => upd(a, { status: e.target.value as any })}
+                                          className="select small"
+                                          style={{
+                                            fontSize: 10,
+                                            height: 22,
+                                            padding: '1px 4px',
+                                            fontWeight: 750,
+                                            background: a.status === 'hold' ? '#fef08a' : a.status === 'done' ? 'var(--good-soft)' : 'var(--accent-soft)',
+                                            color: a.status === 'hold' ? '#854d0e' : a.status === 'done' ? 'var(--good)' : 'var(--accent)',
+                                            border: a.status === 'hold' ? '1px solid #fde047' : '1px solid var(--border)',
+                                          }}
+                                        >
+                                          <option value="open">⚡ Open</option>
+                                          <option value="hold">🟡 HOLD</option>
+                                          <option value="done">✓ Done</option>
+                                        </select>
+                                      ) : (
+                                        <span
+                                          style={{
+                                            fontSize: 10,
+                                            padding: '1px 6px',
+                                            borderRadius: 4,
+                                            fontWeight: 750,
+                                            background: a.status === 'hold' ? '#fef08a' : a.status === 'done' ? 'var(--good-soft)' : 'var(--accent-soft)',
+                                            color: a.status === 'hold' ? '#854d0e' : a.status === 'done' ? 'var(--good)' : 'var(--accent)',
+                                          }}
+                                        >
+                                          {a.status === 'hold' ? '🟡 HOLD' : a.status === 'done' ? '✓ Selesai' : '⚡ Open'}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {(a.status === 'hold' || a.holdReason) && (
+                                      canEdit ? (
+                                        <input
+                                          type="text"
+                                          className="mom-excel-input"
+                                          value={a.holdReason || ''}
+                                          onChange={(e) => upd(a, { holdReason: e.target.value })}
+                                          placeholder="Alasan hold..."
+                                          style={{ fontSize: 10.5, color: '#854d0e', fontWeight: 650, background: 'transparent' }}
+                                          title="Alasan pekerjaan di-HOLD / kendala blocker"
+                                        />
+                                      ) : (
+                                        <span style={{ fontSize: 10, color: '#854d0e', fontWeight: 600 }}>
+                                          {a.holdReason}
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                </td>
+
+                                {/* 7. PIC (DATA KARYAWAN) */}
+                                <td style={{ width: 125, whiteSpace: 'nowrap' }}>
+                                  <MomExcelPicCell
+                                    pics={a.pic || []}
+                                    onChange={(nextPics) => upd(a, { pic: nextPics })}
+                                    employees={db.mechanics}
+                                    canEdit={canEdit}
+                                    onSendWA={(emp) => handleQuickWA(a, emp)}
+                                  />
+                                </td>
+
+                                {/* 8. TARGET DUE DATE */}
+                                <td style={{ width: 105, whiteSpace: 'nowrap' }}>
+                                  {canEdit ? (
+                                    <input
+                                      type="date"
+                                      className="mom-excel-input"
+                                      value={a.dueDate || ''}
+                                      onChange={(e) => upd(a, { dueDate: e.target.value || undefined })}
+                                      style={{
+                                        fontSize: 11,
+                                        color: isDone ? 'var(--muted)' : isOver ? '#ef4444' : 'var(--text)',
+                                        fontWeight: isOver ? 750 : 500,
+                                        width: 105,
+                                      }}
+                                    />
+                                  ) : (
+                                    <span style={{ fontSize: 11, color: isOver ? '#ef4444' : 'var(--text)', fontWeight: isOver ? 700 : 500 }}>
+                                      {a.dueDate ? fmt(a.dueDate) : '—'}
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* 9. ALERT PENGINGAT */}
+                                <td style={{ textAlign: 'center', width: 65, whiteSpace: 'nowrap' }}>
+                                  <button
+                                    type="button"
+                                    className={`btn small ${isAlert ? 'danger' : a.alertDate ? 'amber' : 'ghost'}`}
+                                    disabled={!canEdit}
+                                    onClick={() => {
+                                      if (canEdit) setAlertAction(a)
+                                    }}
+                                    style={{ fontSize: 10, padding: '2px 5px', height: 22 }}
+                                    title={
+                                      a.alertDate
+                                        ? `Alert: ${fmt(a.alertDate.split('T')[0])} ${a.alertTime || ''}`
+                                        : 'Atur pengingat alert'
+                                    }
+                                  >
+                                    <span>⏰</span>
+                                    <span>{isAlert ? 'Alert!' : a.alertTime ? a.alertTime : a.alertDate ? 'Aktif' : '—'}</span>
+                                  </button>
+                                </td>
+
+                                {/* 10. AKSI CEPAT */}
+                                {canEdit && (
+                                  <td style={{ textAlign: 'center', width: 85, whiteSpace: 'nowrap' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                      <button
+                                        type="button"
+                                        className="btn small ghost"
+                                        onClick={() => setFollowUpAction(a)}
+                                        title="Update progres tindak lanjut & reschedule alert"
+                                        style={{ fontSize: 10, padding: '2px 4px', height: 22 }}
+                                      >
+                                        📝
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        className="icon-btn"
+                                        onClick={() => {
+                                          const newActId = newId()
+                                          const nextDue = a.dueDate ? addDays(a.dueDate, 7) : addDays(today, 7)
+                                          upsert<MOMAction>('momActions', {
+                                            id: newActId,
+                                            momId: a.momId,
+                                            customerId: a.customerId,
+                                            section: a.section,
+                                            topic: a.topic,
+                                            category: a.category,
+                                            description: `[Lanjutan] ${a.description}`,
+                                            pic: a.pic,
+                                            dueDate: nextDue,
+                                            createdAt: today,
+                                            alertDate: getNextWorkingDay(today),
+                                            alertTime: a.alertTime || '08:00',
+                                            status: 'open',
+                                            hidden: false,
+                                          })
+                                          upsert<MOMAction>('momActions', { ...a, status: 'done' })
+                                          notify('Task lanjutan fase berikutnya berhasil dibuat!')
+                                        }}
+                                        title="Tandai selesai & buat fase lanjutan"
+                                        style={{ width: 22, height: 22, fontSize: 10 }}
+                                      >
+                                        ➕
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        className="icon-btn"
+                                        onClick={() => del(a)}
+                                        title="Hapus task ini"
+                                        style={{ width: 22, height: 22, fontSize: 11, color: 'var(--danger, #ef4444)' }}
+                                      >
+                                        🗑️
+                                      </button>
+                                    </div>
+                                  </td>
+                                )}
+                              </tr>
+                            )
+                          })
+                        )}
+
+                        {/* BARIS INLINE ADD TASK UNTUK CUSTOMER INI */}
+                        {canEdit && (
+                          <MomInlineAddRow
+                            customerId={group.id === 'general' ? undefined : group.id}
+                            customerName={group.name}
+                            moms={db.moms}
+                            activeMomId={filterMomId !== 'all' ? filterMomId : undefined}
+                            employees={db.mechanics}
+                            today={today}
+                            themeAccent={theme.accent}
+                            themeHeaderBg={theme.headerBg}
+                            onAdd={(newAct) => {
+                              upsert<MOMAction>('momActions', newAct)
+                              notify(`Task baru untuk ${group.name} berhasil ditambahkan!`)
+                            }}
+                          />
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 )
               )}
             </div>
@@ -1552,6 +2452,44 @@ export default function Mom() {
             setShowMomModal(false)
             setEditMom(null)
           }}
+          onCreated={(newMomId, custId) => {
+            setFilterMomId(newMomId)
+            if (custId) {
+              setQuickAddCustId(custId)
+              setCollapsedCusts((prev) => {
+                const next = new Set(prev)
+                next.delete(custId)
+                return next
+              })
+            }
+          }}
+        />
+      )}
+
+      {actionModalData && (
+        <MomActionModal
+          action={actionModalData.action}
+          defaultMomId={actionModalData.defaultMomId}
+          defaultCustomerId={actionModalData.defaultCustomerId}
+          moms={db.moms}
+          customers={db.customers}
+          employees={db.mechanics}
+          today={today}
+          onClose={() => setActionModalData(null)}
+          onOpenNewMom={() => {
+            setActionModalData(null)
+            setEditMom(null)
+            setShowMomModal(true)
+          }}
+          onSaved={(act) => {
+            if (act.customerId) {
+              setCollapsedCusts((prev) => {
+                const next = new Set(prev)
+                next.delete(act.customerId!)
+                return next
+              })
+            }
+          }}
         />
       )}
 
@@ -1576,17 +2514,413 @@ export default function Mom() {
           onClose={() => setShareMom(null)}
         />
       )}
+
+      {showLoginModal && (
+        <LoginModal onClose={() => setShowLoginModal(false)} />
+      )}
+
+      {showAttendanceModal && activeSelectedMom && (
+        <MomAttendanceModal
+          mom={activeSelectedMom}
+          employees={db.mechanics}
+          onClose={() => setShowAttendanceModal(false)}
+          onUpdateAttendance={(newAttendance) => {
+            upsert<MOMRecord>('moms', {
+              ...activeSelectedMom,
+              attendance: newAttendance,
+              participants: newAttendance.map((a) => a.name).join(', '),
+            })
+            notify('Presensi kehadiran tim berhasil diperbarui!')
+          }}
+        />
+      )}
     </div>
   )
 }
 
 // =========================================================================================
-// KOMPONEN INLINE ADD ROW UNTUK SETIAP CUSTOMER
+// MODAL: PRESENSI KEHADIRAN TIM RAPAT
+// =========================================================================================
+function MomAttendanceModal({
+  mom,
+  employees,
+  onClose,
+  onUpdateAttendance,
+}: {
+  mom: MOMRecord
+  employees: Mechanic[]
+  onClose: () => void
+  onUpdateAttendance: (newAttendance: MOMAttendanceItem[]) => void
+}) {
+  const { canEdit } = useAuth()
+  const [list, setList] = useState<MOMAttendanceItem[]>(() => {
+    if (mom.attendance && mom.attendance.length > 0) {
+      return mom.attendance.map((a) => ({ ...a }))
+    }
+    if (mom.participants) {
+      const names = mom.participants.split(',').map((s) => s.trim()).filter(Boolean)
+      if (names.length > 0) {
+        return names.map((name) => ({ name, status: 'present' as const }))
+      }
+    }
+    return []
+  })
+
+  const [customName, setCustomName] = useState('')
+
+  // Metrik kehadiran
+  const presentCount = list.filter((a) => a.status === 'present').length
+  const onlineCount = list.filter((a) => a.status === 'online').length
+  const outOfficeCount = list.filter((a) => a.status === 'out_office').length
+  const absentCount = list.filter((a) => a.status === 'absent').length
+
+  const setAllStatus = (st: 'present' | 'online' | 'out_office' | 'absent') => {
+    if (!canEdit) return
+    setList((prev) => prev.map((item) => ({ ...item, status: st })))
+  }
+
+  const updateItem = (index: number, patch: Partial<MOMAttendanceItem>) => {
+    if (!canEdit) return
+    setList((prev) => {
+      const next = [...prev]
+      next[index] = { ...next[index], ...patch }
+      return next
+    })
+  }
+
+  const removeItem = (index: number) => {
+    if (!canEdit) return
+    setList((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const addAttendee = (name: string) => {
+    if (!canEdit) return
+    const clean = name.trim()
+    if (!clean) return
+    if (list.some((a) => a.name.toLowerCase() === clean.toLowerCase())) {
+      notify(`"${clean}" sudah ada dalam daftar presensi`, 'err')
+      return
+    }
+    setList((prev) => [...prev, { name: clean, status: 'present' }])
+    setCustomName('')
+  }
+
+  const handlePopulateTeamPalembang = () => {
+    if (!canEdit) return
+    const teamPLB = [
+      'Aris',
+      'Sugi',
+      'Dimas',
+      'Trio',
+      'Alam',
+      'Budi',
+      'Rohim',
+      'Reza',
+      'Wira',
+      'Ikhsan',
+      'Ari',
+      'Andre',
+    ]
+    const currentSet = new Set(list.map((a) => a.name.toLowerCase()))
+    const newItems: MOMAttendanceItem[] = [...list]
+    teamPLB.forEach((name) => {
+      if (!currentSet.has(name.toLowerCase())) {
+        newItems.push({ name, status: 'present' })
+      }
+    })
+    setList(newItems)
+    notify('Daftar tim Palembang berhasil dimuat!')
+  }
+
+  const handleSave = () => {
+    if (!canEdit) return
+    onUpdateAttendance(list)
+    onClose()
+  }
+
+  return (
+    <Modal
+      title="👥 Presensi Kehadiran Tim Rapat"
+      onClose={onClose}
+      width={680}
+      footer={
+        !canEdit ? (
+          <>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>🔒 Mode Lihat (Read-Only)</span>
+            <span className="grow" />
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Tutup
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={() => setAllStatus('present')}
+              title="Tandai seluruh personel hadir"
+              style={{ fontSize: 11.5 }}
+            >
+              ✓ Semua Hadir
+            </button>
+            <span className="grow" />
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Batal
+            </button>
+            <button type="button" className="btn primary" onClick={handleSave}>
+              Simpan Presensi ({list.length} Personel)
+            </button>
+          </>
+        )
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Banner Info Rapat */}
+        <div
+          style={{
+            padding: '10px 14px',
+            background: 'var(--panel-2)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text)' }}>
+            📌 {mom.title}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 11, color: 'var(--muted)' }}>
+            <span>📅 {fmt(mom.date)}</span>
+            <span>🕒 {mom.time || '13:30 WIB'}</span>
+            <span>📍 {mom.venue || 'BP Palembang'}</span>
+            {mom.organizer && <span>🏢 Seksi: {mom.organizer}</span>}
+          </div>
+        </div>
+
+        {/* Ringkasan Status Presensi (KPI Pills) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ padding: '4px 10px', borderRadius: 20, background: 'var(--panel)', border: '1px solid var(--border)', fontSize: 11, fontWeight: 700 }}>
+            Total: {list.length} Personel
+          </div>
+          <div style={{ padding: '4px 10px', borderRadius: 20, background: 'var(--good-soft)', color: 'var(--good)', border: '1px solid var(--good)', fontSize: 11, fontWeight: 750 }}>
+            ✔ {presentCount} Hadir
+          </div>
+          <div style={{ padding: '4px 10px', borderRadius: 20, background: 'var(--accent-soft)', color: 'var(--accent)', border: '1px solid var(--accent)', fontSize: 11, fontWeight: 750 }}>
+            💻 {onlineCount} Online
+          </div>
+          <div style={{ padding: '4px 10px', borderRadius: 20, background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: 11, fontWeight: 750 }}>
+            🚗 {outOfficeCount} Dinas Luar
+          </div>
+          <div style={{ padding: '4px 10px', borderRadius: 20, background: 'var(--panel-2)', color: 'var(--muted)', border: '1px solid var(--border)', fontSize: 11, fontWeight: 750 }}>
+            ✖ {absentCount} Izin / Absen
+          </div>
+        </div>
+
+        {/* Form Tambah Peserta Baru */}
+        {canEdit && (
+          <div
+            style={{
+              padding: '10px 12px',
+              background: 'var(--panel-2)',
+              borderRadius: 8,
+              border: '1px dashed var(--border)',
+              display: 'flex',
+              gap: 8,
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ flex: '1 1 200px' }}>
+              <input
+                className="input small"
+                placeholder="＋ Ketik nama personel atau tamu..."
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addAttendee(customName)
+                  }
+                }}
+                style={{ height: 30, fontSize: 11.5 }}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn small primary"
+              onClick={() => addAttendee(customName)}
+              disabled={!customName.trim()}
+              style={{ height: 30, fontSize: 11, padding: '0 10px' }}
+            >
+              ＋ Tambah
+            </button>
+
+            {/* Quick dropdown dari master karyawan */}
+            <select
+              className="select small mom-dropdown-blue"
+              style={{ height: 30, fontSize: 11, maxWidth: 190 }}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  addAttendee(e.target.value)
+                }
+              }}
+            >
+              <option value="">👤 Tambah dari Karyawan...</option>
+              {employees
+                .filter((e) => !list.some((a) => a.name.toLowerCase() === e.name.toLowerCase()))
+                .map((emp) => (
+                  <option key={emp.id} value={emp.name}>
+                    {emp.name} {emp.role ? `(${emp.role})` : ''}
+                  </option>
+                ))}
+            </select>
+
+            {list.length === 0 && (
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={handlePopulateTeamPalembang}
+                style={{ height: 30, fontSize: 11, padding: '0 8px' }}
+              >
+                ⚡ Muat 12 Tim Palembang
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Tabel / Daftar Peserta */}
+        <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {list.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--muted)', fontSize: 12 }}>
+              <div>👥 Belum ada data presensi peserta rapat.</div>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn small primary"
+                  onClick={handlePopulateTeamPalembang}
+                  style={{ marginTop: 10, fontSize: 11.5 }}
+                >
+                  ⚡ Muat Otomatis 12 Tim Rapat Palembang
+                </button>
+              )}
+            </div>
+          ) : (
+            list.map((item, idx) => {
+              const statusPills: { key: MOMAttendanceItem['status']; label: string; icon: string; activeBg: string; activeColor: string; activeBorder: string }[] = [
+                { key: 'present', label: 'Hadir', icon: '✔', activeBg: 'var(--good)', activeColor: '#ffffff', activeBorder: 'var(--good)' },
+                { key: 'online', label: 'Online', icon: '💻', activeBg: 'var(--accent)', activeColor: '#ffffff', activeBorder: 'var(--accent)' },
+                { key: 'out_office', label: 'Dinas Luar', icon: '🚗', activeBg: '#d97706', activeColor: '#ffffff', activeBorder: '#d97706' },
+                { key: 'absent', label: 'Izin', icon: '✖', activeBg: '#64748b', activeColor: '#ffffff', activeBorder: '#64748b' },
+              ]
+
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '6px 10px',
+                    background: 'var(--panel)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {/* Nama Personel */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 140, flex: '1 1 140px' }}>
+                    <span style={{ fontSize: 11, color: 'var(--muted)', width: 18, textAlign: 'center' }}>
+                      #{idx + 1}
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
+                      👤 {item.name}
+                    </span>
+                  </div>
+
+                  {/* 4 Status Toggle Pills */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {statusPills.map((pill) => {
+                      const isActive = item.status === pill.key
+                      return (
+                        <button
+                          key={pill.key}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => updateItem(idx, { status: pill.key })}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            padding: '3px 7px',
+                            borderRadius: 14,
+                            fontSize: 10.5,
+                            fontWeight: isActive ? 750 : 500,
+                            cursor: canEdit ? 'pointer' : 'default',
+                            background: isActive ? pill.activeBg : 'transparent',
+                            color: isActive ? pill.activeColor : 'var(--muted)',
+                            border: isActive ? `1px solid ${pill.activeBorder}` : '1px solid var(--border)',
+                            transition: 'all 0.12s ease',
+                          }}
+                          title={`Ubah status menjadi ${pill.label}`}
+                        >
+                          <span>{pill.icon}</span>
+                          <span>{pill.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Catatan Presensi (e.g. Lokasi Dinas / Alasan) */}
+                  <div style={{ flex: '1 1 120px', minWidth: 100 }}>
+                    {canEdit ? (
+                      <input
+                        type="text"
+                        className="input small"
+                        value={item.note || ''}
+                        onChange={(e) => updateItem(idx, { note: e.target.value || undefined })}
+                        placeholder="Keterangan..."
+                        style={{ height: 26, fontSize: 11, padding: '0 6px' }}
+                      />
+                    ) : (
+                      <span style={{ fontSize: 11, color: 'var(--muted)', fontStyle: 'italic' }}>
+                        {item.note || '—'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Tombol Hapus */}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => removeItem(idx)}
+                      title="Hapus personel dari presensi"
+                      style={{ color: 'var(--danger)', width: 22, height: 22, fontSize: 11 }}
+                    >
+                      🗑️
+                    </button>
+                  )}
+                </div>
+              )
+            })
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// =========================================================================================
+// KOMPONEN INLINE ADD ROW UNTUK SETIAP CUSTOMER (10 KOLOM OPERASIONAL)
 // =========================================================================================
 function MomInlineAddRow({
   customerId,
   customerName,
   moms,
+  activeMomId,
   employees,
   today,
   themeAccent,
@@ -1596,6 +2930,7 @@ function MomInlineAddRow({
   customerId?: string
   customerName: string
   moms: MOMRecord[]
+  activeMomId?: string
   employees: Mechanic[]
   today: string
   themeAccent?: string
@@ -1603,14 +2938,21 @@ function MomInlineAddRow({
   onAdd: (action: MOMAction) => void
 }) {
   const [desc, setDesc] = useState('')
-  const [momId, setMomId] = useState<string>(() => (moms.length > 0 ? moms[0].id : ''))
-  const [createdAt, setCreatedAt] = useState<string>(today)
+  const [section, setSection] = useState('')
+  const [topic, setTopic] = useState('')
+  const [status, setStatus] = useState<'open' | 'hold'>('open')
+  const [holdReason, setHoldReason] = useState('')
+  const [momId, setMomId] = useState<string>(() => activeMomId || (moms.length > 0 ? moms[0].id : ''))
   const [pic, setPic] = useState<string[]>([])
   const [dueDate, setDueDate] = useState(addDays(today, 7))
 
   useEffect(() => {
-    if (!momId && moms.length > 0) setMomId(moms[0].id)
-  }, [moms, momId])
+    if (activeMomId) {
+      setMomId(activeMomId)
+    } else if (!momId && moms.length > 0) {
+      setMomId(moms[0].id)
+    }
+  }, [activeMomId, moms, momId])
 
   function submit() {
     if (!desc.trim()) {
@@ -1618,58 +2960,176 @@ function MomInlineAddRow({
       return
     }
 
-    let targetMomId = momId
+    let targetMomId = activeMomId || momId
     if (!targetMomId && moms.length > 0) targetMomId = moms[0].id
+
+    // Fallback: Jika belum ada sesi rapat sama sekali di database, otomatis buatkan sesi rapat default
+    if (!targetMomId) {
+      const defaultMom: MOMRecord = {
+        id: newId(),
+        date: today,
+        title: `Notulen ${customerName || 'Internal'} - ${fmt(today)}`,
+        participants: '',
+        discussion: 'Sesi rapat otomatis dibuat saat menambah catatan pertama.',
+      }
+      upsert<MOMRecord>('moms', defaultMom)
+      targetMomId = defaultMom.id
+    }
 
     onAdd({
       id: newId(),
       momId: targetMomId,
       customerId,
+      section: section.trim() || undefined,
+      topic: topic.trim() || undefined,
       description: desc.trim(),
+      status: status,
+      holdReason: status === 'hold' ? holdReason.trim() || undefined : undefined,
       pic: pic.length > 0 ? pic : undefined,
       dueDate: dueDate || undefined,
-      createdAt: createdAt || today,
-      status: 'open',
+      createdAt: today,
       hidden: false,
     })
 
     setDesc('')
+    setTopic('')
+    setHoldReason('')
     setPic([])
   }
 
   return (
     <tr style={{ background: themeHeaderBg || 'var(--panel-2)', borderTop: `1.5px dashed ${themeAccent || 'var(--accent)'}` }}>
+      {/* 1. NO */}
       <td className="mom-excel-col-num" style={{ fontWeight: 800, color: themeAccent || 'var(--accent)' }}>
         ＋
       </td>
+
+      {/* 2. CEK */}
       <td style={{ textAlign: 'center', color: 'var(--muted)' }}>
         —
       </td>
-      <td style={{ width: 95, textAlign: 'center' }}>
-        <MomExcelDateCell
-          value={createdAt}
-          canEdit={true}
-          onChange={setCreatedAt}
-          title="Tanggal task dibuat (otomatis hari ini). Klik untuk mengubah."
-        />
-      </td>
-      <td>
+
+      {/* 3. SEKSI (S) */}
+      <td style={{ textAlign: 'center', width: 85 }}>
         <input
           type="text"
           className="mom-excel-input"
-          placeholder={`＋ Tambah action item baru untuk ${customerName}... (Tekan Enter untuk simpan)`}
-          value={desc}
-          onChange={(e) => setDesc(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              submit()
-            }
+          placeholder="Seksi..."
+          value={section}
+          onChange={(e) => setSection(e.target.value)}
+          style={{
+            fontSize: 10.5,
+            textAlign: 'center',
+            fontWeight: 750,
+            color: 'var(--accent)',
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            padding: '2px 4px',
           }}
-          style={{ background: 'var(--panel)', border: '1px solid var(--border)' }}
+          title="Divisi / Seksi (misal: PSED, MMM, PSE, SCM)"
         />
       </td>
-      <td style={{ width: '1%', whiteSpace: 'nowrap' }}>
+
+      {/* 4. TOPIK / NO. PO */}
+      <td style={{ width: 140 }}>
+        <input
+          type="text"
+          className="mom-excel-input"
+          placeholder="Topik / No. PO..."
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          style={{
+            fontSize: 11,
+            fontWeight: 650,
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: 4,
+            padding: '2px 6px',
+          }}
+          title="Topik pekerjaan / No. PO"
+        />
+      </td>
+
+      {/* 5. ACTION ITEM / DESKRIPSI */}
+      <td>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input
+            type="text"
+            className="mom-excel-input"
+            placeholder={`＋ Tambah action item untuk ${customerName}... (Enter untuk simpan)`}
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                submit()
+              }
+            }}
+            style={{ flex: 1, background: 'var(--panel)', border: '1px solid var(--border)' }}
+          />
+          {moms.length > 1 && !activeMomId && (
+            <select
+              className="select small mom-dropdown-blue"
+              value={momId}
+              onChange={(e) => setMomId(e.target.value)}
+              title="Tautkan ke sesi rapat"
+              style={{ maxWidth: 130, height: 26, fontSize: 10, padding: '1px 4px' }}
+            >
+              {moms.map((m) => (
+                <option key={m.id} value={m.id}>
+                  📑 {m.title}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </td>
+
+      {/* 6. STATUS & ALASAN HOLD */}
+      <td style={{ width: 180 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as any)}
+            className="select small"
+            style={{
+              fontSize: 10,
+              height: 22,
+              padding: '1px 4px',
+              fontWeight: 750,
+              background: status === 'hold' ? '#fef08a' : 'var(--accent-soft)',
+              color: status === 'hold' ? '#854d0e' : 'var(--accent)',
+              border: status === 'hold' ? '1px solid #fde047' : '1px solid var(--border)',
+            }}
+          >
+            <option value="open">⚡ Open</option>
+            <option value="hold">🟡 HOLD</option>
+          </select>
+          {status === 'hold' && (
+            <input
+              type="text"
+              className="mom-excel-input"
+              placeholder="Alasan hold..."
+              value={holdReason}
+              onChange={(e) => setHoldReason(e.target.value)}
+              style={{
+                fontSize: 10,
+                color: '#854d0e',
+                fontWeight: 650,
+                background: '#fefce8',
+                border: '1px solid #fde047',
+                borderRadius: 4,
+                padding: '2px 4px',
+              }}
+              title="Alasan pekerjaan ditunda / kendala blocker"
+            />
+          )}
+        </div>
+      </td>
+
+      {/* 7. PIC */}
+      <td style={{ width: 125, whiteSpace: 'nowrap' }}>
         <MomExcelPicCell
           pics={pic}
           onChange={setPic}
@@ -1677,24 +3137,30 @@ function MomInlineAddRow({
           canEdit={true}
         />
       </td>
-      <td style={{ width: 110, whiteSpace: 'nowrap' }}>
+
+      {/* 8. DUE DATE */}
+      <td style={{ width: 105, whiteSpace: 'nowrap' }}>
         <input
           type="date"
           className="mom-excel-input"
           value={dueDate}
           onChange={(e) => setDueDate(e.target.value)}
-          style={{ background: 'var(--panel)', border: '1px solid var(--border)', fontSize: 11 }}
+          style={{ background: 'var(--panel)', border: '1px solid var(--border)', fontSize: 11, width: 105 }}
         />
       </td>
-      <td style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 10.5, width: 80, whiteSpace: 'nowrap' }}>
-        Otomatis
+
+      {/* 9. ALERT */}
+      <td style={{ textAlign: 'center', width: 65, color: 'var(--muted)', fontSize: 10.5 }}>
+        —
       </td>
-      <td style={{ textAlign: 'center', width: 80, whiteSpace: 'nowrap' }}>
+
+      {/* 10. AKSI */}
+      <td style={{ textAlign: 'center', width: 85, whiteSpace: 'nowrap' }}>
         <button
           type="button"
           className="btn small primary"
           onClick={submit}
-          style={{ fontSize: 10.5, height: 24, padding: '2px 8px' }}
+          style={{ fontSize: 10.5, height: 24, padding: '2px 8px', fontWeight: 750 }}
         >
           ＋ Simpan
         </button>
@@ -1706,11 +3172,13 @@ function MomInlineAddRow({
 function MomMobileQuickAdd({
   customerId,
   moms,
+  activeMomId,
   today,
   onAdd,
 }: {
   customerId?: string
   moms: MOMRecord[]
+  activeMomId?: string
   today: string
   onAdd: (action: MOMAction) => void
 }) {
@@ -1722,7 +3190,19 @@ function MomMobileQuickAdd({
       notify('Ketik deskripsi action item terlebih dahulu!', 'err')
       return
     }
-    const targetMomId = moms.length > 0 ? moms[0].id : newId()
+    let targetMomId = activeMomId || (moms.length > 0 ? moms[0].id : '')
+    if (!targetMomId) {
+      const defaultMom: MOMRecord = {
+        id: newId(),
+        date: today,
+        title: `Notulen Mobile - ${fmt(today)}`,
+        participants: '',
+        discussion: 'Sesi rapat otomatis dibuat saat menambah catatan pertama.',
+      }
+      upsert<MOMRecord>('moms', defaultMom)
+      targetMomId = defaultMom.id
+    }
+
     onAdd({
       id: newId(),
       momId: targetMomId,
@@ -2203,19 +3683,58 @@ function MomExcelPicCell({
 // =========================================================================================
 // MODAL: BUAT / EDIT SESI RAPAT
 // =========================================================================================
-function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () => void }) {
+function MomRecordModal({
+  mom,
+  onClose,
+  onCreated,
+}: {
+  mom: MOMRecord | null
+  onClose: () => void
+  onCreated?: (momId: string, customerId?: string) => void
+}) {
   const { db } = useApp()
   const { canEdit } = useAuth()
   const today = todayISO()
 
   const [date, setDate] = useState(mom?.date ?? today)
   const [title, setTitle] = useState(mom?.title ?? '')
+  const [organizer, setOrganizer] = useState(mom?.organizer ?? 'PSED')
+  const [venue, setVenue] = useState(mom?.venue ?? 'BP Palembang')
+  const [time, setTime] = useState(mom?.time ?? '13:30 WIB')
+  const [agendaPeriod, setAgendaPeriod] = useState(mom?.agendaPeriod ?? 'Agenda W2 - September 2026')
+  const [participants, setParticipants] = useState(mom?.participants ?? '')
   const [discussion, setDiscussion] = useState(mom?.discussion ?? '')
+  const [customerId, setCustomerId] = useState<string>(() => {
+    if (!mom) return db.customers[0]?.id || 'general'
+    const found = db.customers.find((c) => mom.title.toLowerCase().includes(c.name.toLowerCase()))
+    return found ? found.id : 'general'
+  })
   const [err, setErr] = useState('')
+
+  // Catatan / action items awal saat membuat sesi rapat baru
+  const [initialActions, setInitialActions] = useState<
+    { id: string; description: string; pic: string[]; dueDate: string }[]
+  >(() => (!mom ? [{ id: newId(), description: '', pic: [], dueDate: addDays(today, 7) }] : []))
+
+  function addActionRow() {
+    setInitialActions((prev) => [
+      ...prev,
+      { id: newId(), description: '', pic: [], dueDate: addDays(today, 7) },
+    ])
+  }
+
+  function updateActionRow(id: string, patch: Partial<{ description: string; pic: string[]; dueDate: string }>) {
+    setInitialActions((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
+  }
+
+  function removeActionRow(id: string) {
+    setInitialActions((prev) => prev.filter((a) => a.id !== id))
+  }
 
   function save() {
     if (!canEdit) return
-    if (!title.trim()) return setErr('Judul sesi rapat / nama customer wajib diisi')
+    const cleanTitle = title.trim()
+    if (!cleanTitle) return setErr('Judul sesi rapat wajib diisi')
     if (!date) return setErr('Tanggal rapat wajib diisi')
 
     const targetId = mom?.id ?? newId()
@@ -2223,20 +3742,50 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
     upsert<MOMRecord>('moms', {
       id: targetId,
       date,
-      title: title.trim(),
-      participants: mom?.participants ?? '',
+      title: cleanTitle,
+      organizer: organizer.trim() || undefined,
+      venue: venue.trim() || undefined,
+      time: time.trim() || undefined,
+      agendaPeriod: agendaPeriod.trim() || undefined,
+      participants: participants.trim(),
       discussion: discussion.trim(),
+      attendance: mom?.attendance,
     })
 
-    notify(mom ? 'Catatan rapat berhasil diperbarui!' : 'Sesi rapat baru berhasil dibuat!')
+    // Simpan action item awal jika ada yang diisi
+    let actionsCreatedCount = 0
+    if (!mom && initialActions.length > 0) {
+      const validActions = initialActions.filter((a) => a.description.trim().length > 0)
+      validActions.forEach((a) => {
+        upsert<MOMAction>('momActions', {
+          id: newId(),
+          momId: targetId,
+          customerId: customerId === 'general' ? undefined : customerId,
+          description: a.description.trim(),
+          pic: a.pic.length > 0 ? a.pic : undefined,
+          dueDate: a.dueDate || undefined,
+          createdAt: date || today,
+          status: 'open',
+          hidden: false,
+        })
+        actionsCreatedCount++
+      })
+    }
+
+    notify(
+      mom
+        ? 'Catatan rapat berhasil diperbarui!'
+        : actionsCreatedCount > 0
+        ? `Sesi rapat baru & ${actionsCreatedCount} catatan berhasil dibuat!`
+        : 'Sesi rapat baru berhasil dibuat!'
+    )
+
+    onCreated?.(targetId, customerId === 'general' ? undefined : customerId)
     onClose()
   }
 
   function delMom() {
     if (!canEdit || !mom) return
-    // Hapus MOM + seluruh action item-nya dalam SATU persist atomik.
-    // Kalau dipanggil terpisah, dua push cloud async berjalan bersamaan dan snapshot
-    // yang menang bisa masih berisi MOM lama -> MOM muncul kembali setelah sync.
     const actionIds = db.momActions.filter((a) => a.momId === mom.id).map((a) => a.id)
     removeFromTwoTables('moms', [mom.id], 'momActions', actionIds)
     notify('Sesi rapat berhasil dihapus')
@@ -2247,6 +3796,7 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
     <Modal
       title={mom ? '✎ Edit Sesi Rapat' : '＋ Catat Sesi Rapat Baru'}
       onClose={onClose}
+      width={680}
       footer={
         !canEdit ? (
           <>
@@ -2263,7 +3813,7 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
                 type="button"
                 className="btn danger"
                 onClick={delMom}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 750 }}
               >
                 🗑️ Hapus Sesi Rapat
               </button>
@@ -2283,29 +3833,101 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
         {err && <div className="badge red">{err}</div>}
 
         <div className="field-row" style={{ alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 65%' }}>
-            <Field label="Judul Sesi Rapat / Customer">
+          <div style={{ flex: '1 1 55%' }}>
+            <Field label="Judul Sesi Rapat">
               <input
                 className="input"
-                list="mom-customer-datalist"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Pilih atau ketik Nama Customer / Judul Rapat..."
+                placeholder="mis. Meeting Produksi PSED - SCM (PLB)..."
                 autoFocus
               />
-              <datalist id="mom-customer-datalist">
-                {db.customers.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.code ? `[${c.code}] ${c.name}` : c.name}
-                  </option>
-                ))}
-              </datalist>
             </Field>
           </div>
 
+          <div style={{ flex: '1 1 45%' }}>
+            <Field label="Customer Terkait">
+              <select
+                className="select"
+                value={customerId}
+                onChange={(e) => {
+                  setCustomerId(e.target.value)
+                  if (!title.trim() && e.target.value !== 'general') {
+                    const custObj = db.customers.find((c) => c.id === e.target.value)
+                    if (custObj) setTitle(`Rapat Koordinasi ${custObj.name}`)
+                  }
+                }}
+              >
+                {db.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    🏢 {c.name}
+                  </option>
+                ))}
+                <option value="general">🏢 Umum / Internal (Non-Customer)</option>
+              </select>
+            </Field>
+          </div>
+        </div>
+
+        {/* Metadata Kantor: Penyelenggara, Venue, Waktu, Periode */}
+        <div className="field-row" style={{ alignItems: 'flex-start' }}>
+          <div style={{ flex: '1 1 25%' }}>
+            <Field label="Penyelenggara">
+              <input
+                className="input"
+                value={organizer}
+                onChange={(e) => setOrganizer(e.target.value)}
+                placeholder="mis. PSED / MMM..."
+              />
+            </Field>
+          </div>
+          <div style={{ flex: '1 1 25%' }}>
+            <Field label="Lokasi / Venue">
+              <input
+                className="input"
+                value={venue}
+                onChange={(e) => setVenue(e.target.value)}
+                placeholder="mis. BP Palembang..."
+              />
+            </Field>
+          </div>
+          <div style={{ flex: '1 1 25%' }}>
+            <Field label="Waktu Rapat">
+              <input
+                className="input"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                placeholder="mis. 13:30 WIB..."
+              />
+            </Field>
+          </div>
+          <div style={{ flex: '1 1 25%' }}>
+            <Field label="Periode Agenda">
+              <input
+                className="input"
+                value={agendaPeriod}
+                onChange={(e) => setAgendaPeriod(e.target.value)}
+                placeholder="mis. Agenda W2 - Sept..."
+              />
+            </Field>
+          </div>
+        </div>
+
+        <div className="field-row" style={{ alignItems: 'flex-start' }}>
           <div style={{ flex: '0 0 170px' }}>
             <Field label="Tanggal Rapat">
               <DatePicker value={date} onChange={setDate} required />
+            </Field>
+          </div>
+
+          <div style={{ flex: '1 1 auto' }}>
+            <Field label="Peserta Rapat (Opsional)">
+              <input
+                className="input"
+                value={participants}
+                onChange={(e) => setParticipants(e.target.value)}
+                placeholder="mis. Service, Logistik, User Site, Bpk. Hendra..."
+              />
             </Field>
           </div>
         </div>
@@ -2313,12 +3935,438 @@ function MomRecordModal({ mom, onClose }: { mom: MOMRecord | null; onClose: () =
         <Field label="Ringkasan Notulen / Pembahasan">
           <textarea
             className="textarea"
-            rows={4}
+            rows={3}
             value={discussion}
             onChange={(e) => setDiscussion(e.target.value)}
-            placeholder="Catat poin penting, kesepakatan, kendala lapangan..."
+            placeholder="Catat poin penting pembahasan, kesepakatan, atau kendala lapangan..."
           />
         </Field>
+
+        {/* Section: Action Items Awal jika membuat rapat baru */}
+        {!mom && (
+          <div
+            style={{
+              background: 'var(--panel-2)',
+              border: '1px solid var(--border)',
+              borderRadius: 8,
+              padding: '10px 12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <div>
+                <span style={{ fontSize: 12, fontWeight: 750, color: 'var(--text)' }}>
+                  ⚡ Action Items / Catatan Rapat
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6 }}>
+                  (Bisa langsung dicatat atau ditambahkan nanti di tabel)
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={addActionRow}
+                style={{ fontSize: 11, height: 24, padding: '2px 8px' }}
+              >
+                ＋ Tambah Baris
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {initialActions.map((act, actIdx) => (
+                <div
+                  key={act.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    background: 'var(--panel)',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, width: 18, textAlign: 'center' }}>
+                    #{actIdx + 1}
+                  </span>
+                  <input
+                    type="text"
+                    className="input small"
+                    placeholder="Deskripsi tugas / follow up..."
+                    value={act.description}
+                    onChange={(e) => updateActionRow(act.id, { description: e.target.value })}
+                    style={{ flex: 1, height: 28, fontSize: 11.5 }}
+                  />
+                  <div style={{ width: 140 }}>
+                    <MomExcelPicCell
+                      pics={act.pic}
+                      onChange={(nextPics) => updateActionRow(act.id, { pic: nextPics })}
+                      employees={db.mechanics}
+                      canEdit={true}
+                    />
+                  </div>
+                  <input
+                    type="date"
+                    value={act.dueDate}
+                    onChange={(e) => updateActionRow(act.id, { dueDate: e.target.value })}
+                    style={{
+                      width: 105,
+                      height: 26,
+                      fontSize: 11,
+                      borderRadius: 4,
+                      border: '1px solid var(--border)',
+                      background: 'var(--panel-2)',
+                      color: 'var(--text)',
+                      padding: '1px 4px',
+                    }}
+                  />
+                  {initialActions.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => removeActionRow(act.id)}
+                      style={{ width: 22, height: 22, fontSize: 11, color: 'var(--danger)' }}
+                      title="Hapus baris ini"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+// =========================================================================================
+// MODAL: TAMBAH / EDIT CATATAN / ACTION ITEM
+// =========================================================================================
+function MomActionModal({
+  action,
+  defaultMomId,
+  defaultCustomerId,
+  defaultSection,
+  defaultTopic,
+  moms,
+  customers,
+  employees,
+  today,
+  onClose,
+  onOpenNewMom,
+  onSaved,
+}: {
+  action: MOMAction | null
+  defaultMomId?: string
+  defaultCustomerId?: string
+  defaultSection?: string
+  defaultTopic?: string
+  moms: MOMRecord[]
+  customers: Customer[]
+  employees: Mechanic[]
+  today: string
+  onClose: () => void
+  onOpenNewMom: () => void
+  onSaved?: (action: MOMAction) => void
+}) {
+  const { canEdit } = useAuth()
+  const [momId, setMomId] = useState<string>(() => action?.momId || defaultMomId || (moms.length > 0 ? moms[0].id : ''))
+  const [customerId, setCustomerId] = useState<string>(() => action?.customerId || defaultCustomerId || (customers[0]?.id || 'general'))
+  const [section, setSection] = useState<string>(() => action?.section || defaultSection || '')
+  const [topic, setTopic] = useState<string>(() => action?.topic || defaultTopic || '')
+  const [category, setCategory] = useState<string>(() => action?.category || '')
+  const [status, setStatus] = useState<'open' | 'hold' | 'done'>(() => action?.status || 'open')
+  const [holdReason, setHoldReason] = useState<string>(() => action?.holdReason || '')
+  const [description, setDescription] = useState(action?.description || '')
+  const [pic, setPic] = useState<string[]>(action?.pic || [])
+  const [dueDate, setDueDate] = useState(action?.dueDate || addDays(today, 7))
+  const [createdAt, setCreatedAt] = useState(action?.createdAt || today)
+  const [alertDate, setAlertDate] = useState(action?.alertDate ? action.alertDate.split('T')[0] : '')
+  const [alertTime, setAlertTime] = useState(action?.alertTime || '08:00')
+  const [alertNote, setAlertNote] = useState(action?.alertNote || '')
+  const [err, setErr] = useState('')
+
+  function save() {
+    if (!canEdit) return
+    if (!description.trim()) {
+      setErr('Deskripsi catatan / action item wajib diisi')
+      return
+    }
+
+    if (status === 'hold' && !holdReason.trim()) {
+      setErr('Alasan pekerjaan di-HOLD wajib diisi agar audiens/manajemen langsung memahami kendala')
+      return
+    }
+
+    let targetMomId = momId
+    if (!targetMomId && moms.length > 0) targetMomId = moms[0].id
+
+    // Fallback jika belum ada sesi rapat sama sekali
+    if (!targetMomId) {
+      const custObj = customers.find((c) => c.id === customerId)
+      const defaultMom: MOMRecord = {
+        id: newId(),
+        date: today,
+        title: `Notulen ${custObj?.name || 'Internal'} - ${fmt(today)}`,
+        participants: '',
+        discussion: 'Sesi rapat otomatis dibuat saat menambah catatan baru.',
+      }
+      upsert<MOMRecord>('moms', defaultMom)
+      targetMomId = defaultMom.id
+    }
+
+    const savedItem: MOMAction = {
+      id: action?.id || newId(),
+      momId: targetMomId,
+      customerId: customerId === 'general' ? undefined : customerId,
+      section: section.trim() || undefined,
+      topic: topic.trim() || undefined,
+      category: category.trim() || undefined,
+      description: description.trim(),
+      pic: pic.length > 0 ? pic : undefined,
+      dueDate: dueDate || undefined,
+      createdAt: createdAt || today,
+      alertDate: alertDate || undefined,
+      alertTime: alertTime || undefined,
+      alertNote: alertNote.trim() || undefined,
+      status,
+      holdReason: status === 'hold' ? holdReason.trim() || undefined : undefined,
+      hidden: false,
+    }
+
+    upsert<MOMAction>('momActions', savedItem)
+    notify(action ? 'Catatan berhasil diperbarui!' : 'Catatan baru berhasil ditambahkan!')
+    onSaved?.(savedItem)
+    onClose()
+  }
+
+  return (
+    <Modal
+      title={action ? '✎ Edit Catatan / Action Item' : '＋ Tambah Catatan / Action Item Baru'}
+      onClose={onClose}
+      width={600}
+      footer={
+        !canEdit ? (
+          <>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>🔒 Mode Lihat</span>
+            <span className="grow" />
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Tutup
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="grow" />
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Batal
+            </button>
+            <button type="button" className="btn primary" onClick={save}>
+              Simpan Catatan
+            </button>
+          </>
+        )
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {err && <div className="badge red">{err}</div>}
+
+        <div className="field-row">
+          <div style={{ flex: '1 1 50%' }}>
+            <Field label="Customer Terkait">
+              <select
+                className="select"
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    🏢 {c.name}
+                  </option>
+                ))}
+                <option value="general">🏢 Umum / Internal (Non-Customer)</option>
+              </select>
+            </Field>
+          </div>
+
+          <div style={{ flex: '1 1 50%' }}>
+            <Field label="Tautkan ke Sesi Rapat (MOM)">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  className="select"
+                  style={{ flex: 1 }}
+                  value={momId}
+                  onChange={(e) => setMomId(e.target.value)}
+                >
+                  {moms.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      📑 {fmt(m.date)} · {m.title}
+                    </option>
+                  ))}
+                  {moms.length === 0 && (
+                    <option value="">(Otomatis Buat Sesi Baru)</option>
+                  )}
+                </select>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  onClick={onOpenNewMom}
+                  title="Buat sesi rapat baru"
+                  style={{ fontSize: 11, padding: '0 8px', whiteSpace: 'nowrap' }}
+                >
+                  ＋ Rapat
+                </button>
+              </div>
+            </Field>
+          </div>
+        </div>
+
+        {/* Seksi, Topik/PO, dan Status */}
+        <div className="field-row">
+          <div style={{ flex: '1 1 30%' }}>
+            <Field label="Seksi / Divisi">
+              <input
+                className="input"
+                value={section}
+                onChange={(e) => setSection(e.target.value)}
+                placeholder="mis. PSED, MMM..."
+                list="mom-modal-sections-list"
+              />
+              <datalist id="mom-modal-sections-list">
+                <option value="PSED" />
+                <option value="MMM" />
+                <option value="PSE" />
+                <option value="SCM" />
+                <option value="PSED, MMM" />
+              </datalist>
+            </Field>
+          </div>
+
+          <div style={{ flex: '1 1 40%' }}>
+            <Field label="Topik / No. PO / Unit">
+              <input
+                className="input"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="mis. PO Vendor 5400021192..."
+              />
+            </Field>
+          </div>
+
+          <div style={{ flex: '1 1 30%' }}>
+            <Field label="Status Pekerjaan">
+              <select
+                className="select"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as any)}
+                style={{
+                  fontWeight: 750,
+                  background: status === 'hold' ? '#fef08a' : status === 'done' ? 'var(--good-soft)' : 'var(--accent-soft)',
+                  color: status === 'hold' ? '#854d0e' : status === 'done' ? 'var(--good)' : 'var(--accent)',
+                  border: status === 'hold' ? '1px solid #fde047' : '1px solid var(--border)',
+                }}
+              >
+                <option value="open">⚡ Open (Sedang Berjalan)</option>
+                <option value="hold">🟡 HOLD (Tertunda)</option>
+                <option value="done">✅ Done (Selesai)</option>
+              </select>
+            </Field>
+          </div>
+        </div>
+
+        {/* Kotak Alasan Hold Jika Status Hold */}
+        {status === 'hold' && (
+          <div
+            style={{
+              background: '#fefce8',
+              border: '1.5px solid #eab308',
+              borderRadius: 8,
+              padding: '10px 12px',
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 750, color: '#854d0e', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>⚠️</span>
+              <span>Alasan Di-HOLD / Kendala Blocker:</span>
+            </div>
+            <input
+              className="input"
+              value={holdReason}
+              onChange={(e) => setHoldReason(e.target.value)}
+              placeholder="Jelaskan alasan hold (mis. Utilisasi rendah reschedule 2027, Waiting PO Oli, Part delay SBY)..."
+              style={{
+                width: '100%',
+                background: '#ffffff',
+                border: '1px solid #ca8a04',
+                color: '#854d0e',
+                fontWeight: 650,
+              }}
+              autoFocus
+            />
+            <div style={{ fontSize: 10.5, color: '#a16207', marginTop: 4 }}>
+              * Alasan hold akan ditampilkan jelas dengan badge kuning agar audiens langsung memahami kendala tanpa perlu bertanya.
+            </div>
+          </div>
+        )}
+
+        <Field label="Deskripsi Catatan / Action Item">
+          <textarea
+            className="textarea"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Tuliskan pekerjaan, penugasan, instruksi, atau kendala lapangan..."
+            autoFocus
+          />
+        </Field>
+
+        <div className="field-row">
+          <div style={{ flex: '1 1 50%' }}>
+            <Field label="PIC (Penanggung Jawab Karyawan)">
+              <MomExcelPicCell
+                pics={pic}
+                onChange={setPic}
+                employees={employees}
+                canEdit={true}
+              />
+            </Field>
+          </div>
+
+          <div style={{ flex: '0 0 150px' }}>
+            <Field label="Target Due Date">
+              <DatePicker value={dueDate} onChange={setDueDate} />
+            </Field>
+          </div>
+
+          <div style={{ flex: '0 0 140px' }}>
+            <Field label="Tanggal Task">
+              <DatePicker value={createdAt} onChange={setCreatedAt} />
+            </Field>
+          </div>
+        </div>
+
+        {/* Pengingat Alert Opsional */}
+        <div style={{ background: 'var(--panel-2)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 8, color: 'var(--text)' }}>
+            ⏰ Pengingat Alert (Opsional)
+          </div>
+          <div className="field-row" style={{ gap: 8 }}>
+            <div style={{ flex: '1 1 140px' }}>
+              <DatePicker value={alertDate} onChange={setAlertDate} />
+            </div>
+            <div style={{ flex: '0 0 95px' }}>
+              <TimeInput24 value={alertTime} onChange={setAlertTime} />
+            </div>
+            <div style={{ flex: '2 1 180px' }}>
+              <input
+                className="input"
+                value={alertNote}
+                onChange={(e) => setAlertNote(e.target.value)}
+                placeholder="Catatan alert (mis. Telepon customer)..."
+                style={{ height: 32 }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </Modal>
   )

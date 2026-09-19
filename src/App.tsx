@@ -10,12 +10,14 @@ import { FatalErrorLockScreen } from './security/FatalErrorLockScreen'
 import { setupKeyboardLockListener, testForceLock } from './security/licenseLock'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { lazyWithRetry } from './utils/lazyWithRetry'
+import { initializeStockSync } from './services/stockSyncService'
 
 // Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
 const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'), 'Dashboard')
 const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
 const Units = lazyWithRetry(() => import('./pages/Units'), 'Units')
 const Parts = lazyWithRetry(() => import('./pages/Parts'), 'Parts')
+const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'), 'Sourcing')
 const Mom = lazyWithRetry(() => import('./pages/Mom'), 'Mom')
 const Master = lazyWithRetry(() => import('./pages/Master'), 'Master')
 const Settings = lazyWithRetry(() => import('./pages/Settings'), 'Settings')
@@ -40,6 +42,11 @@ export default function App() {
 
     // Jalankan auto-sync lintas perangkat (WiFi LAN HP/Laptop)
     const stopNetworkSync = startNetworkSync()
+
+    // Jalankan sinkronisasi stok antara Spare Part (PPLB) dan Part Sourcing Nasional
+    initializeStockSync().catch((err) => {
+      console.warn('[App] Inisialisasi sinkronisasi stok:', err)
+    })
 
     // Jika URL mengandung ?lock, langsung kunci aplikasi seketika
     if (window.location.search.includes('lock')) {
@@ -74,6 +81,7 @@ export default function App() {
                   <Route path="pending-parts" element={<Navigate to="/units" replace />} />
                   <Route path="data-unit" element={<Navigate to="/units" replace />} />
                   <Route path="parts" element={<Parts />} />
+                  <Route path="sourcing" element={<Sourcing />} />
                   <Route path="mom" element={<Mom />} />
                   <Route path="master" element={<Master />} />
                   <Route path="settings" element={<Settings />} />

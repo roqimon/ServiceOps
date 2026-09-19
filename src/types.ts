@@ -159,6 +159,12 @@ export interface ServiceMatrixEntry {
   rows?: MatrixRowItem[]
 }
 
+export interface MOMAttendanceItem {
+  name: string
+  status: 'present' | 'online' | 'out_office' | 'absent'
+  note?: string
+}
+
 export interface MOMRecord {
   id: ID
   date: string
@@ -167,6 +173,11 @@ export interface MOMRecord {
   discussion: string
   branch?: string
   hidden?: boolean // meeting dimmed (ala referensi serviceops.html)
+  organizer?: string // Penyelenggara (misal: PSED)
+  venue?: string // Lokasi (misal: BP Palembang)
+  time?: string // Waktu rapat (misal: 13:30 WIB)
+  agendaPeriod?: string // Agenda Periode (misal: Agenda W2 - September)
+  attendance?: MOMAttendanceItem[]
 }
 
 export interface MOMProgressLog {
@@ -192,7 +203,11 @@ export interface MOMAction {
   alertTime?: string // Jam pengingat manual (misal '15:30')
   alertNote?: string // Catatan khusus pengingat alert
   progressLogs?: MOMProgressLog[] // Riwayat catatan tindak lanjut & progres
-  status: 'open' | 'done'
+  status: 'open' | 'hold' | 'done' // status open, hold (tertunda), atau done
+  holdReason?: string // Alasan spesifik jika pekerjaan di-HOLD / tertunda
+  section?: string // Divisi / Seksi terkait (PSED, MMM, SCM, PSE)
+  topic?: string // Topik spesifik / No. PO (misal: PO Vendor 5400021192)
+  category?: string // Kategori pekerjaan (Part & PO, PS Warranty, Overhaul, dll)
   branch?: string
   hidden?: boolean
   createdAt?: string // Tanggal task dibuat (YYYY-MM-DD)
@@ -275,6 +290,7 @@ export interface StockItem {
   uom: string
   plant?: string
   storageLocation?: string
+  storageBin?: string
   lastUpdated?: string
   sourceFile?: string
 }

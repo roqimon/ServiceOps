@@ -224,4 +224,12 @@ export function IconUpload({ size = 16, className }: P) {
       <line x1="12" y1="3" x2="12" y2="15" />
     </svg>
   )
+}
+
+export function IconZap({ size = 18, className }: P) {
+  return (
+    <svg {...base(size)} className={className} aria-hidden>
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+    </svg>
+  )
 }

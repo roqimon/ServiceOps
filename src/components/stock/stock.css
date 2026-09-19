@@ -1,0 +1,228 @@
+/* ================================================================
+   ServiceOps National Stock Checker Styles (High-Density Enterprise)
+   ================================================================ */
+
+.stock-container {
+  padding: 0 0 32px 0;
+}
+
+/* Badge & Pill Styles */
+.uom-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--bg-soft);
+  border: 1px solid var(--border-strong);
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+}
+
+.part-badge {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 4px;
+  display: inline-block;
+}
+
+.bin-badge {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 11.5px;
+  color: #0284c7;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  padding: 2px 6px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Qty Pills with 4-Color Status */
+.qty-pill {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+}
+
+.qty-pill-green {
+  background: var(--good-soft);
+  color: #047857;
+  border: 1px solid var(--good-border);
+}
+
+.qty-pill-blue {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.qty-pill-orange {
+  background: var(--warn-soft);
+  color: #c2410c;
+  border: 1px solid var(--warn-border);
+}
+
+.qty-pill-red {
+  background: var(--danger-soft);
+  color: #b91c1c;
+  border: 1px solid var(--danger-border);
+}
+
+/* Table Wrapper & Table */
+.table-wrapper {
+  overflow-x: auto;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+
+.data-table th {
+  background: var(--panel-2, var(--bg-soft));
+  color: var(--muted);
+  font-weight: 700;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.data-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.data-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* Background Selang-Seling (Zebra Striping) agar mudah melacak baris PN dan Stok */
+.data-table tbody tr:nth-child(odd) td {
+  background-color: var(--panel);
+}
+
+.data-table tbody tr:nth-child(even) td {
+  background-color: var(--bg-soft);
+}
+
+/* Sticky frozen columns mengikuti background selang-seling */
+.data-table tbody tr:nth-child(odd) td.freeze-col-1,
+.data-table tbody tr:nth-child(odd) td.freeze-col-2 {
+  background-color: var(--panel) !important;
+}
+
+.data-table tbody tr:nth-child(even) td.freeze-col-1,
+.data-table tbody tr:nth-child(even) td.freeze-col-2 {
+  background-color: var(--bg-soft) !important;
+}
+
+/* Cabang Tujuan (Origin Branch) tetap memiliki highlight aksen di atas zebra */
+.data-table tbody tr:nth-child(odd) td.origin-branch-cell {
+  background-color: color-mix(in srgb, var(--accent-soft) 40%, var(--panel)) !important;
+}
+
+.data-table tbody tr:nth-child(even) td.origin-branch-cell {
+  background-color: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-soft)) !important;
+}
+
+/* Hover Baris Penuh (High-Visibility Row Tracking) */
+.data-table tbody tr:hover td {
+  background-color: color-mix(in srgb, var(--accent-soft) 75%, var(--panel)) !important;
+}
+
+.data-table tbody tr:hover td.freeze-col-1,
+.data-table tbody tr:hover td.freeze-col-2,
+.data-table tbody tr:hover td.origin-branch-cell {
+  background-color: color-mix(in srgb, var(--accent-soft) 75%, var(--panel)) !important;
+}
+
+/* Stock Cell Pill */
+.stock-pill {
+  cursor: default;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  box-sizing: border-box;
+  transition: all 0.12s ease;
+}
+
+.stock-pill.has-stock {
+  background: var(--good-soft);
+  color: #047857;
+  border: 1px solid var(--good-border);
+}
+
+.stock-pill.zero-stock {
+  background: transparent;
+  color: var(--faint);
+  border: 1px solid transparent;
+}
+
+/* Textarea & Inputs */
+.textarea-input {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  min-height: 68px;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.textarea-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search-input {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}

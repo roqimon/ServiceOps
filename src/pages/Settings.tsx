@@ -2949,7 +2949,7 @@ export default function Settings() {
                     <div>
                       <h2 className="settings-hero-title">WhatsApp Gateway</h2>
                       <p className="settings-hero-subtitle">
-                        Auto-alert resmi Servis, Garansi, dan MOM. Berjalan via Cloud API (Fonnte) bebas VPS/RDP.
+                        Auto-alert resmi Servis, Garansi, dan MOM. Berjalan mandiri langsung di VPS (100% Gratis & Unlimited).
                       </p>
                     </div>
                   </div>
@@ -3043,12 +3043,105 @@ export default function Settings() {
 
                   <div className="settings-kpi-box">
                     <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
-                      Rp 200.000
+                      Rp 0 (GRATIS)
                     </span>
-                    <span className="settings-kpi-label">Biaya Server / bln</span>
+                    <span className="settings-kpi-label">Biaya Gateway / bln</span>
                   </div>
                 </div>
               </section>
+
+              {/* CARD: WHATSAPP BOT MANDIRI VPS (100% GRATIS) */}
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: waStatusData.status === 'connected' ? '2px solid #10b981' : '2px solid var(--accent)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '18px 22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>
+                        📱 WhatsApp Bot Mandiri di VPS (100% GRATIS)
+                      </h3>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: '3px 9px',
+                          borderRadius: 12,
+                          fontWeight: 800,
+                          background: waStatusData.status === 'connected' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                          color: waStatusData.status === 'connected' ? '#10b981' : '#f59e0b',
+                          border: waStatusData.status === 'connected' ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)',
+                        }}
+                      >
+                        {waStatusData.status === 'connected' ? `AKTIF: +${waStatusData.connectedPhone}` : waStatusData.status === 'qr' ? 'MENUNGGU SCAN QR' : 'BELUM TERHUBUNG'}
+                      </span>
+                      <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 99, background: 'rgba(59, 130, 246, 0.15)', color: '#3b82f6', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                        Cabang {currentBranch}
+                      </span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                      Tautkan WhatsApp Anda langsung ke server VPS untuk mengirim pesan otomatis 24/7 tanpa batas kuota dan tanpa biaya langganan Fonnte.
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    {waStatusData.status !== 'connected' ? (
+                      <button
+                        type="button"
+                        className="btn primary small"
+                        onClick={handleWaConnect}
+                        disabled={waLoading}
+                        style={{ fontWeight: 800, padding: '8px 18px', background: '#10b981', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: 8 }}
+                      >
+                        {waLoading ? '⏳ Menyiapkan QR...' : '▶️ Hubungkan WhatsApp (Scan QR Gratis)'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn danger small"
+                        onClick={handleWaDisconnect}
+                        disabled={waLoading}
+                        style={{ fontWeight: 700, padding: '7px 14px', borderRadius: 8 }}
+                      >
+                        🔴 Putuskan Sesi WhatsApp
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* QR CODE DISPLAY */}
+                {waStatusData.status === 'qr' && waStatusData.qrDataUrl && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      padding: 22,
+                      background: 'var(--panel-2)',
+                      borderRadius: 12,
+                      border: '2px dashed var(--accent)',
+                      marginTop: 6,
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: 14.5, marginBottom: 10, color: 'var(--text)' }}>
+                      📷 Scan QR Code ini dengan WhatsApp di HP Anda:
+                    </div>
+                    <div style={{ background: '#ffffff', padding: 10, borderRadius: 10, boxShadow: '0 4px 14px rgba(0,0,0,0.15)' }}>
+                      <img src={waStatusData.qrDataUrl} alt="Scan WA" style={{ width: 230, height: 230, display: 'block' }} />
+                    </div>
+                    <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
+                      Buka <strong>WhatsApp di HP</strong> &gt; Menu Titik Tiga (atau Pengaturan) &gt; <strong>Perangkat Tertaut</strong> &gt; <strong>Tautkan Perangkat</strong>.
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* CARD: FONNTE CLOUD CONFIGURATION */}
               <div

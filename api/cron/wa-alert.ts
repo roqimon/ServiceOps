@@ -1052,7 +1052,23 @@ export default async function handler(req: any, res: any) {
 
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i]
-        const sendRes = await sendFonnteMessage(fonnteToken, item.phone, item.text)
+        let sendRes: { ok: boolean; error?: string } = { ok: false }
+        // Coba kirim via Baileys WhatsApp Bot VPS (100% GRATIS) terlebih dahulu!
+        try {
+          const { sendTextMessage, getBranchSession } = await import('../../server/waBotService.ts')
+          const bSess = getBranchSession(branchCode)
+          if (bSess && bSess.connectionStatus === 'connected' && bSess.sock) {
+            const bRes = await sendTextMessage(item.phone, item.text, item.title, item.id, branchCode)
+            if (bRes.ok) {
+              sendRes = { ok: true }
+            }
+          }
+        } catch { /* fallback to fonnte */ }
+
+        // Jika Baileys belum terhubung, kirim via Fonnte jika token ada
+        if (!sendRes.ok && fonnteToken) {
+          sendRes = await sendFonnteMessage(fonnteToken, item.phone, item.text)
+        }
 
         const logEntry = {
           id: item.id,

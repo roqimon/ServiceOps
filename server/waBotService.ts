@@ -338,7 +338,32 @@ export async function sendTextMessage(
     return { ok: false, error: 'Nomor telepon tujuan tidak valid', branchCode: code }
   }
 
-  // 1. Coba kirim via Fonnte Cloud API jika dikonfigurasi & aktif
+  // 1. PRIORITAS UTAMA: Baileys WhatsApp Bot Mandiri di VPS (100% GRATIS & UNLIMITED)
+  if (sess.connectionStatus === 'connected' && sess.sock) {
+    const jid = `${cPhone}@s.whatsapp.net`
+    try {
+      const result = await sess.sock.sendMessage(jid, { text })
+      const logEntry: WaHistoryItem = {
+        id: result?.key?.id || `msg_${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        recipientPhone: cPhone,
+        text,
+        status: 'sent',
+        taskTitle: taskTitle ? `${taskTitle} (via WhatsApp Bot VPS Gratis)` : 'WA Bot VPS Gratis',
+        taskId,
+        branchCode: code,
+      }
+      sess.history.unshift(logEntry)
+      if (sess.history.length > 150) sess.history.pop()
+      saveBranchHistory(sess)
+      console.log(`[WA-BOT-${code}] 📨 Pesan terkirim (100% GRATIS via Baileys) ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
+      return { ok: true, messageId: result?.key?.id, branchCode: code }
+    } catch (err: any) {
+      console.error(`[WA-BOT-${code}] ❌ Baileys error, mencoba alternatif jika ada:`, err)
+    }
+  }
+
+  // 2. Opsi Cadangan: Fonnte Cloud API (jika Baileys belum terhubung & token ada)
   const fonnteCfg = getFonnteConfig()
   if (fonnteCfg.enabled && fonnteCfg.token) {
     try {
@@ -359,58 +384,29 @@ export async function sendTextMessage(
         saveBranchHistory(sess)
         console.log(`[WA-ALERT-${code}] 📨 Pesan terkirim via Fonnte Cloud ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
         return { ok: true, messageId: fonnteRes.messageId, branchCode: code }
-      } else {
-        console.warn(`[WA-ALERT-${code}] Fonnte gagal (${fonnteRes.error}), mencoba fallback ke Baileys lokal...`)
       }
     } catch (fonnteErr: any) {
-      console.warn(`[WA-ALERT-${code}] Fonnte exception (${fonnteErr?.message}), fallback ke Baileys...`)
+      console.warn(`[WA-ALERT-${code}] Fonnte exception:`, fonnteErr?.message)
     }
   }
 
-  // 2. Fallback: Baileys lokal (Windows Server)
-  if (sess.connectionStatus !== 'connected' || !sess.sock) {
-    return {
-      ok: false,
-      error: `Koneksi WhatsApp Cabang ${code} belum terhubung (Fonnte & Baileys tidak aktif). Silakan scan QR Code terlebih dahulu.`,
-      branchCode: code,
-    }
+  const failLog: WaHistoryItem = {
+    id: `err_${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    recipientPhone: cPhone,
+    text,
+    status: 'failed',
+    error: `Koneksi WhatsApp Cabang ${code} belum terhubung. Silakan buka menu Settings > WhatsApp dan scan QR Code WhatsApp (Gratis).`,
+    taskTitle,
+    taskId,
+    branchCode: code,
   }
-
-  const jid = `${cPhone}@s.whatsapp.net`
-
-  try {
-    const result = await sess.sock.sendMessage(jid, { text })
-    const logEntry: WaHistoryItem = {
-      id: result?.key?.id || `msg_${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      recipientPhone: cPhone,
-      text,
-      status: 'sent',
-      taskTitle,
-      taskId,
-      branchCode: code,
-    }
-    sess.history.unshift(logEntry)
-    if (sess.history.length > 150) sess.history.pop()
-    saveBranchHistory(sess)
-    console.log(`[WA-BOT-${code}] 📨 Pesan terkirim ke ${cPhone}: "${taskTitle || text.slice(0, 35)}..."`)
-    return { ok: true, messageId: result?.key?.id, branchCode: code }
-  } catch (err: any) {
-    const logEntry: WaHistoryItem = {
-      id: `err_${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      recipientPhone: cPhone,
-      text,
-      status: 'failed',
-      error: String(err?.message || err),
-      taskTitle,
-      taskId,
-      branchCode: code,
-    }
-    sess.history.unshift(logEntry)
-    saveBranchHistory(sess)
-    console.error(`[WA-BOT-${code}] ❌ Gagal kirim pesan ke ${cPhone}:`, err)
-    return { ok: false, error: String(err?.message || err), branchCode: code }
+  sess.history.unshift(failLog)
+  saveBranchHistory(sess)
+  return {
+    ok: false,
+    error: `WhatsApp Bot Cabang ${code} belum terhubung. Silakan scan QR Code WhatsApp di menu Pengaturan (100% Gratis).`,
+    branchCode: code,
   }
 }
 

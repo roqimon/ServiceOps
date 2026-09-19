@@ -561,132 +561,68 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 1400, margin: '0 auto', width: '100%' }}>
-      {/* 1. TOP HEADER & GLOBAL CONTROLS */}
+      {/* GLOBAL ACTIONS TOOLBAR */}
       <div
         style={{
-          background: 'var(--panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: '16px 20px',
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 12,
-          boxShadow: 'var(--shadow-sm)',
+          gap: 8,
         }}
       >
-        <div style={{ maxWidth: 740 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-            <span style={{ fontSize: 22 }}>💬</span>
-            <h2 style={{ margin: 0, fontSize: 17.5, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em' }}>
-              Pusat Kustomisasi Template WhatsApp
-            </h2>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 750,
-                padding: '2px 8px',
-                borderRadius: 99,
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-                border: '1px solid var(--accent-border)',
-              }}
-            >
-              5 Alert & Penugasan
-            </span>
-          </div>
-          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-            Kustomisasi tata bahasa pesan WhatsApp yang dikirim dari <strong>Pusat Alert & Pengingat Due Date</strong>. Gunakan token placeholder (seperti <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#PIC</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Customer</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Model</code>, <code style={{ color: 'var(--accent)', fontWeight: 700 }}>#Job</code>) agar data unit dan pelanggan terisi otomatis secara akurat.
-          </p>
-        </div>
+        <button
+          type="button"
+          className="btn ghost small"
+          onClick={() => (onSwitchToGateway ? onSwitchToGateway() : navigate('/settings?tab=whatsapp'))}
+          style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+          title="Buka Pusat Pengaturan & Gateway WhatsApp"
+        >
+          <span>📡</span>
+          <span>Gateway WhatsApp ↗</span>
+        </button>
 
-        {/* Global Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {canEdit && (
           <button
             type="button"
             className="btn ghost small"
-            onClick={() => (onSwitchToGateway ? onSwitchToGateway() : navigate('/settings?tab=whatsapp'))}
-            style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
-            title="Buka Pusat Pengaturan & Gateway WhatsApp"
+            onClick={handleResetAll}
+            title="Kembalikan semua template ke default awal pabrik"
+            style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
-            <span>📡</span>
-            <span>Gateway WhatsApp ↗</span>
+            <span>🔄</span>
+            <span>Reset Semua Standar</span>
           </button>
+        )}
 
-          {canEdit && (
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={handleResetAll}
-              title="Kembalikan semua template ke default awal pabrik"
-              style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            >
-              <span>🔄</span>
-              <span>Reset Semua Standar</span>
-            </button>
-          )}
-
-          {canEdit && (
-            <button
-              type="button"
-              className="btn primary small"
-              onClick={handleSave}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                fontWeight: 800,
-                fontSize: 12.5,
-                padding: '7px 18px',
-                boxShadow: isSaved ? 'none' : '0 2px 10px var(--accent-glow, rgba(37, 99, 235, 0.35))',
-              }}
-            >
-              <span>{isSaved ? '✓' : '💾'}</span>
-              <span>{isSaved ? 'Template Tersimpan' : 'Simpan Template (Ctrl+S)'}</span>
-            </button>
-          )}
-        </div>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn primary small"
+            onClick={handleSave}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontWeight: 800,
+              fontSize: 12.5,
+              padding: '7px 18px',
+              boxShadow: isSaved ? 'none' : '0 2px 10px var(--accent-glow, rgba(37, 99, 235, 0.35))',
+            }}
+          >
+            <span>{isSaved ? '✓' : '💾'}</span>
+            <span>{isSaved ? 'Template Tersimpan' : 'Simpan Template (Ctrl+S)'}</span>
+          </button>
+        )}
       </div>
 
-      {/* SYNC STATUS BANNER */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          flexWrap: 'wrap',
-          background: 'rgba(16, 185, 129, 0.08)',
-          border: '1px solid rgba(16, 185, 129, 0.28)',
-          borderRadius: 10,
-          padding: '10px 16px',
-          fontSize: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, color: 'var(--text)' }}>
-          <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#10b981', flexShrink: 0 }} />
-          <span>
-            <strong>Sinkronisasi Aktif:</strong> Format template ini langsung dipakai secara otomatis oleh antrean pengiriman di{' '}
-            <strong style={{ color: 'var(--accent)' }}>Pengaturan WhatsApp (/settings?tab=whatsapp)</strong> dan pengiriman cron cloud Supabase untuk <strong>Cabang {currentBranch && currentBranch !== 'HO' ? currentBranch : 'PLB'}</strong>.
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => (onSwitchToGateway ? onSwitchToGateway() : navigate('/settings?tab=whatsapp'))}
-          className="btn ghost small"
-          style={{ fontSize: 11, padding: '3px 10px', fontWeight: 750, color: 'var(--accent)', borderColor: 'var(--accent-border)' }}
-        >
-          Lihat Antrean Pengiriman ↗
-        </button>
-      </div>
-
-      {/* 2. MODERN SEGMENTED TABS: 5 ALERT TEMPLATES + PENUGASAN */}
+      {/* 2. SEGMENTED TABS: 6 TEMPLATES DALAM 1 BARIS */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
           gap: 8,
+          overflowX: 'auto',
         }}
       >
         {TEMPLATE_METAS.map((m) => {
@@ -699,8 +635,8 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 9,
-                padding: '10px 14px',
+                gap: 8,
+                padding: '8px 10px',
                 borderRadius: 10,
                 border: isActive ? `2px solid ${m.color}` : '1px solid var(--border)',
                 background: isActive ? 'var(--panel)' : 'var(--panel-2)',
@@ -710,36 +646,46 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
                 boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
                 transition: 'all 0.15s ease',
                 position: 'relative',
+                minWidth: 0,
               }}
             >
               {/* Category Icon Badge */}
               <div
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
+                  width: 28,
+                  height: 28,
+                  borderRadius: 6,
                   background: m.bgColor,
                   color: m.color,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 16,
+                  fontSize: 14,
                   flexShrink: 0,
                 }}
               >
                 {m.icon}
               </div>
 
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: isActive ? 'var(--text)' : 'var(--muted)' }}>
+              <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    color: isActive ? 'var(--text)' : 'var(--text)',
+                  }}
+                >
                   {m.shortLabel}
                 </div>
                 <div
                   style={{
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: 650,
                     color: m.color,
-                    marginTop: 2,
+                    marginTop: 1,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -757,65 +703,14 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
                     borderRadius: '50%',
                     background: m.color,
                     position: 'absolute',
-                    top: 8,
-                    right: 8,
+                    top: 6,
+                    right: 6,
                   }}
                 />
               )}
             </button>
           )
         })}
-      </div>
-
-      {/* 3. ACTIVE TEMPLATE CONTEXT & TRIGGER INFO BANNER */}
-      <div
-        style={{
-          background: 'var(--panel)',
-          border: `1px solid ${activeMeta.borderColor}`,
-          borderLeft: `4px solid ${activeMeta.color}`,
-          borderRadius: 10,
-          padding: '12px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-          fontSize: 12.5,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 16 }}>{activeMeta.icon}</span>
-            <strong style={{ color: 'var(--text)', fontSize: 13 }}>{activeMeta.label}</strong>
-          </div>
-          <span className="badge slate" style={{ fontSize: 11, fontWeight: 700 }}>
-            👤 Penerima: {activeMeta.targetRecipient}
-          </span>
-          <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-            ⚡ <strong>Kondisi Pemicu:</strong> {activeMeta.triggerCondition}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={handleResetActive}
-            title="Kembalikan template ini ke susunan kalimat standar"
-            style={{ fontSize: 11.5, padding: '3px 10px' }}
-          >
-            Kembalikan ke Standar
-          </button>
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={() => setShowCheatSheet(!showCheatSheet)}
-            style={{ fontSize: 11.5, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <span>📖</span>
-            <span>{showCheatSheet ? 'Tutup Kamus Token' : 'Lihat Kamus Token'}</span>
-          </button>
-        </div>
       </div>
 
       {/* 4. EXPANDABLE TOKEN CHEAT SHEET (CLEAN DRAWER) */}
@@ -938,8 +833,28 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
                 Editor Template Teks
               </span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-              {currentText.length} karakter • {currentText.split('\n').length} baris
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={handleResetActive}
+                title="Kembalikan template ini ke susunan kalimat standar"
+                style={{ fontSize: 11, padding: '2px 8px', height: 26 }}
+              >
+                🔄 Reset Standar
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => setShowCheatSheet(!showCheatSheet)}
+                style={{ fontSize: 11, padding: '2px 8px', height: 26, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                <span>📖</span>
+                <span>{showCheatSheet ? 'Tutup Kamus' : 'Kamus Token'}</span>
+              </button>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 4 }}>
+                {currentText.length} karakter • {currentText.split('\n').length} baris
+              </div>
             </div>
           </div>
 

@@ -2930,76 +2930,7 @@ export default function Settings() {
                 <WhatsAppTemplateView onSwitchToGateway={() => handleSelectWaSubTab('gateway')} />
               ) : (
                 <>
-                  {/* HERO BANNER CARD - FONNTE CLOUD FIRST */}
-                  <section className="settings-hero-card">
-                <div className="settings-hero-header">
-                  <div className="settings-hero-info">
-                    <div
-                      className="settings-hero-icon"
-                      style={{
-                        background:
-                          fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected'
-                            ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)'
-                            : 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-                        color: '#ffffff',
-                      }}
-                    >
-                      <IconWhatsApp size={22} />
-                    </div>
-                    <div>
-                      <h2 className="settings-hero-title">WhatsApp Bot</h2>
-                      <p className="settings-hero-subtitle">
-                        Auto-alert resmi Servis, Garansi, dan MOM. Berjalan mandiri langsung di VPS (100% Gratis & Unlimited).
-                      </p>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        fontSize: 11.5,
-                        padding: '4px 12px',
-                        borderRadius: 14,
-                        fontWeight: 750,
-                        background: waStatusData.status === 'connected' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(234, 179, 8, 0.15)',
-                        color: waStatusData.status === 'connected' ? '#10b981' : '#eab308',
-                        border: waStatusData.status === 'connected' ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(234, 179, 8, 0.3)',
-                      }}
-                    >
-                      {waStatusData.status === 'connected'
-                        ? `🟢 WhatsApp Terhubung (+${waStatusData.connectedPhone})`
-                        : waStatusData.status === 'qr'
-                          ? '🟡 Siap Scan QR'
-                          : '⚪ Belum Terhubung'}
-                    </span>
-
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => handleSelectWaSubTab('templates')}
-                      style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                      title="Kustomisasi kata-kata dan token template pesan WhatsApp"
-                    >
-                      <span>💬</span>
-                      <span>Edit Template WA</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => {
-                        fetchFonnteStatus()
-                        fetchWaStatus()
-                      }}
-                      disabled={fonnteLoading}
-                      style={{ fontWeight: 700, fontSize: 11.5, padding: '4px 10px' }}
-                    >
-                      {fonnteLoading ? '⏳...' : '🔄 Cek Status'}
-                    </button>
-                  </div>
-                </div>
-
-              </section>
+                  
 
               {/* CARD: WHATSAPP BOT MANDIRI VPS (100% GRATIS) */}
               <div
@@ -3042,7 +2973,30 @@ export default function Settings() {
                     </p>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => handleSelectWaSubTab('templates')}
+                      style={{ fontWeight: 700, fontSize: 11.5, padding: '7px 12px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      title="Kustomisasi template pesan WhatsApp"
+                    >
+                      <span>💬</span>
+                      <span>Edit Template WA</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => {
+                        fetchFonnteStatus()
+                        fetchWaStatus()
+                      }}
+                      disabled={fonnteLoading}
+                      style={{ fontWeight: 700, fontSize: 11.5, padding: '7px 12px', borderRadius: 8 }}
+                      title="Perbarui status koneksi WhatsApp bot"
+                    >
+                      {fonnteLoading ? '⏳...' : '🔄 Cek Status'}
+                    </button>
                     {waStatusData.status !== 'connected' ? (
                       <button
                         type="button"

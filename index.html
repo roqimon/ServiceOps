@@ -131,5 +131,61 @@
       }, 7000);
     </script>
     <script type="module" src="/src/main.tsx"></script>
+      <script>
+      // ==========================================
+      // SECURITY & ANTI-INSPECT PROTECTION
+      // ==========================================
+      (function() {
+        // 1. Matikan Klik Kanan
+        document.addEventListener('contextmenu', function(e) {
+          e.preventDefault();
+          return false;
+        }, { capture: true });
+
+        // 2. Blokir Shortcut Inspeksi DevTools & View Source
+        document.addEventListener('keydown', function(e) {
+          if (e.keyCode === 123 || e.key === 'F12') {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+          if (e.ctrlKey && e.shiftKey && (e.keyCode === 73 || e.keyCode === 74 || e.keyCode === 67 || e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c')) {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+          if (e.ctrlKey && (e.keyCode === 85 || e.keyCode === 83 || e.key === 'u' || e.key === 'U' || e.key === 's' || e.key === 'S')) {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+          if (e.metaKey && e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+        }, { capture: true });
+
+        // 3. Bersihkan Konsol & Berikan Peringatan Keamanan
+        try {
+          setInterval(function() {
+            console.clear();
+            console.log(
+              '%c⚠️ PERINGATAN KEAMANAN!%c\nSource code aplikasi ServiceOps dilindungi hak cipta.\nDilarang melakukan reverse-engineering atau inspeksi kode tanpa izin.',
+              'color: #ef4444; font-size: 20px; font-weight: 900;',
+              'color: #f59e0b; font-size: 13px; font-weight: 600;'
+            );
+          }, 3000);
+        } catch (err) {}
+
+        // 4. Debugger Trap jika DevTools dibuka
+        setInterval(function() {
+          (function() {
+            return false;
+          }['constructor']('debugger')());
+        }, 1500);
+      })();
+    </script>
+
   </body>
 </html>

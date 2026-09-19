@@ -807,6 +807,30 @@ function diskStoragePlugin() {
     // -------------------------------------------------------------
     // SUPER USER (roqimon/HO) MULTI-BRANCH AUTO-AGGREGATOR
     // -------------------------------------------------------------
+    server.middlewares.use('/api/cron/wa-alert', async (req: any, res: any, next: any) => {
+      try {
+        const { default: handler } = await import('./api/cron/wa-alert.ts')
+        if (!res.status) {
+          res.status = (code: number) => {
+            res.statusCode = code
+            return res
+          }
+        }
+        if (!res.json) {
+          res.json = (data: any) => {
+            res.writeHead(res.statusCode || 200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(data))
+            return res
+          }
+        }
+        await handler(req, res)
+      } catch (err: any) {
+        console.error('[cron/wa-alert] Error:', err)
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+      }
+    })
+
     server.middlewares.use('/api/su/aggregate-all-branches', (_req: any, res: any, next: any) => {
       if (_req.method === 'GET') {
         try {
@@ -1009,6 +1033,7 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     host: '0.0.0.0',
+    allowedHosts: true,
     watch: {
       ignored: [
         '**/*.pdf',
@@ -1026,6 +1051,7 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     host: '0.0.0.0',
+    allowedHosts: true,
   },
   build: {
     sourcemap: false, // Nonaktifkan sourcemap agar source code asli (.tsx) tidak bisa diintip via browser DevTools (F12)

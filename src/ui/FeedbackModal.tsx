@@ -2,7 +2,7 @@ import { useState, useId, useRef, useCallback, useEffect } from 'react'
 import { Modal } from './Modal'
 import { notify } from '../export'
 import { fmt } from '../dates'
-import { IconSend, IconCheckCircle, IconAlertCircle } from './Icons'
+import { IconSend, IconCheckCircle, IconAlertCircle, IconImageUp } from './Icons'
 
 export type FeedbackCategory = 'suggestion' | 'feature' | 'bug' | 'other' | 'feedback'
 
@@ -549,65 +549,30 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
                   rows={5}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
+                  onDragOver={handleDragOver}
+                  onDragEnter={handleDragEnter}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
                   placeholder="Tuliskan saran perbaikan, kendala sistem, atau ide Anda di sini secara lengkap..."
                   style={{
                     width: '100%',
                     fontSize: 13,
                     padding: '10px 12px',
                     borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg)',
+                    border: isDragging ? '2px dashed var(--accent, #3b82f6)' : '1px solid var(--border)',
+                    background: isDragging ? 'var(--accent-soft, rgba(59, 130, 246, 0.08))' : 'var(--bg)',
                     color: 'var(--text)',
                     resize: 'vertical',
                     boxSizing: 'border-box',
                     lineHeight: 1.5,
                     fontFamily: 'inherit',
+                    transition: 'border-color 0.15s ease, background 0.15s ease',
                   }}
                 />
               </div>
 
-              {/* Area Drag & Drop Gambar / Screenshot */}
+              {/* Area Lampiran Gambar / Screenshot (Minimal Clean - Icon Only) */}
               <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginBottom: 6,
-                  }}
-                >
-                  <label
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: 'var(--text)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <span>🖼️ Lampiran Gambar / Screenshot</span>
-                    <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>(Opsional)</span>
-                  </label>
-                  {attachedImage && (
-                    <button
-                      type="button"
-                      onClick={handleRemoveImage}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--danger, #ef4444)',
-                        fontSize: 11,
-                        cursor: 'pointer',
-                        padding: 0,
-                        fontWeight: 600,
-                      }}
-                    >
-                      ✕ Hapus Gambar
-                    </button>
-                  )}
-                </div>
-
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -628,142 +593,119 @@ export function FeedbackViewContent({ onDone }: { onDone?: () => void }) {
                     onDragEnter={handleDragEnter}
                     onDragLeave={handleDragLeave}
                     onDrop={handleDrop}
+                    title="Upload gambar / screenshot (Bisa drag & drop atau Ctrl+V)"
+                    aria-label="Upload gambar atau screenshot"
                     style={{
                       border: isDragging ? '2px dashed var(--accent, #3b82f6)' : '1.5px dashed var(--border)',
                       background: isDragging ? 'var(--accent-soft, rgba(59, 130, 246, 0.1))' : 'var(--panel-2)',
                       borderRadius: 'var(--radius-sm)',
-                      padding: '16px 14px',
-                      textAlign: 'center',
+                      padding: '11px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 6,
+                      color: isDragging ? 'var(--accent)' : 'var(--muted)',
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isDragging) {
+                        e.currentTarget.style.borderColor = 'var(--accent)'
+                        e.currentTarget.style.color = 'var(--accent)'
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isDragging) {
+                        e.currentTarget.style.borderColor = 'var(--border)'
+                        e.currentTarget.style.color = 'var(--muted)'
+                      }
                     }}
                   >
-                    <div style={{ fontSize: 24, lineHeight: 1 }}>
-                      {isProcessingImage ? '⏳' : isDragging ? '📥' : '🖼️'}
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: isDragging ? 'var(--accent)' : 'var(--text)' }}>
-                      {isProcessingImage
-                        ? 'Memproses gambar...'
-                        : isDragging
-                        ? 'Lepaskan file gambar di sini...'
-                        : 'Tarik & lepas gambar / tangkapan layar (SS) di sini'}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      atau <span style={{ color: 'var(--accent)', textDecoration: 'underline', fontWeight: 650 }}>klik untuk telusuri file</span> (PNG, JPG, WebP)
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--faint)',
-                        background: 'var(--panel)',
-                        padding: '3px 8px',
-                        borderRadius: 4,
-                        border: '1px solid var(--border)',
-                        marginTop: 2,
-                      }}
-                    >
-                      💡 <strong>Tips:</strong> Anda juga dapat langsung menekan <strong>Ctrl + V</strong> setelah mengambil screenshot
-                    </div>
+                    {isProcessingImage ? (
+                      <span style={{ fontSize: 16 }}>⏳</span>
+                    ) : (
+                      <IconImageUp size={22} />
+                    )}
                   </div>
                 ) : (
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 12,
-                      padding: '10px 12px',
+                      justifyContent: 'space-between',
+                      padding: '8px 12px',
                       background: 'var(--panel-2)',
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius-sm)',
                     }}
                   >
-                    <img
-                      src={attachedImage.dataUrl}
-                      alt={attachedImage.name}
-                      onClick={() => setPreviewModalImg(attachedImage.dataUrl)}
-                      style={{
-                        width: 56,
-                        height: 56,
-                        objectFit: 'cover',
-                        borderRadius: 6,
-                        border: '1px solid var(--border)',
-                        cursor: 'pointer',
-                        background: 'var(--bg)',
-                      }}
-                      title="Klik untuk memperbesar gambar"
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <img
+                        src={attachedImage.dataUrl}
+                        alt={attachedImage.name}
+                        onClick={() => setPreviewModalImg(attachedImage.dataUrl)}
                         style={{
-                          fontSize: 12.5,
-                          fontWeight: 700,
-                          color: 'var(--text)',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
+                          width: 38,
+                          height: 38,
+                          objectFit: 'cover',
+                          borderRadius: 4,
+                          border: '1px solid var(--border)',
+                          cursor: 'pointer',
                         }}
-                      >
-                        {attachedImage.name}
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                        {formatBytes(attachedImage.size)} · Terlampir siap kirim
-                      </div>
-                      <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewModalImg(attachedImage.dataUrl)}
+                        title="Klik untuk memperbesar gambar"
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div
                           style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--accent)',
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: 650,
-                            cursor: 'pointer',
-                            padding: 0,
+                            color: 'var(--text)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            maxWidth: 240,
                           }}
                         >
-                          👁️ Perbesar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--muted)',
-                            fontSize: 11,
-                            fontWeight: 500,
-                            cursor: 'pointer',
-                            padding: 0,
-                          }}
-                        >
-                          🔄 Ganti File
-                        </button>
+                          {attachedImage.name}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                          {formatBytes(attachedImage.size)}
+                        </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRemoveImage}
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: '50%',
-                        border: '1px solid var(--border)',
-                        background: 'var(--panel)',
-                        color: 'var(--muted)',
-                        cursor: 'pointer',
-                        display: 'grid',
-                        placeItems: 'center',
-                        fontSize: 13,
-                      }}
-                      title="Hapus gambar"
-                    >
-                      ✕
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--accent)',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: '4px 6px',
+                        }}
+                        title="Ganti file gambar"
+                      >
+                        🔄 Ganti
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--danger, #ef4444)',
+                          fontSize: 13,
+                          cursor: 'pointer',
+                          padding: '4px 6px',
+                          fontWeight: 700,
+                        }}
+                        title="Hapus gambar"
+                      >
+                        ✕
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

@@ -2947,7 +2947,7 @@ export default function Settings() {
                       <IconWhatsApp size={22} />
                     </div>
                     <div>
-                      <h2 className="settings-hero-title">WhatsApp Gateway</h2>
+                      <h2 className="settings-hero-title">WhatsApp Bot</h2>
                       <p className="settings-hero-subtitle">
                         Auto-alert resmi Servis, Garansi, dan MOM. Berjalan mandiri langsung di VPS (100% Gratis & Unlimited).
                       </p>
@@ -2961,25 +2961,16 @@ export default function Settings() {
                         padding: '4px 12px',
                         borderRadius: 14,
                         fontWeight: 750,
-                        background:
-                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
-                            ? 'rgba(16, 185, 129, 0.15)'
-                            : 'rgba(234, 179, 8, 0.15)',
-                        color:
-                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
-                            ? '#10b981'
-                            : '#eab308',
-                        border:
-                          (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected'
-                            ? '1px solid rgba(16, 185, 129, 0.3)'
-                            : '1px solid rgba(234, 179, 8, 0.3)',
+                        background: waStatusData.status === 'connected' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(234, 179, 8, 0.15)',
+                        color: waStatusData.status === 'connected' ? '#10b981' : '#eab308',
+                        border: waStatusData.status === 'connected' ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(234, 179, 8, 0.3)',
                       }}
                     >
-                      {fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')
-                        ? `🟢 Cloud Terhubung (+${fonnteStatus?.device || '6282189682825'})`
-                        : waStatusData.status === 'connected'
-                          ? `🟢 Baileys Terhubung (${waStatusData.connectedPhone})`
-                          : '🟡 Perlu Scan QR / Setup'}
+                      {waStatusData.status === 'connected'
+                        ? `🟢 WhatsApp Terhubung (+${waStatusData.connectedPhone})`
+                        : waStatusData.status === 'qr'
+                          ? '🟡 Siap Scan QR'
+                          : '⚪ Belum Terhubung'}
                     </span>
 
                     <button
@@ -3008,46 +2999,6 @@ export default function Settings() {
                   </div>
                 </div>
 
-                {/* KPI STATUS GRID */}
-                <div className="settings-kpi-grid">
-                  <div className="settings-kpi-box">
-                    <span
-                      className="settings-kpi-num"
-                      style={{
-                        color: (fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) || waStatusData.status === 'connected' ? '#10b981' : 'var(--muted)',
-                        fontSize: 15,
-                      }}
-                    >
-                      {fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')
-                        ? '🟢 FONNTE CLOUD'
-                        : waStatusData.status === 'connected'
-                          ? '🟢 BAILEYS LOKAL'
-                          : '⚪ TERPUTUS'}
-                    </span>
-                    <span className="settings-kpi-label">Provider Aktif</span>
-                  </div>
-
-                  <div className="settings-kpi-box">
-                    <span className="settings-kpi-num" style={{ color: 'var(--accent)', fontSize: 15 }}>
-                      {fonnteStatus?.quota || '1.000'} <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>/ bln</span>
-                    </span>
-                    <span className="settings-kpi-label">Sisa Kuota Pesan</span>
-                  </div>
-
-                  <div className="settings-kpi-box">
-                    <span className="settings-kpi-num" style={{ color: 'var(--text)', fontSize: 13, fontWeight: 750 }}>
-                      {waHistory.length} <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Pesan</span>
-                    </span>
-                    <span className="settings-kpi-label">Terkirim Hari Ini</span>
-                  </div>
-
-                  <div className="settings-kpi-box">
-                    <span className="settings-kpi-num" style={{ color: '#10b981', fontSize: 14, fontWeight: 800 }}>
-                      Rp 0 (GRATIS)
-                    </span>
-                    <span className="settings-kpi-label">Biaya Gateway / bln</span>
-                  </div>
-                </div>
               </section>
 
               {/* CARD: WHATSAPP BOT MANDIRI VPS (100% GRATIS) */}
@@ -3067,7 +3018,7 @@ export default function Settings() {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>
-                        📱 WhatsApp Bot Mandiri di VPS (100% GRATIS)
+                        WhatsApp Bot
                       </h3>
                       <span
                         style={{
@@ -3141,67 +3092,6 @@ export default function Settings() {
                     </div>
                   </div>
                 )}
-              </div>
-
-              {/* CARD: FONNTE CLOUD CONFIGURATION */}
-              <div
-                style={{
-                  background: 'var(--panel)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-lg)',
-                  padding: '14px 18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 13.5, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span>☁️ Fonnte Cloud WhatsApp Gateway</span>
-                    <span style={{ fontSize: 11, background: 'var(--accent-soft)', color: 'var(--accent)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
-                      Cabang {currentBranch}
-                    </span>
-                  </strong>
-                  {(fonnteStatus?.device_status === 'connect' || (fonnteToken && fonnteStatus?.reason === 'rate limit')) && (
-                    <span style={{ fontSize: 11, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
-                      ONLINE
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: '1 1 320px', maxWidth: 540 }}>
-                  <input
-                    type="password"
-                    className="input small"
-                    value={fonnteToken}
-                    onChange={(e) => setFonnteToken(e.target.value)}
-                    placeholder={`Masukkan Token Fonnte Cabang ${currentBranch}...`}
-                    style={{ flex: 1, fontFamily: 'monospace', fontSize: 12.5 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn primary small"
-                    onClick={async () => {
-                      const trimmed = fonnteToken.trim()
-                      setClientFonnteToken(trimmed, currentBranch)
-                      fetchFonnteStatus(trimmed)
-                      try {
-                        await saveWaAlertConfigToSupabase(currentBranch, {
-                          isLocked: isSettingsLocked,
-                          fonnteToken: trimmed,
-                        }, db)
-                        setWaFeedback({ type: 'ok', message: `Token Fonnte untuk Cabang ${currentBranch} berhasil disimpan & disinkronkan ke cloud.` })
-                      } catch {
-                        setWaFeedback({ type: 'ok', message: `Token Fonnte untuk Cabang ${currentBranch} berhasil disimpan di browser.` })
-                      }
-                    }}
-                    style={{ fontWeight: 700, whiteSpace: 'nowrap' }}
-                  >
-                    Simpan Token Cabang
-                  </button>
-                </div>
               </div>
 
               {/* FEEDBACK ALERT */}
@@ -4194,140 +4084,6 @@ export default function Settings() {
                     </div>
                   </div>
 
-                  {/* Catatan Keamanan Jadwal & Auto-Reset Info */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-                    <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>🛡️</span>
-                      <span>
-                        Jendela toleransi otomatis maksimal <strong>30 menit</strong> dari jam jadwal.
-                        {scheduleDays === 'workdays' ? ' Pengiriman otomatis libur di hari Sabtu & Minggu.' : ' Berjalan setiap hari termasuk akhir pekan.'}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: '#38bdf8',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: 8,
-                        background: 'rgba(56, 189, 248, 0.08)',
-                        padding: '6px 12px',
-                        borderRadius: 6,
-                        border: '1px solid rgba(56, 189, 248, 0.25)',
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span>💡</span>
-                        <span>
-                          <strong>Auto-Reset:</strong> Mengubah jam kirim otomatis me-reset status pengiriman &amp; kuota harian agar jadwal baru langsung siap dikirim.
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        disabled={savingAlertSettings}
-                        onClick={handleResetAllSentStatus}
-                        style={{
-                          fontSize: 10,
-                          padding: '2px 8px',
-                          color: '#f59e0b',
-                          borderColor: 'rgba(245, 158, 11, 0.4)',
-                          background: 'rgba(245, 158, 11, 0.1)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontWeight: 750,
-                          cursor: 'pointer',
-                        }}
-                        title="Klik untuk reset manual status pengiriman & kuota hari ini"
-                      >
-                        <span>🔄</span>
-                        <span>Reset Manual</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Status Banner Jadwal */}
-                  <div
-                    style={{
-                      marginTop: 4,
-                      padding: '8px 14px',
-                      background: isSettingsLocked ? 'rgba(16, 185, 129, 0.12)' : 'rgba(234, 179, 8, 0.12)',
-                      border: isSettingsLocked ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(234, 179, 8, 0.4)',
-                      borderRadius: 6,
-                      fontSize: 11.5,
-                      color: isSettingsLocked ? '#10b981' : '#ca8a04',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 240 }}>
-                      <span style={{ fontSize: 16 }}>{isSettingsLocked ? '🔒' : '⚠️'}</span>
-                      <span>
-                        {isSettingsLocked ? (
-                          <>
-                            Jadwal kirim <strong>{dailySendTime} WIB</strong> berstatus <strong>Terkunci &amp; Aktif 24 Jam</strong> ({scheduleDays === 'workdays' ? 'Senin–Jumat' : 'Setiap Hari'}). Pesan otomatis dikirim tanpa perlu membuka web/laptop.
-                          </>
-                        ) : (
-                          <>
-                            Auto-alert WhatsApp berstatus <strong>Dijeda Sementara (Nonaktif)</strong>. Tekan tombol <strong>"🔒 Kunci &amp; Simpan"</strong> untuk mengaktifkan kembali.
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    {!isSettingsLocked && (
-                      <button
-                        type="button"
-                        className="btn primary small"
-                        onClick={handleLockAndSaveSettings}
-                        disabled={savingAlertSettings}
-                        style={{ fontSize: 11, padding: '4px 12px', background: '#10b981', borderColor: '#10b981', fontWeight: 800 }}
-                      >
-                        {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Aktifkan Sekarang'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Info Webhook Eksternal Cloud 24 Jam */}
-                  <div
-                    style={{
-                      background: 'rgba(59, 130, 246, 0.08)',
-                      border: '1px solid rgba(59, 130, 246, 0.25)',
-                      borderRadius: 6,
-                      padding: '8px 12px',
-                      fontSize: 11,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      marginTop: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 750, color: '#3b82f6', display: 'flex', alignItems: 'center', gap: 5 }}>
-                        ☁️ Pemicu Cloud 24 Jam Otomatis (Tanpa Perlu Buka Web/Laptop)
-                      </span>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={() => {
-                          navigator.clipboard.writeText('https://service-ops-ten.vercel.app/api/cron/wa-alert')
-                          notify('📋 URL Webhook Cloud berhasil disalin!')
-                        }}
-                        style={{ fontSize: 10, padding: '2px 8px', height: 'auto', fontWeight: 700 }}
-                      >
-                        📋 Salin Webhook URL
-                      </button>
-                    </div>
-                    <span style={{ color: 'var(--muted)', lineHeight: 1.4 }}>
-                      Agar jadwal berjalan tepat menit meski web ditutup, pasang URL <code>https://service-ops-ten.vercel.app/api/cron/wa-alert</code> di layanan cron gratis seperti <strong>cron-job.org</strong> (set interval tiap 5–10 menit).
-                    </span>
-                  </div>
                 </div>
 
                 {/* BOTTOM ACTION & SUMMARY STRIP */}
@@ -5054,269 +4810,6 @@ export default function Settings() {
                   </div>
                   <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center' }}>
                     Buka <strong>WhatsApp di HP</strong> &gt; menu <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
-                  </div>
-                </div>
-              )}
-
-              {/* UJI COBA KIRIM PESAN LANGSUNG */}
-              {(fonnteStatus?.device_status === 'connect' || waStatusData.status === 'connected') && (
-                <div
-                  style={{
-                    background: 'var(--panel)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-lg)',
-                    padding: '20px 22px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
-                    boxShadow: 'var(--shadow-sm)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <div>
-                      <strong style={{ fontSize: 15, color: 'var(--text)', display: 'block' }}>
-                        🧪 Uji Coba Kirim Pesan WhatsApp Langsung
-                      </strong>
-                      <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                        Kirim pesan test langsung untuk menguji apakah bot aktif dan dapat menjangkau WhatsApp penerima.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    <div style={{ flex: '1 1 270px' }}>
-                      <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>
-                        Nomor HP / Nama Karyawan:
-                      </label>
-                      <div ref={empInputRef} style={{ position: 'relative', width: '100%' }}>
-                        <input
-                          type="text"
-                          className="input"
-                          value={waTestPhone}
-                          onChange={(e) => {
-                            setWaTestPhone(e.target.value)
-                            setShowEmpSuggestions(true)
-                            const matched = db.mechanics.find(
-                              (m) => m.name.toLowerCase() === e.target.value.toLowerCase() || m.phone === e.target.value
-                            )
-                            setSelectedEmpName(matched ? matched.name : '')
-                          }}
-                          onFocus={() => setShowEmpSuggestions(true)}
-                          placeholder="Ketik nama (cth: Rohim, Wira) atau no HP..."
-                          style={{ width: '100%', paddingRight: selectedEmpName ? 105 : 12 }}
-                        />
-
-                        {selectedEmpName && (
-                          <span
-                            style={{
-                              position: 'absolute',
-                              right: 8,
-                              top: '50%',
-                              transform: 'translateY(-50%)',
-                              fontSize: 11,
-                              fontWeight: 700,
-                              background: 'rgba(37, 99, 235, 0.12)',
-                              color: 'var(--accent)',
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              pointerEvents: 'none',
-                              whiteSpace: 'nowrap',
-                              maxWidth: 115,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                            title={`Karyawan: ${selectedEmpName}`}
-                          >
-                            👤 {selectedEmpName}
-                          </span>
-                        )}
-
-                        {/* Dropdown Autocomplete Karyawan */}
-                        {showEmpSuggestions && filteredEmployees.length > 0 && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              top: 'calc(100% + 4px)',
-                              left: 0,
-                              right: 0,
-                              background: 'var(--panel)',
-                              border: '1px solid var(--border)',
-                              borderRadius: 8,
-                              boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-                              zIndex: 100,
-                              maxHeight: 220,
-                              overflowY: 'auto',
-                            }}
-                          >
-                            <div
-                              style={{
-                                padding: '6px 12px',
-                                fontSize: 11,
-                                fontWeight: 750,
-                                color: 'var(--muted)',
-                                borderBottom: '1px solid var(--border)',
-                                background: 'var(--panel-2)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <span>Pilih Karyawan ({filteredEmployees.length}):</span>
-                              <span style={{ fontSize: 10, color: 'var(--muted)' }}>Klik untuk isi no HP</span>
-                            </div>
-                            {filteredEmployees.map((m) => (
-                              <div
-                                key={m.id}
-                                onMouseDown={(e) => {
-                                  e.preventDefault()
-                                  handleSelectEmployee(m)
-                                }}
-                                style={{
-                                  padding: '8px 12px',
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  gap: 8,
-                                  borderBottom: '1px solid var(--border-soft, rgba(148, 163, 184, 0.1))',
-                                  transition: 'background 0.1s ease',
-                                }}
-                                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--panel-2)')}
-                                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                              >
-                                <div>
-                                  <div style={{ fontWeight: 750, fontSize: 13, color: 'var(--text)' }}>
-                                    👤 {m.name}
-                                  </div>
-                                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                                    {m.role || 'Mekanik'}
-                                  </div>
-                                </div>
-                                <div style={{ textAlign: 'right' }}>
-                                  <div style={{ fontWeight: 700, fontSize: 12, color: m.phone ? 'var(--accent)' : 'var(--warn)' }}>
-                                    {m.phone || 'Belum ada No HP'}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div style={{ flex: '2 1 340px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
-                        <label style={{ fontSize: 12, fontWeight: 750, color: 'var(--text)' }}>
-                          Isi Pesan Uji Coba:
-                        </label>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span style={{ fontSize: 10.5, color: 'var(--muted)', fontWeight: 650 }}>Template:</span>
-                          {ALERT_CATEGORIES.map((c) => (
-                            <button
-                              key={c.key}
-                              type="button"
-                              onClick={() => {
-                                const sampleMsg = grouped[c.key]?.[0]?.messageText
-                                if (sampleMsg) {
-                                  setWaTestText(sampleMsg)
-                                  notify(`✓ Template kustom ${c.shortLabel} dimuat dari antrean riil`)
-                                } else {
-                                  const todayIso = new Date().toISOString().slice(0, 10)
-                                  const todayFormatted = fmtDMY(todayIso)
-                                  const branchText = `Cabang ${currentBranch || 'PLB'}`
-                                  const templateKeyMap: Record<AlertCategoryKey, keyof WATemplatesStore> = {
-                                    overdue: 'serviceOverdue',
-                                    h7: 'serviceUpcoming',
-                                    h30: 'serviceUpcoming30d',
-                                    warranty30: 'warrantyReminder',
-                                    mom: 'momFollowup',
-                                  }
-                                  const tplKey = templateKeyMap[c.key]
-                                  const rawTpl = waTemplates[tplKey] || DEFAULT_WA_TEMPLATES[tplKey]
-                                  const sampleData: WATokenData = {
-                                    salam: 'Selamat pagi',
-                                    pic: 'Bapak/Ibu',
-                                    customer: 'PT KARYA MAKMUR ABADI',
-                                    model: 'Kubota MX5100',
-                                    sn: '61550',
-                                    job: 'PS2',
-                                    tanggal: todayFormatted,
-                                    sisaHari: c.key === 'overdue' ? 'Lewat 3 hari' : 'H-4 hari lagi',
-                                    lokasi: 'Site Operasional',
-                                    hm: '500 HM',
-                                    teknisi: 'Wira Admajaya',
-                                    garansi: '20/12/2026',
-                                    part: '- Cartridge Oil Filter (1 pcs) (Free)\n- Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
-                                    cabang: branchText,
-                                    tugas: 'Follow-up persiapan servis & konfirmasi standby unit',
-                                    catatan: 'Customer bersedia dijadwalkan',
-                                    rapat: 'Weekly Operation Review',
-                                  }
-                                  setWaTestText(applyWATokens(rawTpl, sampleData))
-                                  notify(`✓ Template kustom ${c.shortLabel} dimuat (data contoh)`)
-                                }
-                              }}
-                              style={{
-                                fontSize: 10.5,
-                                fontWeight: 700,
-                                padding: '2px 7px',
-                                borderRadius: 4,
-                                border: '1px solid var(--border)',
-                                background: 'var(--panel-2)',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                              }}
-                              title={`Muat template kustom ${c.name}`}
-                            >
-                              <span>{c.icon}</span>
-                              <span>{c.shortLabel}</span>
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => handleSelectWaSubTab('templates')}
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 750,
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              border: '1px solid var(--accent-border)',
-                              background: 'var(--accent-soft)',
-                              color: 'var(--accent)',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                            }}
-                            title="Buka sub-tab kustomisasi kata & token template pesan WhatsApp"
-                          >
-                            <span>✏️</span>
-                            <span>Edit Template</span>
-                          </button>
-                        </div>
-                      </div>
-                      <textarea
-                        className="input"
-                        rows={4}
-                        value={waTestText}
-                        onChange={(e) => setWaTestText(e.target.value)}
-                        placeholder="Pilih salah satu template resmi di atas atau ketik pesan uji coba..."
-                        style={{ width: '100%', resize: 'vertical', fontSize: 12, lineHeight: 1.45 }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      onClick={handleWaSendTest}
-                      disabled={waSendingTest}
-                      style={{ fontWeight: 700, padding: '8px 20px' }}
-                    >
-                      {waSendingTest ? '⏳ Mengirim...' : `🚀 Kirim Pesan Uji Coba${selectedEmpName ? ` ke ${selectedEmpName}` : ''}`}
-                    </button>
                   </div>
                 </div>
               )}

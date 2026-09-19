@@ -82,8 +82,14 @@ export function saveAlertSettings(branch: string, settings: AlertSettings): void
   }
 }
 
-export function loadWATemplatesForServer(): WATemplatesStore {
+export function loadWATemplatesForServer(branch?: string): WATemplatesStore {
   try {
+    const bSuffix = branch && branch !== 'HO' ? `_${branch.toUpperCase()}` : ''
+    const branchFile = path.resolve(dataDir, `wa_templates${bSuffix}.json`)
+    if (bSuffix && fs.existsSync(branchFile)) {
+      const parsed = JSON.parse(fs.readFileSync(branchFile, 'utf8'))
+      return { ...DEFAULT_WA_TEMPLATES, ...parsed }
+    }
     const f = path.resolve(dataDir, 'wa_templates.json')
     if (fs.existsSync(f)) {
       const parsed = JSON.parse(fs.readFileSync(f, 'utf8'))
@@ -197,7 +203,7 @@ export function buildOfficialTemplateMessage(
   dbData: any,
   totalCategoryItems?: number,
 ): string {
-  const templates = loadWATemplatesForServer()
+  const templates = loadWATemplatesForServer(branchCode)
   const branchCity = BRANCH_CITY_MAP[branchCode] || branchCode
   const branchName = `Cabang ${branchCity}`
   const salam = getTimeGreeting()

@@ -431,9 +431,9 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
 
   const targetDbFile = fs.existsSync(sess.dbFile)
     ? sess.dbFile
-    : path.resolve(dataDir, 'db.json')
+    : (sess.branchCode === 'PLB' || sess.branchCode === 'HO' ? path.resolve(dataDir, 'db.json') : null)
 
-  if (!fs.existsSync(targetDbFile)) return
+  if (!targetDbFile || !fs.existsSync(targetDbFile)) return
 
   let dbData: any = null
   try {

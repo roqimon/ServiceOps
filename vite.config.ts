@@ -767,8 +767,13 @@ function diskStoragePlugin() {
           }
 
           const dbFile = path.resolve(dataDir, `db_${branch}.json`)
-          const fallback = path.resolve(dataDir, 'db.json')
+          const fallback = branch === 'PLB' || branch === 'HO' ? path.resolve(dataDir, 'db.json') : null
           const target = fs.existsSync(dbFile) ? dbFile : fallback
+          if (!target || !fs.existsSync(target)) {
+            res.writeHead(404, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: `Database untuk Cabang ${branch} belum ada di disk` }))
+            return
+          }
           let dbData: any = null
           try {
             dbData = JSON.parse(fs.readFileSync(target, 'utf8'))

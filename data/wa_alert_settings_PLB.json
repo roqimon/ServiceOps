@@ -1,79 +1,34 @@
 {
   "overdue": {
-    "enabled": false,
-    "sendTime": "16:50",
+    "enabled": true,
+    "sendTime": "19:59",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "h7": {
-    "enabled": false,
-    "sendTime": "16:50",
+    "enabled": true,
+    "sendTime": "19:59",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "h30": {
-    "enabled": false,
-    "sendTime": "16:50",
+    "enabled": true,
+    "sendTime": "19:59",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "warranty30": {
-    "enabled": false,
-    "sendTime": "16:50",
+    "enabled": true,
+    "sendTime": "19:59",
     "testMode": false,
     "testPhone": "082189682825"
   },
   "mom": {
     "enabled": false,
-    "sendTime": "16:50",
+    "sendTime": "19:59",
     "testMode": false,
     "testPhone": "082189682825"
   },
-  "dispatchDelaySecs": 30,
-  "waSentMap": {
-    "mom_ma3": {
-      "sent": true,
-      "sentAt": "2026-09-14T23:22:53.843Z"
-    },
-    "plan_43cb8035-7003-4847-a090-d941e785cc3c": {
-      "sent": true,
-      "sentAt": "2026-09-14T23:22:50.803Z"
-    },
-    "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1": {
-      "sent": true,
-      "sentAt": "2026-09-15T00:35:22.419Z"
-    },
-    "plan_c07475a9-a076-4d8c-8655-f67451f5b6f0": {
-      "sent": true,
-      "sentAt": "2026-09-14T23:22:49.379Z"
-    },
-    "warranty_a8035566-46ad-43af-8bb1-d7d85771b03e": {
-      "sent": true,
-      "sentAt": "2026-09-15T07:09:19.242Z"
-    },
-    "warranty_a9347c32-d905-4fff-9e3b-5ebd728c6e65": {
-      "sent": true,
-      "sentAt": "2026-09-15T00:40:57.299Z"
-    },
-    "warranty_b994b580-f185-41b7-83fc-b7acd91f9918": {
-      "sent": true,
-      "sentAt": "2026-09-15T00:35:23.886Z"
-    },
-    "plan_8a72011b-d2b3-4059-b92d-aa01196e01d1_overdue": {
-      "sent": true,
-      "sentAt": "2026-09-15T00:40:26.990Z"
-    },
-    "plan_9aadf2ff-b1d7-4055-8e70-a583b292e45a_overdue": {
-      "sent": true,
-      "sentAt": "2026-09-15T07:09:17.799Z"
-    },
-    "plan_f0efdc74-2039-425e-a1eb-752b2c7b3387_overdue": {
-      "sent": true,
-      "sentAt": "2026-09-15T07:10:50.768Z"
-    },
-    "warranty_ec9fb07b-1f5d-4447-9120-71835fde5b6b": {
-      "sent": true,
-      "sentAt": "2026-09-15T07:11:34.443Z"
-    }
-  }
+  "dispatchDelaySecs": 5,
+  "waSentMap": {}
 }

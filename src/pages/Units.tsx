@@ -5683,22 +5683,40 @@ export default function Units() {
           width={selectedUnits.length === 1 ? 640 : 680}
           onClose={() => setShowBulkEditModal(false)}
           footer={
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="btn ghost small"
-                onClick={() => setShowBulkEditModal(false)}
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={handleBulkEditSubmit}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <span>💾</span> {selectedUnits.length === 1 ? 'Simpan Perubahan' : `Terapkan ke ${selectedUnits.length} Unit`}
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+              <div>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    onClick={() => {
+                      setShowBulkEditModal(false)
+                      handleBulkDeleteUnits()
+                    }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
+                    title="Hapus massal unit yang dipilih beserta seluruh jadwal servis terkait"
+                  >
+                    <span>🗑️</span> Hapus ({selectedUnits.length}) Unit
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => setShowBulkEditModal(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={handleBulkEditSubmit}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <span>💾</span> {selectedUnits.length === 1 ? 'Simpan Perubahan' : `Terapkan ke ${selectedUnits.length} Unit`}
+                </button>
+              </div>
             </div>
           }
         >

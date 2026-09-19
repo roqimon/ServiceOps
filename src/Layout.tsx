@@ -20,7 +20,7 @@ const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.J
   { to: '/units', label: 'Data Unit', icon: IconTruck },
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/parts', label: 'Spare Part', icon: IconBox },
-  { to: '/sourcing', label: 'Sourcing' },
+  { to: '/sourcing', label: 'Sourcing', icon: IconZap },
   { to: '/mom', label: 'MOM', icon: IconNote },
   { to: '/master', label: 'Raw Data', icon: IconBook },
 ]
@@ -62,7 +62,7 @@ export function Layout() {
     { to: '/units', label: 'Data Unit', icon: IconTruck },
     { to: '/plans', label: 'Plan Service', icon: IconWrench },
     { to: '/parts', label: 'Spare Part', icon: IconBox },
-    { to: '/sourcing', label: 'Sourcing' },
+    { to: '/sourcing', label: 'Sourcing', icon: IconZap },
     { to: '/mom', label: 'MOM', icon: IconNote },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
   ], [canEdit])
@@ -426,6 +426,7 @@ export function Layout() {
           <span>Spare Part</span>
         </NavLink>
         <NavLink to="/sourcing" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
+          <div className="mobile-nav-icon-wrap"><IconZap size={17} /></div>
           <span>Sourcing</span>
         </NavLink>
         <NavLink to="/units" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>

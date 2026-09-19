@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { Unit, ServicePlan, Customer, PlanBasis } from '../types'
-import { upsert, upsertMany, remove, newId, updateUnitsServiceBasis } from '../db'
+import { upsert, upsertMany, remove, removeMany, newId, updateUnitsServiceBasis } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
 import { cleanModel, inferProductFamily, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP, buildLocationSuggestions, FAMILY_WORK_PROFILES, getFamilyWorkProfile, type FamilyWorkProfile } from '../rules'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
@@ -972,6 +972,33 @@ export default function Units() {
         return next
       })
       notify(`🗑️ Unit ${unit.model} (${unit.serial}) berhasil dihapus`)
+    }
+  }
+
+  // Bulk Delete Selected Units
+  const handleBulkDeleteUnits = () => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus unit. Silakan login sebagai Editor.', 'err')
+      return
+    }
+    if (selectedUnitIds.size === 0) {
+      notify('Pilih minimal 1 unit untuk dihapus', 'err')
+      return
+    }
+
+    const count = selectedUnitIds.size
+    const confirmMsg =
+      `Apakah Anda yakin ingin menghapus ${count} unit yang dipilih?\n\n` +
+      `⚠️ PERINGATAN: Seluruh rencana servis (FGC/PS) dan kebutuhan sparepart yang tertaut pada unit terpilih juga akan dihapus secara permanen.`
+
+    if (window.confirm(confirmMsg)) {
+      const idsToDelete = Array.from(selectedUnitIds)
+      const countDeleted = removeMany('units', idsToDelete)
+      if (selectedUnit && selectedUnitIds.has(selectedUnit.id)) {
+        setSelectedUnit(null)
+      }
+      clearSelection()
+      notify(`🗑️ Berhasil menghapus ${countDeleted} unit beserta rencana servis terkait!`, 'ok')
     }
   }
 
@@ -3121,6 +3148,22 @@ export default function Units() {
                   title="Multi-edit basis perhitungan servis (Waktu / HM)"
                 >
                   <span>⚙️</span> Basis Servis
+                </button>
+                <button
+                  type="button"
+                  className="btn danger small"
+                  onClick={handleBulkDeleteUnits}
+                  style={{
+                    padding: '3px 9px',
+                    fontSize: 11.5,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontWeight: 600,
+                  }}
+                  title="Hapus massal unit yang dipilih beserta seluruh jadwal servis terkait"
+                >
+                  <span>🗑️</span> Hapus ({selectedUnitIds.size}) Unit
                 </button>
               </>
             )}
@@ -5598,6 +5641,23 @@ export default function Units() {
                 }}
               >
                 <span>⚙️</span> Basis Servis
+              </button>
+              <button
+                type="button"
+                className="btn danger small"
+                onClick={handleBulkDeleteUnits}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  borderRadius: 20,
+                  padding: isMobile ? '4px 10px' : '5px 14px',
+                  fontSize: isMobile ? 12 : 12.5,
+                  fontWeight: 600,
+                }}
+                title="Hapus massal unit yang dipilih beserta seluruh jadwal servis terkait"
+              >
+                <span>🗑️</span> Hapus ({selectedUnitIds.size}) Unit
               </button>
             </>
           )}

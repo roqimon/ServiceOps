@@ -3707,6 +3707,7 @@ function cascadeDeleteRelational(table: Table, idSet: Set<ID>): void {
     db.servicePlans = db.servicePlans.filter((p) => {
       if (p.unitId && idSet.has(p.unitId)) {
         removedPlanIds.add(p.id)
+        sessionDeletedIds.add(p.id)
         return false
       }
       return true
@@ -3715,19 +3716,43 @@ function cascadeDeleteRelational(table: Table, idSet: Set<ID>): void {
     // 2. Hapus part requirements dan service executions milik plan yang dihapus
     if (removedPlanIds.size > 0) {
       if (db.partRequirements) {
-        db.partRequirements = db.partRequirements.filter((pr) => !removedPlanIds.has(pr.servicePlanId))
+        db.partRequirements = db.partRequirements.filter((pr) => {
+          if (removedPlanIds.has(pr.servicePlanId)) {
+            if (pr.id) sessionDeletedIds.add(pr.id)
+            return false
+          }
+          return true
+        })
       }
       if (db.serviceExecutions) {
-        db.serviceExecutions = db.serviceExecutions.filter((se) => !removedPlanIds.has(se.servicePlanId))
+        db.serviceExecutions = db.serviceExecutions.filter((se) => {
+          if (removedPlanIds.has(se.servicePlanId)) {
+            if (se.id) sessionDeletedIds.add(se.id)
+            return false
+          }
+          return true
+        })
       }
     }
   } else if (table === 'servicePlans') {
     // Hapus part requirements dan service executions milik plan yang dihapus
     if (db.partRequirements) {
-      db.partRequirements = db.partRequirements.filter((pr) => !idSet.has(pr.servicePlanId))
+      db.partRequirements = db.partRequirements.filter((pr) => {
+        if (idSet.has(pr.servicePlanId)) {
+          if (pr.id) sessionDeletedIds.add(pr.id)
+          return false
+        }
+        return true
+      })
     }
     if (db.serviceExecutions) {
-      db.serviceExecutions = db.serviceExecutions.filter((se) => !idSet.has(se.servicePlanId))
+      db.serviceExecutions = db.serviceExecutions.filter((se) => {
+        if (idSet.has(se.servicePlanId)) {
+          if (se.id) sessionDeletedIds.add(se.id)
+          return false
+        }
+        return true
+      })
     }
   } else if (table === 'mechanics') {
     // Bersihkan referensi ID mekanik dari seluruh plan servis

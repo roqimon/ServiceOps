@@ -4740,25 +4740,6 @@ export default function Units() {
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, textTransform: 'uppercase' }}>
-            {/* Info Banner Otomasi */}
-            <div
-              style={{
-                padding: '8px 12px',
-                borderRadius: 8,
-                background: 'var(--accent-soft, rgba(37, 99, 235, 0.08))',
-                border: '1px solid var(--accent, #2563eb)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                fontSize: 12,
-              }}
-            >
-              <span style={{ fontSize: 18 }}>⚡</span>
-              <div>
-                <strong>Otomasi Aktif:</strong> Menyimpan unit baru akan otomatis mendaftarkan customer baru (jika belum ada), membuat rantai <strong>4 Plan Servis (FGC, PS1, PS2, PS3)</strong>, dan mengalokasikan <strong>kebutuhan suku cadang dari Matriks Servis</strong>.
-              </div>
-            </div>
-
             {/* Bagian Customer & Lokasi */}
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 1fr', gap: 10 }}>
               <div>

@@ -11,7 +11,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, loadAllBranchMetaFromSupabase, subscribeBranchRealtime } from './pocketbase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime } from './pocketbase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { idbGet, idbSet } from './utils/idbStorage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
@@ -2260,18 +2260,29 @@ export function scheduleDiskSync(
       // Sinkronisasi otomatis ke cloud database Supabase per cabang (dengan smart diff & baseUpdatedAt)
       if (isSupabaseConfigured) {
         try {
-          const ok = await saveBranchDbToSupabase(currentBranch, currentDb, {
+          const outcome = await saveBranchDbToSupabase(currentBranch, currentDb, {
             forceOverwrite: options?.forceOverwrite,
             deletedIds: sessionDeletedIds,
             baseUpdatedAt: lastKnownCloudUpdatedAt || (currentDb as any)?._cloudUpdatedAt,
           })
-          if (ok) {
+          if (outcome.ok) {
             lastCloudSyncTimestamp = Date.now()
             // Tandai bahwa snapshot yang berisi mutasi ini sudah aman di cloud,
             // sehingga pull berikutnya boleh menimpa lokal tanpa menghidupkan data lama.
             lastCloudPersistedMutationAt = snapshotMutationAt
             if (lastSavedCloudTimestamp) {
               lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
+            }
+            // Kalau cloud ternyata lebih baru (device ini ketinggalan), tarik versi cloud
+            // supaya tampilan device ini tidak menyimpang dari yang lain.
+            if (outcome.blockedStale) {
+              console.warn('[Sync] Data cloud lebih baru dari sesi ini — memuat ulang dari server.')
+              pullBranchFromCloud(currentBranch, true).catch(() => {})
+            } else if (outcome.mergedFromCloud) {
+              notify(
+                `Data dari pengguna lain digabungkan (${outcome.diselamatkan} record) agar tidak hilang.`,
+                'ok',
+              )
             }
           }
         } catch (err) {
@@ -2370,6 +2381,10 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
       timestamp: new Date().toISOString(),
       db,
     }))
+    // FIX: cache IndexedDB WAJIB ikut ditulis. Sebelumnya hanya localStorage yang diperbarui,
+    // sehingga boot berikutnya memuat cache IDB lama (db.ts load path memprioritaskan IDB)
+    // dan mengembalikan angka usang -> dua device menampilkan data berbeda.
+    idbSet(KEY, db).catch(() => {})
   } catch { /* non-fatal */ }
 
   if (remoteData._cloudUpdatedAt) {
@@ -2407,13 +2422,25 @@ export async function pullBranchFromCloud(branchCode?: string, force = false): P
     return ok
   }
 
-  // HEMAT EGRESS: Cek updated_at dulu (~30 byte) sebelum mengunduh blob utuh (3-5 MB)
+  // HEMAT EGRESS: Cek meta cloud (~30 byte) sebelum mengunduh blob utuh (3-5 MB).
+  // FIX: timestamp saja TIDAK cukup — device bisa punya cache dengan updatedAt SAMA
+  // tapi isi BERBEDA (kasus nyata: laptop 119 plan vs server 1290). Karena itu jumlah
+  // record cloud juga dibandingkan; jika berbeda, data WAJIB diunduh.
   if (!force) {
     try {
-      const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
+      const meta = await getBranchRemoteMeta(currentBranch)
+      const remoteUpdatedAt = meta?.updatedAt || null
       const localTime = lastKnownCloudUpdatedAt || (db as any)?._cloudUpdatedAt
-      if (remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
-        return false // Data lokal sudah mutakhir, hemat kuota
+      const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
+      const contentDiverged =
+        meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
+      if (contentDiverged) {
+        console.warn(
+          `[Sync] Jumlah plan berbeda — lokal ${localPlans} vs cloud ${meta?.totalPlans}. ` +
+          `Mengunduh data cloud untuk menyelaraskan.`,
+        )
+      } else if (remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
+        return false // Data lokal sudah mutakhir dan isinya sama, hemat kuota
       }
     } catch {}
   }
@@ -2535,6 +2562,9 @@ export async function initDiskSync(): Promise<void> {
           try { l() } catch { /* ignore */ }
         })
         console.info('[ServiceOps IDB] Berhasil memuat data lokal dari IndexedDB.')
+        // FIX: cache IDB bisa bertimestamp SAMA dengan cloud tapi isinya BERBEDA.
+        // Sinkronisasi cloud di bawah membandingkan JUMLAH PLAN (isi), bukan hanya waktu —
+        // lihat getBranchRemoteMeta. Tidak perlu penanda tambahan di sini.
       }
     } else if (db && Array.isArray(db.units) && db.units.length > 0) {
       // Migrasikan data awal dari localStorage ke IndexedDB
@@ -2624,15 +2654,26 @@ export async function initDiskSync(): Promise<void> {
         // HEMAT EGRESS: Jika sudah punya cache lokal, periksa updated_at cloud (~30 bytes)
         let needsDownload = !hasLocalUnits || !localCloudTime
         if (!needsDownload) {
-          const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
+          const meta = await getBranchRemoteMeta(currentBranch)
+          const remoteUpdatedAt = meta?.updatedAt || null
           if (remoteUpdatedAt) {
             lastKnownCloudUpdatedAt = remoteUpdatedAt
-            if (remoteUpdatedAt <= localCloudTime) {
-              console.info(`[Supabase Sync Startup] Data lokal cabang ${currentBranch} sudah mutakhir (${remoteUpdatedAt}). Melewati download (hemat kuota).`)
-              needsDownload = false
-            } else {
-              needsDownload = true
-            }
+          }
+          // FIX: bandingkan ISI juga — cache lokal bisa bertimestamp sama tapi isi beda.
+          const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
+          const contentDiverged =
+            meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
+          if (contentDiverged) {
+            console.warn(
+              `[Supabase Sync Startup] ${currentBranch}: plan lokal ${localPlans} vs cloud ${meta?.totalPlans}. ` +
+              `Menarik data cloud (cache lokal tidak sinkron).`,
+            )
+            needsDownload = true
+          } else if (remoteUpdatedAt && remoteUpdatedAt <= localCloudTime) {
+            console.info(`[Supabase Sync Startup] Data lokal cabang ${currentBranch} sudah mutakhir (${remoteUpdatedAt}). Melewati download (hemat kuota).`)
+            needsDownload = false
+          } else if (remoteUpdatedAt) {
+            needsDownload = true
           }
         }
 

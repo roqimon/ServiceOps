@@ -248,49 +248,96 @@ export const BRANCH_RECORD_IDS: Record<string, string> = {
 
 export const branchRecordIdMap = new Map<string, string>(Object.entries(BRANCH_RECORD_IDS))
 
+/** Hasil simpan cloud — membedakan 'tersimpan' vs 'disimpan setelah merge'. */
+export interface CloudSaveOutcome {
+  ok: boolean
+  /** true = cloud ternyata sudah punya data lebih baru dari basis device ini. */
+  mergedFromCloud: boolean
+  /** jumlah record milik device lain yang diselamatkan (tidak ditimpa). */
+  diselamatkan: number
+  /** true = cloud lenih baru dari basis DAN device ini tidak berhak menimpa. */
+  blockedStale: boolean
+}
+
 export async function saveBranchDbToPocketBase(
   branchCode: string,
   branchDb: any,
   _options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; baseUpdatedAt?: string }
-): Promise<boolean> {
-  if (!branchCode) return false
+): Promise<CloudSaveOutcome> {
+  const fail = (): CloudSaveOutcome => ({ ok: false, mergedFromCloud: false, diselamatkan: 0, blockedStale: false })
+  if (!branchCode) return fail()
   if (!isEditAllowed()) {
     console.warn(`[PocketBase] Simpan dibatalkan untuk ${branchCode}: Pengguna berada dalam Mode Lihat (Read-Only).`)
-    return false
+    return fail()
   }
 
   try {
-    const totalUnits = Array.isArray(branchDb?.units) ? branchDb.units.length : 0
-    const totalPlans = Array.isArray(branchDb?.servicePlans) ? branchDb.servicePlans.length : 0
     const nowIso = new Date().toISOString()
     const bCode = branchCode.toUpperCase()
-
     const dataToSave = branchDb || {}
 
-    // Tandai sender ID agar device pengirim tidak me-reload datanya sendiri
-    dataToSave._lastSenderId = CLIENT_SESSION_ID
-    dataToSave.updatedAt = nowIso
+    // 1. Ambil record cloud dulu — untuk merge per-record & cek anti-timpa.
+    let recordId = branchRecordIdMap.get(bCode)
+    let cloudData: any = null
+    let cloudUpdatedAt = ''
+    try {
+      const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`)
+      if (rec?.id) {
+        recordId = rec.id
+        branchRecordIdMap.set(bCode, rec.id)
+        cloudData = typeof rec.data === 'string' ? JSON.parse(rec.data) : rec.data
+        cloudUpdatedAt = rec.updated_at || rec.updated || ''
+      }
+    } catch {
+      // record belum ada -> akan dibuat baru di bawah
+    }
+
+    // 2. Gerbang anti-timpa: kalau cloud LEBIH BARU dari basis yang diketahui device ini,
+    //    berarti ada user lain menyimpan setelah kita memuat. Jangan timpa.
+    const base = _options?.baseUpdatedAt || ''
+    let blockedStale = false
+    if (!_options?.forceOverwrite && cloudUpdatedAt && base && cloudUpdatedAt > base) {
+      blockedStale = true
+    }
+
+    // 3. Merge per-record: record milik sesi lain di cloud DIPERTAHANKAN (kecuali sengaja dihapus).
+    //    Untuk id yang sama, versi device ini yang dipakai (niat user di sesi ini menang).
+    let diselamatkan = 0
+    let mergedFromCloud = false
+    let finalData = dataToSave
+    if (cloudData && typeof cloudData === 'object' && !blockedStale) {
+      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds)
+      finalData = r.merged
+      diselamatkan = r.totalDiselamatkan
+      mergedFromCloud = diselamatkan > 0
+      if (mergedFromCloud) {
+        console.info(
+          `[PocketBase Merge] ${bCode}: ${diselamatkan} record dari sesi lain dipertahankan (tidak ditimpa).`,
+        )
+      }
+    } else if (cloudData && blockedStale) {
+      // Cloud lebih baru -> pakai data cloud sebagai basis supaya tidak ada yang hilang,
+      // lalu tetap merge supaya perubahan device ini juga ikut tersimpan.
+      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds)
+      finalData = r.merged
+      diselamatkan = r.totalDiselamatkan
+      mergedFromCloud = true
+      console.warn(
+        `[PocketBase Anti-Timpa] ${bCode}: cloud (${cloudUpdatedAt}) lebih baru dari basis device (${base}). ` +
+        `Data cloud dipakai sebagai basis, ${diselamatkan} record diselamatkan.`,
+      )
+    }
+
+    finalData._lastSenderId = CLIENT_SESSION_ID
+    finalData.updatedAt = nowIso
 
     const payload = {
       branch_code: bCode,
-      data: dataToSave,
-      total_units: totalUnits,
-      total_plans: totalPlans,
+      data: finalData,
+      total_units: Array.isArray(finalData?.units) ? finalData.units.length : 0,
+      total_plans: Array.isArray(finalData?.servicePlans) ? finalData.servicePlans.length : 0,
       last_sync: nowIso,
       updated_at: nowIso,
-    }
-
-    let recordId = branchRecordIdMap.get(bCode)
-    if (!recordId) {
-      try {
-        const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`, {
-          fields: 'id',
-        })
-        if (rec?.id) {
-          recordId = rec.id
-          branchRecordIdMap.set(bCode, rec.id)
-        }
-      } catch {}
     }
 
     if (recordId) {
@@ -301,21 +348,34 @@ export async function saveBranchDbToPocketBase(
     }
 
     lastSavedCloudTimestamp = nowIso
-    return true
+    return { ok: true, mergedFromCloud, diselamatkan, blockedStale }
   } catch (err) {
     console.error('[PocketBase] Network error saving branch data:', err)
-    return false
+    return fail()
   }
 }
 
 export async function getBranchRemoteUpdatedAt(branchCode: string): Promise<string | null> {
+  const meta = await getBranchRemoteMeta(branchCode)
+  return meta?.updatedAt || null
+}
+
+/** Meta cloud untuk satu cabang — updated_at + jumlah record (untuk deteksi divergensi isi). */
+export async function getBranchRemoteMeta(
+  branchCode: string,
+): Promise<{ updatedAt: string | null; totalPlans: number | null; totalUnits: number | null } | null> {
   if (!branchCode) return null
   try {
     const bCode = branchCode.toUpperCase()
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`, {
-      fields: 'updated_at,updated',
+      fields: 'updated_at,updated,total_plans,total_units',
     })
-    return rec?.updated_at || rec?.updated || null
+    if (!rec) return null
+    return {
+      updatedAt: rec?.updated_at || rec?.updated || null,
+      totalPlans: typeof rec?.total_plans === 'number' ? rec.total_plans : null,
+      totalUnits: typeof rec?.total_units === 'number' ? rec.total_units : null,
+    }
   } catch {
     return null
   }
@@ -671,7 +731,7 @@ export async function saveWaAlertConfigToPocketBase(
       })
     }
     return true
-  } catch (err) {
+  } catch {
     return false
   }
 }

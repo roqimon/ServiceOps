@@ -383,9 +383,6 @@ export interface WATokenData {
   part?: string
   cabang?: string
   garansi?: string
-  tugas?: string
-  catatan?: string
-  rapat?: string
 }
 
 // Daftar nama umum wanita Indonesia untuk auto-detect panggilan 'Ibu'
@@ -621,9 +618,6 @@ export function applyWATokens(template: string, data: WATokenData): string {
     [/#Part|\{part\}|\{\{part\}\}/gi, data.part || 'Paket filter & oli standar'],
     [/#Cabang|\{cabang\}|\{\{cabang\}\}/gi, data.cabang || 'Bina Pertiwi'],
     [/#Garansi|\{garansi\}|\{\{garansi\}\}/gi, data.garansi || '-'],
-    [/#Tugas|\{tugas\}|\{\{tugas\}\}/gi, data.tugas || 'Action Item Rapat'],
-    [/#Catatan|\{catatan\}|\{\{catatan\}\}/gi, data.catatan || 'Sedang dalam koordinasi'],
-    [/#Rapat|\{rapat\}|\{\{rapat\}\}/gi, data.rapat || 'Koordinasi Operasional'],
   ]
 
   let result = template

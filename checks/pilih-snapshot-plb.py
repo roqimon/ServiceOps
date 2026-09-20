@@ -23,7 +23,6 @@ for p in sorted(set(KANDIDAT)):
     if not isinstance(d, dict):
         continue
     # hanya yang benar-benar berisi data PLB
-    ma = d.get('momActions') or []
     baris.append({
         'file': p,
         'nama': os.path.basename(p),
@@ -32,8 +31,6 @@ for p in sorted(set(KANDIDAT)):
         'plans': len(d.get('servicePlans') or []),
         'cust': len(d.get('customers') or []),
         'matrix': len(d.get('serviceMatrix') or []),
-        'moms': len(d.get('moms') or []),
-        'momAct': len(ma),
         'parts': len(d.get('partRequirements') or []),
         'updatedAt': (d.get('updatedAt') or d.get('exportedAt') or d.get('seededAt') or '')[:19],
     })
@@ -43,9 +40,9 @@ pk = [b for b in baris if b['plans'] > 0 and b['units'] > 0]
 pk.sort(key=lambda b: b['mtime'], reverse=True)
 
 print("=== KANDIDAT SNAPSHOT PLB (urut file terbaru) ===")
-print(f"{'file':<52} {'units':>6} {'plans':>6} {'cust':>5} {'matrix':>6} {'momAct':>6} {'updatedAt':<20}")
+print(f"{'file':<52} {'units':>6} {'plans':>6} {'cust':>5} {'matrix':>6} {'updatedAt':<20}")
 for b in pk:
-    print(f"{b['nama'][:52]:<52} {b['units']:>6} {b['plans']:>6} {b['cust']:>5} {b['matrix']:>6} {b['momAct']:>6} {b['updatedAt']:<20}")
+    print(f"{b['nama'][:52]:<52} {b['units']:>6} {b['plans']:>6} {b['cust']:>5} {b['matrix']:>6} {b['updatedAt']:<20}")
 
 if pk:
     print("\n>>> file paling baru (mtime):", pk[0]['nama'])
@@ -57,6 +54,6 @@ if len(pk) >= 2:
     a = pk[0]
     print(f"\n=== apakah '{a['nama']}' kalah dari kandidat lain? ===")
     for b in pk[1:]:
-        kurang = [k for k in ('units', 'plans', 'cust', 'matrix', 'momAct', 'parts') if b[k] > a[k]]
+        kurang = [k for k in ('units', 'plans', 'cust', 'matrix', 'parts') if b[k] > a[k]]
         if kurang:
             print(f"  {b['nama'][:46]:<46} lebih banyak di: {', '.join(f'{k}({b[k]}>{a[k]})' for k in kurang)}")

@@ -41,8 +41,7 @@ def rest(method, path, body=None, prefer='return=representation'):
 def ringkas(d):
     return (f"units={len(d.get('units') or [])} plans={len(d.get('servicePlans') or [])} "
             f"cust={len(d.get('customers') or [])} matrix={len(d.get('serviceMatrix') or [])} "
-            f"parts={len(d.get('partRequirements') or [])} moms={len(d.get('moms') or [])} "
-            f"momActions={len(d.get('momActions') or [])}")
+            f"parts={len(d.get('partRequirements') or [])}")
 
 
 # ---------- 1. simpan kondisi rusak (kalau nanti perlu diaudit) ----------

@@ -241,9 +241,6 @@ function applyWATokens(template: string, data: WATokenData): string {
     [/#Part|\{part\}|\{\{part\}\}/gi, data.part || 'Paket filter & oli standar'],
     [/#Cabang|\{cabang\}|\{\{cabang\}\}/gi, data.cabang || 'Bina Pertiwi'],
     [/#Garansi|\{garansi\}|\{\{garansi\}\}/gi, data.garansi || '-'],
-    [/#Tugas|\{tugas\}|\{\{tugas\}\}/gi, data.tugas || 'Action Item Rapat'],
-    [/#Catatan|\{catatan\}|\{\{catatan\}\}/gi, data.catatan || 'Sedang dalam koordinasi'],
-    [/#Rapat|\{rapat\}|\{\{rapat\}\}/gi, data.rapat || 'Koordinasi Operasional'],
   ]
   let result = template
   for (const [pattern, value] of replacers) {

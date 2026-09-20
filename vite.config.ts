@@ -1084,14 +1084,11 @@ function diskStoragePlugin() {
           const combinedPartRequirements: any[] = []
           const combinedServiceExecutions: any[] = []
           const combinedPendingParts: any[] = []
-          const combinedMoms: any[] = []
-          const combinedMomActions: any[] = []
 
           const seenCustIds = new Set<string>()
           const seenUnitIds = new Set<string>()
           const seenPlanIds = new Set<string>()
           const seenMechIds = new Set<string>()
-          const seenMomActionIds = new Set<string>()
           const seenPrIds = new Set<string>()
           const seenExecIds = new Set<string>()
 
@@ -1114,8 +1111,6 @@ function diskStoragePlugin() {
               const partReqs = Array.isArray(parsed.partRequirements) ? parsed.partRequirements : []
               const executions = Array.isArray(parsed.serviceExecutions) ? parsed.serviceExecutions : []
               const pendingParts = Array.isArray(parsed.pendingParts) ? parsed.pendingParts : []
-              const moms = Array.isArray(parsed.moms) ? parsed.moms : []
-              const momActions = Array.isArray(parsed.momActions) ? parsed.momActions : []
 
               let plansDone = 0
               let plansOverdue = 0
@@ -1202,20 +1197,6 @@ function diskStoragePlugin() {
               pendingParts.forEach((pp: any) => {
                 combinedPendingParts.push(pp)
               })
-
-              // MOMs
-              moms.forEach((mom: any) => {
-                combinedMoms.push({ ...mom, branch: branchCode })
-              })
-
-              // Mom Actions
-              momActions.forEach((act: any) => {
-                const aid = act.id || `${branchCode}_act_${Math.random()}`
-                if (!seenMomActionIds.has(aid)) {
-                  seenMomActionIds.add(aid)
-                  combinedMomActions.push({ ...act, id: aid, branch: branchCode })
-                }
-              })
             } catch (err) {
               console.warn(`[aggregate-all-branches] Error parsing ${file}:`, err)
             }
@@ -1236,8 +1217,6 @@ function diskStoragePlugin() {
             serviceMatrix: [],
             serviceExecutions: combinedServiceExecutions,
             pendingParts: combinedPendingParts,
-            moms: combinedMoms,
-            momActions: combinedMomActions,
             materials: [],
           }
 

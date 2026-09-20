@@ -455,7 +455,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   const hmTarget = item.plan.hmInterval ? `${item.plan.hmInterval} HM` : item.unit?.hm ? `${item.unit.hm} HM` : '250 HM'
   const validMechs = item.mechanics.filter(isMechanic)
   const mechs = validMechs.map((m) => m.name).join(', ') || 'Mekanik'
-  const partsSummary = formatMatrixPartsForWhatsApp()
+  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
   const branchName = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   // 1. OVERDUE (Mengingatkan unit sudah melewati waktu servis)
@@ -580,7 +580,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     'Site'
   const job = item.plan.job || 'Servis Berkala'
   const dateStr = item.plan.plannedDate === today ? 'Hari Ini' : fmt(item.plan.plannedDate)
-  const partsSummary = formatMatrixPartsForWhatsApp()
+  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
   const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   if (customTemplates.mechanicDispatch) {

@@ -627,7 +627,7 @@ export async function saveWaAlertConfigToPocketBase(
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
       dailyDispatchedCounts: config.dailyDispatchedCounts !== undefined ? config.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
-      categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
+      categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1 },
       onlyPendingAlerts: config.onlyPendingAlerts !== undefined ? config.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
       updatedAt: new Date().toISOString(),
     }

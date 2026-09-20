@@ -407,7 +407,7 @@ for (const [branch, rows] of Object.entries(branchRows)) {
   const targetDbPath = path.join(dataDir, `db_${branch}.json`);
   const targetBakPath = path.join(dataDir, `db_${branch}.json.bak`);
 
-  // Baca database lama jika ada (untuk pertahankan mekanik, moms, custom contact)
+  // Baca database lama jika ada (untuk pertahankan mekanik, custom contact)
   let existingDb = null;
   if (fs.existsSync(targetDbPath)) {
     try {
@@ -626,8 +626,6 @@ for (const [branch, rows] of Object.entries(branchRows)) {
     mechanics: existingDb?.mechanics || [],
     serviceMatrix: (existingDb?.serviceMatrix && existingDb.serviceMatrix.length > 0) ? existingDb.serviceMatrix : defaultMatrix,
     materials: existingDb?.materials || [],
-    moms: existingDb?.moms || [],
-    momActions: existingDb?.momActions || [],
     partRequirements: existingDb?.partRequirements || [],
     pendingParts: existingDb?.pendingParts || [],
     serviceExecutions: existingDb?.serviceExecutions || [],

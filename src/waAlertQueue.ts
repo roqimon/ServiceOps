@@ -147,7 +147,7 @@ function getPartsTextForPlan(db: DB, plan: ServicePlan, unit?: Unit): string {
   const planParts = (db.partRequirements || []).filter(
     (pr) => (plan.id && pr.servicePlanId === plan.id) || (pr as any).planId === plan.id
   )
-  return formatMatrixPartsForWhatsApp()
+  return formatMatrixPartsForWhatsApp(matrixParts, planParts, plan.job)
 }
 
 export function buildAlertQueue(

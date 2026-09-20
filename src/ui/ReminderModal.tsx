@@ -22,6 +22,8 @@ import { IconSend, IconCheckCircle, IconWrench } from './Icons'
 import { PaginationBar } from './PaginationBar'
 import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from '../pages/PlansModal'
+import { LoginModal } from './LoginModal'
+import { useAuth } from '../auth'
 import type { ServicePlan, Mechanic } from '../types'
 import { cleanZoneName } from '../rules'
 
@@ -53,6 +55,8 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
   const [search, setSearch] = useState('')
   const [editPlan, setEditPlan] = useState<ServicePlan | null>(null)
   const [newPlanUnitId, setNewPlanUnitId] = useState<string | null>(null)
+  const { canEdit } = useAuth()
+  const [showLoginModal, setShowLoginModal] = useState(false)
 
   // Filtered list (Plan Service + End Warranty)
   const q = search.trim().toLowerCase()
@@ -225,13 +229,18 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
 
   // Mark plan done directly with checkmark (otomatis hilang dari alert)
   const handleMarkPlanDone = (item: ReminderItem) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only). Silakan login dengan PIN Editor untuk menandai selesai.', 'err')
+      setShowLoginModal(true)
+      return
+    }
     if (confirm(`Tandai pekerjaan ${item.plan.job} unit ${item.unit?.model ?? ''} (SN: ${item.unit?.serial ?? ''}) sebagai SELESAI (Done)?`)) {
       upsert<ServicePlan>('servicePlans', {
         ...item.plan,
         status: 'done',
         updatedAt: new Date().toISOString(),
       })
-      notify(`Pekerjaan ${item.plan.job} berhasil ditandai selesai!`)
+      notify(`Pekerjaan ${item.plan.job} berhasil ditandai selesai!`, 'ok')
     }
   }
 
@@ -873,10 +882,10 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                       <button
                         className="btn small"
                         onClick={() => handleMarkPlanDone(item)}
-                        title="Centang dan tandai jadwal servis ini telah selesai dikerjakan (otomatis hilang dari alert)"
+                        title={canEdit ? 'Centang dan tandai jadwal servis ini telah selesai dikerjakan (otomatis hilang dari alert)' : 'Mode Peninjau: Masukkan PIN Editor untuk menandai selesai'}
                         style={{
-                          background: 'var(--good-soft, rgba(22, 163, 74, 0.15))',
-                          color: 'var(--good, #16a34a)',
+                          background: canEdit ? 'var(--good-soft, rgba(22, 163, 74, 0.15))' : 'rgba(234, 179, 8, 0.15)',
+                          color: canEdit ? 'var(--good, #16a34a)' : 'var(--warn, #b45309)',
                           fontWeight: 750,
                           fontSize: 11.5,
                           display: 'inline-flex',
@@ -886,7 +895,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                         }}
                       >
                         <IconCheckCircle size={13} />
-                        <span>✓ Centang Selesai</span>
+                        <span>{canEdit ? '✓ Centang Selesai' : '🔒 Selesai (PIN)'}</span>
                       </button>
                     </div>
                   </div>
@@ -921,6 +930,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       {/* Create New Plan for Unit Modal (dari End Warranty) */}
       {newPlanUnitId && (
         <PlanServiceModal initialUnitId={newPlanUnitId} onClose={() => setNewPlanUnitId(null)} />
+      )}
+
+      {/* Login Editor PIN Modal */}
+      {showLoginModal && (
+        <LoginModal onClose={() => setShowLoginModal(false)} />
       )}
 
     </>

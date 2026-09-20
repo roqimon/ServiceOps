@@ -138,6 +138,25 @@ export function Layout() {
             {isSuperAdmin ? <span style={{ fontSize: 9, opacity: 0.9 }}>👑</span> : (!canEdit && <span style={{ fontSize: 9, opacity: 0.8 }}>👁️</span>)}
             <span style={{ fontSize: 9 }}>▾</span>
           </button>
+          {!canEdit && (
+            <button
+              type="button"
+              className="mobile-bell-btn"
+              onClick={() => setShowLoginModal(true)}
+              aria-label="Login Editor"
+              title="Mode Peninjau (Read-Only) — Klik untuk masukkan PIN Editor"
+              style={{
+                fontSize: 11,
+                padding: '0 6px',
+                background: 'rgba(234, 179, 8, 0.15)',
+                color: 'var(--warn, #eab308)',
+                fontWeight: 700,
+                border: '1px solid rgba(234, 179, 8, 0.3)',
+              }}
+            >
+              👁️ PIN
+            </button>
+          )}
           <button
             type="button"
             className="mobile-bell-btn"
@@ -179,7 +198,14 @@ export function Layout() {
                     👑 Super User
                   </span>
                 ) : !canEdit ? (
-                  <span style={{ fontSize: 9.5, background: 'rgba(234, 179, 8, 0.2)', color: 'var(--warn)', padding: '0 4px', borderRadius: 3, fontWeight: 700 }}>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setShowLoginModal(true)
+                    }}
+                    style={{ fontSize: 9.5, background: 'rgba(234, 179, 8, 0.2)', color: 'var(--warn)', padding: '0 4px', borderRadius: 3, fontWeight: 700, cursor: 'pointer' }}
+                    title="Mode Peninjau (Read-Only) — Klik untuk masukkan PIN Editor"
+                  >
                     👁️ Peninjau
                   </span>
                 ) : null} ▾

@@ -4,14 +4,23 @@ import { parseSapStockFile } from '../../services/stockSapParser'
 import { saveBranchStock, deleteBranchStock } from '../../services/stockDb'
 import { fmtNumber } from '../../utils/stockNormalizer'
 import { syncBranchStockToLocalPplb, reEvaluateAllProjects } from '../../services/stockSyncService'
+import { clearStockPplb } from '../../db'
+import { Modal } from '../../ui/Modal'
+import { notify } from '../../notify'
 import { useIsMobile } from '../../utils/useIsMobile'
 const STALE_MS = 24 * 60 * 60 * 1000
 const isStale = (t: string) => Date.now() - new Date(t).getTime() > STALE_MS
 
-
 interface StockUploaderProps {
   branches: BranchSummary[]
   onRefreshBranches: () => Promise<void>
+}
+
+interface DeleteConfirmation {
+  plants: string[]
+  includePlb: boolean
+  clearLocalStock: boolean
+  clearRpl: boolean
 }
 
 export const StockUploader: React.FC<StockUploaderProps> = ({
@@ -25,6 +34,62 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Multi-select & konfirmasi hapus file cabang
+  const [selectedPlants, setSelectedPlants] = useState<Set<string>>(new Set())
+  const [pendingDelete, setPendingDelete] = useState<DeleteConfirmation | null>(null)
+
+  const allSelected = branches.length > 0 && branches.every((b) => selectedPlants.has(b.plant))
+
+  const togglePlant = (plant: string) => {
+    setSelectedPlants((prev) => {
+      const next = new Set(prev)
+      if (next.has(plant)) next.delete(plant)
+      else next.add(plant)
+      return next
+    })
+  }
+
+  const toggleAll = () => {
+    setSelectedPlants(allSelected ? new Set() : new Set(branches.map((b) => b.plant)))
+  }
+
+  const requestDelete = (plants: string[]) => {
+    if (plants.length === 0) return
+    const includePlb = plants.some(
+      (p) => p.toUpperCase() === 'PLB' || p.toUpperCase() === 'PPLB'
+    )
+    setPendingDelete({ plants, includePlb, clearLocalStock: includePlb, clearRpl: true })
+  }
+
+  const executeDelete = async () => {
+    if (!pendingDelete) return
+    const { plants, clearLocalStock, clearRpl } = pendingDelete
+    setPendingDelete(null)
+    setSelectedPlants(new Set())
+    setSuccessMessage(null)
+    setErrorMessage(null)
+    try {
+      for (const plant of plants) {
+        await deleteBranchStock(plant)
+      }
+      if (clearLocalStock) {
+        clearStockPplb()
+      }
+      if (clearRpl) {
+        await reEvaluateAllProjects('PLB')
+      }
+      await onRefreshBranches()
+      notify(
+        `🗑️ ${plants.length} file stok cabang dihapus` +
+          (clearLocalStock ? ' — stok menu Spare Part & Plan Service dikosongkan' : '') +
+          (clearRpl ? ', RPL Tracker diperbarui' : ''),
+        'ok'
+      )
+    } catch (err: any) {
+      notify('Gagal menghapus file stok: ' + (err?.message || err), 'err')
+    }
+  }
 
   const processFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return
@@ -70,13 +135,14 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     }
   }
 
-
-  const handleDeleteBranch = async (plant: string) => {
-    await deleteBranchStock(plant)
-    await reEvaluateAllProjects('PLB')
-    await onRefreshBranches()
-  }
-
+  const deleteSummary =
+    pendingDelete &&
+    pendingDelete.plants
+      .map((p) => {
+        const b = branches.find((x) => x.plant === p)
+        return b ? `${b.plant} (${fmtNumber(b.skuCount)} SKU)` : p
+      })
+      .join(', ')
 
   return (
     <div>
@@ -146,7 +212,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
           </div>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn small"
             style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
           >
             {isMobile ? 'Pilih File Excel Cabang' : 'Pilih File dari Komputer'}
@@ -180,104 +246,240 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
           <div style={{ padding: '24px', textAlign: 'center', color: 'var(--muted)', background: 'var(--bg-soft)', borderRadius: 'var(--radius)' }}>
             Belum ada data cabang. Unggah file Excel cabang untuk memulai.
           </div>
-        ) : isMobile ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {branches.map((b) => (
-              <div
-                key={b.plant}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  background: 'var(--bg-soft)',
-                  border: '1px solid var(--border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', flexWrap: 'wrap' }}>
-                    <span className="badge badge-blue" style={{ fontWeight: 800 }}>{b.plant}</span>
-                    <span style={{ fontSize: '12px', color: 'var(--good)', fontWeight: 800 }}>
-                      {fmtNumber(b.totalQty)} qty
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                      ({fmtNumber(b.skuCount)} SKU)
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <code>{b.fileName}</code>
-                  </div>
-                  <div style={{ fontSize: '10.5px', marginTop: '2px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
-                    📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </div>
-                </div>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
-                  onClick={() => handleDeleteBranch(b.plant)}
-                  title="Hapus cabang"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
         ) : (
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Kode Cabang</th>
-                  <th>File Terakhir</th>
-                  <th style={{ textAlign: 'right' }}>Jumlah SKU</th>
-                  <th style={{ textAlign: 'right' }}>Total Stok</th>
-                  <th style={{ textAlign: 'center' }}>Rak (Bin)</th>
-                  <th style={{ textAlign: 'right' }}>Update</th>
-                  <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
+          <>
+            {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                marginBottom: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text)', cursor: 'pointer' }}>
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ cursor: 'pointer' }} />
+                Pilih Semua
+              </label>
+              {selectedPlants.size > 0 && (
+                <button
+                  className="btn small"
+                  style={{ color: 'var(--danger)', fontWeight: 700 }}
+                  onClick={() => requestDelete([...selectedPlants])}
+                  title="Hapus file stok cabang yang dipilih"
+                >
+                  🗑️ Hapus Terpilih ({selectedPlants.size})
+                </button>
+              )}
+            </div>
+
+            {isMobile ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {branches.map((b) => (
-                  <tr key={b.plant}>
-                    <td>
-                      <span className="badge badge-blue">{b.plant}</span>
-                    </td>
-                    <td>
-                      <code style={{ fontSize: '12px' }}>{b.fileName}</code>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <strong>{fmtNumber(b.skuCount)}</strong>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <strong style={{ color: 'var(--good)', fontFamily: 'var(--font-mono)' }}>
-                        {fmtNumber(b.totalQty)}
-                      </strong>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span className="bin-badge">📍 {fmtNumber(b.binsCount)}</span>
-                    </td>
-                    <td style={{ textAlign: 'right', fontSize: '12px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
-                      {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        style={{ color: 'var(--danger)', padding: '2px 6px' }}
-                        onClick={() => handleDeleteBranch(b.plant)}
-                        title="Hapus cabang"
-                      >
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
+                  <div
+                    key={b.plant}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'var(--bg-soft)',
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedPlants.has(b.plant)}
+                      onChange={() => togglePlant(b.plant)}
+                      style={{ cursor: 'pointer', flexShrink: 0 }}
+                    />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', flexWrap: 'wrap' }}>
+                        <span className="badge badge-blue" style={{ fontWeight: 800 }}>{b.plant}</span>
+                        <span style={{ fontSize: '12px', color: 'var(--good)', fontWeight: 800 }}>
+                          {fmtNumber(b.totalQty)} qty
+                        </span>
+                        <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                          ({fmtNumber(b.skuCount)} SKU)
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <code>{b.fileName}</code>
+                      </div>
+                      <div style={{ fontSize: '10.5px', marginTop: '2px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
+                        📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+                    <button
+                      className="btn small"
+                      style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
+                      onClick={() => requestDelete([b.plant])}
+                      title="Hapus cabang"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            ) : (
+              <div className="table-wrapper">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 36, textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={toggleAll}
+                          style={{ cursor: 'pointer' }}
+                          title="Pilih semua cabang"
+                        />
+                      </th>
+                      <th>Kode Cabang</th>
+                      <th>File Terakhir</th>
+                      <th style={{ textAlign: 'right' }}>Jumlah SKU</th>
+                      <th style={{ textAlign: 'right' }}>Total Stok</th>
+                      <th style={{ textAlign: 'center' }}>Rak (Bin)</th>
+                      <th style={{ textAlign: 'right' }}>Update</th>
+                      <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {branches.map((b) => (
+                      <tr key={b.plant}>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={selectedPlants.has(b.plant)}
+                            onChange={() => togglePlant(b.plant)}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </td>
+                        <td>
+                          <span className="badge badge-blue">{b.plant}</span>
+                        </td>
+                        <td>
+                          <code style={{ fontSize: '12px' }}>{b.fileName}</code>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <strong>{fmtNumber(b.skuCount)}</strong>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <strong style={{ color: 'var(--good)', fontFamily: 'var(--font-mono)' }}>
+                            {fmtNumber(b.totalQty)}
+                          </strong>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span className="bin-badge">📍 {fmtNumber(b.binsCount)}</span>
+                        </td>
+                        <td style={{ textAlign: 'right', fontSize: '12px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
+                          {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            className="btn small"
+                            style={{ color: 'var(--danger)', padding: '2px 6px' }}
+                            onClick={() => requestDelete([b.plant])}
+                            title="Hapus cabang"
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </div>
+
+      {/* Popup Konfirmasi Hapus (multi-file + opsi cascade) */}
+      {pendingDelete && (
+        <Modal
+          title={`🗑️ Hapus ${pendingDelete.plants.length} File Stok Cabang`}
+          onClose={() => setPendingDelete(null)}
+          width={480}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setPendingDelete(null)}>
+                Batal
+              </button>
+              <button type="button" className="btn danger" onClick={executeDelete}>
+                {pendingDelete.clearLocalStock || pendingDelete.clearRpl ? 'Hapus & Proses' : 'Hapus File'}
+              </button>
+            </>
+          }
+        >
+          <div style={{ fontSize: '13px', color: 'var(--text)', lineHeight: 1.6 }}>
+            <p style={{ margin: '0 0 12px' }}>
+              Anda akan menghapus file stok berikut:
+            </p>
+            <div style={{ marginBottom: '14px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {pendingDelete.plants.map((p) => {
+                const b = branches.find((x) => x.plant === p)
+                return (
+                  <span key={p} className="badge badge-blue" style={{ fontWeight: 700 }}>
+                    {p}
+                    {b ? ` · ${fmtNumber(b.skuCount)} SKU · ${fmtNumber(b.totalQty)} qty` : ''}
+                  </span>
+                )
+              })}
+            </div>
+            <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: 'var(--danger)', fontWeight: 600 }}>
+              ⚠️ Setelah dihapus, stok dari file ini tidak bisa dikembalikan kecuali diunggah ulang.
+            </p>
+
+            <label style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', cursor: pendingDelete.includePlb ? 'pointer' : 'not-allowed', marginBottom: '14px', opacity: pendingDelete.includePlb ? 1 : 0.55 }}>
+              <input
+                type="checkbox"
+                disabled={!pendingDelete.includePlb}
+                checked={pendingDelete.clearLocalStock}
+                onChange={(e) => setPendingDelete({ ...pendingDelete, clearLocalStock: e.target.checked })}
+                style={{ marginTop: '2px', cursor: pendingDelete.includePlb ? 'pointer' : 'not-allowed' }}
+              />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '13px' }}>
+                  Kosongkan perhitungan stok di menu Spare Part & Plan Service
+                </div>
+                <div style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
+                  {pendingDelete.includePlb
+                    ? 'Semua part PPLB dihitung stok 0 / not-ready di /parts dan /plans.'
+                    : 'Tidak berlaku: tidak ada file PLB yang dipilih.'}
+                </div>
+              </div>
+            </label>
+
+            <label style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={pendingDelete.clearRpl}
+                onChange={(e) => setPendingDelete({ ...pendingDelete, clearRpl: e.target.checked })}
+                style={{ marginTop: '2px', cursor: 'pointer' }}
+              />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '13px' }}>
+                  Perbarui status RPL Tracker / Project Sourcing
+                </div>
+                <div style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
+                  Proyek di-re-evaluasi terhadap stok terbaru (kosong saat file PLB dihapus).
+                </div>
+              </div>
+            </label>
+
+            {deleteSummary && (
+              <div style={{ marginTop: '14px', padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-soft)', border: '1px solid var(--border)', fontSize: '12px', color: 'var(--muted)' }}>
+                Ringkasan: <strong>{deleteSummary}</strong>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

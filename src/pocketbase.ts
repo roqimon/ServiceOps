@@ -223,7 +223,7 @@ let pbAuthPromise: Promise<boolean> | null = null
  * Kredensial diambil dari endpoint server (.pb_app_cred, di luar git) — tidak ikut ke bundle.
  */
 export async function ensurePocketBaseAuth(): Promise<boolean> {
-  if (cloudWriteReady) return true
+  if (cloudWriteReady && pb.authStore.isValid) return true
   if (pbAuthPromise) return pbAuthPromise
   pbAuthPromise = (async () => {
     try {
@@ -301,7 +301,7 @@ export interface CloudSaveOutcome {
 export async function saveBranchDbToPocketBase(
   branchCode: string,
   branchDb: any,
-  _options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; baseUpdatedAt?: string }
+  _options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; mutatedIds?: Set<string>; baseUpdatedAt?: string }
 ): Promise<CloudSaveOutcome> {
   const fail = (): CloudSaveOutcome => ({ ok: false, mergedFromCloud: false, diselamatkan: 0, blockedStale: false })
   if (!branchCode) return fail()
@@ -340,12 +340,12 @@ export async function saveBranchDbToPocketBase(
     }
 
     // 3. Merge per-record: record milik sesi lain di cloud DIPERTAHANKAN (kecuali sengaja dihapus).
-    //    Untuk id yang sama, versi device ini yang dipakai (niat user di sesi ini menang).
+    //    Untuk id yang sama, versi device ini yang dipakai jika sengaja dimutasi di sesi ini.
     let diselamatkan = 0
     let mergedFromCloud = false
     let finalData = dataToSave
     if (cloudData && typeof cloudData === 'object' && !blockedStale) {
-      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds)
+      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds, _options?.mutatedIds)
       finalData = r.merged
       diselamatkan = r.totalDiselamatkan
       mergedFromCloud = diselamatkan > 0
@@ -357,7 +357,7 @@ export async function saveBranchDbToPocketBase(
     } else if (cloudData && blockedStale) {
       // Cloud lebih baru -> pakai data cloud sebagai basis supaya tidak ada yang hilang,
       // lalu tetap merge supaya perubahan device ini juga ikut tersimpan.
-      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds)
+      const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds, _options?.mutatedIds)
       finalData = r.merged
       diselamatkan = r.totalDiselamatkan
       mergedFromCloud = true
@@ -381,7 +381,11 @@ export async function saveBranchDbToPocketBase(
 
     // WAJIB: pastikan autentikasi sebelum menulis. Tanpa ini PB menolak 403 dan
     // data user tidak pernah sampai ke cloud (akar kehilangan data IRMA/WBS).
-    await ensurePocketBaseAuth()
+    const authOk = await ensurePocketBaseAuth()
+    if (!authOk) {
+      console.warn('[PocketBase] Penyimpanan ke cloud dibatalkan: Autentikasi aplikasi PocketBase tidak berhasil.')
+      return fail()
+    }
 
     if (recordId) {
       await pb.collection('branch_databases').update(recordId, payload)

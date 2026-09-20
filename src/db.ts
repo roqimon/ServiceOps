@@ -12,6 +12,7 @@ import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
 import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime } from './pocketbase'
+import { mergeBranchData } from './cloudMerge'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { idbGet, idbSet } from './utils/idbStorage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
@@ -2196,14 +2197,33 @@ export const sessionDeletedIds = new Set<string>()
 
 export function markDeletedIds(ids: string[] | Set<string>): void {
   for (const id of ids) {
-    if (id) sessionDeletedIds.add(id)
+    if (id) {
+      sessionDeletedIds.add(id)
+      sessionMutatedIds.delete(id)
+    }
+  }
+}
+
+/**
+ * Daftar ID record yang telah diubah secara aktif oleh user dalam sesi browser ini.
+ * Digunakan agar sinkronisasi cloud mengutamakan perubahan yang baru diedit di tab ini (LWW),
+ * dan membiarkan data cloud menang untuk record yang tidak pernah disentuh di sesi ini.
+ */
+export const sessionMutatedIds = new Set<string>()
+
+export function markMutatedIds(ids: string[] | Set<string>): void {
+  for (const id of ids) {
+    if (id) {
+      sessionMutatedIds.add(id)
+      sessionDeletedIds.delete(id)
+    }
   }
 }
 
 export function scheduleDiskSync(
   currentDb: DB,
   immediate = false,
-  options?: { forceOverwrite?: boolean }
+  options?: { forceOverwrite?: boolean; skipCloud?: boolean }
 ): void {
   if (typeof window === 'undefined') return
   if (!isEditAllowed()) return
@@ -2273,36 +2293,54 @@ export function scheduleDiskSync(
         }
       }
 
-      // Sinkronisasi otomatis ke cloud database Supabase per cabang (dengan smart diff & baseUpdatedAt)
-      if (isSupabaseConfigured) {
-        try {
-          const outcome = await saveBranchDbToSupabase(currentBranch, currentDb, {
-            forceOverwrite: options?.forceOverwrite,
-            deletedIds: sessionDeletedIds,
-            baseUpdatedAt: lastKnownCloudUpdatedAt || (currentDb as any)?._cloudUpdatedAt,
-          })
-          if (outcome.ok) {
-            lastCloudSyncTimestamp = Date.now()
-            // Tandai bahwa snapshot yang berisi mutasi ini sudah aman di cloud,
-            // sehingga pull berikutnya boleh menimpa lokal tanpa menghidupkan data lama.
-            lastCloudPersistedMutationAt = snapshotMutationAt
-            if (lastSavedCloudTimestamp) {
-              lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
-            }
-            // Kalau cloud ternyata lebih baru (device ini ketinggalan), tarik versi cloud
-            // supaya tampilan device ini tidak menyimpang dari yang lain.
-            if (outcome.blockedStale) {
-              console.warn('[Sync] Data cloud lebih baru dari sesi ini — memuat ulang dari server.')
-              pullBranchFromCloud(currentBranch, true).catch(() => {})
-            } else if (outcome.mergedFromCloud) {
-              notify(
-                `Data dari pengguna lain digabungkan (${outcome.diselamatkan} record) agar tidak hilang.`,
-                'ok',
-              )
-            }
+      // Sinkronisasi otomatis ke cloud database PocketBase per cabang (dengan smart diff & baseUpdatedAt)
+      if (isSupabaseConfigured && !options?.skipCloud) {
+        const currentMutatedIds = new Set(sessionMutatedIds)
+        let outcome = { ok: false, mergedFromCloud: false, diselamatkan: 0, blockedStale: false }
+        let attempts = 0
+        const maxAttempts = 3
+
+        while (attempts < maxAttempts) {
+          attempts++
+          try {
+            outcome = await saveBranchDbToSupabase(currentBranch, currentDb, {
+              forceOverwrite: options?.forceOverwrite,
+              deletedIds: sessionDeletedIds,
+              mutatedIds: currentMutatedIds,
+              baseUpdatedAt: lastKnownCloudUpdatedAt || (currentDb as any)?._cloudUpdatedAt,
+            })
+            if (outcome.ok) break
+          } catch (err) {
+            console.warn(`[Supabase Sync Attempt ${attempts}] Gagal:`, err)
           }
-        } catch (err) {
-          console.warn('[Supabase Sync Error]', err)
+          if (attempts < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 1000 * attempts))
+          }
+        }
+
+        if (outcome.ok) {
+          lastCloudSyncTimestamp = Date.now()
+          lastCloudPersistedMutationAt = snapshotMutationAt
+          if (lastSavedCloudTimestamp) {
+            lastKnownCloudUpdatedAt = lastSavedCloudTimestamp
+          }
+          // Hapus id-id yang sudah sukses tersimpan dari sessionMutatedIds
+          for (const id of currentMutatedIds) {
+            sessionMutatedIds.delete(id)
+          }
+
+          if (outcome.blockedStale) {
+            console.warn('[Sync] Data cloud lebih baru dari sesi ini — memuat ulang dari server.')
+            pullBranchFromCloud(currentBranch, true).catch(() => {})
+          } else if (outcome.mergedFromCloud) {
+            notify(
+              `Data dari pengguna lain digabungkan (${outcome.diselamatkan} record) agar tidak hilang.`,
+              'ok',
+            )
+          }
+        } else {
+          console.error('[Sync] Gagal menyimpan perubahan ke cloud database setelah beberapa percobaan.')
+          notify('Gagal menyinkronkan perubahan ke cloud database. Periksa koneksi internet Anda.', 'err')
         }
       }
 
@@ -2377,18 +2415,28 @@ function normalizeLoadedBranchDb(data: any): DB {
   }
 }
 
-/** Memuat pembaruan database cabang dari cloud Supabase secara real-time (dengan smart check) */
+/** Memuat pembaruan database cabang dari cloud PocketBase secara real-time (dengan smart check) */
 export function applyRemoteBranchData(currentBranch: string, remoteData: any): boolean {
   if (!remoteData || typeof remoteData !== 'object' || !Array.isArray(remoteData.units)) return false
 
-  db = normalizeLoadedBranchDb(remoteData)
+  // JIKA ADA MUTASI LOKAL YANG BELUM TER-PERSIST KE CLOUD ATAU SEDANG BERJALAN:
+  // Gabungkan data cloud dengan lokal menggunakan mergeBranchData (CRDT LWW)
+  // agar editan aktif user di tab ini tidak tertimpa oleh remote SSE/polling!
+  const hasPendingMutations = (lastLocalMutationAt > lastCloudPersistedMutationAt) || sessionMutatedIds.size > 0
+  if (hasPendingMutations && db && Array.isArray(db.units) && db.units.length > 0) {
+    const r = mergeBranchData(remoteData, db, sessionDeletedIds, sessionMutatedIds)
+    db = normalizeLoadedBranchDb(r.merged)
+  } else {
+    db = normalizeLoadedBranchDb(remoteData)
+  }
+
   if (currentBranch !== 'HO') {
     sanitizeBranchDatabase(db, currentBranch)
   }
   // FIX: pembersihan destruktif tidak lagi otomatis (lihat cleanObsoleteAutoFilledPlans).
   syncPlansWithUnitsAndCustomers(db)
-  // Sembuhkan rantai plan jika perlu dan simpan balik
-  if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
+  // Sembuhkan rantai plan jika perlu dan simpan balik LOKAL saja (JANGAN kirim balik ke cloud!)
+  if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db, false, { skipCloud: true })
 
   try {
     const serialized = JSON.stringify(db)
@@ -2482,6 +2530,7 @@ export function startNetworkSync(): () => void {
   if (typeof window === 'undefined') return () => {}
 
   let localInterval: ReturnType<typeof setInterval> | null = null
+  let cloudInterval: ReturnType<typeof setInterval> | null = null
   let unsubPocketBase: (() => void) | null = null
 
   // 1. Local Server Sync (WiFi LAN / Localhost)
@@ -2508,7 +2557,7 @@ export function startNetworkSync(): () => void {
                 }
                 // FIX: pembersihan destruktif tidak lagi otomatis.
                 syncPlansWithUnitsAndCustomers(db)
-                if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
+                if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db, false, { skipCloud: true })
                 try {
                   const serialized = JSON.stringify(db)
                   safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2544,6 +2593,29 @@ export function startNetworkSync(): () => void {
     }
   })
 
+  // 3. Cloud polling fallback (WAJIB): SSE bisa terlewat — tab tidur, WiFi putus,
+  //    proxy menutup stream, atau HP menyimpan tepat saat laptop sedang reconnect.
+  //    Tanpa ini laptop bisa menampilkan data usang tanpa batas sampai di-refresh.
+  //    Cek meta ringan (~30 byte) tiap 15 detik; unduh blob hanya kalau isi berbeda.
+  if (!isLocalServer) {
+    let isPolling = false
+    cloudInterval = setInterval(async () => {
+      if (isPolling) return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      isPolling = true
+      try {
+        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+        if (currentBranch !== 'HO') {
+          await pullBranchFromCloud(currentBranch)
+        }
+      } catch {
+        /* non-fatal jika offline */
+      } finally {
+        isPolling = false
+      }
+    }, 15000)
+  }
+
   // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
   const onVisibility = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -2555,6 +2627,7 @@ export function startNetworkSync(): () => void {
 
   return () => {
     if (localInterval) clearInterval(localInterval)
+    if (cloudInterval) clearInterval(cloudInterval)
     if (unsubPocketBase) unsubPocketBase()
     document.removeEventListener('visibilitychange', onVisibility)
   }
@@ -2634,7 +2707,7 @@ export async function initDiskSync(): Promise<void> {
             const rowIdsBackfilled = ensureRentalMatrix(db)
             // FIX: pembersihan destruktif tidak lagi otomatis.
             syncPlansWithUnitsAndCustomers(db)
-            if (ensureFullChain(db, currentBranch) || rowIdsBackfilled) scheduleDiskSync(db)
+            if (ensureFullChain(db, currentBranch) || rowIdsBackfilled) scheduleDiskSync(db, false, { skipCloud: true })
             try {
               const serialized = JSON.stringify(db)
               safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2713,7 +2786,7 @@ export async function initDiskSync(): Promise<void> {
               const rowIdsDariCloud = ensureRentalMatrix(db)
               // FIX: pembersihan destruktif tidak lagi otomatis.
               syncPlansWithUnitsAndCustomers(db)
-              if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db)
+              if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db, false, { skipCloud: true })
               try {
                 const serialized = JSON.stringify(db)
                 safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2754,7 +2827,7 @@ export async function initDiskSync(): Promise<void> {
       const serialized = JSON.stringify(db)
       safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
     } catch { /* non-fatal */ }
-    scheduleDiskSync(db)
+    scheduleDiskSync(db, false, { skipCloud: true })
   }
 }
 
@@ -3235,10 +3308,12 @@ if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
   })
 }
 
-function persist(immediate = false, options?: { forceOverwrite?: boolean }) {
+function persist(immediate = false, options?: { forceOverwrite?: boolean; skipCloud?: boolean }) {
   // Catat timestamp mutasi lokal SEBELUM snapshot, agar pull cloud tahu
   // bahwa ada perubahan lokal yang belum ter-persist ke cloud.
-  lastLocalMutationAt = Date.now()
+  if (!options?.skipCloud) {
+    lastLocalMutationAt = Date.now()
+  }
   // PENTING: Buat referensi object baru (immutable clone) agar useSyncExternalStore
   // mendeteksi snapshot berubah (Object.is(prevSnapshot, newSnapshot) === false)
   // sehingga seluruh komponen React merender ulang secara REAL-TIME tanpa perlu refresh!
@@ -3672,6 +3747,11 @@ export function upsert<T extends { id: ID }>(table: Table, item: T): void {
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah data. Silakan login sebagai Editor.', 'err')
     return
   }
+  if (!(item as any).updatedAt) {
+    (item as any).updatedAt = nowISO()
+  }
+  markMutatedIds([item.id])
+
   // Pre-process item agar data valid sebelum masuk array
   if (table === 'units') {
     const u = item as unknown as Unit
@@ -3772,6 +3852,10 @@ function applyCascadeWithFeedback(
   const { moved } = cascadePlanChainDetailed(db, unitIds, anchorPlanId)
   if (moved.length === 0) return
 
+  for (const m of moved) {
+    markMutatedIds([m.planId])
+  }
+
   lastCascadeUndo = before
   const jobs = moved.map((m) => m.job).join(', ')
   notify(
@@ -3818,6 +3902,13 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
     return
   }
   if (!items || items.length === 0) return
+  for (const it of items) {
+    if (!(it as any).updatedAt) {
+      (it as any).updatedAt = nowISO()
+    }
+  }
+  markMutatedIds(items.map((it) => it.id))
+
   const itemMap = new Map(items.map((it) => [it.id, it]))
   const arr = [...(db[table] as unknown as T[])]
   for (let i = 0; i < arr.length; i++) {
@@ -4380,6 +4471,22 @@ export function saveStockPplb(
 /** Mengambil seluruh data stok fisik PPLB yang tersimpan di sistem. */
 export function getStockPplb(): Record<string, StockItem> {
   return db.stockPplb || {}
+}
+
+/**
+ * Menghapus SELURUH stok fisik gudang PPLB (db.stockPplb) — dipakai saat file
+ * stok PLB dihapus di menu Sourcing -> Update Stock. Stok kosong dievaluasi ulang
+ * sehingga seluruh plan servis / menu Spare Part ikut menghitung kosong.
+ */
+export function clearStockPplb(): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data stok gudang. Silakan login sebagai Editor.', 'err')
+    return 0
+  }
+  db.stockPplb = {}
+  const changed = reallocatePplbStockToAllPlans(db)
+  persist()
+  return changed
 }
 
 export interface BulkImportItem {
@@ -5495,6 +5602,7 @@ export function saveExecution(exec: ServiceExecution): void {
   } else {
     db.serviceExecutions.push(updatedExec)
   }
+  markMutatedIds([exec.id, ...(exec.servicePlanId ? [exec.servicePlanId] : [])])
 
   // Sinkronisasi status plan jika selesai/in-progress
   const plan = db.servicePlans.find((p) => p.id === exec.servicePlanId)

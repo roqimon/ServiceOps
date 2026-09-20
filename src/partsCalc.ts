@@ -239,12 +239,10 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
  * Mengembalikan jumlah plan yang mengalami perubahan status kesiapan part (partStatus / partReady).
  */
 export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()): number {
-  const stockPplb = db.stockPplb
-  if (!stockPplb || Object.keys(stockPplb).length === 0) {
-    return 0
-  }
+  const stockPplb = db.stockPplb || {}
 
   // 1. Inisialisasi stok virtual yang tersedia di gudang PPLB
+  //    (boleh kosong: kondisi stok kosong -> seluruh plan jadi not-ready)
   const virtualStock = new Map<string, number>()
   for (const [mat, item] of Object.entries(stockPplb)) {
     if (item && typeof item.qty === 'number' && item.qty > 0) {

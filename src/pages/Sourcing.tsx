@@ -100,6 +100,17 @@ export default function Sourcing() {
     }
   }, [originBranch])
 
+  // Cegah browser membuka file saat user salah jatuhkan di luar area dropzone
+  useEffect(() => {
+    const block = (e: DragEvent) => e.preventDefault()
+    window.addEventListener('dragover', block)
+    window.addEventListener('drop', block)
+    return () => {
+      window.removeEventListener('dragover', block)
+      window.removeEventListener('drop', block)
+    }
+  }, [])
+
   const selectedProject = useMemo(() => {
     if (!selectedProjectId) return null
     return projects.find((p) => p.id === selectedProjectId) || null
@@ -1653,8 +1664,7 @@ export default function Sourcing() {
             ) : (
               /* B. LIST PROJECT CARDS */
                             <div>
-                              {projects.length > 0 && (
-                                <>
+                              <>
                               {/* Drag & Drop Multi-File Zone untuk RPL */}
                 <div
                   className={`dropzone ${isRplDragging ? 'active' : ''}`}
@@ -1766,7 +1776,7 @@ export default function Sourcing() {
                     />
                                       </div>
                                     </div>
-                                  </>)}
+                                  </>
                                   {/* Grid Cards Proyek */}
                                   {filteredProjects.length === 0 ? (
                                     <div
@@ -1781,16 +1791,8 @@ export default function Sourcing() {
                                       <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
                                       <div style={{ fontSize: '15px', fontWeight: 800 }}>Belum Ada Proyek Sourcing</div>
                                       <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '400px', margin: '4px auto 16px' }}>
-                                        Upload file RPL / BOM (contoh: Overhaul Engine L5018 atau Major Repair) untuk mulai memantau kesiapan stok per project.
+                                        Upload file RPL / BOM (contoh: Overhaul Engine L5018 atau Major Repair) untuk mulai memantau kesiapan stok per project. Tarik &amp; jatuhkan file langsung di area di atas.
                                       </div>
-                                      <button
-                                        type="button"
-                                        className="btn primary"
-                                        onClick={() => fileInputRef.current?.click()}
-                                        style={{ fontSize: '12.5px', fontWeight: 800 }}
-                                      >
-                                        📁 Upload RPL Excel Sekarang
-                                      </button>
                                     </div>
                                   ) : (
                                     <div

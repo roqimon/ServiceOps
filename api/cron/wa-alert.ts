@@ -755,7 +755,7 @@ export default async function handler(req: any, res: any) {
 
       const selectedCats: string[] = Array.isArray(cfg.selectedCategories) && cfg.selectedCategories.length > 0
         ? cfg.selectedCategories
-        : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+        : ['overdue', 'h7', 'h30', 'warranty30']
 
       // Cek apakah seluruh kategori sudah mencapai kuota harian maksimum
       const hasAnyQuotaLeft = selectedCats.some((catKey) => {

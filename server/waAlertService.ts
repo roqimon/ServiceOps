@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS: AlertSettings = {
   h7: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
   h30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
   warranty30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
-  mom: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
+  mom: { enabled: false, sendTime: '08:00', testMode: false, testPhone: '' },
 }
 
 const BRANCH_CITY_MAP: Record<string, string> = {

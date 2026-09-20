@@ -104,7 +104,7 @@ const DEFAULT_ALERT_SETTINGS: WaAlertSettings = {
   h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
   h30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
   warranty30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
-  mom: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
+  mom: { enabled: false, sendTime: '08:30', testMode: false, testPhone: '' },
   dispatchDelaySecs: 60,
   waSentMap: {},
 }
@@ -1006,7 +1006,7 @@ export default function Settings() {
   }
 
   const selectAllCategories = () => {
-    setSelectedCategories(['overdue', 'h7', 'h30', 'warranty30', 'mom'])
+    setSelectedCategories(['overdue', 'h7', 'h30', 'warranty30'])
   }
 
   const clearAllCategories = () => {
@@ -1330,7 +1330,7 @@ export default function Settings() {
     setSavingAlertSettings(true)
     setWaFeedback(null)
     try {
-      const safeCategories = selectedCategories.length > 0 ? selectedCategories : (['overdue', 'h7', 'h30', 'warranty30', 'mom'] as AlertCategoryKey[])
+      const safeCategories = selectedCategories.length > 0 ? selectedCategories : (['overdue', 'h7', 'h30', 'warranty30'] as AlertCategoryKey[])
       if (selectedCategories.length === 0) setSelectedCategories(safeCategories)
 
       const effectiveDelay = manualDelayInput.trim() === '' ? 0 : dispatchDelaySecs

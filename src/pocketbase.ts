@@ -558,7 +558,7 @@ export async function loadWaAlertConfigFromPocketBase(branchCode: string): Promi
       const cfg = bData.waAlertConfig || bData.waAlertSettings || null
       if (cfg && typeof cfg === 'object') {
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
-          cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+          cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30']
         }
         if (bCode !== 'PLB') {
           if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') cfg.fonnteToken = ''
@@ -608,7 +608,7 @@ export async function saveWaAlertConfigToPocketBase(
         ? config.selectedCategories
         : Array.isArray(prevConfig.selectedCategories) && prevConfig.selectedCategories.length > 0
         ? prevConfig.selectedCategories
-        : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+        : ['overdue', 'h7', 'h30', 'warranty30']
 
     const isTimeChanged = Boolean(config.dailySendTime && prevConfig.dailySendTime && config.dailySendTime !== prevConfig.dailySendTime)
 

@@ -461,58 +461,7 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
     console.error(`[WA-BOT-${sess.branchCode}] Error checking service alerts:`, err)
   }
 
-  // 2. MOM alerts
-  if (!dbData || !Array.isArray(dbData.momActions)) return
-
-  const openMoms = dbData.momActions.filter((a: any) => !a.hidden && a.status === 'open')
-  const mechanics = Array.isArray(dbData.mechanics) ? dbData.mechanics : []
-
-  for (const act of openMoms) {
-    const alertDate = act.alertDate || todayYMD
-    const alertTime = act.alertTime || '08:00'
-
-    if (alertDate <= todayYMD && currentHM >= alertTime) {
-      const alreadySentToday = sess.history.some(
-        (h) => h.taskId === act.id && h.timestamp.startsWith(todayYMD) && h.status === 'sent',
-      )
-      if (alreadySentToday) continue
-
-      let targetName = 'PIC'
-      let targetPhone = ''
-
-      if (Array.isArray(act.pic) && act.pic.length > 0) {
-        const picName = act.pic[0]
-        const m = mechanics.find(
-          (mech: any) =>
-            mech.name?.toLowerCase().trim() === picName.toLowerCase().trim() ||
-            mech.name?.toLowerCase().includes(picName.toLowerCase()),
-        )
-        if (m?.phone) {
-          targetName = m.name
-          targetPhone = m.phone
-        } else {
-          targetName = picName
-        }
-      }
-
-      if (!targetPhone) {
-        targetPhone = '0821-8968-2825'
-        targetName = 'Rohim'
-      }
-
-      const taskDesc = act.description || 'Task Follow-up MOM'
-      const targetDue = act.dueDate ? fmtDMY(act.dueDate) : '-'
-
-      const messageText =
-        `Halo Mas ${targetName}\n\n` +
-        `[Cabang ${sess.branchCode}] Mau follow up task:\n` +
-        `${taskDesc}\n` +
-        `Target: ${targetDue}\n\n` +
-        `Gimana progresnya, aman? Info ya Mas, makasih!`
-
-      await sendTextMessage(targetPhone, messageText, taskDesc, act.id, sess.branchCode)
-    }
-  }
+  // MOM alerts dinonaktifkan sesuai permintaan pengguna (jangan kirim notif MOM)
 }
 
 function startAlertScheduler() {

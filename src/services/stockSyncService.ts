@@ -1,6 +1,6 @@
 import type { StockRecord, BranchSummary } from '../types/stock'
 import { normalizePartNumber, extractItcPartNumbers } from '../utils/stockNormalizer'
-import { saveBranchStock, getBranchSummary, getBranchStockRecords } from './stockDb'
+import { saveBranchStock, getBranchSummary, getBranchStockRecords, upsertBranchStockPartNumbers } from './stockDb'
 import { getAllProjects, evaluateProjectReadiness, saveProject } from './projectStorage'
 import { saveStockPplb, getStockPplb, type StockItem } from '../db'
 
@@ -24,9 +24,58 @@ export function dispatchStockUpdatedEvent(detail: { branch: string; source: stri
 }
 
 /**
- * 1. Sinkronisasi dari Stok Lokal PPLB (Spare Part / db.stockPplb) ke Database Nasional (stockDb / IndexedDB)
- * Dipanggil saat user upload stok di menu Spare Part (/parts).
- * Otomatis memperbarui stok PLB se-Indonesia dan me-re-evaluasi seluruh project di RPL Tracker!
+ * 1. Sinkronisasi upload dari Menu Spare Part (/parts) ke Central Stock DB (IndexedDB)
+ * Menggunakan mode TARGETED PN UPSERT:
+ * Hanya menimpa PN yang ada di file untuk Plant tersebut, sedangkan PN lain di gudang cabang
+ * tersebut TETAP DIPERTAHANKAN.
+ * Juga mengupdate stok lokal untuk Plan Service dan mere-evaluasi seluruh proyek di RPL Tracker.
+ */
+export async function syncTargetedUploadToCentral(
+  plant: string,
+  records: StockRecord[],
+  fileName: string,
+  originBranch: string = 'PLB'
+): Promise<{ updatedSkuCount: number; totalBranchSku: number; totalBranchQty: number }> {
+  const normPlant = String(plant || originBranch || 'PLB').trim().toUpperCase()
+  const normOrigin = String(originBranch || 'PLB').trim().toUpperCase()
+
+  // 1. Simpan dengan mode Targeted PN Upsert ke IndexedDB Central
+  const result = await upsertBranchStockPartNumbers(normPlant, fileName, records)
+
+  // 2. Jika plant yang diupdate adalah cabang basis/aktif (misal PLB), update db.stockPplb & alokasikan plan
+  if (normPlant === normOrigin || normPlant === 'PLB' || normPlant === 'PPLB') {
+    const allBranchRecords = await getBranchStockRecords(normPlant)
+    const stockItems: Record<string, StockItem> = {}
+    const now = new Date().toISOString()
+
+    for (const rec of allBranchRecords) {
+      if (!rec.material) continue
+      stockItems[rec.material] = {
+        material: rec.material,
+        description: rec.description || '',
+        qty: Number(rec.qty) || 0,
+        uom: rec.uom || 'PC',
+        storageLocation: rec.storageLocation || (normPlant === 'PLB' ? 'PPLB' : normPlant),
+        storageBin: rec.storageBin || '—',
+        plant: normPlant,
+        sourceFile: rec.sourceFile || fileName,
+        lastUpdated: rec.uploadedAt || now,
+      }
+    }
+    saveStockPplb(stockItems, fileName)
+  }
+
+  // 3. Re-evaluasi seluruh proyek di RPL Tracker
+  await reEvaluateAllProjects(normOrigin, getStockPplb())
+
+  // 4. Broadcast event
+  dispatchStockUpdatedEvent({ branch: normPlant, source: 'parts-upload' })
+
+  return result
+}
+
+/**
+ * Kompatibilitas mundur: fungsi lama dipetakan ke syncTargetedUploadToCentral
  */
 export async function syncPplbToNationalStock(
   stocks?: Record<string, StockItem>,
@@ -73,58 +122,27 @@ export async function syncPplbToNationalStock(
     totalQty += qty
   })
 
-  const summary: BranchSummary = {
-    plant: 'PLB',
-    warehouseNumber: 'PLB',
-    fileName: sourceFileName,
-    skuCount: uniqueMaterials.size,
-    totalQty,
-    binsCount: records.filter((r) => r.storageBin && r.storageBin !== '—').length,
-    uploadedAt: now,
-  }
-
-  // Simpan ke IndexedDB National Stock — merge (Parts upload hanya list PN, jangan replace full)
-  const existingRecords = await getBranchStockRecords('PLB')
-  const materialsInFile = new Set(records.map(r => r.material?.trim().toUpperCase()).filter(Boolean))
-  const keptExisting = existingRecords.filter(r => {
-    const mat = (r.material || '').trim().toUpperCase()
-    return !materialsInFile.has(mat)
-  })
-  const mergedRecords = [...keptExisting, ...records]
-  const mergedSummary: BranchSummary = {
-    plant: 'PLB',
-    warehouseNumber: 'PLB',
-    fileName: sourceFileName,
-    skuCount: new Set(mergedRecords.map(r => (r.normalizedMaterial || r.material || ''))).size,
-    totalQty: mergedRecords.reduce((s, r) => s + (Number(r.qty) || 0), 0),
-    binsCount: mergedRecords.filter(r => r.storageBin && r.storageBin !== '—').length,
-    uploadedAt: now,
-  }
-  await saveBranchStock('PLB', mergedSummary, mergedRecords)
-
-  // Otomatis re-evaluasi seluruh proyek di RPL Tracker
-  await reEvaluateAllProjects('PLB', stockMap)
-
-  // Broadcast notifikasi
-  dispatchStockUpdatedEvent({ branch: 'PLB', source: 'parts-upload' })
-
-  return { skuCount: uniqueMaterials.size, totalQty }
+  const res = await syncTargetedUploadToCentral('PLB', records, sourceFileName, 'PLB')
+  return { skuCount: res.updatedSkuCount, totalQty }
 }
 
 /**
- * 2. Sinkronisasi dari Database Cabang Nasional (Update Stock / stockDb) ke Stok Lokal PPLB (db.stockPplb)
+ * 2. Sinkronisasi dari Database Cabang Nasional (Update Stock / stockDb) ke Stok Lokal Plan Service (db.stockPplb)
  * Dipanggil saat user upload stok di menu Part Sourcing -> Update Stock (/sourcing).
- * Jika file yang diupload adalah cabang PLB, otomatis memperbarui db.stockPplb & reallocate seluruh plan servis di /plans & /parts!
+ * Menggunakan mode FULL SNAPSHOT REPLACE per cabang.
+ * Jika file yang diupload adalah cabang aktif login (e.g. PLB), otomatis memperbarui db.stockPplb & reallocate seluruh plan servis di /plans & /parts!
  */
-export async function syncBranchStockToLocalPplb(
+export async function syncBranchStockToLocal(
   plant: string,
   records: StockRecord[],
-  fileName: string
+  fileName: string,
+  originBranch: string = 'PLB'
 ): Promise<boolean> {
   const normPlant = String(plant || '').trim().toUpperCase()
+  const normOrigin = String(originBranch || 'PLB').trim().toUpperCase()
 
-  // Jika cabang yang diupdate adalah PLB (atau PPLB)
-  if (normPlant === 'PLB' || normPlant === 'PPLB') {
+  // Jika cabang yang diupdate adalah cabang aktif atau PLB
+  if (normPlant === normOrigin || normPlant === 'PLB' || normPlant === 'PPLB') {
     const stockItems: Record<string, StockItem> = {}
     const now = new Date().toISOString()
 
@@ -135,9 +153,9 @@ export async function syncBranchStockToLocalPplb(
         description: rec.description || '',
         qty: Number(rec.qty) || 0,
         uom: rec.uom || 'PC',
-        storageLocation: rec.storageLocation || 'PPLB',
+        storageLocation: rec.storageLocation || (normPlant === 'PLB' ? 'PPLB' : normPlant),
         storageBin: rec.storageBin || '—',
-        plant: 'PLB',
+        plant: normPlant,
         sourceFile: fileName,
         lastUpdated: rec.uploadedAt || now,
       }
@@ -147,14 +165,16 @@ export async function syncBranchStockToLocalPplb(
     saveStockPplb(stockItems, fileName)
   }
 
-  // Apapun cabangnya yang diupdate (PLB, JBI, PKU, dll), re-evaluasi seluruh proyek di RPL Tracker
-  await reEvaluateAllProjects('PLB', getStockPplb())
+  // Apapun cabangnya yang diupdate (PLB, JBI, PKU, SBY, dll), re-evaluasi seluruh proyek di RPL Tracker
+  await reEvaluateAllProjects(normOrigin, getStockPplb())
 
   // Broadcast notifikasi update stok
   dispatchStockUpdatedEvent({ branch: normPlant, source: 'sourcing-upload' })
 
   return true
 }
+
+export const syncBranchStockToLocalPplb = syncBranchStockToLocal
 
 /**
  * 3. Re-evaluasi seluruh Proyek di RPL Tracker terhadap data stok terbaru

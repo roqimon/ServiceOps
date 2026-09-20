@@ -121,6 +121,67 @@ export async function saveBranchStock(
 }
 
 /**
+ * Memperbarui stok suatu cabang hanya untuk nomor part (PN) tertentu (Targeted PN Upsert).
+ * Menghapus record lama khusus untuk PN yang ada di newRecords pada plant tersebut,
+ * lalu menyisipkan newRecords baru, dan memperbarui ringkasan cabang (skuCount, totalQty, binsCount).
+ * Part lain di gudang cabang tersebut TETAP DIPERTAHANKAN.
+ */
+export async function upsertBranchStockPartNumbers(
+  plant: string,
+  summaryFileName: string,
+  newRecords: StockRecord[]
+): Promise<{ updatedSkuCount: number; totalBranchSku: number; totalBranchQty: number }> {
+  invalidateStockCache()
+
+  // Ambil record yang sudah ada di IndexedDB untuk plant ini
+  const existingRecords = await getBranchStockRecords(plant)
+
+  // Ambil kumpulan PN unik yang ada di newRecords
+  const newPartNumbers = new Set(
+    newRecords
+      .map((r) => (r.normalizedMaterial || normalizePartNumber(r.material) || r.material || '').trim().toUpperCase())
+      .filter(Boolean)
+  )
+
+  // Saring record lama: buang yang PN-nya ada di file baru (supaya rak/bin lama tidak dobel),
+  // pertahankan part lain yang tidak disentuh di file upload
+  const keptRecords = existingRecords.filter((r) => {
+    const matNorm = (r.normalizedMaterial || normalizePartNumber(r.material) || r.material || '').trim().toUpperCase()
+    return !newPartNumbers.has(matNorm)
+  })
+
+  // Gabungkan record lama yang dipertahankan dengan record baru
+  const mergedRecords = [...keptRecords, ...newRecords]
+
+  const uniqueSkus = new Set(
+    mergedRecords
+      .map((r) => (r.normalizedMaterial || normalizePartNumber(r.material) || r.material || '').trim().toUpperCase())
+      .filter(Boolean)
+  )
+  const totalQty = mergedRecords.reduce((sum, r) => sum + (Number(r.qty) || 0), 0)
+  const uniqueBins = new Set(mergedRecords.map((r) => r.storageBin).filter((b) => b && b !== '—'))
+
+  const summary: BranchSummary = {
+    plant,
+    warehouseNumber: plant,
+    fileName: summaryFileName,
+    skuCount: uniqueSkus.size,
+    totalQty,
+    binsCount: uniqueBins.size,
+    uploadedAt: new Date().toISOString(),
+  }
+
+  // Simpan mergedRecords secara utuh untuk plant ini
+  await saveBranchStock(plant, summary, mergedRecords)
+
+  return {
+    updatedSkuCount: newPartNumbers.size,
+    totalBranchSku: uniqueSkus.size,
+    totalBranchQty: totalQty,
+  }
+}
+
+/**
  * Mengambil ringkasan semua cabang yang sudah diunggah
  */
 export async function getAllBranchSummaries(): Promise<BranchSummary[]> {

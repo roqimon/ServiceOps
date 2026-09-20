@@ -677,19 +677,29 @@ export const StockResults: React.FC<StockResultsProps> = ({
 
                       {isExpanded && (
                         <div className="stock-mobile-branches-drawer">
-                          {otherBranchesWithStock.map((b) => (
-                            <span
-                              key={b.code}
-                              className="stock-mobile-branch-chip"
-                              style={{
-                                background: 'rgba(234, 88, 12, 0.12)',
-                                color: '#ea580c',
-                                border: '1px solid rgba(234, 88, 12, 0.3)',
-                              }}
-                            >
-                              🏢 {b.code}: {b.qty} {item.uom || 'PC'}
-                            </span>
-                          ))}
+                          {otherBranchesWithStock.map((b) => {
+                            const bLocs = (item.locations || []).filter(
+                              (l) => (l.plant || '').toUpperCase() === b.code.toUpperCase()
+                            )
+                            const bLocTip = bLocs.length > 0
+                              ? bLocs.map((l) => `Rak ${l.storageBin || '—'}: ${l.qty}`).join(', ')
+                              : ''
+
+                            return (
+                              <span
+                                key={b.code}
+                                className="stock-mobile-branch-chip"
+                                style={{
+                                  background: 'rgba(234, 88, 12, 0.12)',
+                                  color: '#ea580c',
+                                  border: '1px solid rgba(234, 88, 12, 0.3)',
+                                }}
+                                title={bLocTip}
+                              >
+                                🏢 {b.code}: {b.qty} {item.uom || 'PC'} {bLocTip ? `(${bLocTip})` : ''}
+                              </span>
+                            )
+                          })}
                         </div>
                       )}
                     </div>
@@ -923,6 +933,19 @@ export const StockResults: React.FC<StockResultsProps> = ({
                       {(() => {
                         const originQty = item.branchQuantities[originBranch] || 0
                         const hasOriginStock = originQty > 0
+                        const originLocs = (item.locations || []).filter(
+                          (l) => (l.plant || '').toUpperCase() === originBranch.toUpperCase()
+                        )
+                        const originTooltip = originLocs.length > 0
+                          ? `Stok ${originBranch}: ${originQty} ${item.uom || 'PC'}\n` +
+                            originLocs
+                              .map(
+                                (l) =>
+                                  `📍 Rak: ${l.storageBin || '—'} (SLoc: ${l.storageLocation || '—'}) = ${l.qty} ${l.uom || 'PC'}${l.aging ? ` [Aging: ${l.aging}]` : ''}`
+                              )
+                              .join('\n')
+                          : `Stok ${originBranch}: ${originQty} ${item.uom || 'PC'}`
+
                         return (
                           <td
                             className="origin-branch-cell"
@@ -930,6 +953,7 @@ export const StockResults: React.FC<StockResultsProps> = ({
                               textAlign: 'center',
                               padding: '4px 3px',
                             }}
+                            title={originTooltip}
                           >
                             <span
                               className={`stock-pill ${hasOriginStock ? 'has-stock' : 'zero-stock'}`}
@@ -944,6 +968,18 @@ export const StockResults: React.FC<StockResultsProps> = ({
                       {visibleOtherBranches.map((branch) => {
                         const qty = item.branchQuantities[branch] || 0
                         const hasBranchStock = qty > 0
+                        const bLocs = (item.locations || []).filter(
+                          (l) => (l.plant || '').toUpperCase() === branch.toUpperCase()
+                        )
+                        const bTooltip = bLocs.length > 0
+                          ? `Stok ${branch}: ${qty} ${item.uom || 'PC'}\n` +
+                            bLocs
+                              .map(
+                                (l) =>
+                                  `📍 Rak: ${l.storageBin || '—'} (SLoc: ${l.storageLocation || '—'}) = ${l.qty} ${l.uom || 'PC'}${l.aging ? ` [Aging: ${l.aging}]` : ''}`
+                              )
+                              .join('\n')
+                          : `Stok ${branch}: ${qty} ${item.uom || 'PC'}`
 
                         return (
                           <td
@@ -952,6 +988,7 @@ export const StockResults: React.FC<StockResultsProps> = ({
                               textAlign: 'center',
                               padding: '4px 3px',
                             }}
+                            title={bTooltip}
                           >
                             <span
                               className={`stock-pill ${hasBranchStock ? 'has-stock' : 'zero-stock'}`}

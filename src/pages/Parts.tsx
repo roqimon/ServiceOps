@@ -22,10 +22,10 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { useIsMobile } from '../utils/useIsMobile'
-import * as XLSX from 'xlsx'
 import { IconUpload } from '../ui/Icons'
 import { PartsStockUploadModal, type SimulationSummary, type SimulationPlanResult, type SimulationShortage } from '../ui/PartsStockUploadModal'
-import { syncPplbToNationalStock } from '../services/stockSyncService'
+import { syncTargetedUploadToCentral, syncPplbToNationalStock } from '../services/stockSyncService'
+import { parseSapStockFile } from '../services/stockSapParser'
 
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
@@ -974,49 +974,41 @@ export default function Parts() {
 
     setIsProcessingStockFile(true)
     try {
-      const buffer = await file.arrayBuffer()
-      const wb = XLSX.read(buffer, { type: 'array' })
-      if (!wb.SheetNames || wb.SheetNames.length === 0) {
-        notify('File Excel kosong atau tidak memiliki lembar kerja.', 'err')
+      const parsed = await parseSapStockFile(file)
+      if (!parsed.records || parsed.records.length === 0) {
+        notify(`File ${file.name} tidak memiliki baris data stok yang valid.`, 'err')
         return
       }
 
-      const sheet = wb.Sheets[wb.SheetNames[0]]
-      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' })
-      if (rows.length === 0) {
-        notify('Tidak ada baris data dalam file Excel.', 'err')
-        return
-      }
+      const uploadPlant = (parsed.plant || currentBranch || 'PLB').trim().toUpperCase()
 
-      // 1. Ekstrak stok PPLB
-      const stockMap = new Map<string, { qty: number; description: string; uom: string }>()
-      let totalPplbStockQty = 0
+      // 1. Ekstrak stok per part number untuk simulasi alokasi ke plan servis
+      const stockMap = new Map<string, { qty: number; description: string; uom: string; sLoc: string; sBin: string }>()
+      let totalStockQty = 0
 
-      for (const r of rows) {
-        const sLoc = String(r['Storage location'] || r['Storage Location'] || r['SLoc'] || r['sloc'] || '').trim().toUpperCase()
-        // Kunci operasional Palembang: HANYA PPLB yang dihitung stoknya!
-        if (sLoc !== 'PPLB') continue
-
-        const mat = String(r['Material'] || r['Part Number'] || r['Material Number'] || '').trim().toUpperCase()
+      for (const rec of parsed.records) {
+        const mat = (rec.material || '').trim().toUpperCase()
         if (!mat) continue
 
-        const desc = String(r['Material Description'] || r['Description'] || '').trim()
-        const qtyRaw = Number(r['Quantity'] || r['Qty'] || 0)
-        const qty = isNaN(qtyRaw) ? 0 : qtyRaw
-        const uom = String(r['UoM'] || r['Unit'] || 'PC').trim()
-
+        const qty = Number(rec.qty) || 0
         if (stockMap.has(mat)) {
           const prev = stockMap.get(mat)!
           prev.qty += qty
-          if (!prev.description && desc) prev.description = desc
+          if (!prev.description && rec.description) prev.description = rec.description
         } else {
-          stockMap.set(mat, { qty, description: desc, uom })
+          stockMap.set(mat, {
+            qty,
+            description: rec.description || '',
+            uom: rec.uom || 'PC',
+            sLoc: rec.storageLocation || '',
+            sBin: rec.storageBin || '—',
+          })
         }
-        totalPplbStockQty += qty
+        totalStockQty += qty
       }
 
       if (stockMap.size === 0) {
-        notify('Tidak ditemukan data stok untuk Storage Location "PPLB" dalam file ini.', 'err')
+        notify('Tidak ditemukan data stok part dalam file ini.', 'err')
         return
       }
 
@@ -1206,34 +1198,13 @@ export default function Parts() {
         if (totalNeededPerMaterial.has(mat)) matchedSkus.add(mat)
       }
 
-      // 1. Simpan seluruh data stok fisik PPLB ke database secara permanen
-      const stockRecords: Record<string, StockItem> = {}
-      for (const [mat, data] of stockMap.entries()) {
-        stockRecords[mat] = {
-          material: mat,
-          description: data.description,
-          qty: data.qty,
-          uom: data.uom,
-          storageLocation: 'PPLB',
-          plant: 'PLB',
-          sourceFile: file.name,
-        }
-      }
-      // Merge uploaded PNs ke stockPplb (jangan replace penuh — Parts upload hanya list PN)
-            const existingPplb = {...getStockPplb()}
-            for (const [mat, item] of Object.entries(stockRecords)) {
-              existingPplb[mat] = {
-                ...(existingPplb[mat] || {}),
-                ...item,
-                lastUpdated: new Date().toISOString(),
-                sourceFile: file.name,
-              }
-            }
-            saveStockPplb(existingPplb, file.name)
-            // Otomatis sinkronkan ke National Stock DB & RPL Tracker — merge, bukan replace
-            syncPplbToNationalStock(stockRecords, file.name).catch((err) => {
-              console.warn('[Parts] Sinkronisasi ke database nasional tertunda:', err)
-            })
+      // 1. Simpan ke Central Stock DB via Targeted PN Upsert & sinkronkan ke local DB & RPL Tracker
+      const syncResult = await syncTargetedUploadToCentral(
+        uploadPlant,
+        parsed.records,
+        file.name,
+        currentBranch || 'PLB'
+      )
 
       // 2. Terapkan otomatis status part readiness ke service plans di database
       let updatedPlanCount = 0
@@ -1253,14 +1224,14 @@ export default function Parts() {
         notReadyCount,
         unchangedCount,
         totalMatchedSku: matchedSkus.size,
-        totalPplbStockQty,
+        totalPplbStockQty: totalStockQty,
         plans: simulationPlans,
         shortages,
       })
       setStockUploadModalOpen(true)
 
       notify(
-        `✅ Berhasil mengupdate data stok PPLB (${stockMap.size} SKU, ${totalPplbStockQty} pcs) & status kesiapan ${updatedPlanCount} plan!`,
+        `✅ Berhasil memperbarui ${syncResult.updatedSkuCount} PN di Plant ${uploadPlant} (Total ${syncResult.totalBranchSku} SKU di gudang) & kesiapan ${updatedPlanCount} plan!`,
         'ok'
       )
     } catch (err: any) {

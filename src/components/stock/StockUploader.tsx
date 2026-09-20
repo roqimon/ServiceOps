@@ -1,9 +1,9 @@
 import React, { useState, useRef } from 'react'
 import type { BranchSummary } from '../../types/stock'
 import { parseSapStockFile } from '../../services/stockSapParser'
-import { saveBranchStock, deleteBranchStock } from '../../services/stockDb'
+import { saveBranchStock, deleteBranchStock, clearAllStock } from '../../services/stockDb'
 import { fmtNumber } from '../../utils/stockNormalizer'
-import { syncBranchStockToLocalPplb, reEvaluateAllProjects } from '../../services/stockSyncService'
+import { syncBranchStockToLocalPplb, reEvaluateAllProjects, dispatchStockUpdatedEvent } from '../../services/stockSyncService'
 import { clearStockPplb } from '../../db'
 import { Modal } from '../../ui/Modal'
 import { notify } from '../../notify'
@@ -38,6 +38,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   // Multi-select & konfirmasi hapus file cabang
   const [selectedPlants, setSelectedPlants] = useState<Set<string>>(new Set())
   const [pendingDelete, setPendingDelete] = useState<DeleteConfirmation | null>(null)
+  const [showResetAllModal, setShowResetAllModal] = useState(false)
 
   const allSelected = branches.length > 0 && branches.every((b) => selectedPlants.has(b.plant))
 
@@ -88,6 +89,28 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       )
     } catch (err: any) {
       notify('Gagal menghapus file stok: ' + (err?.message || err), 'err')
+    }
+  }
+
+  const executeResetAll = async () => {
+    setShowResetAllModal(false)
+    setSelectedPlants(new Set())
+    setIsProcessing(true)
+    setProcessStatus('Mengosongkan seluruh database stok nasional & lokal...')
+    setSuccessMessage(null)
+    setErrorMessage(null)
+    try {
+      await clearAllStock()
+      clearStockPplb()
+      await reEvaluateAllProjects('PLB')
+      dispatchStockUpdatedEvent({ branch: 'ALL', source: 'reset-all' })
+      await onRefreshBranches()
+      notify('🗑️ Seluruh database stok part berhasil dikosongkan. Seluruh menu (Cek Stok, RPL Tracker, Spare Part) kini berstatus stok kosong (0 pcs).', 'ok')
+    } catch (err: any) {
+      notify('Gagal mengosongkan database stok: ' + (err?.message || err), 'err')
+    } finally {
+      setIsProcessing(false)
+      setProcessStatus('')
     }
   }
 
@@ -158,8 +181,13 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
             gap: '10px',
           }}
         >
-          <div style={{ fontWeight: 700, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
-            Unggah Database Stok Cabang
+          <div>
+            <div style={{ fontWeight: 800, fontSize: isMobile ? '14px' : '15px', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>🏢</span> Central Olah Data Stok Part Cabang (Master Snapshot)
+            </div>
+            <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }}>
+              Pusat snapshot data stok nasional. Mengunggah file Excel cabang di sini akan menggantikan snapshot cabang tersebut secara penuh (Full Replace per Plant).
+            </div>
           </div>
         </div>
 
@@ -248,7 +276,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
           </div>
         ) : (
           <>
-            {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) */}
+            {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) + Reset Total */}
             <div
               style={{
                 display: 'flex',
@@ -259,20 +287,42 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                 flexWrap: 'wrap',
               }}
             >
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ cursor: 'pointer' }} />
-                Pilih Semua
-              </label>
-              {selectedPlants.size > 0 && (
-                <button
-                  className="btn small"
-                  style={{ color: 'var(--danger)', fontWeight: 700 }}
-                  onClick={() => requestDelete([...selectedPlants])}
-                  title="Hapus file stok cabang yang dipilih"
-                >
-                  🗑️ Hapus Terpilih ({selectedPlants.size})
-                </button>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text)', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ cursor: 'pointer' }} />
+                  Pilih Semua
+                </label>
+                {selectedPlants.size > 0 && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{ color: 'var(--danger)', fontWeight: 700 }}
+                    onClick={() => requestDelete([...selectedPlants])}
+                    title="Hapus file stok cabang yang dipilih"
+                  >
+                    🗑️ Hapus Terpilih ({selectedPlants.size})
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn small"
+                style={{
+                  color: 'var(--danger)',
+                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                  background: 'rgba(239, 68, 68, 0.06)',
+                  fontWeight: 700,
+                  fontSize: '11.5px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+                onClick={() => setShowResetAllModal(true)}
+                title="Hapus seluruh database stok dan kosongkan semua part di semua menu"
+              >
+                <span>⚠️</span> Kosongkan Seluruh Database Stok
+              </button>
             </div>
 
             {isMobile ? (
@@ -477,6 +527,39 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                 Ringkasan: <strong>{deleteSummary}</strong>
               </div>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {/* Modal Konfirmasi Kosongkan Seluruh Database Stok */}
+      {showResetAllModal && (
+        <Modal
+          title="⚠️ Kosongkan Seluruh Database Stok Part?"
+          onClose={() => setShowResetAllModal(false)}
+          width={480}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setShowResetAllModal(false)}>
+                Batal
+              </button>
+              <button type="button" className="btn danger" onClick={executeResetAll} style={{ fontWeight: 800 }}>
+                Ya, Kosongkan Semua
+              </button>
+            </>
+          }
+        >
+          <div style={{ fontSize: '13px', color: 'var(--text)', lineHeight: 1.6 }}>
+            <p style={{ margin: '0 0 12px' }}>
+              Tindakan ini akan <b>menghapus seluruh data stok fisik di semua cabang ({branches.length} cabang terdaftar)</b> dari Central Stock Database:
+            </p>
+            <ul style={{ margin: '0 0 14px', paddingLeft: '20px', color: 'var(--danger)', fontWeight: 600, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <li>Seluruh stok di menu <b>Sourcing → Cek Stok</b> akan menjadi 0 pcs (Kosong Se-IW).</li>
+              <li>Status seluruh proyek di <b>Project & RPL Tracker</b> akan dievaluasi ulang menjadi Kosong.</li>
+              <li>Seluruh alokasi part servis di menu <b>Spare Part & Plan Service</b> akan menjadi Not-Ready (0 stok).</li>
+            </ul>
+            <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
+              Data hanya dapat dipulihkan dengan mengunggah kembali file Excel stok cabang. Apakah Anda yakin ingin melanjutkan?
+            </p>
           </div>
         </Modal>
       )}

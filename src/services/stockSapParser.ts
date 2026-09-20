@@ -111,7 +111,7 @@ export async function parseSapStockFile(file: File): Promise<ParseResult> {
   const kwQty = /^(available\s*stock|available|unrestricted|stock|stok|qty|quantity|jumlah|saldo|saldo\s*akhir|soh|balance|free\s*stock|on\s*hand|physic|total\s*qty|q'ty)$/i
   const kwPlant = /^(plant|werk|cabang|branch|plnt)$/i
   const kwWh = /^(warehouse\s*number|warehouse|wh|depo|gudang)$/i
-  const kwBin = /^(storage\s*bin|bin|rak|lokasi\s*rak|bin\s*location|alamat\s*rak|storage\s*location)$/i
+  const kwBin = /^(storage\s*bin|bin|rak|lokasi\s*rak|bin\s*location|alamat\s*rak|bin\s*loc)$/i
   const kwSLoc = /^(storage\s*location|sloc|storage\s*loc|lokasi\s*simpan)$/i
   const kwUom = /^(base\s*unit\s*of\s*measure|base\s*unit|uom|unit|satuan|sat)$/i
   const kwAging = /^(aging|aging\s*1|umur\s*barang)$/i

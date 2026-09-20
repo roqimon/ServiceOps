@@ -2433,13 +2433,13 @@ export function scheduleDiskSync(
         }
       }
 
-      // Kirim ke VPS disk via API untuk SEMUA akses (domain/HP/internet)
+      // Kirim ke VPS disk via API di latar belakang (non-blocking agar tidak menunda sync cloud)
       try {
-        await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+        fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(currentDb),
-        })
+        }).catch(() => {})
       } catch { /* non-fatal */ }
     } finally {
       diskSyncTimer = null
@@ -2449,8 +2449,8 @@ export function scheduleDiskSync(
   if (immediate) {
     syncFn()
   } else {
-    // Debounce 1200ms: mencegah pengiriman burst JSON berulang saat pengguna mengetik cepat
-    diskSyncTimer = setTimeout(syncFn, 1200)
+    // Debounce super kilat 200ms (sebelumnya 1200ms) untuk sinkronisasi instan ke cloud
+    diskSyncTimer = setTimeout(syncFn, 200)
   }
 }
 
@@ -2880,11 +2880,11 @@ export function getSUBranchSummaries(): any[] {
  * Memperbarui HANYA 1 cabang ke dalam database agregat SU/HO secara inkremental
  * Menghemat bandwidth hingga 95% karena tidak perlu menarik ulang ke-13 cabang
  */
-export async function updateSingleBranchForSU(changedBranch: string): Promise<boolean> {
+export async function updateSingleBranchForSU(changedBranch: string, providedData?: any): Promise<boolean> {
   if (!changedBranch || changedBranch === 'HO' || !isSupabaseConfigured) return false
   try {
     const bCode = changedBranch.toUpperCase()
-    const remoteData = await loadBranchDbFromSupabase(bCode)
+    const remoteData = (providedData && Array.isArray(providedData.units)) ? providedData : await loadBranchDbFromSupabase(bCode)
     if (!remoteData || typeof remoteData !== 'object') return false
 
     const units = Array.isArray(remoteData.units) ? remoteData.units : []

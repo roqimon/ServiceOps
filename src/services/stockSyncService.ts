@@ -83,8 +83,24 @@ export async function syncPplbToNationalStock(
     uploadedAt: now,
   }
 
-  // Simpan ke IndexedDB National Stock
-  await saveBranchStock('PLB', summary, records)
+  // Simpan ke IndexedDB National Stock — merge (Parts upload hanya list PN, jangan replace full)
+  const existingRecords = await getBranchStockRecords('PLB')
+  const materialsInFile = new Set(records.map(r => r.material?.trim().toUpperCase()).filter(Boolean))
+  const keptExisting = existingRecords.filter(r => {
+    const mat = (r.material || '').trim().toUpperCase()
+    return !materialsInFile.has(mat)
+  })
+  const mergedRecords = [...keptExisting, ...records]
+  const mergedSummary: BranchSummary = {
+    plant: 'PLB',
+    warehouseNumber: 'PLB',
+    fileName: sourceFileName,
+    skuCount: new Set(mergedRecords.map(r => (r.normalizedMaterial || r.material || ''))).size,
+    totalQty: mergedRecords.reduce((s, r) => s + (Number(r.qty) || 0), 0),
+    binsCount: mergedRecords.filter(r => r.storageBin && r.storageBin !== '—').length,
+    uploadedAt: now,
+  }
+  await saveBranchStock('PLB', mergedSummary, mergedRecords)
 
   // Otomatis re-evaluasi seluruh proyek di RPL Tracker
   await reEvaluateAllProjects('PLB', stockMap)

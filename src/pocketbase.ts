@@ -230,10 +230,28 @@ export async function loadBranchDbFromPocketBase(branchCode: string): Promise<an
   }
 }
 
+export const BRANCH_RECORD_IDS: Record<string, string> = {
+  BJM: 'k85dbt8n2846f9j',
+  BLP: 'f9ct444c7h5wg56',
+  FRP: '4a9z4cj65wbwite',
+  JKT: '56bx702mokm5xs4',
+  PKB: 'n1n2o4s7ox5n59k',
+  PLB: 'a1miaja0bn7966r',
+  SBY: '3fm1amb0lbx4ajf',
+  SDP: '356a0bfdeisolvs',
+  SMD: 'o908yc64yv9h57x',
+  SMG: '2r3403gqik10yh5',
+  SPT: 'hy670k7v66r4uk8',
+  TBT: '33ca5pbqzj03wfw',
+  HO: 'f81p101x416a71v',
+}
+
+export const branchRecordIdMap = new Map<string, string>(Object.entries(BRANCH_RECORD_IDS))
+
 export async function saveBranchDbToPocketBase(
   branchCode: string,
   branchDb: any,
-  options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; baseUpdatedAt?: string }
+  _options?: { forceOverwrite?: boolean; deletedIds?: Set<string>; baseUpdatedAt?: string }
 ): Promise<boolean> {
   if (!branchCode) return false
   if (!isEditAllowed()) {
@@ -247,28 +265,7 @@ export async function saveBranchDbToPocketBase(
     const nowIso = new Date().toISOString()
     const bCode = branchCode.toUpperCase()
 
-    let dataToSave = branchDb
-
-    let existingRecord: any = null
-    try {
-      existingRecord = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`)
-    } catch {}
-
-    if (options?.forceOverwrite) {
-      dataToSave = { ...(branchDb || {}) }
-      if (existingRecord?.data && typeof existingRecord.data === 'object') {
-        const cloudData = typeof existingRecord.data === 'string' ? JSON.parse(existingRecord.data) : existingRecord.data
-        for (const f of MANAGED_FIELDS) {
-          if (cloudData[f] !== undefined) dataToSave[f] = cloudData[f]
-        }
-      }
-    } else if (existingRecord?.data) {
-      const cloudData = typeof existingRecord.data === 'string' ? JSON.parse(existingRecord.data) : existingRecord.data
-      if (cloudData && typeof cloudData === 'object') {
-        const hasil = mergeBranchData(cloudData, branchDb, options?.deletedIds)
-        dataToSave = hasil.merged
-      }
-    }
+    const dataToSave = branchDb || {}
 
     // Tandai sender ID agar device pengirim tidak me-reload datanya sendiri
     dataToSave._lastSenderId = CLIENT_SESSION_ID
@@ -283,23 +280,27 @@ export async function saveBranchDbToPocketBase(
       updated_at: nowIso,
     }
 
-    if (existingRecord?.id) {
-      await pb.collection('branch_databases').update(existingRecord.id, payload)
+    let recordId = branchRecordIdMap.get(bCode)
+    if (!recordId) {
+      try {
+        const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`, {
+          fields: 'id',
+        })
+        if (rec?.id) {
+          recordId = rec.id
+          branchRecordIdMap.set(bCode, rec.id)
+        }
+      } catch {}
+    }
+
+    if (recordId) {
+      await pb.collection('branch_databases').update(recordId, payload)
     } else {
-      await pb.collection('branch_databases').create(payload)
+      const created = await pb.collection('branch_databases').create(payload)
+      if (created?.id) branchRecordIdMap.set(bCode, created.id)
     }
 
     lastSavedCloudTimestamp = nowIso
-
-    // Tulis juga ke disk server jika endpoint tersedia
-    try {
-      fetch(`/api/save-db?branch=${bCode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dataToSave),
-      }).catch(() => {})
-    } catch {}
-
     return true
   } catch (err) {
     console.error('[PocketBase] Network error saving branch data:', err)

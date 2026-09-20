@@ -5,7 +5,7 @@ import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } fro
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
-import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem } from '../db'
+import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem, getStockPplb } from '../db'
 import { useAuth } from '../auth'
 import { Badge, type Tone } from '../ui/Badge'
 import { getCustomerTheme, getCustomerInitials, getCustomerAliases } from '../customerColors'
@@ -1219,11 +1219,21 @@ export default function Parts() {
           sourceFile: file.name,
         }
       }
-      saveStockPplb(stockRecords, file.name)
-      // Otomatis sinkronkan ke National Stock DB & RPL Tracker!
-      syncPplbToNationalStock(stockRecords, file.name).catch((err) => {
-        console.warn('[Parts] Sinkronisasi ke database nasional tertunda:', err)
-      })
+      // Merge uploaded PNs ke stockPplb (jangan replace penuh — Parts upload hanya list PN)
+            const existingPplb = {...getStockPplb()}
+            for (const [mat, item] of Object.entries(stockRecords)) {
+              existingPplb[mat] = {
+                ...(existingPplb[mat] || {}),
+                ...item,
+                lastUpdated: new Date().toISOString(),
+                sourceFile: file.name,
+              }
+            }
+            saveStockPplb(existingPplb, file.name)
+            // Otomatis sinkronkan ke National Stock DB & RPL Tracker — merge, bukan replace
+            syncPplbToNationalStock(stockRecords, file.name).catch((err) => {
+              console.warn('[Parts] Sinkronisasi ke database nasional tertunda:', err)
+            })
 
       // 2. Terapkan otomatis status part readiness ke service plans di database
       let updatedPlanCount = 0

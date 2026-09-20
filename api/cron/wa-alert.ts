@@ -909,6 +909,7 @@ export default async function handler(req: any, res: any) {
 
         grouped[catKey].push({
           id: `plan_${p.id}_${catKey}`,
+          unitKey: sn && sn !== '-' ? sn : (unit?.id || p.unitId || p.id),
           category: catKey,
           phone: finalPhone,
           name: finalName,
@@ -956,6 +957,7 @@ export default async function handler(req: any, res: any) {
 
           grouped.warranty30.push({
             id: `warranty_${u.id}`,
+            unitKey: sn && sn !== '-' ? sn : (u.id || ''),
             category: 'warranty30',
             phone: finalPhone,
             name: finalName,
@@ -1025,7 +1027,19 @@ export default async function handler(req: any, res: any) {
           continue
         }
 
-        queue.push(...candidateItems.slice(0, remainingQuota))
+        // Batas per unit (SN): satu unit hanya menerima SATU pesan per kategori per hari,
+        // meskipun unit itu punya beberapa plan servis (PS1/PS2/PS3) yang jatuh di kategori sama.
+        // Mencegah satu unit menerima 2-3 pesan identik pada hari yang sama.
+        const seenUnitKeys = new Set<string>()
+        const perUnitUnique = candidateItems.filter((it: any) => {
+          const key = String(it.unitKey || it.id || '')
+          if (!key) return true
+          if (seenUnitKeys.has(key)) return false
+          seenUnitKeys.add(key)
+          return true
+        })
+
+        queue.push(...perUnitUnique.slice(0, remainingQuota))
       }
 
       if (queue.length === 0) {

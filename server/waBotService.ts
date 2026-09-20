@@ -410,7 +410,9 @@ export async function sendTextMessage(
   }
 }
 
-/** Evaluasi berkala untuk pengiriman alert Service otomatis per cabang */
+/** Evaluasi pengiriman alert Service per cabang.
+ *  Catatan: TIDAK lagi dipanggil oleh timer internal (lihat startAlertScheduler).
+ *  Hanya dipakai untuk pemanggilan manual/uji. */
 export async function checkAndDispatchAlerts(branchCodeInput?: string) {
   const sess = getBranchSession(branchCodeInput)
   if (sess.connectionStatus !== 'connected' || !sess.sock) return
@@ -463,17 +465,28 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
 
 }
 
+/**
+ * Scheduler alert internal — SENGAJA DIMATIKAN.
+ *
+ * Dulu timer ini mengirim alert Service tiap 30 detik. Masalahnya: ia berjalan
+ * berdampingan dengan cron server (/api/cron/wa-alert, tiap menit) dan keduanya
+ * tidak saling tahu, sehingga satu unit bisa menerima 2-3 pesan identik
+ * (terbukti 20 Sep 2026: 40 pesan untuk 29 unit, 9 unit dobel/triple).
+ *
+ * Cron server sekarang jadi SATU-SATUNYA pengirim karena sudah punya:
+ *   - kuota harian per kategori (categoryLimits / dailyDispatchedCounts)
+ *   - penanda sudah-terkirim (waSentMap) + idempotensi per jadwal
+ *   - batas per unit (SN) per hari
+ *   - toleransi jadwal 30 menit
+ *
+ * JANGAN dihidupkan kembali tanpa memindahkan kuota & penanda kirim ke sini.
+ */
 function startAlertScheduler() {
-  if (schedulerTimer) return
-  schedulerTimer = setInterval(() => {
-    for (const [code, sess] of sessions.entries()) {
-      if (sess.connectionStatus === 'connected' && sess.sock) {
-        checkAndDispatchAlerts(code).catch((err) => {
-          console.error(`[WA-BOT-${code}] Error checking service alerts:`, err)
-        })
-      }
-    }
-  }, 30 * 1000)
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer)
+    schedulerTimer = null
+  }
+  console.log('[WA-BOT] Scheduler alert internal DIMATIKAN — pengiriman alert sepenuhnya via cron server (/api/cron/wa-alert)')
 }
 
 /** Menemukan semua folder cabang yang memiliki file creds.json untuk auto-connect */

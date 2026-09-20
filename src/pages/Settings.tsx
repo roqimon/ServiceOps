@@ -1046,6 +1046,21 @@ export default function Settings() {
     }
   }, [currentBranch, db])
 
+  const loadWaSyncInfo = async () => {
+    try {
+      const res = await fetch(`/api/wa/settings-sync?branch=${encodeURIComponent(currentBranch)}`)
+      const data = await res.json()
+      if (data?.ok && data?.exists) {
+        const t = data.settings?.overdue?.sendTime || data.settings?.h7?.sendTime || '-'
+        setWaSyncInfo({ savedAtWib: data.savedAtWib, sendTime: t, scheduleDays: data.settings?.scheduleDays })
+      } else {
+        setWaSyncInfo(null)
+      }
+    } catch {
+      setWaSyncInfo(null)
+    }
+  }
+
   const fetchAlertSettings = async () => {
     // 1. Coba ambil dari Supabase Cloud (sumber kebenaran multi-device & runner cloud 24 jam)
     try {
@@ -1384,6 +1399,8 @@ export default function Settings() {
           body: JSON.stringify({ branch: currentBranch, settings: updated }),
         })
       } catch {}
+
+      await loadWaSyncInfo()
 
       const daysLabel = scheduleDays === 'workdays' ? 'Senin–Jumat' : 'Setiap Hari'
       if (cloudOk) {
@@ -1889,6 +1906,9 @@ export default function Settings() {
     }
   }
 
+  // Status sinkron setelan WA (jam kirim efektif = kapan setelan benar-benar tersimpan di server)
+  const [waSyncInfo, setWaSyncInfo] = useState<{ savedAtWib?: string; sendTime?: string; scheduleDays?: string } | null>(null)
+
   // Auto-Backup & Rolling Checkpoints State
   const [backupData, setBackupData] = useState<{ daily: BackupEntry[]; intraday: BackupEntry[] }>({ daily: [], intraday: [] })
   const [loadingBackups, setLoadingBackups] = useState(false)
@@ -1937,6 +1957,7 @@ export default function Settings() {
     if (canEdit) {
       loadBackups()
     }
+    loadWaSyncInfo()
 
     fetch('/api/db-meta')
       .then((r) => r.json())
@@ -3309,6 +3330,39 @@ export default function Settings() {
                       {isSettingsLocked ? `🟢 Terkunci & Aktif (${dailySendTime} WIB • ${scheduleDays === 'workdays' ? 'Sen–Jum' : 'Tiap Hari'})` : '⏸️ Mode Jeda (Nonaktif)'}
                     </span>
                   </div>
+
+                  {/* Jam kirim EFEKTIF: kapan setelan benar-benar tersimpan di server.
+                      Jam di atas adalah jam yang Anda ketik; pengiriman mengikuti jam simpan ini. */}
+                  {waSyncInfo?.savedAtWib && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 11,
+                        color: 'var(--muted)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                      title="Cron memakai jam setelan yang sudah tersimpan di server. Jika Anda baru mengubah jam, pengiriman mengikuti waktu simpan ini, bukan jam yang baru diketik."
+                    >
+                      <span>⏱️</span>
+                      <span>
+                        Setelan tersimpan di server:{' '}
+                        <strong style={{ color: 'var(--text)' }}>{waSyncInfo.sendTime} WIB</strong>{' '}
+                        pada pukul <strong style={{ color: 'var(--text)' }}>{waSyncInfo.savedAtWib} WIB</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={loadWaSyncInfo}
+                        style={{ padding: '1px 6px', fontSize: 10.5 }}
+                        title="Muat ulang status sinkron setelan"
+                      >
+                        ⟳
+                      </button>
+                    </div>
+                  )}
 
                   {/* Top Action Buttons */}
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

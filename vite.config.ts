@@ -439,6 +439,38 @@ function diskStoragePlugin() {
         })
 
     // Daftar Riwayat Backup (Daily & Intraday)
+    // Status sinkron setelan WA: kapan setelan terakhir benar-benar tersimpan di server.
+    // Dipakai UI untuk menampilkan "jam kirim efektif" (bukan sekadar jam yang diketik).
+    server.middlewares.use('/api/wa/settings-sync', (req: any, res: any, next: any) => {
+      if (req.method !== 'GET') { next(); return }
+      try {
+        const url = new URL(req.url, 'http://localhost')
+        const branch = (url.searchParams.get('branch') || 'PLB').toUpperCase()
+        const file = path.join(dataDir, `wa_alert_settings_${branch}.json`)
+        if (!fs.existsSync(file)) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, branch, exists: false }))
+          return
+        }
+        const stat = fs.statSync(file)
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          ok: true,
+          branch,
+          exists: true,
+          savedAt: stat.mtime.toISOString(),
+          savedAtWib: new Date(stat.mtime.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(11, 16),
+          settings: parsed,
+        }))
+        return
+      } catch (err: any) {
+        res.writeHead(500, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }))
+        return
+      }
+    })
+
     server.middlewares.use('/api/backups/list', (req: any, res: any, next: any) => {
       if (req.method === 'GET') {
         try {

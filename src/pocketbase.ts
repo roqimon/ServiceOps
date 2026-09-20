@@ -552,7 +552,13 @@ export async function loadWaAlertConfigFromPocketBase(branchCode: string): Promi
     const bCode = branchCode.toUpperCase()
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`)
     const bData = typeof rec?.data === 'string' ? JSON.parse(rec.data) : rec?.data
-    const cfg: CloudWaAlertConfig | null = null
+    // Ambil config dari payload cabang. Sebelumnya variabel ini di-set null dan tidak
+    // pernah diisi, sehingga fungsi selalu mengembalikan null (jam kirim & status kunci
+    // yang tersimpan di cloud tidak pernah terbaca).
+    const cfg: CloudWaAlertConfig | null =
+      bData && typeof bData === 'object'
+        ? (bData.waAlertConfig || bData.waAlertSettings || null)
+        : null
     if (bData && typeof bData === 'object') {
       if (cfg && typeof cfg === 'object') {
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {

@@ -1388,7 +1388,8 @@ export default function Settings() {
       localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)
       setIsSettingsLocked(true)
 
-      // Simpan ke Supabase Cloud (untuk eksekusi 24 jam via Vercel Cron & Webhook)
+      // Simpan ke PocketBase Cloud (untuk eksekusi 24 jam via Cron)
+      const currentConfig = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
       const cloudPayload: Partial<CloudWaAlertConfig> & { isLocked: boolean } = {
         isLocked: true,
         alertMode,
@@ -1403,7 +1404,7 @@ export default function Settings() {
         waSentMap,
         categoryLimits,
         onlyPendingAlerts,
-        lastDispatchedSchedule: '',
+        dailyDispatchedCounts: currentConfig.dailyDispatchedCounts || {},
       }
       if (db && typeof db === 'object') {
         ;(db as any).waAlertConfig = { ...cloudPayload };

@@ -611,6 +611,33 @@ async function sendFonnteMessage(
   }
 }
 
+async function getPocketBaseAuthToken(pbUrl: string): Promise<string | null> {
+  try {
+    const credFile = path.resolve(process.cwd(), '.pb_app_cred')
+    let identity = process.env.PB_APP_IDENTITY || 'app@serviceops.local'
+    let password = process.env.PB_APP_PASSWORD || 'c2uIBUDZGNmn7pkMXE94ZChI'
+    if (fs.existsSync(credFile)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(credFile, 'utf8'))
+        if (parsed?.identity) identity = parsed.identity
+        if (parsed?.password) password = parsed.password
+      } catch {}
+    }
+    const authRes = await fetch(`${pbUrl}/api/collections/users/auth-with-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identity, password }),
+    })
+    if (authRes.ok) {
+      const authData = await authRes.json()
+      return authData?.token || null
+    }
+  } catch (err: any) {
+    console.warn('[wa-alert] PocketBase auth error:', err?.message || err)
+  }
+  return null
+}
+
 export default async function handler(req: any, res: any) {
   const url = new URL(req.url, `https://${req.headers?.host || 'localhost'}`)
   const isForce = url.searchParams.get('force') === 'true'
@@ -630,11 +657,15 @@ export default async function handler(req: any, res: any) {
     let records: { branch_code: string; data: any; updated_at?: string; pbRecordId?: string }[] = []
     let dataSource = 'supabase_cloud'
 
+    const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
+    const pbToken = await getPocketBaseAuthToken(pbUrl)
+
     // 1. Prioritaskan baca langsung dari PocketBase lokal (Single Source of Truth ServiceOps)
     try {
-      const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
+      const readHeaders: Record<string, string> = { 'Accept': 'application/json' }
+      if (pbToken) readHeaders['Authorization'] = pbToken
       const pbRes = await fetch(`${pbUrl}/api/collections/branch_databases/records?perPage=50`, {
-        headers: { 'Accept': 'application/json' },
+        headers: readHeaders,
       })
       if (pbRes.ok) {
         const pbJson = await pbRes.json()
@@ -1159,17 +1190,42 @@ export default async function handler(req: any, res: any) {
         }
       } catch {}
 
-      // Simpan perubahan ke PocketBase jika tersedia
+      // Simpan perubahan ke PocketBase jika tersedia (Wajib menggunakan token otentikasi)
       try {
-        const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
-        if (record.pbRecordId) {
-          await fetch(`${pbUrl}/api/collections/branch_databases/records/${record.pbRecordId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ data: dbData, updated_at: new Date().toISOString() }),
-          })
+        let targetRecordId = record.pbRecordId
+        if (!targetRecordId && pbToken) {
+          try {
+            const findRes = await fetch(
+              `${pbUrl}/api/collections/branch_databases/records?filter=${encodeURIComponent(`branch_code='${branchCode}'`)}`,
+              { headers: { 'Accept': 'application/json', 'Authorization': pbToken } }
+            )
+            if (findRes.ok) {
+              const findJson = await findRes.json()
+              if (findJson?.items?.[0]?.id) {
+                targetRecordId = findJson.items[0].id
+              }
+            }
+          } catch {}
         }
-      } catch {}
+
+        if (targetRecordId) {
+          const nowIso = new Date().toISOString()
+          const patchHeaders: Record<string, string> = { 'Content-Type': 'application/json' }
+          if (pbToken) patchHeaders['Authorization'] = pbToken
+          const patchRes = await fetch(`${pbUrl}/api/collections/branch_databases/records/${targetRecordId}`, {
+            method: 'PATCH',
+            headers: patchHeaders,
+            body: JSON.stringify({ data: dbData, updated_at: nowIso, last_sync: nowIso }),
+          })
+          if (!patchRes.ok) {
+            console.error(`[wa-alert] ❌ Gagal PATCH PocketBase (${patchRes.status}):`, await patchRes.text())
+          } else {
+            console.log(`[wa-alert] ✅ PocketBase cabang ${branchCode} berhasil diupdate (jadwal: ${finalScheduleKey}, kuota: ${JSON.stringify(todayCounts)})`)
+          }
+        }
+      } catch (patchErr: any) {
+        console.error(`[wa-alert] Error updating PocketBase for ${branchCode}:`, patchErr?.message || patchErr)
+      }
 
       const nowIso = new Date().toISOString()
       await supabase

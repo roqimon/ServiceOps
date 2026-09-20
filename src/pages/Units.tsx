@@ -1167,14 +1167,14 @@ export default function Units() {
       'Customer',
       'Model',
       'SN',
-      'Tanggal Delivery',
-      'Start Warranty',
-      'End Warranty',
-      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
       'PS3',
+      'Tanggal Delivery',
+      'Start Warranty',
+      'End Warranty',
+      'Status Garansi',
       'Lokasi',
     ]
 
@@ -1192,14 +1192,14 @@ export default function Units() {
         item.custName,
         item.unit.model || '',
         item.unit.serial || '',
-        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
-        item.startWarranty ? fmt(item.startWarranty) : '-',
-        item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
         getPlanStatusText(item.ps3Plan),
+        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
+        item.startWarranty ? fmt(item.startWarranty) : '-',
+        item.endWarranty ? fmt(item.endWarranty) : '-',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         item.location || '-',
       ]
     })
@@ -1219,14 +1219,14 @@ export default function Units() {
       'Customer',
       'Model',
       'Serial Number (SN)',
-      'Tanggal Delivery',
-      'Start Warranty',
-      'End Warranty',
-      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
       'PS3',
+      'Tanggal Delivery',
+      'Start Warranty',
+      'End Warranty',
+      'Status Garansi',
       'Lokasi',
     ]
 
@@ -1244,14 +1244,14 @@ export default function Units() {
         item.custName,
         item.unit.model || '',
         item.unit.serial || '',
-        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
-        item.startWarranty ? fmt(item.startWarranty) : '-',
-        item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
         getPlanStatusText(item.ps3Plan),
+        item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
+        item.startWarranty ? fmt(item.startWarranty) : '-',
+        item.endWarranty ? fmt(item.endWarranty) : '-',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         item.location || '-',
       ]
     })
@@ -1274,14 +1274,14 @@ export default function Units() {
       { wch: 28 }, // Customer
       { wch: 16 }, // Model
       { wch: 18 }, // SN
-      { wch: 15 }, // Delivery
-      { wch: 15 }, // Start Warranty
-      { wch: 15 }, // End Warranty
-      { wch: 16 }, // Status Garansi
       { wch: 18 }, // FGC
       { wch: 18 }, // PS1
       { wch: 18 }, // PS2
       { wch: 18 }, // PS3
+      { wch: 15 }, // Delivery
+      { wch: 15 }, // Start Warranty
+      { wch: 15 }, // End Warranty
+      { wch: 16 }, // Status Garansi
       { wch: 22 }, // Lokasi
     ]
 
@@ -3505,14 +3505,14 @@ export default function Units() {
               {renderSortTh('customer', 'Customer')}
               {renderSortTh('model', 'Model')}
               {renderSortTh('serial', 'SN')}
-              {renderSortTh('deliveryDate', 'Tanggal Delivery', 'center')}
-              {renderSortTh('startWarranty', 'Start Warranty', 'center')}
-              {renderSortTh('endWarranty', 'End Warranty', 'center')}
-              {renderSortTh('status', 'Status Garansi', 'center')}
               {renderSortTh('fgc', 'FGC', 'center')}
               {renderSortTh('ps1', 'PS1', 'center')}
               {renderSortTh('ps2', 'PS2', 'center')}
               {renderSortTh('ps3', 'PS3', 'center')}
+              {renderSortTh('deliveryDate', 'Tanggal Delivery', 'center')}
+              {renderSortTh('startWarranty', 'Start Warranty', 'center')}
+              {renderSortTh('endWarranty', 'End Warranty', 'center')}
+              {renderSortTh('status', 'Status Garansi', 'center')}
               {renderSortTh('location', 'Lokasi')}
               <th
                 style={{
@@ -3615,10 +3615,10 @@ export default function Units() {
 
                     {/* Model */}
                     <td style={{ color: 'var(--text)', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                            <span>{cleanModel(u.model) || '-'}</span>
-                                          </div>
-                                        </td>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{cleanModel(u.model) || '-'}</span>
+                      </div>
+                    </td>
 
                     {/* SN */}
                     <td
@@ -3630,6 +3630,28 @@ export default function Units() {
                       }}
                     >
                       {u.serial || '-'}
+                    </td>
+
+
+
+                    {/* FGC */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.fgcPlan)}
+                    </td>
+
+                    {/* PS1 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps1Plan)}
+                    </td>
+
+                    {/* PS2 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps2Plan)}
+                    </td>
+
+                    {/* PS3 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps3Plan)}
                     </td>
 
                     {/* Tanggal Delivery */}
@@ -3699,25 +3721,6 @@ export default function Units() {
                       })()}
                     </td>
 
-                    {/* FGC */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.fgcPlan)}
-                    </td>
-
-                    {/* PS1 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps1Plan)}
-                    </td>
-
-                    {/* PS2 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps2Plan)}
-                    </td>
-
-                    {/* PS3 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps3Plan)}
-                    </td>
 
                     {/* Lokasi (Site Aktual Unit - Bebas Alamat HO Jakarta) */}
                     <td style={{ whiteSpace: 'nowrap', padding: '7px 14px' }}>
@@ -3841,7 +3844,7 @@ export default function Units() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 1: DATA DETAIL UNIT LENGKAP                                         */}
+      {/* MODAL 1: DATA DETAIL UNIT LENGKAP                     */}
       {/* ========================================================================= */}
       {selectedUnit && selectedUnitDetails && (
         <Modal
@@ -4501,20 +4504,20 @@ export default function Units() {
                                     borderRadius: 4,
                                     background:
                                       p.status === 'done'
-                                        ? 'rgba(34, 197, 94, 0.15)'
-                                        : p.status === 'in-progress'
-                                        ? 'rgba(245, 158, 11, 0.15)'
-                                        : isOver
-                                        ? 'rgba(239, 68, 68, 0.15)'
-                                        : 'rgba(37, 99, 235, 0.15)',
+                    ? 'rgba(34, 197, 94, 0.15)'
+                    : p.status === 'in-progress'
+                    ? 'rgba(245, 158, 11, 0.15)'
+                    : isOver
+                    ? 'rgba(239, 68, 68, 0.15)'
+                    : 'rgba(37, 99, 235, 0.15)',
                                     color:
                                       p.status === 'done'
-                                        ? 'var(--good, #10b981)'
-                                        : p.status === 'in-progress'
-                                        ? 'var(--warn, #f59e0b)'
-                                        : isOver
-                                        ? 'var(--danger, #ef4444)'
-                                        : 'var(--accent, #2563eb)',
+                    ? 'var(--good, #10b981)'
+                    : p.status === 'in-progress'
+                    ? 'var(--warn, #f59e0b)'
+                    : isOver
+                    ? 'var(--danger, #ef4444)'
+                    : 'var(--accent, #2563eb)',
                                   }}
                                 >
                                   {p.status === 'done'
@@ -4721,7 +4724,7 @@ export default function Units() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2B: TAMBAH UNIT BARU                                                */}
+      {/* MODAL 2B: TAMBAH UNIT BARU                            */}
       {/* ========================================================================= */}
       {editingUnit === 'new' && (
         <Modal

@@ -77,39 +77,6 @@ export function invalidateStockCache(): void {
 }
 
 /**
- * Menyimpan data stok banyak cabang sekaligus dalam 1 transaksi atomic yang super cepat (<200ms)
- */
-export async function saveMultipleBranchesStock(
-  branchDataList: { plant: string; summary: BranchSummary; records: StockRecord[] }[]
-): Promise<void> {
-  invalidateStockCache()
-  const db = await openDB()
-  return new Promise((resolve, reject) => {
-    try {
-      const tx = db.transaction([STORE_RECORDS, STORE_BRANCHES], 'readwrite')
-      const recordStore = tx.objectStore(STORE_RECORDS)
-      const branchStore = tx.objectStore(STORE_BRANCHES)
-
-      for (const b of branchDataList) {
-        branchStore.put(b.summary)
-        for (const rec of b.records) {
-          recordStore.put(rec)
-        }
-      }
-
-      tx.oncomplete = () => {
-        invalidateStockCache()
-        resolve()
-      }
-      tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(new Error('Transaction aborted'))
-    } catch (err) {
-      reject(err)
-    }
-  })
-}
-
-/**
  * Menyimpan data stok suatu cabang (menggantikan data cabang tersebut secara penuh)
  */
 export async function saveBranchStock(
@@ -151,19 +118,6 @@ export async function saveBranchStock(
       reject(err)
     }
   })
-}
-
-/**
- * Memuat seluruh data simulasi cabang resmi ServiceOps (12 Cabang)
- */
-export async function loadServiceOpsSimulatedBranches(): Promise<number> {
-  const response = await fetch('/sample_serviceops_branches.json')
-  if (!response.ok) {
-    throw new Error('Gagal mengunduh file simulasi cabang ServiceOps')
-  }
-  const branchDataList: { plant: string; summary: BranchSummary; records: StockRecord[] }[] = await response.json()
-  await saveMultipleBranchesStock(branchDataList)
-  return branchDataList.length
 }
 
 /**
@@ -334,21 +288,9 @@ export async function searchStockBatch(
         console.warn('[stockDb] IndexedDB read failed, using memory fallback:', err)
       }
 
-      // Failsafe: Jika IndexedDB masih kosong, muat sampel JSON
-      if (allRecords.length === 0) {
-        try {
-          const resp = await fetch('/sample_serviceops_branches.json')
-          if (resp.ok) {
-            const branchDataList: { plant: string; summary: BranchSummary; records: StockRecord[] }[] = await resp.json()
-            for (const b of branchDataList) {
-              allRecords.push(...b.records)
-            }
-            saveMultipleBranchesStock(branchDataList).catch(() => {})
-          }
-        } catch (e) {
-          console.warn('[stockDb] Fallback memory load failed:', e)
-        }
-      }
+      // Catatan: tidak ada auto-load data sampel di sini. Database kosong berarti user
+      // memang belum mengunggah stok (atau sengaja menghapusnya) -> hasil pencarian
+      // harus jujur melaporkan kosong, bukan menampilkan part dari data contoh.
 
       cachedRecords = allRecords
     }

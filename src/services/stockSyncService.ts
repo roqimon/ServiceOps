@@ -203,13 +203,11 @@ export async function initializeStockSync(originBranch: string = 'PLB'): Promise
 
     const plbSummary = await getBranchSummary('PLB')
 
-    // Kasus A: Ada stok lokal di database ServiceOps tapi IndexedDB PLB masih kosong
-    if (localCount > 0 && (!plbSummary || plbSummary.skuCount === 0)) {
-      console.log(`[stockSyncService] Mengintegrasikan ${localCount} SKU PPLB ke database nasional...`)
-      await syncPplbToNationalStock(localStock, 'Auto-Sync ServiceOps PPLB')
-    }
-    // Kasus B: IndexedDB memiliki stok PLB tapi db.stockPplb lokal kosong
-    else if (localCount === 0 && plbSummary && plbSummary.skuCount > 0) {
+    // Kasus A dihapus: jangan menanam ulang cabang PLB dari db.stockPplb saat database
+    // national stock kosong. Kosong = user memang belum upload atau sengaja menghapus.
+    // (Dulu: kalau stockPplb lokal masih ada, IndexedDB PLB diisi ulang otomatis ->
+    //  file stok yang dihapus user muncul kembali.)
+    if (localCount === 0 && plbSummary && plbSummary.skuCount > 0) {
       console.log(`[stockSyncService] Memuat ${plbSummary.skuCount} SKU dari database nasional ke stok lokal PPLB...`)
       const records = await getBranchStockRecords('PLB')
       if (records && records.length > 0) {

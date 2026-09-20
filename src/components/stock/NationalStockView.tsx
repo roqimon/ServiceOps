@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { BranchSummary, SearchResultItem, SearchQueryItem } from '../../types/stock'
-import { getAllBranchSummaries, searchStockBatch, saveMultipleBranchesStock } from '../../services/stockDb'
+import { getAllBranchSummaries, searchStockBatch } from '../../services/stockDb'
 import { parseSmartInput, isUnitMetadataRow } from '../../utils/stockNormalizer'
 import { SERVICEOPS_BRANCHES } from '../../data/branches'
 import { BatchSearch } from './BatchSearch'
@@ -41,7 +41,8 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     }
   }, [defaultOriginBranch])
 
-  // Muat ringkasan cabang dari IndexedDB & Auto-seed jika database masih kosong (hanya 1x saat mount)
+  // Muat ringkasan cabang dari IndexedDB (tanpa auto-seed: data sampel tidak boleh
+  // menimpa database cabang yang sengaja dihapus user)
   const seededRef = useRef(false)
   useEffect(() => {
     if (seededRef.current) return
@@ -50,20 +51,6 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     const init = async () => {
       try {
         const data = await getAllBranchSummaries()
-        if (data.length < 5) {
-          try {
-            const response = await fetch('/sample_serviceops_branches.json')
-            if (response.ok) {
-              const branchDataList = await response.json()
-              await saveMultipleBranchesStock(branchDataList)
-              const updated = await getAllBranchSummaries()
-              setBranches(updated)
-              return
-            }
-          } catch (e) {
-            console.warn('Auto-seed ServiceOps branches skipped:', e)
-          }
-        }
         setBranches(data)
       } catch (err) {
         console.error('Failed to load branches:', err)

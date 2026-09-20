@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react'
 import type { BranchSummary } from '../../types/stock'
 import { parseSapStockFile } from '../../services/stockSapParser'
-import { saveBranchStock, deleteBranchStock, clearAllStock, loadServiceOpsSimulatedBranches, getBranchStockRecords } from '../../services/stockDb'
+import { saveBranchStock, deleteBranchStock } from '../../services/stockDb'
 import { fmtNumber } from '../../utils/stockNormalizer'
 import { syncBranchStockToLocalPplb, reEvaluateAllProjects } from '../../services/stockSyncService'
 import { useIsMobile } from '../../utils/useIsMobile'
@@ -70,53 +70,6 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     }
   }
 
-  const handleLoadSamplePlb = async () => {
-    setIsProcessing(true)
-    setErrorMessage(null)
-    setSuccessMessage(null)
-    setProcessStatus('Memuat data Stock PLB.xlsx...')
-
-    try {
-      const response = await fetch('/sample_stock_plb.xlsx')
-      if (!response.ok) throw new Error('File sampel tidak ditemukan.')
-      const blob = await response.blob()
-      const sampleFile = new File([blob], 'Stock PLB.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-      const parsed = await parseSapStockFile(sampleFile)
-      await saveBranchStock(parsed.plant, parsed.summary, parsed.records)
-      await syncBranchStockToLocalPplb('PLB', parsed.records, 'Stock PLB.xlsx')
-      await onRefreshBranches()
-      setSuccessMessage(`✅ Cabang PLB berhasil dimuat (${fmtNumber(parsed.records.length)} baris) & disinkronkan ke Plan Service!`)
-    } catch (err: any) {
-      setErrorMessage(err.message)
-    } finally {
-      setIsProcessing(false)
-      setProcessStatus('')
-    }
-  }
-
-  const handleLoadServiceOpsBranches = async () => {
-    setIsProcessing(true)
-    setErrorMessage(null)
-    setSuccessMessage(null)
-    setProcessStatus('Memuat 12 Cabang ServiceOps...')
-
-    try {
-      const count = await loadServiceOpsSimulatedBranches()
-      // Ambil data PLB jika ada dan sinkronkan ke stok lokal PPLB
-      const plbRecords = await getBranchStockRecords('PLB')
-      if (plbRecords && plbRecords.length > 0) {
-        await syncBranchStockToLocalPplb('PLB', plbRecords, 'Simulated ServiceOps PLB')
-      }
-      await reEvaluateAllProjects('PLB')
-      await onRefreshBranches()
-      setSuccessMessage(`✅ 12 Cabang ServiceOps se-IW berhasil dimuat & disinkronkan ke seluruh modul!`)
-    } catch (err: any) {
-      setErrorMessage(err.message)
-    } finally {
-      setIsProcessing(false)
-      setProcessStatus('')
-    }
-  }
 
   const handleDeleteBranch = async (plant: string) => {
     await deleteBranchStock(plant)
@@ -124,13 +77,6 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     await onRefreshBranches()
   }
 
-  const handleClearAll = async () => {
-    if (window.confirm('Hapus seluruh database stok semua cabang?')) {
-      await clearAllStock()
-      await reEvaluateAllProjects('PLB')
-      await onRefreshBranches()
-    }
-  }
 
   return (
     <div>

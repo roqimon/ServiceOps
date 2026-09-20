@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { getSUBranchSummaries, refreshSUAggregatedData } from '../db'
 import { KNOWN_BRANCHES } from '../supabase'
 import { useApp } from '../useApp'
-import { serviceStats, effDate, cleanModel } from '../rules'
+import { effDate, cleanModel } from '../rules'
 import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
@@ -57,7 +57,7 @@ interface DashboardV2Props {
   onSwitchToClassic?: () => void
 }
 
-export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
+export default function DashboardV2() {
   const { db } = useApp()
   const nav = useNavigate()
   const isMobile = useIsMobile(768)
@@ -368,17 +368,26 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
 
   const kpiData = useMemo(() => {
     if (timeframe === 'all') {
-      const s = serviceStats(activeDb)
-      const kesehatanScore = s.totalPlans > 0 ? Math.round(((s.totalPlans - s.plansOverdue) / s.totalPlans) * 100) : 100
+      // FIX: kategori saling eksklusif & menjumlah tepat ke total.
+      // Sebelumnya in-progress dikecualikan dari overdue/terjadwal (stats) tapi total
+      // tidak ikut mengecualikan sehingga angka tidak pernah balance saat ada in-progress.
+      const allPlans = activeDb.servicePlans
+      const total = allPlans.length
+      const done = allPlans.filter((p) => p.status === 'done').length
+      const inProgress = allPlans.filter((p) => p.status === 'in-progress').length
+      const overdue = allPlans.filter((p) => p.status !== 'done' && p.status !== 'in-progress' && effDate(activeDb, p, today) < today).length
+      const terjadwal = allPlans.filter((p) => p.status !== 'done' && p.status !== 'in-progress' && effDate(activeDb, p, today) >= today).length
+      const kesehatanScore = total > 0 ? Math.round(((total - overdue) / total) * 100) : 100
+      const coverage = done + overdue > 0 ? Math.round((done / (done + overdue)) * 100) : done > 0 ? 100 : 0
       return {
-        total: s.totalPlans,
-        done: s.plansDone,
-        inProgress: s.plansInProgress,
-        overdue: s.plansOverdue,
-        terjadwal: s.plansTerjadwal,
-        coverage: s.serviceCoverage ?? 0,
+        total,
+        done,
+        inProgress,
+        overdue,
+        terjadwal,
+        coverage,
         kesehatanScore,
-        totalRate: s.serviceRate ?? 0,
+        totalRate: total > 0 ? Math.round((done / total) * 100) : 0,
       }
     }
 
@@ -3898,17 +3907,6 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             </>
           )}
 
-          {onSwitchToClassic && !isMobile && (
-            <button
-              type="button"
-              className="btn ghost small has-tip desktop-only"
-              data-tip="Beralih ke tampilan dashboard awal (klasik)"
-              onClick={onSwitchToClassic}
-              style={{ fontSize: 11.5, height: 32, display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}
-            >
-              <span>📋 Mode Klasik</span>
-            </button>
-          )}
         </div>
       </header>
 

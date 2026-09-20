@@ -522,13 +522,25 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
   const unitMap = new Map<string, Unit>()
   for (const u of d.units) unitMap.set(u.id, u)
 
+  // Jejak apa pun yang menandakan plan ini nyata (bukan artefak kosong) - jangan pernah dihapus.
+  const planIdsWithParts = new Set(
+    d.partRequirements.filter((pr) => pr.servicePlanId).map((pr) => pr.servicePlanId as string),
+  )
+
   d.servicePlans = d.servicePlans.filter((p) => {
+    // FIX: hanya artefak murni (autoFilled tanpa jejak apa pun) yang boleh dibersihkan.
     if (!p.autoFilled) return true
     if (p.status === 'done') return true
-    // PROTEKSI: Jangan pernah hapus plan manual atau plan milik unit manual!
+    // PROTEKSI: data hasil upload/import user = data nyata, bukan artefak. JANGAN hapus.
+    if (p.importedFrom === 'import') return true
+    // PROTEKSI: rencana buatan MANUSIA (dibuat lewat form). JANGAN hapus.
     if (p.importedFrom === 'manual') return true
+    // PROTEKSI: plan yang sudah punya part / WO = sudah dipesan. JANGAN hapus.
+    if (planIdsWithParts.has(p.id)) return true
+    if (p.workOrderNo) return true
     const u = p.unitId ? unitMap.get(p.unitId) : undefined
     if (u?.importedFrom === 'manual') return true
+    if (u?.importedFrom === 'import') return true
     // PROTEKSI: Jangan hapus plan jika unit masih dalam masa garansi aktif!
     if (u) {
       const startWarranty = u.warrantyStartDate || getEquipmentWarrantyStart(u.serial) || u.deliveryDate || ''
@@ -542,23 +554,18 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
 }
 
   /** Migrasi: tandai plan yang diisi otomatis oleh ensureFullChain (autoFilled=true).
-   *  Data lama (sebelum field autoFilled ada) sudah full-chain tanpa penanda.
-   *  Deteksi: plan yang TIDAK ada di set plan asli seed = auto-filled.
+   *  FIX: acuan 'plan asli' BUKAN seedDB() — seed developer bukan definisi data asli user.
+   *  Plan yang punya importedFrom (hasil upload, buatan manusia) = data nyata, JANGAN ditandai.
+   *  Hanya plan tanpa importedFrom (lahir dari ensureFullChain) yang ditandai autoFilled.
    *  Idempotent — aman dipanggil berulang. */
   function markAutoFilled(d: DB): boolean {
     let changed = false
-    // Set plan asli dari seed: (unitId, job) yang dihasilkan seedDB() (bukan ensureFullChain)
-    const original = new Set<string>()
-    for (const p of seedDB().servicePlans) {
-      if (p.unitId) original.add(`${p.unitId}|${(p.job || '').trim().toUpperCase()}`)
-    }
     for (const p of d.servicePlans) {
       if (p.autoFilled) continue
-      const key = p.unitId ? `${p.unitId}|${(p.job || '').trim().toUpperCase()}` : ''
-      if (key && !original.has(key)) {
-        p.autoFilled = true
-        changed = true
-      }
+      // Plan dengan jejak asal-usul apa pun = data nyata user (upload / manual).
+      if (p.importedFrom) continue
+      p.autoFilled = true
+      changed = true
     }
     return changed
   }
@@ -1716,12 +1723,10 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
-    // Migrasi: bersihkan plan auto-filled usang (> 6 bulan lalu) yang menyebabkan penumpukan overdue palsu
-    if (cleanObsoleteAutoFilledPlans(loadedDb)) {
-      try {
-        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
-      } catch { /* non-fatal */ }
-    }
+    // FIX: pembersihan plan usang TIDAK lagi dijalankan otomatis di jalur load.
+    // Sebelumnya ini berjalan tiap refresh dan menghapus data upload user secara diam-diam
+    // (angka dashboard berubah-ubah: 186 -> 119 -> 113). Pembersihan hanya lewat aksi eksplisit user.
+    void cleanObsoleteAutoFilledPlans
     // Sinkronisasi otomatis: pastikan setiap plan manual terhubung ke unit & customer
     if (syncPlansWithUnitsAndCustomers(loadedDb)) {
       try {
@@ -2353,7 +2358,7 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   if (currentBranch !== 'HO') {
     sanitizeBranchDatabase(db, currentBranch)
   }
-  cleanObsoleteAutoFilledPlans(db)
+  // FIX: pembersihan destruktif tidak lagi otomatis (lihat cleanObsoleteAutoFilledPlans).
   syncPlansWithUnitsAndCustomers(db)
   // Sembuhkan rantai plan jika perlu dan simpan balik
   if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
@@ -2458,7 +2463,7 @@ export function startNetworkSync(): () => void {
                 if (currentBranch !== 'HO') {
                   sanitizeBranchDatabase(db, currentBranch)
                 }
-                cleanObsoleteAutoFilledPlans(db)
+                // FIX: pembersihan destruktif tidak lagi otomatis.
                 syncPlansWithUnitsAndCustomers(db)
                 if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
                 try {
@@ -2581,7 +2586,7 @@ export async function initDiskSync(): Promise<void> {
             }
             // Backfill id baris matrix (Rental Fleet dkk) agar hapus/edit baris tidak menghapus seluruh family.
             const rowIdsBackfilled = ensureRentalMatrix(db)
-            cleanObsoleteAutoFilledPlans(db)
+            // FIX: pembersihan destruktif tidak lagi otomatis.
             syncPlansWithUnitsAndCustomers(db)
             if (ensureFullChain(db, currentBranch) || rowIdsBackfilled) scheduleDiskSync(db)
             try {
@@ -2649,7 +2654,7 @@ export async function initDiskSync(): Promise<void> {
               // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
               // Sekaligus backfill id baris matrix: data dari cloud bisa berasal dari versi lama.
               const rowIdsDariCloud = ensureRentalMatrix(db)
-              cleanObsoleteAutoFilledPlans(db)
+              // FIX: pembersihan destruktif tidak lagi otomatis.
               syncPlansWithUnitsAndCustomers(db)
               if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db)
               try {

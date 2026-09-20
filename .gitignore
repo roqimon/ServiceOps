@@ -52,3 +52,11 @@ __pycache__/
 # Vercel
 .vercel
 
+
+# Database runtime (data user) — JANGAN commit
+/data/db_*.json
+/data/wa_*.json
+/data/db.json
+
+# kredensial app runtime
+.pb_app_cred

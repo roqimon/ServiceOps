@@ -11,6 +11,7 @@ import { setupKeyboardLockListener, testForceLock } from './security/licenseLock
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { lazyWithRetry } from './utils/lazyWithRetry'
 import { initializeStockSync } from './services/stockSyncService'
+import { ensurePocketBaseAuth } from './pocketbase'
 
 // Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
 const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'), 'Dashboard')
@@ -37,6 +38,12 @@ function PageLoader() {
 export default function App() {
   useEffect(() => {
     initDiskSync()
+
+    // Login ke PocketBase sebelum sync: tanpa ini semua penyimpanan ke cloud ditolak 403
+    // sehingga data input user hanya hidup di cache device dan hilang saat refresh.
+    ensurePocketBaseAuth().catch((err) => {
+      console.warn('[App] Autentikasi cloud gagal (data akan disimpan lokal dulu):', err)
+    })
 
     // Jalankan auto-sync realtime antar-perangkat (PocketBase SSE & WiFi LAN)
     const stopNetworkSync = startNetworkSync()

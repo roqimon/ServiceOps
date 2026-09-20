@@ -410,6 +410,30 @@ function diskStoragePlugin() {
       next()
     })
 
+    // Kredensial akun aplikasi PocketBase — dibaca server-side dari .pb_app_cred (di luar git).
+    // Frontend memakainya untuk login sekali supaya boleh MENULIS ke cloud (updateRule butuh auth).
+    server.middlewares.use('/api/pb-app-cred', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        try {
+          const credPath = path.join(__dirname, '.pb_app_cred')
+          if (!fs.existsSync(credPath)) {
+            res.writeHead(404, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, message: 'kredensial app belum diset' }))
+            return
+          }
+          const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          res.end(JSON.stringify({ ok: true, identity: cred.identity, password: cred.password }))
+          return
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, message: String(err?.message || err).slice(0, 120) }))
+          return
+        }
+      }
+      next()
+    })
+
     server.middlewares.use('/api/db-meta', (req: any, res: any, next: any) => {
           if (req.method === 'GET') {
             res.writeHead(200, { 'Content-Type': 'application/json' })

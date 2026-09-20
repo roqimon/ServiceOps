@@ -163,12 +163,9 @@ function notifyListeners() {
 }
 
 let db: DB = load()
-if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
-  db.serviceMatrix = seedFresh().serviceMatrix
-  // PENTING: jangan persist otomatis saat boot. Dulu baris ini menulis ke server
-  // sehingga data seed contoh bisa menimpa data cabang yang sebenarnya.
-  if (!loadedFromSeedFallback) persist()
-}
+// PENTING: master data demo (seed) TIDAK lagi ditanam di sini.
+// Dulu boot selalu mengisi db.serviceMatrix dari seedDB(), sehingga data contoh bisa
+// tampak sebagai data asli dan ikut tersimpan. Data master diisi dari cloud/local server.
 
 /** Jendela garansi efektif sebuah unit (eksplisit → data alat → delivery + 12 bulan). */
 function unitWarrantyWindow(unit: Unit): { end: string; active: boolean } {
@@ -1606,20 +1603,38 @@ export function syncAllOpenPlansWithMatrix(): number {
   return updatedCount
 }
 
+/** Database kosong (tanpa data demo). Dipakai saat tidak ada sumber data apa pun,
+ *  supaya aplikasi tidak pernah menampilkan/menyimpan data contoh seolah data asli. */
+function emptyDb(): DB {
+  return {
+    version: DB_VERSION,
+    seededAt: undefined,
+    customers: [],
+    units: [],
+    servicePlans: [],
+    partRequirements: [],
+    pendingParts: [],
+    materials: [],
+    mechanics: [],
+    serviceMatrix: [],
+    serviceExecutions: [],
+    stockPplb: {},
+    waSentMap: {},
+  } as unknown as DB
+}
+
 /** Reseed + catat anchor demo date — semua tanggal seed relatif terhadap anchor. */
+/** Mengembalikan database yang boleh dipakai sebagai isi awal.
+ *  PENTING: TIDAK lagi memakai seedDB() (data contoh/demo). Data demo pernah
+ *  muncul sebagai data asli dan bisa menimpa data cabang, sehingga dihapus total.
+ *  Prioritas: snapshot darurat -> DB kosong. Isi nyata datang dari cloud/local server. */
 function seedFresh(): DB {
   const snap = getEmergencySnapshot()
   if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
     ensureRentalMatrix(snap.db)
     return snap.db
   }
-  const fresh = seedDB()
-  ensureRentalMatrix(fresh)
-  ensureFullChain(fresh)
-  try {
-    safeStorage.setItem(ANCHOR_KEY, demoToday())
-  } catch { /* non-fatal */ }
-  return fresh
+  return emptyDb()
 }
 
 /** Demo date digeser di sidebar → TIDAK mereset data pengguna. */
@@ -1646,8 +1661,9 @@ function load(): DB {
       if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
         return snap.db
       }
+      // TIDAK diisi data demo: database kosong -> biarkan kosong, cloud/local server yang mengisi.
       loadedFromSeedFallback = true
-      return seedFresh()
+      return emptyDb()
     }
     const parsed = JSON.parse(raw)
     if (!parsed?.db) {
@@ -1656,7 +1672,7 @@ function load(): DB {
         return snap.db
       }
       loadedFromSeedFallback = true
-      return seedFresh()
+      return emptyDb()
     }
     const loadedDb = parsed.db as DB
     // Validasi integritas: pastikan array utama ada
@@ -1666,7 +1682,7 @@ function load(): DB {
         return snap.db
       }
       loadedFromSeedFallback = true
-      return seedFresh()
+      return emptyDb()
     }
 
     if (!Array.isArray(loadedDb.mechanics)) loadedDb.mechanics = []
@@ -2156,7 +2172,7 @@ function load(): DB {
       return snap.db
     }
     loadedFromSeedFallback = true
-    return seedFresh()
+    return emptyDb()
   }
 }
 

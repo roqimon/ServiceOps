@@ -209,6 +209,45 @@ export async function verifyBranchCredentials(
   return { ok: true, branchCode: targetCode, isSuperUser: false, username: targetCode }
 }
 
+
+/** Status koneksi tulis ke cloud. Dipakai UI untuk memberi tahu user kalau data belum tersimpan. */
+export let cloudWriteReady = false
+
+let pbAuthPromise: Promise<boolean> | null = null
+
+/**
+ * Login sekali ke PocketBase memakai akun aplikasi.
+ * KENAPA: koleksi branch_databases punya updateRule yang butuh auth. Tanpa login,
+ * setiap penyimpanan dari browser ditolak 403 dan data input user hanya hidup di
+ * cache device (hilang saat refresh / ganti perangkat).
+ * Kredensial diambil dari endpoint server (.pb_app_cred, di luar git) — tidak ikut ke bundle.
+ */
+export async function ensurePocketBaseAuth(): Promise<boolean> {
+  if (cloudWriteReady) return true
+  if (pbAuthPromise) return pbAuthPromise
+  pbAuthPromise = (async () => {
+    try {
+      const res = await fetch('/api/pb-app-cred', { cache: 'no-store' })
+      if (!res.ok) {
+        console.warn('[PocketBase] Kredensial app tidak tersedia (endpoint server). Mode baca saja untuk cloud.')
+        return false
+      }
+      const cred = await res.json()
+      if (!cred?.identity || !cred?.password) return false
+      await pb.collection('users').authWithPassword(cred.identity, cred.password)
+      cloudWriteReady = true
+      console.info('[PocketBase] Autentikasi akun aplikasi berhasil — penyimpanan cloud aktif.')
+      return true
+    } catch (err) {
+      console.warn('[PocketBase] Login akun aplikasi gagal:', (err as any)?.message || err)
+      return false
+    } finally {
+      pbAuthPromise = null
+    }
+  })()
+  return pbAuthPromise
+}
+
 export let lastSavedCloudTimestamp: string | null = null
 
 export async function loadBranchDbFromPocketBase(branchCode: string): Promise<any | null> {
@@ -339,6 +378,10 @@ export async function saveBranchDbToPocketBase(
       last_sync: nowIso,
       updated_at: nowIso,
     }
+
+    // WAJIB: pastikan autentikasi sebelum menulis. Tanpa ini PB menolak 403 dan
+    // data user tidak pernah sampai ke cloud (akar kehilangan data IRMA/WBS).
+    await ensurePocketBaseAuth()
 
     if (recordId) {
       await pb.collection('branch_databases').update(recordId, payload)
@@ -484,6 +527,7 @@ export async function setAccountLock(locked: boolean, message: string = DEFAULT_
     const rec = await pb.collection('branch_databases').getFirstListItem('branch_code="HO"')
     const d = typeof rec?.data === 'string' ? JSON.parse(rec.data) : (rec?.data || {})
     d.accountLock = { locked, message, updatedAt: new Date().toISOString(), updatedBy }
+    await ensurePocketBaseAuth()
     await pb.collection('branch_databases').update(rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
@@ -519,6 +563,7 @@ export async function setMaintenanceStatus(active: boolean, message: string = DE
     d.maintenanceMessage = message
     d.maintenanceUpdatedBy = updatedBy
     d.maintenanceUpdatedAt = new Date().toISOString()
+    await ensurePocketBaseAuth()
     await pb.collection('branch_databases').update(rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
@@ -554,6 +599,7 @@ export async function saveWaTemplatesToPocketBase(branchCode: string, templates:
   try {
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${branchCode.toUpperCase()}"`)
     const d = typeof rec?.data === 'string' ? JSON.parse(rec.data) : (rec?.data || {})
+    await ensurePocketBaseAuth()
     await pb.collection('branch_databases').update(rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
@@ -717,12 +763,14 @@ export async function saveWaAlertConfigToPocketBase(
 
     const nowIso = new Date().toISOString()
     if (rec?.id) {
-      await pb.collection('branch_databases').update(rec.id, {
+      await ensurePocketBaseAuth()
+    await pb.collection('branch_databases').update(rec.id, {
         data: branchData,
         updated_at: nowIso,
         last_sync: nowIso,
       })
     } else {
+      await ensurePocketBaseAuth()
       await pb.collection('branch_databases').create({
         branch_code: bCode,
         data: branchData,

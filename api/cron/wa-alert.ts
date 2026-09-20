@@ -631,36 +631,68 @@ export default async function handler(req: any, res: any) {
 
   try {
     const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-    let records: { branch_code: string; data: any; updated_at?: string }[] = []
+    let records: { branch_code: string; data: any; updated_at?: string; pbRecordId?: string }[] = []
     let dataSource = 'supabase_cloud'
 
-    // 1. OPTIMASI EGRESS 100%: Prioritaskan baca langsung dari disk lokal VPS jika tersedia
+    // 1. Prioritaskan baca langsung dari PocketBase lokal (Single Source of Truth ServiceOps)
     try {
-      const localDataDir = path.resolve(process.cwd(), 'data')
-      if (fs.existsSync(localDataDir)) {
-        const files = fs.readdirSync(localDataDir).filter((f) => f.startsWith('db_') && f.endsWith('.json'))
-        for (const file of files) {
-          const match = file.match(/^db_([A-Z0-9]+)\.json$/i)
-          if (!match) continue
-          const bCode = match[1].toUpperCase()
-          if (filterBranch && bCode !== filterBranch) continue
-          try {
-            const raw = fs.readFileSync(path.join(localDataDir, file), 'utf8')
-            const parsed = JSON.parse(raw)
+      const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
+      const pbRes = await fetch(`${pbUrl}/api/collections/branch_databases/records?perPage=50`, {
+        headers: { 'Accept': 'application/json' },
+      })
+      if (pbRes.ok) {
+        const pbJson = await pbRes.json()
+        if (Array.isArray(pbJson?.items) && pbJson.items.length > 0) {
+          for (const item of pbJson.items) {
+            const bCode = (item.branch_code || '').toUpperCase()
+            if (!bCode) continue
+            if (filterBranch && bCode !== filterBranch) continue
+            const parsed = typeof item.data === 'string' ? JSON.parse(item.data) : (item.data || {})
             if (parsed && typeof parsed === 'object') {
               records.push({
                 branch_code: bCode,
                 data: parsed,
-                updated_at: parsed?._cloudUpdatedAt || new Date().toISOString(),
+                updated_at: item.updated || new Date().toISOString(),
+                pbRecordId: item.id,
               })
             }
-          } catch {}
-        }
-        if (records.length > 0) {
-          dataSource = 'vps_local_disk'
+          }
+          if (records.length > 0) {
+            dataSource = 'vps_pocketbase'
+          }
         }
       }
     } catch {}
+
+    // 2. Fallback: Baca langsung dari disk lokal VPS jika PocketBase tidak merespons
+    if (records.length === 0) {
+      try {
+        const localDataDir = path.resolve(process.cwd(), 'data')
+        if (fs.existsSync(localDataDir)) {
+          const files = fs.readdirSync(localDataDir).filter((f) => f.startsWith('db_') && f.endsWith('.json'))
+          for (const file of files) {
+            const match = file.match(/^db_([A-Z0-9]+)\.json$/i)
+            if (!match) continue
+            const bCode = match[1].toUpperCase()
+            if (filterBranch && bCode !== filterBranch) continue
+            try {
+              const raw = fs.readFileSync(path.join(localDataDir, file), 'utf8')
+              const parsed = JSON.parse(raw)
+              if (parsed && typeof parsed === 'object') {
+                records.push({
+                  branch_code: bCode,
+                  data: parsed,
+                  updated_at: parsed?._cloudUpdatedAt || new Date().toISOString(),
+                })
+              }
+            } catch {}
+          }
+          if (records.length > 0) {
+            dataSource = 'vps_local_disk'
+          }
+        }
+      } catch {}
+    }
 
     // 2. Fallback: Hanya query Supabase jika disk lokal tidak ada (misal di Vercel serverless)
     if (records.length === 0) {
@@ -1164,6 +1196,18 @@ export default async function handler(req: any, res: any) {
         const branchFile = path.join(localDataDir, `db_${branchCode}.json`)
         if (fs.existsSync(localDataDir)) {
           fs.writeFileSync(branchFile, JSON.stringify(dbData, null, 2), 'utf8')
+        }
+      } catch {}
+
+      // Simpan perubahan ke PocketBase jika tersedia
+      try {
+        const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
+        if (record.pbRecordId) {
+          await fetch(`${pbUrl}/api/collections/branch_databases/records/${record.pbRecordId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: dbData, updated_at: new Date().toISOString() }),
+          })
         }
       } catch {}
 

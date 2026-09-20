@@ -1,0 +1,11 @@
+node_modules
+dist
+/data/
+/backups/
+/checks/
+/docs_assets/
+*.pdf
+*.xlsx
+*.bak
+*.tmp
+_tmp_*

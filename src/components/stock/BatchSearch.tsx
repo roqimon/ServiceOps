@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx'
 import { parseSmartInput, isUnitMetadataRow } from '../../utils/stockNormalizer'
 import { parseRplWorkbook } from '../../services/rplParser'
 import type { SearchQueryItem } from '../../types/stock'
+import { useIsMobile } from '../../utils/useIsMobile'
 
 interface BatchSearchProps {
   onExecuteSearch: (items: SearchQueryItem[]) => void
@@ -23,6 +24,7 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
   isSearching,
   initialText = '',
 }) => {
+  const isMobile = useIsMobile(768)
   const [pasteText, setPasteText] = useState<string>(initialText)
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState<boolean>(false)
@@ -132,16 +134,35 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
       }}
     >
       {/* Top Toolbar: Clean Title on Left, Upload Excel & Quick Actions on Right */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
+          justifyContent: 'space-between',
+          alignItems: isMobile ? 'stretch' : 'center',
+          gap: isMobile ? '8px' : '0',
+          marginBottom: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text)' }}>
             📋 Input Part Number
           </span>
           {selectedFileName && (
             <span
               className="badge badge-blue"
-              style={{ fontSize: '11px', padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-              title="File berhasil dimuat ke dalam kotak teks di bawah"
+              style={{
+                fontSize: '11px',
+                padding: '2px 8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                maxWidth: isMobile ? '180px' : '300px',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+              title={selectedFileName}
             >
               📊 {selectedFileName}
             </span>
@@ -153,7 +174,7 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
           {/* Hidden File Input for Excel/CSV/TXT */}
           <input
             type="file"
@@ -168,12 +189,15 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
             type="button"
             className="btn btn-secondary"
             style={{
-              padding: '5px 12px',
+              flex: isMobile ? 1 : 'none',
+              padding: '6px 12px',
               fontSize: '12px',
               display: 'inline-flex',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: '6px',
               fontWeight: 600,
+              minHeight: isMobile ? '34px' : 'auto',
             }}
             onClick={() => fileInputRef.current?.click()}
             title="Upload file Excel (.xlsx, .xls) atau teks (.txt, .csv) berisi daftar part (Mendukung format RPL)"
@@ -185,20 +209,20 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            style={{ padding: '5px 10px', fontSize: '11.5px' }}
+            style={{ padding: '6px 10px', fontSize: '11.5px', minHeight: isMobile ? '34px' : 'auto' }}
             onClick={() => {
               setSelectedFileName(null)
               setPasteText(SAMPLE_DATA)
             }}
           >
-            Isi Sampel
+            Sampel
           </button>
 
           {pasteText && (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              style={{ padding: '5px 10px', fontSize: '11.5px' }}
+              style={{ padding: '6px 10px', fontSize: '11.5px', minHeight: isMobile ? '34px' : 'auto' }}
               onClick={() => {
                 setSelectedFileName(null)
                 setPasteText('')
@@ -215,15 +239,31 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
       <form onSubmit={handlePasteSubmit}>
         <textarea
           className="textarea-input"
-          rows={3}
-          style={{ minHeight: '68px', maxHeight: '160px', fontSize: '12.5px', padding: '8px 12px', lineHeight: 1.4, fontFamily: 'var(--font-mono)' }}
-          placeholder="Paste nomor part di sini (contoh: 15521-43160 1, atau drag & drop file Excel RPL ke area ini)... atau gunakan tombol Upload Excel di atas"
+          rows={isMobile ? 4 : 3}
+          style={{
+            minHeight: isMobile ? '80px' : '68px',
+            maxHeight: '180px',
+            fontSize: isMobile ? '13px' : '12.5px',
+            padding: '8px 12px',
+            lineHeight: 1.4,
+            fontFamily: 'var(--font-mono)',
+          }}
+          placeholder={isMobile ? "Ketik / tempel part di sini (contoh: 15521-43160 2)..." : "Paste nomor part di sini (contoh: 15521-43160 1, atau drag & drop file Excel RPL ke area ini)... atau gunakan tombol Upload Excel di atas"}
           value={pasteText}
           onChange={(e) => setPasteText(e.target.value)}
         />
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-          <span style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            justifyContent: 'space-between',
+            alignItems: isMobile ? 'stretch' : 'center',
+            gap: isMobile ? '8px' : '6px',
+            marginTop: '8px',
+          }}
+        >
+          <span style={{ fontSize: '11px', color: 'var(--muted)', textAlign: isMobile ? 'center' : 'left' }}>
             Format: PN saja, PN + Qty, atau PN + Deskripsi + Qty
           </span>
 
@@ -231,9 +271,19 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
             type="submit"
             className="btn btn-primary"
             disabled={isSearching || smartParsed.items.length === 0}
-            style={{ padding: '6px 18px', fontSize: '13px', fontWeight: 700 }}
+            style={{
+              width: isMobile ? '100%' : 'auto',
+              padding: isMobile ? '9px 18px' : '6px 18px',
+              fontSize: isMobile ? '13.5px' : '13px',
+              fontWeight: 800,
+              minHeight: isMobile ? '40px' : 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
           >
-            {isSearching ? 'Memeriksa...' : `🔎 Cek Stok (${smartParsed.items.length || 0})`}
+            {isSearching ? '⏳ Memeriksa...' : `🔎 Cek Stok (${smartParsed.items.length || 0})`}
           </button>
         </div>
       </form>

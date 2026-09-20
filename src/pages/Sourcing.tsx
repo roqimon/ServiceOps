@@ -58,6 +58,7 @@ export default function Sourcing() {
   const [isEvaluating, setIsEvaluating] = useState(false)
   const [itemSortField, setItemSortField] = useState<'no' | 'partNumber' | 'description' | 'neededQty' | 'status' | 'localQty' | null>(null)
   const [itemSortDirection, setItemSortDirection] = useState<'asc' | 'desc' | null>(null)
+  const [projectItemViewMode, setProjectItemViewMode] = useState<'cards' | 'table'>('cards')
 
   // State Edit Nama Proyek & Panduan Status
   const [isEditingTitle, setIsEditingTitle] = useState(false)
@@ -415,15 +416,17 @@ export default function Sourcing() {
           </div>
 
           {/* Navigasi 3 Tab Utama */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: isMobile ? '0' : 'auto', width: isMobile ? '100%' : 'auto' }}>
             <div
               style={{
-                display: 'inline-flex',
+                display: 'flex',
                 background: 'var(--bg-soft)',
                 padding: '3px',
                 borderRadius: '8px',
                 border: '1px solid var(--border)',
                 gap: '3px',
+                width: isMobile ? '100%' : 'auto',
+                justifyContent: isMobile ? 'space-between' : 'flex-start',
               }}
             >
               {/* Tab 1: Cek Stok */}
@@ -434,8 +437,10 @@ export default function Sourcing() {
                   setSelectedProjectId(null)
                 }}
                 style={{
-                  padding: isMobile ? '5px 9px' : '5px 12px',
-                  fontSize: '12px',
+                  flex: isMobile ? '1 1 auto' : 'none',
+                  justifyContent: 'center',
+                  padding: isMobile ? '6px 6px' : '5px 12px',
+                  fontSize: isMobile ? '11.5px' : '12px',
                   fontWeight: 700,
                   borderRadius: '6px',
                   border: 'none',
@@ -445,7 +450,8 @@ export default function Sourcing() {
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
                 }}
                 title="Pencarian cepat stok part manual atau bulk se-Indonesia (12 cabang)"
@@ -459,8 +465,10 @@ export default function Sourcing() {
                 type="button"
                 onClick={() => setActiveTab('projects')}
                 style={{
-                  padding: isMobile ? '5px 9px' : '5px 12px',
-                  fontSize: '12px',
+                  flex: isMobile ? '1 1 auto' : 'none',
+                  justifyContent: 'center',
+                  padding: isMobile ? '6px 6px' : '5px 12px',
+                  fontSize: isMobile ? '11.5px' : '12px',
                   fontWeight: 700,
                   borderRadius: '6px',
                   border: 'none',
@@ -470,20 +478,21 @@ export default function Sourcing() {
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
                 }}
                 title="Monitoring kebutuhan part proyek khusus, overhaul engine, major repair, dan upload RPL"
               >
                 <span>📋</span>
-                <span>Project & RPL Tracker</span>
+                <span>{isMobile ? 'RPL Tracker' : 'Project & RPL Tracker'}</span>
                 {projects.length > 0 && (
                   <span
                     style={{
                       background: activeTab === 'projects' ? '#ea580c' : 'var(--border)',
                       color: activeTab === 'projects' ? '#ffffff' : 'var(--text)',
                       fontSize: '10px',
-                      padding: '1px 6px',
+                      padding: '1px 5px',
                       borderRadius: '10px',
                       fontWeight: 800,
                     }}
@@ -501,8 +510,10 @@ export default function Sourcing() {
                   setSelectedProjectId(null)
                 }}
                 style={{
-                  padding: isMobile ? '5px 9px' : '5px 12px',
-                  fontSize: '12px',
+                  flex: isMobile ? '1 1 auto' : 'none',
+                  justifyContent: 'center',
+                  padding: isMobile ? '6px 6px' : '5px 12px',
+                  fontSize: isMobile ? '11.5px' : '12px',
                   fontWeight: 700,
                   borderRadius: '6px',
                   border: 'none',
@@ -512,13 +523,14 @@ export default function Sourcing() {
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
                 }}
                 title="Upload file stok dari berbagai cabang (Database Cabang)"
               >
                 <span>🔄</span>
-                <span>Update Stock</span>
+                <span>{isMobile ? 'Update DB' : 'Update Stock'}</span>
               </button>
             </div>
           </div>
@@ -570,24 +582,47 @@ export default function Sourcing() {
                 <div
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    gap: '12px',
-                    flexWrap: 'wrap',
+                    gap: isMobile ? '10px' : '12px',
                     marginBottom: '16px',
                     paddingBottom: '12px',
                     borderBottom: '1px solid var(--border)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      onClick={() => setSelectedProjectId(null)}
-                      style={{ fontSize: '12px', padding: '5px 10px', fontWeight: 700 }}
-                    >
-                      ← Kembali ke Daftar Proyek
-                    </button>
+                  <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn small ghost"
+                        onClick={() => setSelectedProjectId(null)}
+                        style={{ fontSize: '12px', padding: '5px 10px', fontWeight: 700 }}
+                      >
+                        ← Kembali ke Daftar
+                      </button>
+
+                      {isMobile && (
+                        <select
+                          value={selectedProject.status}
+                          onChange={(e) => {
+                            const s = e.target.value as any
+                            const updated = { ...selectedProject, status: s }
+                            saveProject(updated)
+                            refreshProjects()
+                            notify(`Status proyek diubah ke ${s}`, 'ok')
+                          }}
+                          className="select"
+                          style={{ height: '30px', fontSize: '11.5px', fontWeight: 700 }}
+                        >
+                          <option value="draft">📝 Draft</option>
+                          <option value="sourcing">⚡ Sourcing</option>
+                          <option value="ready">🟢 Ready</option>
+                          <option value="completed">🏁 Selesai</option>
+                        </select>
+                      )}
+                    </div>
+
                     <div>
                       {isEditingTitle ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -602,7 +637,7 @@ export default function Sourcing() {
                             }}
                             autoFocus
                             placeholder="Masukkan nama proyek / RPL..."
-                            style={{ height: '32px', fontSize: '14px', fontWeight: 800, minWidth: '280px' }}
+                            style={{ height: '32px', fontSize: '13px', fontWeight: 800, flex: 1, minWidth: isMobile ? '160px' : '280px' }}
                           />
                           <button
                             type="button"
@@ -618,12 +653,12 @@ export default function Sourcing() {
                             onClick={() => setIsEditingTitle(false)}
                             style={{ padding: '4px 8px', fontSize: '11.5px' }}
                           >
-                            ✖️ Batal
+                            ✖️
                           </button>
                         </div>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>{selectedProject.name}</h2>
+                          <h2 style={{ margin: 0, fontSize: isMobile ? '15px' : '16px', fontWeight: 800 }}>{selectedProject.name}</h2>
                           <button
                             type="button"
                             className="btn small ghost"
@@ -633,7 +668,7 @@ export default function Sourcing() {
                             }}
                             style={{
                               padding: '2px 7px',
-                              fontSize: '11.5px',
+                              fontSize: '11px',
                               color: 'var(--accent)',
                               cursor: 'pointer',
                               display: 'inline-flex',
@@ -643,11 +678,11 @@ export default function Sourcing() {
                             }}
                             title="Ubah Nama Proyek / RPL agar lebih mudah dipahami"
                           >
-                            ✏️ Edit Nama
+                            ✏️ Edit
                           </button>
                         </div>
                       )}
-                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px' }}>
+                      <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }}>
                         Customer: <b>{selectedProject.customerName || '-'}</b> · Model:{' '}
                         <b>{selectedProject.model || '-'}</b> · Pekerjaan: <b>{selectedProject.jobType || '-'}</b>
                       </div>
@@ -655,42 +690,45 @@ export default function Sourcing() {
                   </div>
 
                   {/* Aksi Proyek */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    {/* Status selector */}
-                    <select
-                      value={selectedProject.status}
-                      onChange={(e) => {
-                        const s = e.target.value as any
-                        const updated = { ...selectedProject, status: s }
-                        saveProject(updated)
-                        refreshProjects()
-                        notify(`Status proyek diubah ke ${s}`, 'ok')
-                      }}
-                      className="select"
-                      style={{ height: '32px', fontSize: '12px', fontWeight: 700 }}
-                      title="Ubah tahapan pengerjaan proyek (Draft -> Sourcing -> Ready -> Completed)"
-                    >
-                      <option value="draft">📝 Draft</option>
-                      <option value="sourcing">⚡ Sourcing In-Progress</option>
-                      <option value="ready">🟢 Ready to Assemble</option>
-                      <option value="completed">🏁 Completed</option>
-                    </select>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
+                    {!isMobile && (
+                      <select
+                        value={selectedProject.status}
+                        onChange={(e) => {
+                          const s = e.target.value as any
+                          const updated = { ...selectedProject, status: s }
+                          saveProject(updated)
+                          refreshProjects()
+                          notify(`Status proyek diubah ke ${s}`, 'ok')
+                        }}
+                        className="select"
+                        style={{ height: '32px', fontSize: '12px', fontWeight: 700 }}
+                        title="Ubah tahapan pengerjaan proyek (Draft -> Sourcing -> Ready -> Completed)"
+                      >
+                        <option value="draft">📝 Draft</option>
+                        <option value="sourcing">⚡ Sourcing In-Progress</option>
+                        <option value="ready">🟢 Ready to Assemble</option>
+                        <option value="completed">🏁 Completed</option>
+                      </select>
+                    )}
 
                     <button
                       type="button"
                       className="btn small ghost"
                       onClick={() => setShowStatusGuide((prev) => !prev)}
                       style={{
-                        fontSize: '12px',
-                        padding: '5px 9px',
+                        flex: isMobile ? '1 1 auto' : 'none',
+                        fontSize: '11.5px',
+                        padding: '5px 8px',
                         fontWeight: 700,
                         color: showStatusGuide ? 'var(--accent)' : 'var(--muted)',
                         background: showStatusGuide ? 'var(--bg-soft)' : 'transparent',
                         border: '1px solid var(--border)',
+                        justifyContent: 'center',
                       }}
                       title="Pelajari tahapan status proyek dan fungsi Evaluasi Stok"
                     >
-                      ℹ️ Panduan Status
+                      ℹ️ Panduan
                     </button>
 
                     <button
@@ -698,17 +736,30 @@ export default function Sourcing() {
                       className="btn small ghost"
                       disabled={isEvaluating}
                       onClick={() => handleReevaluateProject(selectedProject)}
-                      style={{ fontSize: '12px', padding: '5px 11px', fontWeight: 700, border: '1px solid var(--border)' }}
+                      style={{
+                        flex: isMobile ? '1 1 auto' : 'none',
+                        fontSize: '11.5px',
+                        padding: '5px 10px',
+                        fontWeight: 700,
+                        border: '1px solid var(--border)',
+                        justifyContent: 'center',
+                      }}
                       title="Hitung ulang kesiapan stok terhadap data gudang 12 cabang terbaru"
                     >
-                      🔄 {isEvaluating ? 'Mengevaluasi…' : 'Evaluasi Stok'}
+                      🔄 {isEvaluating ? 'Evaluasi…' : 'Evaluasi Stok'}
                     </button>
 
                     <button
                       type="button"
                       className="btn small primary"
                       onClick={() => handleExportProjectExcel(selectedProject)}
-                      style={{ fontSize: '12px', padding: '5px 12px', fontWeight: 700 }}
+                      style={{
+                        flex: isMobile ? '1 1 100%' : 'none',
+                        fontSize: '11.5px',
+                        padding: '6px 12px',
+                        fontWeight: 700,
+                        justifyContent: 'center',
+                      }}
                       title="Download Surat Permintaan STO & Kebutuhan Part Project dalam format Excel"
                     >
                       📥 Download Excel STO
@@ -883,14 +934,14 @@ export default function Sourcing() {
                       style={{
                         display: 'grid',
                         gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)',
-                        gap: '12px',
+                        gap: isMobile ? '8px' : '12px',
                       }}
                     >
                       <div
                         className="card"
                         onClick={() => setItemStatusFilter('all')}
                         style={{
-                          padding: '12px',
+                          padding: isMobile ? '8px 10px' : '12px',
                           borderRadius: '8px',
                           background: itemStatusFilter === 'all' ? 'var(--bg-soft)' : 'var(--panel)',
                           border: itemStatusFilter === 'all' ? '2px solid var(--accent)' : '1px solid var(--border)',
@@ -898,10 +949,10 @@ export default function Sourcing() {
                           transition: 'all 0.15s ease',
                         }}
                       >
-                        <div style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 700 }}>TOTAL KEBUTUHAN</div>
-                        <div style={{ fontSize: '20px', fontWeight: 900, marginTop: '4px' }}>
+                        <div style={{ fontSize: isMobile ? '9.5px' : '11px', color: 'var(--muted)', fontWeight: 700 }}>TOTAL KEBUTUHAN</div>
+                        <div style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 900, marginTop: '2px' }}>
                           {selectedProject.summary.totalSku}{' '}
-                          <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
+                          <span style={{ fontSize: isMobile ? '10.5px' : '12px', fontWeight: 500, color: 'var(--muted)' }}>
                             SKU ({projectPiecesSummary.totalPieces.toLocaleString()} pcs)
                           </span>
                         </div>
@@ -911,7 +962,7 @@ export default function Sourcing() {
                         className="card"
                         onClick={() => setItemStatusFilter('ready-local')}
                         style={{
-                          padding: '12px',
+                          padding: isMobile ? '8px 10px' : '12px',
                           borderRadius: '8px',
                           background: itemStatusFilter === 'ready-local' ? 'rgba(16, 185, 129, 0.16)' : 'rgba(16, 185, 129, 0.08)',
                           border: itemStatusFilter === 'ready-local' ? '2px solid #10b981' : '1px solid rgba(16, 185, 129, 0.3)',
@@ -919,13 +970,13 @@ export default function Sourcing() {
                           transition: 'all 0.15s ease',
                         }}
                       >
-                        <div style={{ fontSize: '11px', color: '#10b981', fontWeight: 700 }}>
+                        <div style={{ fontSize: isMobile ? '9.5px' : '11px', color: '#10b981', fontWeight: 700 }}>
                           🟢 READY LOKAL ({originBranch})
                         </div>
-                        <div style={{ fontSize: '20px', fontWeight: 900, color: '#10b981', marginTop: '4px' }}>
+                        <div style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 900, color: '#10b981', marginTop: '2px' }}>
                           {selectedProject.summary.readyLocalPercent}%{' '}
-                          <span style={{ fontSize: '12px', fontWeight: 600 }}>
-                            ({selectedProject.summary.readyLocalSku} SKU / {projectPiecesSummary.readyPieces} pcs)
+                          <span style={{ fontSize: isMobile ? '10.5px' : '12px', fontWeight: 600 }}>
+                            ({selectedProject.summary.readyLocalSku} SKU)
                           </span>
                         </div>
                       </div>
@@ -934,7 +985,7 @@ export default function Sourcing() {
                         className="card"
                         onClick={() => setItemStatusFilter('sourcing')}
                         style={{
-                          padding: '12px',
+                          padding: isMobile ? '8px 10px' : '12px',
                           borderRadius: '8px',
                           background: itemStatusFilter === 'sourcing' ? 'rgba(234, 88, 12, 0.16)' : 'rgba(234, 88, 12, 0.08)',
                           border: itemStatusFilter === 'sourcing' ? '2px solid #ea580c' : '1px solid rgba(234, 88, 12, 0.3)',
@@ -942,13 +993,13 @@ export default function Sourcing() {
                           transition: 'all 0.15s ease',
                         }}
                       >
-                        <div style={{ fontSize: '11px', color: '#ea580c', fontWeight: 700 }}>
-                          🟡 SOURCING CABANG LAIN
+                        <div style={{ fontSize: isMobile ? '9.5px' : '11px', color: '#ea580c', fontWeight: 700 }}>
+                          🟡 SOURCING CABANG
                         </div>
-                        <div style={{ fontSize: '20px', fontWeight: 900, color: '#ea580c', marginTop: '4px' }}>
+                        <div style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 900, color: '#ea580c', marginTop: '2px' }}>
                           {selectedProject.summary.sourcingPercent}%{' '}
-                          <span style={{ fontSize: '12px', fontWeight: 600 }}>
-                            ({selectedProject.summary.sourcingSku} SKU / {projectPiecesSummary.sourcingPieces} pcs)
+                          <span style={{ fontSize: isMobile ? '10.5px' : '12px', fontWeight: 600 }}>
+                            ({selectedProject.summary.sourcingSku} SKU)
                           </span>
                         </div>
                       </div>
@@ -957,7 +1008,7 @@ export default function Sourcing() {
                         className="card"
                         onClick={() => setItemStatusFilter('empty')}
                         style={{
-                          padding: '12px',
+                          padding: isMobile ? '8px 10px' : '12px',
                           borderRadius: '8px',
                           background: itemStatusFilter === 'empty' ? 'rgba(239, 68, 68, 0.16)' : 'rgba(239, 68, 68, 0.08)',
                           border: itemStatusFilter === 'empty' ? '2px solid #ef4444' : '1px solid rgba(239, 68, 68, 0.3)',
@@ -965,11 +1016,11 @@ export default function Sourcing() {
                           transition: 'all 0.15s ease',
                         }}
                       >
-                        <div style={{ fontSize: '11px', color: '#ef4444', fontWeight: 700 }}>🔴 KOSONG NASIONAL</div>
-                        <div style={{ fontSize: '20px', fontWeight: 900, color: '#ef4444', marginTop: '4px' }}>
+                        <div style={{ fontSize: isMobile ? '9.5px' : '11px', color: '#ef4444', fontWeight: 700 }}>🔴 KOSONG NASIONAL</div>
+                        <div style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 900, color: '#ef4444', marginTop: '2px' }}>
                           {selectedProject.summary.emptyPercent}%{' '}
-                          <span style={{ fontSize: '12px', fontWeight: 600 }}>
-                            ({selectedProject.summary.emptySku} SKU / {projectPiecesSummary.emptyPieces} pcs)
+                          <span style={{ fontSize: isMobile ? '10.5px' : '12px', fontWeight: 600 }}>
+                            ({selectedProject.summary.emptySku} SKU)
                           </span>
                         </div>
                       </div>
@@ -1017,14 +1068,14 @@ export default function Sourcing() {
                 <div
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    gap: '10px',
-                    flexWrap: 'wrap',
+                    gap: isMobile ? '8px' : '10px',
                     marginBottom: '12px',
                   }}
                 >
-                  <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-soft)', padding: '2px', borderRadius: '6px' }}>
+                  <div className="mobile-chip-scroller" style={{ margin: 0, width: isMobile ? '100%' : 'auto' }}>
                     <button
                       type="button"
                       onClick={() => setItemStatusFilter('all')}
@@ -1037,6 +1088,7 @@ export default function Sourcing() {
                         cursor: 'pointer',
                         background: itemStatusFilter === 'all' ? 'var(--panel)' : 'transparent',
                         color: itemStatusFilter === 'all' ? 'var(--accent)' : 'var(--muted)',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       Semua ({selectedProject.items.length})
@@ -1053,6 +1105,7 @@ export default function Sourcing() {
                         cursor: 'pointer',
                         background: itemStatusFilter === 'ready-local' ? 'var(--panel)' : 'transparent',
                         color: itemStatusFilter === 'ready-local' ? '#10b981' : 'var(--muted)',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       🟢 Ready Lokal ({selectedProject.summary?.readyLocalSku || 0})
@@ -1069,6 +1122,7 @@ export default function Sourcing() {
                         cursor: 'pointer',
                         background: itemStatusFilter === 'sourcing' ? 'var(--panel)' : 'transparent',
                         color: itemStatusFilter === 'sourcing' ? '#ea580c' : 'var(--muted)',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       🟡 Sourcing ({selectedProject.summary?.sourcingSku || 0})
@@ -1085,26 +1139,216 @@ export default function Sourcing() {
                         cursor: 'pointer',
                         background: itemStatusFilter === 'empty' ? 'var(--panel)' : 'transparent',
                         color: itemStatusFilter === 'empty' ? '#ef4444' : 'var(--muted)',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       🔴 Kosong ({selectedProject.summary?.emptySku || 0})
                     </button>
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Cari Part Number / Deskripsi..."
-                    value={itemSearchQuery}
-                    onChange={(e) => setItemSearchQuery(e.target.value)}
-                    className="input"
-                    style={{ height: '30px', fontSize: '11.5px', minWidth: '220px' }}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: isMobile ? '100%' : 'auto' }}>
+                    {isMobile && (
+                      <div style={{ display: 'inline-flex', background: 'var(--bg-soft)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${projectItemViewMode === 'cards' ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ padding: '3px 8px', fontSize: '11px', border: 'none', borderRadius: '4px', fontWeight: projectItemViewMode === 'cards' ? 800 : 500 }}
+                          onClick={() => setProjectItemViewMode('cards')}
+                        >
+                          📱 Kartu
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${projectItemViewMode === 'table' ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ padding: '3px 8px', fontSize: '11px', border: 'none', borderRadius: '4px', fontWeight: projectItemViewMode === 'table' ? 800 : 500 }}
+                          onClick={() => setProjectItemViewMode('table')}
+                        >
+                          📄 Tabel
+                        </button>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="Cari Part Number / Deskripsi..."
+                      value={itemSearchQuery}
+                      onChange={(e) => setItemSearchQuery(e.target.value)}
+                      className="input"
+                      style={{ height: '30px', fontSize: '11.5px', flex: isMobile ? 1 : 'none', minWidth: isMobile ? '100px' : '220px' }}
+                    />
+                  </div>
                 </div>
 
-                {/* Tabel Daftar Part Project */}
+                {/* Kontainer Daftar Part: Mobile Cards atau Tabel Spreadsheet */}
                 <div className="table-card" style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)' }}>
-                  <div style={{ overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                  {isMobile && projectItemViewMode === 'cards' ? (
+                    <div style={{ padding: '10px' }}>
+                      {filteredProjectItems.length === 0 ? (
+                        <div style={{ padding: '24px', textAlign: 'center', color: 'var(--muted)' }}>
+                          Tidak ada part yang sesuai filter.
+                        </div>
+                      ) : (
+                        paginatedProjectItems.map((it, idx) => {
+                          const rowNum = (it as any)._origIndex !== undefined ? (it as any)._origIndex + 1 : idx + 1
+                          const localQ = it.localQty ?? it.branchStocks?.[originBranch] ?? 0
+                          const isFullLocal = localQ >= it.neededQty
+
+                          // Kumpulkan seluruh cabang yang ada stok
+                          const availableBranches: Array<{ code: string; qty: number; isLocal: boolean }> = []
+                          if (localQ > 0) {
+                            availableBranches.push({ code: originBranch, qty: localQ, isLocal: true })
+                          }
+                          if (it.branchStocks) {
+                            for (const [bCode, bQty] of Object.entries(it.branchStocks)) {
+                              if (bCode !== originBranch && bQty > 0) {
+                                availableBranches.push({ code: bCode, qty: bQty, isLocal: false })
+                              }
+                            }
+                          }
+
+                          return (
+                            <div key={it.id || idx} className="rpl-mobile-item-card">
+                              {/* Header Card: No, PN, Section & Status */}
+                              <div className="rpl-mobile-item-top">
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 700 }}>
+                                    #{rowNum}
+                                  </span>
+                                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: '13px' }}>
+                                    {it.partNumber}
+                                  </span>
+                                  {it.section && (
+                                    <span
+                                      style={{
+                                        fontSize: '10px',
+                                        padding: '1px 5px',
+                                        background: 'var(--bg)',
+                                        borderRadius: '4px',
+                                        color: 'var(--muted)',
+                                      }}
+                                    >
+                                      {it.section}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Status */}
+                                <div>
+                                  {isFullLocal ? (
+                                    <span
+                                      className="badge badge-green"
+                                      style={{
+                                        background: 'rgba(16, 185, 129, 0.18)',
+                                        color: '#10b981',
+                                        border: '1px solid rgba(16, 185, 129, 0.4)',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontWeight: 800,
+                                        fontSize: '11px',
+                                      }}
+                                    >
+                                      🟢 Full {originBranch}
+                                    </span>
+                                  ) : availableBranches.length === 0 ? (
+                                    <span
+                                      className="badge badge-danger"
+                                      style={{
+                                        background: 'rgba(239, 68, 68, 0.12)',
+                                        color: '#ef4444',
+                                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontWeight: 700,
+                                        fontSize: '11px',
+                                      }}
+                                    >
+                                      🔴 Kosong
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="badge badge-orange"
+                                      style={{
+                                        background: 'rgba(234, 88, 12, 0.14)',
+                                        color: '#ea580c',
+                                        border: '1px solid rgba(234, 88, 12, 0.35)',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontWeight: 800,
+                                        fontSize: '11px',
+                                      }}
+                                    >
+                                      ⚡ Sourcing STO
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Description */}
+                              <div style={{ fontSize: '12px', color: 'var(--text)' }}>
+                                {it.description || '-'}
+                              </div>
+
+                              {/* Meta Info Grid */}
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '1fr 1fr',
+                                  gap: '8px',
+                                  background: 'var(--bg-soft)',
+                                  padding: '7px 10px',
+                                  borderRadius: '6px',
+                                  fontSize: '11.5px',
+                                }}
+                              >
+                                <div>
+                                  <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, display: 'block' }}>KEBUTUHAN:</span>
+                                  <span style={{ fontWeight: 800 }}>{it.neededQty} {it.uom}</span>
+                                </div>
+                                <div>
+                                  <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, display: 'block' }}>STOK {originBranch} (LOKAL):</span>
+                                  <span
+                                    style={{
+                                      fontWeight: 800,
+                                      fontFamily: 'var(--font-mono)',
+                                      color: localQ >= it.neededQty ? '#10b981' : localQ > 0 ? '#ea580c' : '#ef4444',
+                                    }}
+                                  >
+                                    {localQ > 0 ? `🟢 ${localQ}` : '🔴 0'} {it.uom}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Branch stocks chips if sourcing needed */}
+                              {!isFullLocal && availableBranches.length > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', paddingTop: '2px' }}>
+                                  <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 700 }}>Sumber:</span>
+                                  {availableBranches.map((b) => (
+                                    <span
+                                      key={b.code}
+                                      style={{
+                                        background: b.isLocal ? 'rgba(16, 185, 129, 0.16)' : 'rgba(234, 88, 12, 0.14)',
+                                        color: b.isLocal ? '#10b981' : '#ea580c',
+                                        border: b.isLocal ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(234, 88, 12, 0.35)',
+                                        padding: '1px 5px',
+                                        borderRadius: '4px',
+                                        fontWeight: 800,
+                                        fontSize: '10.5px',
+                                        fontFamily: 'monospace',
+                                      }}
+                                    >
+                                      {b.code}({b.qty})
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                       <thead>
                         <tr style={{ background: 'var(--panel-2)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
                           <th
@@ -1303,6 +1547,7 @@ export default function Sourcing() {
                       </tbody>
                     </table>
                   </div>
+                )}
 
                   {/* Pagination Controls untuk Tabel Detail Part Project */}
                   <div
@@ -1407,12 +1652,14 @@ export default function Sourcing() {
               </div>
             ) : (
               /* B. LIST PROJECT CARDS */
-              <div>
-                {/* Drag & Drop Multi-File Zone untuk RPL */}
+                            <div>
+                              {projects.length > 0 && (
+                                <>
+                              {/* Drag & Drop Multi-File Zone untuk RPL */}
                 <div
                   className={`dropzone ${isRplDragging ? 'active' : ''}`}
                   style={{
-                    padding: '24px 20px',
+                    padding: isMobile ? '16px 12px' : '24px 20px',
                     marginBottom: '16px',
                     background: isRplDragging ? 'rgba(var(--accent-rgb, 59, 130, 246), 0.12)' : 'var(--panel)',
                     border: isRplDragging ? '2px dashed var(--accent)' : '2px dashed var(--border)',
@@ -1435,25 +1682,27 @@ export default function Sourcing() {
                   }}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <div style={{ fontSize: '32px', marginBottom: '6px' }}>
+                  <div style={{ fontSize: isMobile ? '28px' : '32px', marginBottom: '6px' }}>
                     {isParsingRpl ? '⏳' : isRplDragging ? '📥' : '📁'}
                   </div>
-                  <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text)' }}>
+                  <div style={{ fontWeight: 800, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
                     {isParsingRpl
                       ? 'Sedang Membaca & Mengevaluasi File RPL...'
                       : isRplDragging
                       ? 'Lepaskan File Dokumen RPL di Sini'
+                      : isMobile
+                      ? 'Sentuh / Ketuk untuk Memilih File Dokumen RPL'
                       : 'Tarik & Jatuhkan Dokumen RPL (.xls / .xlsx) ke Sini'}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>
-                    Dukung <b>Multi-File Drag & Drop</b> (bisa unggah banyak file RPL sekaligus) • Format Overhaul, Quotation, & IOF/IOT
+                  <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '4px' }}>
+                    Dukung <b>Multi-File Upload</b> • Format Overhaul, Quotation, & IOF/IOT
                   </div>
                   <button
                     type="button"
                     className="btn primary small"
-                    style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700 }}
+                    style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
                   >
-                    Pilih File RPL dari Komputer
+                    {isMobile ? 'Pilih Dokumen RPL' : 'Pilih File RPL dari Komputer'}
                   </button>
                 </div>
 
@@ -1461,42 +1710,44 @@ export default function Sourcing() {
                 <div
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'center',
                     justifyContent: 'space-between',
-                    gap: '12px',
-                    flexWrap: 'wrap',
+                    gap: '10px',
                     marginBottom: '16px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: '8px' }}>
                     <button
                       type="button"
                       className="btn primary"
                       disabled={isParsingRpl}
                       onClick={() => fileInputRef.current?.click()}
                       style={{
-                        padding: '7px 14px',
+                        padding: '8px 14px',
                         fontSize: '12.5px',
                         fontWeight: 800,
                         display: 'inline-flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
                         gap: '6px',
+                        width: isMobile ? '100%' : 'auto',
                       }}
                     >
                       <span>📁</span>
                       <span>{isParsingRpl ? 'Membaca RPL…' : '+ Upload File RPL'}</span>
                     </button>
-                    <span style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
-                      Mendukung format Overhaul, Quotation, dan IOF/IOT Komatsu/Kubota
+                    <span style={{ fontSize: '11px', color: 'var(--muted)', textAlign: isMobile ? 'center' : 'left' }}>
+                      Format Overhaul, Quotation, &amp; IOF/IOT Komatsu/Kubota
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: 'stretch', gap: '8px', width: isMobile ? '100%' : 'auto' }}>
                     <select
                       value={projectFilterStatus}
                       onChange={(e) => setProjectFilterStatus(e.target.value)}
                       className="select"
-                      style={{ height: '32px', fontSize: '12px' }}
+                      style={{ height: '36px', fontSize: '12px', width: isMobile ? '100%' : 'auto' }}
                     >
                       <option value="all">Semua Status</option>
                       <option value="draft">Draft</option>
@@ -1511,38 +1762,38 @@ export default function Sourcing() {
                       value={projectSearch}
                       onChange={(e) => setProjectSearch(e.target.value)}
                       className="input"
-                      style={{ height: '32px', fontSize: '12px', minWidth: '220px' }}
+                      style={{ height: '36px', fontSize: '12px', minWidth: isMobile ? '100%' : '220px', width: isMobile ? '100%' : 'auto' }}
                     />
-                  </div>
-                </div>
-
-                {/* Grid Cards Proyek */}
-                {filteredProjects.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '48px 16px',
-                      textAlign: 'center',
-                      background: 'var(--panel)',
-                      borderRadius: '10px',
-                      border: '1px dashed var(--border)',
-                    }}
-                  >
-                    <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
-                    <div style={{ fontSize: '15px', fontWeight: 800 }}>Belum Ada Proyek Sourcing</div>
-                    <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '400px', margin: '4px auto 16px' }}>
-                      Upload file RPL / BOM (contoh: Overhaul Engine L5018 atau Major Repair) untuk mulai memantau kesiapan stok per project.
-                    </div>
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={() => fileInputRef.current?.click()}
-                      style={{ fontSize: '12.5px', fontWeight: 800 }}
-                    >
-                      📁 Upload RPL Excel Sekarang
-                    </button>
-                  </div>
-                ) : (
-                  <div
+                                      </div>
+                                    </div>
+                                  </>)}
+                                  {/* Grid Cards Proyek */}
+                                  {filteredProjects.length === 0 ? (
+                                    <div
+                                      style={{
+                                        padding: '48px 16px',
+                                        textAlign: 'center',
+                                        background: 'var(--panel)',
+                                        borderRadius: '10px',
+                                        border: '1px dashed var(--border)',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
+                                      <div style={{ fontSize: '15px', fontWeight: 800 }}>Belum Ada Proyek Sourcing</div>
+                                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '400px', margin: '4px auto 16px' }}>
+                                        Upload file RPL / BOM (contoh: Overhaul Engine L5018 atau Major Repair) untuk mulai memantau kesiapan stok per project.
+                                      </div>
+                                      <button
+                                        type="button"
+                                        className="btn primary"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        style={{ fontSize: '12.5px', fontWeight: 800 }}
+                                      >
+                                        📁 Upload RPL Excel Sekarang
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div
                     style={{
                       display: 'grid',
                       gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(360px, 1fr))',
@@ -1727,12 +1978,12 @@ export default function Sourcing() {
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.6)',
+            background: 'rgba(0, 0, 0, 0.65)',
             zIndex: 100,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '16px',
+            padding: isMobile ? '8px' : '16px',
           }}
         >
           <div
@@ -1741,23 +1992,24 @@ export default function Sourcing() {
               borderRadius: '12px',
               width: '100%',
               maxWidth: '650px',
-              maxHeight: '90vh',
+              maxHeight: isMobile ? '94dvh' : '90vh',
               display: 'flex',
               flexDirection: 'column',
               boxShadow: 'var(--shadow-lg)',
               border: '1px solid var(--border)',
+              overflow: 'hidden',
             }}
           >
             <div
               style={{
-                padding: '14px 18px',
+                padding: isMobile ? '12px 14px' : '14px 18px',
                 borderBottom: '1px solid var(--border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
-              <div style={{ fontSize: '15px', fontWeight: 800 }}>Konfirmasi Import Proyek RPL</div>
+              <div style={{ fontSize: isMobile ? '14px' : '15px', fontWeight: 800 }}>Konfirmasi Import Proyek RPL</div>
               <button
                 type="button"
                 className="btn small ghost"
@@ -1768,7 +2020,7 @@ export default function Sourcing() {
               </button>
             </div>
 
-            <div style={{ padding: '16px 18px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ padding: isMobile ? '12px 14px' : '16px 18px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, marginBottom: '4px' }}>
                   Nama Proyek:
@@ -1778,11 +2030,11 @@ export default function Sourcing() {
                   value={customProjectName}
                   onChange={(e) => setCustomProjectName(e.target.value)}
                   className="input"
-                  style={{ width: '100%', height: '32px', fontSize: '12.5px', fontWeight: 700 }}
+                  style={{ width: '100%', height: '36px', fontSize: '12.5px', fontWeight: 700 }}
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '8px', fontSize: '12px' }}>
                 <div style={{ background: 'var(--bg-soft)', padding: '8px 10px', borderRadius: '6px' }}>
                   <div style={{ color: 'var(--muted)', fontSize: '10.5px' }}>CUSTOMER:</div>
                   <div style={{ fontWeight: 700 }}>{parsedPreview.customerName || '-'}</div>
@@ -1808,14 +2060,14 @@ export default function Sourcing() {
                 <div style={{ fontSize: '11.5px', fontWeight: 700, marginBottom: '6px' }}>
                   Cuplikan Part (5 pertama dari {parsedPreview.items.length}):
                 </div>
-                <div style={{ background: 'var(--bg-soft)', borderRadius: '6px', overflow: 'hidden' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+                <div style={{ background: 'var(--bg-soft)', borderRadius: '6px', overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', minWidth: '320px' }}>
                     <tbody>
                       {parsedPreview.items.slice(0, 5).map((it, idx) => (
                         <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
-                          <td style={{ padding: '5px 8px', fontWeight: 800 }}>{it.partNumber}</td>
-                          <td style={{ padding: '5px 8px' }}>{it.description}</td>
-                          <td style={{ padding: '5px 8px', textAlign: 'right', fontWeight: 700 }}>
+                          <td style={{ padding: '6px 8px', fontWeight: 800 }}>{it.partNumber}</td>
+                          <td style={{ padding: '6px 8px' }}>{it.description}</td>
+                          <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>
                             {it.neededQty} {it.uom}
                           </td>
                         </tr>
@@ -1828,9 +2080,10 @@ export default function Sourcing() {
 
             <div
               style={{
-                padding: '12px 18px',
+                padding: isMobile ? '10px 14px' : '12px 18px',
                 borderTop: '1px solid var(--border)',
                 display: 'flex',
+                flexDirection: isMobile ? 'column-reverse' : 'row',
                 justifyContent: 'flex-end',
                 gap: '8px',
               }}
@@ -1839,7 +2092,7 @@ export default function Sourcing() {
                 type="button"
                 className="btn small ghost"
                 onClick={() => setParsedPreview(null)}
-                style={{ fontSize: '12px' }}
+                style={{ fontSize: '12px', width: isMobile ? '100%' : 'auto', height: isMobile ? '38px' : 'auto' }}
               >
                 Batal
               </button>
@@ -1847,7 +2100,7 @@ export default function Sourcing() {
                 type="button"
                 className="btn small primary"
                 onClick={handleSaveParsedProject}
-                style={{ fontSize: '12px', fontWeight: 800 }}
+                style={{ fontSize: '12.5px', fontWeight: 800, width: isMobile ? '100%' : 'auto', height: isMobile ? '38px' : 'auto' }}
               >
                 Simpan &amp; Analisis Kesiapan Stok
               </button>

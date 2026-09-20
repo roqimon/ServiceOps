@@ -14,7 +14,7 @@ import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
-import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode } from '../rules'
+import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
 import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } from '../refSettings'
 import { notify, copyText } from '../export'
 import {
@@ -972,7 +972,7 @@ export default function Plans() {
     for (const p of plans) {
       const u = resolvePlanUnit(db, p)
       const c = u ? db.customers.find((cust) => cust.id === u.customerId) : undefined
-      const z = p.areaZone || u?.areaZone || c?.areaZone || getAreaZoneOfPlan(db, p)
+      const z = normalizeAreaZone(p.areaZone || u?.areaZone || c?.areaZone || getAreaZoneOfPlan(db, p))
       const cId = c?.id || u?.customerId
       const cName = (c?.name || (u ? customerName(db, u.customerId) : (p.customerName || 'CUSTOMER LAINNYA'))).toUpperCase()
       const loc = p.location || u?.location || c?.location || '—'
@@ -3247,6 +3247,8 @@ export default function Plans() {
                                                           {(() => {
                                                             const dStr = effDate(db, p, today)
                                                             const isEndWarrantyAlert = endWarrantyByUnitId.has(u?.id ?? '') && p.status !== 'done'
+                                                            const isPostWarranty = !isEndWarrantyAlert && u?.warrantyEndDate && p.status !== 'done' && dStr > u.warrantyEndDate
+                                                            const postWarrantyDays = isPostWarranty ? Math.round((new Date(dStr).getTime() - new Date(u.warrantyEndDate).getTime()) / 86400000) : 0
                                                             let fullDateHint = dStr
                                                             if (dStr && dStr.includes('-')) {
                                                               const [y, m, d] = dStr.split('-').map(Number)
@@ -3265,7 +3267,7 @@ export default function Plans() {
                                                                   ? `End Warranty: masa garansi berakhir ${fmt(endWarrantyByUnitId.get(u?.id ?? ''))}. Jadwal servis: ${fullDateHint}.`
                                                                   : `Periode Servis: ${fullDateHint} (Format: DD/MM/YYYY)`}
                                                               >
-                                                                {fmt(dStr)}{isEndWarrantyAlert && ' ⚠️'}
+                                                                {fmt(dStr)}{isEndWarrantyAlert && ' ⚠️'}{isPostWarranty && ' 🛡️⚠️'}
                                                               </span>
                                                             )
                                                           })()}
@@ -3276,8 +3278,7 @@ export default function Plans() {
                                                             >
                                                               ⚠️
                                                             </span>
-                                                          )}
-                                                        </td>
+                                                          )}</td>
                             <td>
                               {(() => {
                                 const uCust = u?.customerId ? customerName(db, u.customerId) : ''

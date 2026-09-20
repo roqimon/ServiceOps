@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 
 export const maxDuration = 60
@@ -629,14 +631,50 @@ export default async function handler(req: any, res: any) {
 
   try {
     const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-    let query = supabase.from('branch_databases').select('branch_code, data, updated_at')
-    if (filterBranch) {
-      query = query.eq('branch_code', filterBranch)
-    }
+    let records: { branch_code: string; data: any; updated_at?: string }[] = []
+    let dataSource = 'supabase_cloud'
 
-    const { data: records, error } = await query
-    if (error) {
-      return res.status(500).json({ ok: false, error: error.message })
+    // 1. OPTIMASI EGRESS 100%: Prioritaskan baca langsung dari disk lokal VPS jika tersedia
+    try {
+      const localDataDir = path.resolve(process.cwd(), 'data')
+      if (fs.existsSync(localDataDir)) {
+        const files = fs.readdirSync(localDataDir).filter((f) => f.startsWith('db_') && f.endsWith('.json'))
+        for (const file of files) {
+          const match = file.match(/^db_([A-Z0-9]+)\.json$/i)
+          if (!match) continue
+          const bCode = match[1].toUpperCase()
+          if (filterBranch && bCode !== filterBranch) continue
+          try {
+            const raw = fs.readFileSync(path.join(localDataDir, file), 'utf8')
+            const parsed = JSON.parse(raw)
+            if (parsed && typeof parsed === 'object') {
+              records.push({
+                branch_code: bCode,
+                data: parsed,
+                updated_at: parsed?._cloudUpdatedAt || new Date().toISOString(),
+              })
+            }
+          } catch {}
+        }
+        if (records.length > 0) {
+          dataSource = 'vps_local_disk'
+        }
+      }
+    } catch {}
+
+    // 2. Fallback: Hanya query Supabase jika disk lokal tidak ada (misal di Vercel serverless)
+    if (records.length === 0) {
+      let query = supabase.from('branch_databases').select('branch_code, data, updated_at')
+      if (filterBranch) {
+        query = query.eq('branch_code', filterBranch)
+      }
+
+      const { data: cloudRecords, error } = await query
+      if (error) {
+        return res.status(500).json({ ok: false, error: error.message })
+      }
+
+      records = cloudRecords || []
     }
 
     if (!records || records.length === 0) {
@@ -1100,10 +1138,16 @@ export default async function handler(req: any, res: any) {
       // F. Simpan Rekam Jejak ke Supabase (Idempotency Lock & Kuota Harian)
       dailyDispatchedCounts[todayYMD] = todayCounts
 
+      // Hanya kunci jadwal jika ada pesan yang terkirim (sentCount > 0) atau queue memang kosong.
+      // Jika semua pesan gagal (misal server belum connect Baileys / Fonnte token invalid),
+      // JANGAN kunci lastDispatchedSchedule agar server VPS yang botnya online bisa mengirimkannya!
+      const shouldLockSchedule = sentCount > 0 || queue.length === 0
+      const finalScheduleKey = shouldLockSchedule ? scheduleKey : (cfg.lastDispatchedSchedule || '')
+
       const updatedConfig = {
         ...cfg,
-        lastDispatchedDate: todayYMD,
-        lastDispatchedSchedule: scheduleKey,
+        lastDispatchedDate: shouldLockSchedule ? todayYMD : (cfg.lastDispatchedDate || ''),
+        lastDispatchedSchedule: finalScheduleKey,
         lastDispatchedAt: new Date().toISOString(),
         lastDispatchedLog: logs,
         dailyDispatchedCounts,
@@ -1113,6 +1157,15 @@ export default async function handler(req: any, res: any) {
 
       dbData.waAlertConfig = updatedConfig
       dbData.waAlertSettings = updatedConfig
+
+      // Simpan perubahan ke disk lokal VPS (0 KB egress)
+      try {
+        const localDataDir = path.resolve(process.cwd(), 'data')
+        const branchFile = path.join(localDataDir, `db_${branchCode}.json`)
+        if (fs.existsSync(localDataDir)) {
+          fs.writeFileSync(branchFile, JSON.stringify(dbData, null, 2), 'utf8')
+        }
+      } catch {}
 
       const nowIso = new Date().toISOString()
       await supabase
@@ -1138,6 +1191,7 @@ export default async function handler(req: any, res: any) {
 
     return res.status(200).json({
       ok: true,
+      dataSource,
       timestamp: new Date().toISOString(),
       currentWibTime: `${todayYMD} ${currentHM} WIB`,
       branchesProcessed: results.length,

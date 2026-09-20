@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react'
 import type { SearchResultItem } from '../../types/stock'
 import { exportSearchResultsToExcel } from '../../services/stockExcelExport'
 import { SERVICEOPS_BRANCHES, getBranchesSortedByDistance } from '../../data/branches'
+import { useIsMobile } from '../../utils/useIsMobile'
 
 interface StockResultsProps {
   results: SearchResultItem[]
@@ -23,6 +24,14 @@ export const StockResults: React.FC<StockResultsProps> = ({
   onChangeOriginBranch,
   onClearResults,
 }) => {
+  const isMobile = useIsMobile(768)
+  const [mobileViewMode, setMobileViewMode] = useState<'cards' | 'table'>('cards')
+  const [expandedBranchItems, setExpandedBranchItems] = useState<Record<string, boolean>>({})
+
+  const toggleExpandBranch = (partKey: string) => {
+    setExpandedBranchItems((prev) => ({ ...prev, [partKey]: !prev[partKey] }))
+  }
+
   const [colorFilter, setColorFilter] = useState<ColorFilterType>('all')
   const [stoStrategy, setStoStrategy] = useState<StoStrategy>('single')
   const [keyword, setKeyword] = useState<string>('')
@@ -316,62 +325,86 @@ export const StockResults: React.FC<StockResultsProps> = ({
   }
 
   return (
-    <div className="card" style={{ padding: '12px 16px', marginBottom: '12px' }}>
-      {/* Top Toolbar (Clear & Comfortable) */}
+    <div className="card" style={{ padding: isMobile ? '10px 12px' : '12px 16px', marginBottom: '12px' }}>
+      {/* Top Toolbar (Responsive & Clean) */}
       <div
         style={{
           display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
           justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '10px',
-          flexWrap: 'wrap',
+          alignItems: isMobile ? 'stretch' : 'center',
+          gap: isMobile ? '8px' : '10px',
           marginBottom: '8px',
         }}
       >
-        {/* Left: 4 Color Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
+        {/* Color Filters Bar (Scrollable chips on mobile) */}
+        <div className="mobile-chip-scroller" style={{ width: isMobile ? '100%' : 'auto', margin: 0 }}>
+          <button
+            className={`btn btn-sm ${colorFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setColorFilter('all')}
+            style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
+          >
+            Semua ({stats.total})
+          </button>
+          <button
+            className={`btn btn-sm ${colorFilter === 'green' ? 'btn-good' : 'btn-secondary'}`}
+            onClick={() => setColorFilter('green')}
+            style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
+          >
+            🟢 Full {originBranch} ({stats.greenCount}{!isMobile && `/${stats.greenPct}%`})
+          </button>
+          {stats.blueCount > 0 && (
             <button
-              className={`btn btn-sm ${colorFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setColorFilter('all')}
+              className={`btn btn-sm ${colorFilter === 'blue' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setColorFilter('blue')}
+              style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
             >
-              Semua ({stats.total})
+              🔵 Partial ({stats.blueCount}{!isMobile && `/${stats.bluePct}%`})
             </button>
-            <button
-              className={`btn btn-sm ${colorFilter === 'green' ? 'btn-good' : 'btn-secondary'}`}
-              onClick={() => setColorFilter('green')}
-            >
-              🟢 Full {originBranch} ({stats.greenCount}/{stats.greenPct}%)
-            </button>
-            {stats.blueCount > 0 && (
-              <button
-                className={`btn btn-sm ${colorFilter === 'blue' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setColorFilter('blue')}
-              >
-                🔵 Partial ({stats.blueCount}/{stats.bluePct}%)
-              </button>
-            )}
-            <button
-              className={`btn btn-sm ${colorFilter === 'orange' ? 'badge-orange' : 'btn-secondary'}`}
-              style={colorFilter === 'orange' ? { background: '#ea580c', color: '#fff', border: 'none' } : {}}
-              onClick={() => setColorFilter('orange')}
-            >
-              🟠 Cabang Lain ({stats.orangeCount}/{stats.orangePct}%)
-            </button>
-            <button
-              className={`btn btn-sm ${colorFilter === 'red' ? 'btn-danger' : 'btn-secondary'}`}
-              onClick={() => setColorFilter('red')}
-            >
-              🔴 Kosong ({stats.redCount}/{stats.redPct}%)
-            </button>
-          </div>
+          )}
+          <button
+            className={`btn btn-sm ${colorFilter === 'orange' ? 'badge-orange' : 'btn-secondary'}`}
+            style={colorFilter === 'orange' ? { background: '#ea580c', color: '#fff', border: 'none', padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' } : { padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
+            onClick={() => setColorFilter('orange')}
+          >
+            🟠 Cabang Lain ({stats.orangeCount}{!isMobile && `/${stats.orangePct}%`})
+          </button>
+          <button
+            className={`btn btn-sm ${colorFilter === 'red' ? 'btn-danger' : 'btn-secondary'}`}
+            onClick={() => setColorFilter('red')}
+            style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
+          >
+            🔴 Kosong ({stats.redCount}{!isMobile && `/${stats.redPct}%`})
+          </button>
         </div>
 
         {/* Right: Quick Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
+          {/* View mode toggle on mobile: Cards vs Matrix Table */}
+          {isMobile && (
+            <div style={{ display: 'inline-flex', background: 'var(--bg-soft)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${mobileViewMode === 'cards' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '4px 9px', fontSize: '11.5px', border: 'none', borderRadius: '4px', fontWeight: mobileViewMode === 'cards' ? 800 : 500 }}
+                onClick={() => setMobileViewMode('cards')}
+              >
+                📱 Kartu
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mobileViewMode === 'table' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '4px 9px', fontSize: '11.5px', border: 'none', borderRadius: '4px', fontWeight: mobileViewMode === 'table' ? 800 : 500 }}
+                onClick={() => setMobileViewMode('table')}
+              >
+                📊 Matriks
+              </button>
+            </div>
+          )}
+
           <select
             className="search-input"
-            style={{ width: 'auto', padding: '5px 10px', fontSize: '12px', fontWeight: 600 }}
+            style={{ width: isMobile ? 'auto' : 'auto', flex: isMobile ? '1 1 auto' : 'none', padding: '5px 8px', fontSize: '12px', fontWeight: 600, height: '32px' }}
             value={stoStrategy}
             onChange={(e) => setStoStrategy(e.target.value as StoStrategy)}
             title="Pilih Strategi STO: 1 Cabang Lengkap (Single Source) vs Bagi Terdekat (Split Multi-Cabang)"
@@ -380,86 +413,296 @@ export const StockResults: React.FC<StockResultsProps> = ({
             <option value="split">⚡ Bagi Terdekat</option>
           </select>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={sortByProximity}
-              onChange={(e) => setSortByProximity(e.target.checked)}
-            />
-            <span>Urut Jarak</span>
-          </label>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={hideZeroBranches}
-              onChange={(e) => setHideZeroBranches(e.target.checked)}
-            />
-            <span>Hide Kosong</span>
-          </label>
-
           <input
             type="text"
             className="search-input"
-            style={{ width: '140px', padding: '5px 10px', fontSize: '12.5px' }}
-            placeholder="Cari di tabel..."
+            style={{ width: isMobile ? '110px' : '140px', flex: isMobile ? '1 1 110px' : 'none', padding: '5px 8px', fontSize: '12px', height: '32px' }}
+            placeholder="Cari part..."
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
 
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={handleCopyTable}
-            disabled={filteredResults.length === 0}
-            style={{
-              padding: '5px 12px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              fontWeight: 600,
-              fontSize: '12px',
-              color: copied ? 'var(--good)' : undefined,
-              borderColor: copied ? 'var(--good-border)' : undefined,
-              background: copied ? 'var(--good-soft)' : undefined,
-              opacity: filteredResults.length === 0 ? 0.5 : 1,
-              cursor: filteredResults.length === 0 ? 'not-allowed' : 'pointer',
-            }}
-            title={`Salin ke clipboard (Part Number s/d ${originBranch})`}
-          >
-            {copied ? '✅ Tersalin!' : '📋 Copy'}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: isMobile ? '0' : 'auto' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '11.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input
+                type="checkbox"
+                checked={sortByProximity}
+                onChange={(e) => setSortByProximity(e.target.checked)}
+              />
+              <span>Jarak</span>
+            </label>
 
-          <button
-            className="btn btn-good btn-sm"
-            onClick={handleExportExcel}
-            disabled={results.length === 0}
-            style={{
-              padding: '5px 14px',
-              fontWeight: 600,
-              fontSize: '12px',
-              opacity: results.length === 0 ? 0.5 : 1,
-              cursor: results.length === 0 ? 'not-allowed' : 'pointer',
-            }}
-          >
-            📥 Download Excel
-          </button>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '11.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input
+                type="checkbox"
+                checked={hideZeroBranches}
+                onChange={(e) => setHideZeroBranches(e.target.checked)}
+              />
+              <span>Hide 0</span>
+            </label>
 
-          {results.length > 0 && (
             <button
               className="btn btn-secondary btn-sm"
-              onClick={onClearResults}
-              style={{ padding: '5px 10px', fontSize: '12px' }}
-              title="Reset data hasil pencarian"
+              onClick={handleCopyTable}
+              disabled={filteredResults.length === 0}
+              style={{
+                padding: '4px 8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontWeight: 600,
+                fontSize: '11.5px',
+                height: '30px',
+                color: copied ? 'var(--good)' : undefined,
+                borderColor: copied ? 'var(--good-border)' : undefined,
+                background: copied ? 'var(--good-soft)' : undefined,
+                opacity: filteredResults.length === 0 ? 0.5 : 1,
+                cursor: filteredResults.length === 0 ? 'not-allowed' : 'pointer',
+              }}
+              title={`Salin ke clipboard (Part Number s/d ${originBranch})`}
             >
-              ✕
+              {copied ? '✅' : '📋'} {!isMobile && 'Copy'}
             </button>
-          )}
+
+            <button
+              className="btn btn-good btn-sm"
+              onClick={handleExportExcel}
+              disabled={results.length === 0}
+              style={{
+                padding: '4px 10px',
+                fontWeight: 600,
+                fontSize: '11.5px',
+                height: '30px',
+                opacity: results.length === 0 ? 0.5 : 1,
+                cursor: results.length === 0 ? 'not-allowed' : 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              📥 {!isMobile && 'Excel'}
+            </button>
+
+            {results.length > 0 && (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={onClearResults}
+                style={{ padding: '4px 8px', fontSize: '11.5px', height: '30px' }}
+                title="Reset data hasil pencarian"
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* VIEW MODE: PIVOT MATRIX DENGAN FREEZE COLUMNS */}
-      <div className="sticky-table-container">
-        <table className="data-table" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
+      {/* VIEW MODE: MOBILE CARDS vs PIVOT MATRIX DENGAN FREEZE COLUMNS */}
+      {isMobile && mobileViewMode === 'cards' ? (
+        <div className="stock-mobile-cards-list" style={{ marginTop: '8px' }}>
+          {filteredResults.length === 0 ? (
+            <div
+              style={{
+                textAlign: 'center',
+                padding: '36px 16px',
+                color: 'var(--muted)',
+                background: 'var(--bg-soft)',
+                borderRadius: '8px',
+              }}
+            >
+              <div style={{ fontSize: '28px', marginBottom: '6px' }}>📦</div>
+              <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text)' }}>
+                Tidak ada part yang sesuai dengan filter
+              </div>
+              <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }}>
+                Coba ubah kata kunci pencarian atau reset filter warna
+              </div>
+            </div>
+          ) : (
+            paginatedResults.map((item, idx) => {
+              const stoRec = getStoRecommendation(item)
+              const originQty = item.branchQuantities[originBranch] || 0
+              const rowNum = item._origIndex !== undefined ? item._origIndex + 1 : idx + 1
+              const itemKey = item.actualMaterial || item.material || String(idx)
+              const isExpanded = !!expandedBranchItems[itemKey]
+
+              // Cabang-cabang lain yang memiliki stok > 0
+              const otherBranchesWithStock = visibleOtherBranches
+                .map((b) => ({ code: b, qty: item.branchQuantities[b] || 0 }))
+                .filter((b) => b.qty > 0)
+
+              return (
+                <div key={itemKey + idx} className="stock-mobile-card">
+                  {/* Header: No, Part Number, Substitute & Status Badge */}
+                  <div className="stock-mobile-card-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 700 }}>
+                        #{rowNum}
+                      </span>
+                      <span className="stock-mobile-pn">
+                        {item.actualMaterial || item.material}
+                      </span>
+                      {item.isSubstitute && (
+                        <span className="badge badge-amber" style={{ fontSize: '9.5px', padding: '1px 5px' }}>
+                          ITC {item.substituteOriginalQuery}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Status Badge */}
+                    <div>
+                      {stoRec ? (
+                        stoRec.text === 'Full' || stoRec.text === 'Ready' ? (
+                          <span
+                            className="badge badge-green"
+                            style={{
+                              fontSize: '11.5px',
+                              padding: '2px 8px',
+                              fontWeight: 800,
+                              whiteSpace: 'nowrap',
+                              background: 'rgba(16, 185, 129, 0.18)',
+                              color: '#10b981',
+                              border: '1px solid rgba(16, 185, 129, 0.4)',
+                            }}
+                          >
+                            🟢 Full
+                          </span>
+                        ) : stoRec.text.startsWith('Kosong') ? (
+                          <span
+                            className="badge badge-red"
+                            style={{
+                              fontSize: '11.5px',
+                              padding: '2px 8px',
+                              fontWeight: 800,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            🔴 Kosong
+                          </span>
+                        ) : (
+                          <span
+                            className="badge badge-orange"
+                            style={{
+                              fontSize: '11.5px',
+                              padding: '2px 8px',
+                              fontWeight: 800,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            ⚡ {stoRec.text}
+                          </span>
+                        )
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  <div className="stock-mobile-desc">
+                    {item.description || '-'}
+                  </div>
+
+                  {/* 2-Column Meta Grid: Butuh vs Stok Cabang Asal */}
+                  <div className="stock-mobile-meta-grid">
+                    <div className="stock-mobile-meta-item">
+                      <span className="stock-mobile-meta-label">Kebutuhan:</span>
+                      <span className="stock-mobile-meta-value">
+                        <span className={`qty-pill qty-pill-${item.statusColor}`}>
+                          {item.requestedQty !== undefined ? item.requestedQty : '1'}
+                        </span>
+                        <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600 }}>
+                          {item.uom || 'PC'}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="stock-mobile-meta-item">
+                      <span className="stock-mobile-meta-label">Stok {originBranch} (Lokal):</span>
+                      <span
+                        className="stock-mobile-meta-value"
+                        style={{
+                          color: originQty >= (item.requestedQty || 1) ? '#10b981' : originQty > 0 ? '#ea580c' : '#ef4444',
+                          fontFamily: 'var(--font-mono)',
+                        }}
+                      >
+                        {originQty > 0 ? `🟢 ${originQty}` : '🔴 0'} {item.uom || 'PC'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Banner Rekomendasi Sourcing STO jika lokal kurang tapi ada di cabang lain */}
+                  {originQty < (item.requestedQty || 1) && item.totalNationalQty > 0 && (
+                    <div
+                      style={{
+                        fontSize: '11.5px',
+                        padding: '6px 9px',
+                        borderRadius: '6px',
+                        background: 'rgba(234, 88, 12, 0.08)',
+                        border: '1px solid rgba(234, 88, 12, 0.25)',
+                        color: 'var(--text)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        ⚡ <b>Sumber STO:</b> {stoRec.text}
+                      </span>
+                      <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
+                        Total Se-IW: <b>{item.totalNationalQty} pcs</b>
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Rincian Cabang-Cabang Lain (Expandable) */}
+                  {otherBranchesWithStock.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandBranch(itemKey)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: '3px 0',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          color: 'var(--accent)',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <span>{isExpanded ? '▲ Sembunyikan' : '▼ Rincian Stok Cabang Lain'} ({otherBranchesWithStock.length} cabang tersedia)</span>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="stock-mobile-branches-drawer">
+                          {otherBranchesWithStock.map((b) => (
+                            <span
+                              key={b.code}
+                              className="stock-mobile-branch-chip"
+                              style={{
+                                background: 'rgba(234, 88, 12, 0.12)',
+                                color: '#ea580c',
+                                border: '1px solid rgba(234, 88, 12, 0.3)',
+                              }}
+                            >
+                              🏢 {b.code}: {b.qty} {item.uom || 'PC'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })
+          )}
+        </div>
+      ) : (
+        /* VIEW MODE: PIVOT MATRIX DENGAN FREEZE COLUMNS */
+        <div className="sticky-table-container">
+          <table className="data-table" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
           <thead>
             <tr>
               <th
@@ -725,6 +968,7 @@ export const StockResults: React.FC<StockResultsProps> = ({
             </tbody>
           </table>
         </div>
+      )}
 
         {/* Pagination & Safe Row Limit Controls */}
         <div

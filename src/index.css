@@ -5011,6 +5011,17 @@ html[data-theme='dark'] .mom-hold-banner {
     line-height: 1;
   }
 
+  @media (max-width: 380px) {
+    .mobile-nav-item span {
+      font-size: 8px;
+      letter-spacing: -0.4px;
+    }
+    .mobile-nav-icon-wrap {
+      width: 22px;
+      height: 22px;
+    }
+  }
+
   /* Dashboard mobile adjustments */
   .kpi-row-5 {
     grid-template-columns: repeat(2, 1fr) !important;

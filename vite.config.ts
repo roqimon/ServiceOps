@@ -204,6 +204,9 @@ function diskStoragePlugin() {
       } catch { /* non-fatal */ }
     }, 2 * 60 * 1000)
 
+    // SSE clients set untuk real-time broadcast
+    const sseClients = new Set()
+
     // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
     try {
       const savedBranches = getBranchesWithSavedSessions()
@@ -244,8 +247,15 @@ function diskStoragePlugin() {
               // 4. Jalankan Smart Auto-Backup Engine (1 Daily + 5 Intraday Rolling)
               performAutoBackup(parsed, targetBranch)
 
-              res.writeHead(200, { 'Content-Type': 'application/json' })
-              res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved, branch: targetBranch }))
+              // Broadcast ke semua SSE client
+                            for (const client of sseClients) {
+                              try {
+                                client.write(`data: ${JSON.stringify({ type: 'db_updated', timestamp: new Date().toISOString(), branch: targetBranch, lastSaved })}\n\n`)
+                              } catch { /* skip dead client */ }
+                            }
+
+                            res.writeHead(200, { 'Content-Type': 'application/json' })
+                            res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved, branch: targetBranch }))
               return
             }
           } catch (err) {
@@ -297,13 +307,32 @@ function diskStoragePlugin() {
     })
 
     server.middlewares.use('/api/db-meta', (req: any, res: any, next: any) => {
-      if (req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, lastSaved, hostIp: getLocalIp() }))
-        return
-      }
-      next()
-    })
+          if (req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, lastSaved, hostIp: getLocalIp() }))
+            return
+          }
+          next()
+        })
+
+        // SSE endpoint: real-time push saat db berubah
+        server.middlewares.use('/api/db-stream', (req: any, res: any, next: any) => {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+            'Access-Control-Allow-Origin': '*',
+          })
+          res.write(`data: ${JSON.stringify({ type: 'connected', lastSaved })}\n\n`)
+          sseClients.add(res)
+          const keepAlive = setInterval(() => {
+            try { res.write(':keepalive\n\n') } catch { /* dead */ }
+          }, 15000)
+          req.on('close', () => {
+            sseClients.delete(res)
+            clearInterval(keepAlive)
+          })
+        })
 
     // Daftar Riwayat Backup (Daily & Intraday)
     server.middlewares.use('/api/backups/list', (req: any, res: any, next: any) => {

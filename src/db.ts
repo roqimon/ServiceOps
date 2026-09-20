@@ -11,7 +11,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, loadAllBranchMetaFromSupabase } from './supabase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, loadAllBranchMetaFromSupabase, subscribeBranchRealtime } from './pocketbase'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { idbGet, idbSet } from './utils/idbStorage'
 import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
@@ -2432,6 +2432,15 @@ export function scheduleDiskSync(
           console.warn('[Supabase Sync Error]', err)
         }
       }
+
+      // Kirim ke VPS disk via API untuk SEMUA akses (domain/HP/internet)
+      try {
+        await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(currentDb),
+        })
+      } catch { /* non-fatal */ }
     } finally {
       diskSyncTimer = null
     }
@@ -2498,12 +2507,52 @@ function normalizeLoadedBranchDb(data: any): DB {
 }
 
 /** Memuat pembaruan database cabang dari cloud Supabase secara real-time (dengan smart check) */
+export function applyRemoteBranchData(currentBranch: string, remoteData: any): boolean {
+  if (!remoteData || typeof remoteData !== 'object' || !Array.isArray(remoteData.units)) return false
+
+  db = normalizeLoadedBranchDb(remoteData)
+  if (currentBranch !== 'HO') {
+    sanitizeBranchDatabase(db, currentBranch)
+  }
+  cleanObsoleteAutoFilledPlans(db)
+  syncPlansWithUnitsAndCustomers(db)
+  // Sembuhkan rantai plan jika perlu dan simpan balik
+  if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
+
+  try {
+    const serialized = JSON.stringify(db)
+    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      timestamp: new Date().toISOString(),
+      db,
+    }))
+  } catch { /* non-fatal */ }
+
+  if (remoteData._cloudUpdatedAt) {
+    lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
+  }
+
+  // Jika di server lokal, perbarui juga file disk fisik (data/db_CABANG.json)
+  if (isLocalServer) {
+    try {
+      fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+        body: JSON.stringify(db),
+      }).catch(() => {})
+    } catch { /* non-fatal */ }
+  }
+
+  listeners.forEach((l) => {
+    try { l() } catch { /* ignore */ }
+  })
+  console.info(`[ServiceOps Cloud Realtime] Data cabang ${currentBranch} berhasil diperbarui dari cloud secara instan.`)
+  return true
+}
+
 export async function pullBranchFromCloud(branchCode?: string, force = false): Promise<boolean> {
   if (isPullingFromCloud || typeof window === 'undefined') return false
   if (diskSyncTimer !== null) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
-  // Jangan hidupkan kembali data cloud lama ketika mutasi lokal belum berhasil tersimpan.
-  // Pull akan dicoba lagi oleh polling/realtime setelah push selesai.
-  // Batas 60 detik: jika push gagal terus (offline), jangan blokir pull selamanya.
   const pendingMutation = lastLocalMutationAt > lastCloudPersistedMutationAt
   const pendingAgeMs = Date.now() - lastLocalMutationAt
   if (pendingMutation && pendingAgeMs < 60000) return false
@@ -2528,47 +2577,7 @@ export async function pullBranchFromCloud(branchCode?: string, force = false): P
   isPullingFromCloud = true
   try {
     const remoteData = await loadBranchDbFromSupabase(currentBranch)
-    if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
-      db = normalizeLoadedBranchDb(remoteData)
-      if (currentBranch !== 'HO') {
-        sanitizeBranchDatabase(db, currentBranch)
-      }
-      cleanObsoleteAutoFilledPlans(db)
-      syncPlansWithUnitsAndCustomers(db)
-      // WAJIB: sembuhkan rantai plan yang belum ada di data remote (mis. unit baru diinput di
-      // device lain) — kalau tidak, unit tsb tampil di Plan Service tanpa satu plan pun.
-      // Kalau ada yang disembuhkan, dorong balik ke cloud+disk agar semua device konvergen.
-      if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db)
-      try {
-        const serialized = JSON.stringify(db)
-        safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-        safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-          timestamp: new Date().toISOString(),
-          db,
-        }))
-      } catch { /* non-fatal */ }
-
-      if (remoteData._cloudUpdatedAt) {
-        lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
-      }
-
-      // Jika di server lokal, perbarui juga file disk fisik (data/db_CABANG.json)
-      if (isLocalServer) {
-        try {
-          fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
-            body: JSON.stringify(db),
-          }).catch(() => {})
-        } catch { /* non-fatal */ }
-      }
-
-      listeners.forEach((l) => {
-        try { l() } catch { /* ignore */ }
-      })
-      console.info(`[ServiceOps Cloud Realtime] Data cabang ${currentBranch} berhasil diperbarui dari cloud.`)
-      return true
-    }
+    return applyRemoteBranchData(currentBranch, remoteData)
   } catch (err) {
     console.warn('[ServiceOps Cloud Realtime] Gagal memuat data dari cloud:', err)
   } finally {
@@ -2579,15 +2588,14 @@ export async function pullBranchFromCloud(branchCode?: string, force = false): P
 
 /**
  * Sinkronisasi otomatis antar-perangkat secara real-time:
- * 1. Mode Lokal: Melalui WiFi kantor via /api/db-meta
- * 2. Mode Cloud: Melalui Supabase Realtime (WebSocket) & background polling di seluruh Indonesia lintas device/jaringan
+ * 1. Mode Lokal: Melalui WiFi kantor via /api/db-meta (saat offline / dev server)
+ * 2. Mode Cloud / VPS: Melalui PocketBase Realtime (Server-Sent Events) instan tanpa reload browser
  */
 export function startNetworkSync(): () => void {
   if (typeof window === 'undefined') return () => {}
 
   let localInterval: ReturnType<typeof setInterval> | null = null
-  let cloudInterval: ReturnType<typeof setInterval> | null = null
-  let realtimeChannel: any = null
+  let unsubPocketBase: (() => void) | null = null
 
   // 1. Local Server Sync (WiFi LAN / Localhost)
   if (isLocalServer) {
@@ -2632,107 +2640,36 @@ export function startNetworkSync(): () => void {
     }, 3500)
   }
 
-  // 2. Cloud Realtime & Polling Sync via Supabase (Online / Vercel / HP / Seluruh Indonesia)
-  if (isSupabaseConfigured && supabase) {
-    const checkCloudUpdate = async () => {
-      // Jangan timpa jika user sedang mengetik atau mengedit lokal
-      if (diskSyncTimer !== null) return
-      if (!supabase) return
+  // 2. PocketBase Realtime (SSE) sinkronisasi instan (< 1 detik) lintas HP & Laptop
+  unsubPocketBase = subscribeBranchRealtime(async (changedBranch, remoteData, remoteUpdatedAt) => {
+    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
 
-      try {
-        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-        if (currentBranch === 'HO') {
-          const { data, error } = await supabase
-            .from('branch_databases')
-            .select('branch_code, updated_at')
-            .order('updated_at', { ascending: false })
-            .limit(1)
-            .maybeSingle()
-
-          if (!error && data?.updated_at && data?.branch_code) {
-            if (!lastKnownCloudUpdatedAt || data.updated_at !== lastKnownCloudUpdatedAt) {
-              lastKnownCloudUpdatedAt = data.updated_at
-              await updateSingleBranchForSU(data.branch_code)
-            }
-          }
-        } else {
-          const { data, error } = await supabase
-            .from('branch_databases')
-            .select('branch_code, updated_at')
-            .eq('branch_code', currentBranch)
-            .maybeSingle()
-
-          if (!error && data?.updated_at) {
-            if (!lastKnownCloudUpdatedAt || data.updated_at !== lastKnownCloudUpdatedAt) {
-              lastKnownCloudUpdatedAt = data.updated_at
-              await pullBranchFromCloud(currentBranch)
-            }
-          }
-        }
-      } catch {
-        /* non-fatal */
+    if (currentBranch === 'HO') {
+      if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
+      await updateSingleBranchForSU(changedBranch, remoteData)
+    } else if (changedBranch === currentBranch) {
+      if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
+      if (remoteData && Array.isArray(remoteData.units)) {
+        applyRemoteBranchData(currentBranch, remoteData)
+      } else {
+        await pullBranchFromCloud(currentBranch, true)
       }
     }
+  })
 
-    // Polling cadangan hemat kuota: Setiap 60 detik dan HANYA saat tab browser aktif/terbuka
-    const safeCheckCloudUpdate = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return // Tab di-minimize / layar HP mati: stop polling untuk menghemat bandwidth
-      }
-      checkCloudUpdate()
-    }
-    cloudInterval = setInterval(safeCheckCloudUpdate, 60000)
-
-    // Supabase Realtime Broadcast: Pembaruan instan (< 1 detik) via sinyal ringan (< 100 bytes)
-    // Menggantikan postgres_changes yang boros streaming seluruh kolom data (8 MB per event)
-    if (syncBroadcastChannel) {
-      syncBroadcastChannel.on(
-        'broadcast',
-        { event: 'branch_updated' },
-        async ({ payload }: { payload: any }) => {
-          if (!payload || !payload.branchCode) return
-          // Abaikan sinyal dari tab/klien ini sendiri yang baru saja menyimpan
-          if (payload.senderId && payload.senderId === CLIENT_SESSION_ID) return
-
-          const changedBranch = (payload.branchCode || '').toUpperCase()
-          const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-          const remoteUpdatedAt = payload.updatedAt
-
-          if (currentBranch === 'HO') {
-            // Kantor Pusat: Cukup perbarui cabang yang berubah secara inkremental (< 1 MB alih-alih 16 MB)
-            if (!lastKnownCloudUpdatedAt || (remoteUpdatedAt && remoteUpdatedAt !== lastKnownCloudUpdatedAt)) {
-              if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
-              await updateSingleBranchForSU(changedBranch)
-            }
-          } else if (changedBranch === currentBranch) {
-            // Cabang yang bersangkutan: Muat data terbaru dari cloud seketika
-            if (!lastKnownCloudUpdatedAt || (remoteUpdatedAt && remoteUpdatedAt !== lastKnownCloudUpdatedAt)) {
-              if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
-              await pullBranchFromCloud(currentBranch)
-            }
-          }
-        }
-      )
-      console.info('[Supabase Realtime] Listener broadcast sinkronisasi instan aktif.')
-    }
-
-    // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
-    const onVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        checkCloudUpdate()
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-
-    return () => {
-      if (localInterval) clearInterval(localInterval)
-      if (cloudInterval) clearInterval(cloudInterval)
-      document.removeEventListener('visibilitychange', onVisibility)
+  // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
+  const onVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+      pullBranchFromCloud(currentBranch).catch(() => {})
     }
   }
+  document.addEventListener('visibilitychange', onVisibility)
 
   return () => {
     if (localInterval) clearInterval(localInterval)
+    if (unsubPocketBase) unsubPocketBase()
+    document.removeEventListener('visibilitychange', onVisibility)
   }
 }
 

@@ -416,16 +416,15 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
   if (sess.connectionStatus !== 'connected' || !sess.sock) return
 
   const now = new Date()
-  const day = now.getDay()
-  if (day === 0 || day === 6) return
+  // Waktu operasional disinkronkan ke WIB (UTC+7)
+  const wibTime = new Date(now.getTime() + 7 * 60 * 60 * 1000)
+  const day = wibTime.getUTCDay()
+  const hours = wibTime.getUTCHours()
+  const mins = wibTime.getUTCMinutes()
 
-  const hours = now.getHours()
-  const mins = now.getMinutes()
-  if (hours < 8 || hours >= 17) return
-
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const date = String(now.getDate()).padStart(2, '0')
+  const year = wibTime.getUTCFullYear()
+  const month = String(wibTime.getUTCMonth() + 1).padStart(2, '0')
+  const date = String(wibTime.getUTCDate()).padStart(2, '0')
   const todayYMD = `${year}-${month}-${date}`
   const currentHM = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
 
@@ -444,6 +443,12 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
   }
 
   if (!dbData) return
+
+  // Cek preferensi hari kerja (workdays) vs setiap hari (daily) dari konfigurasi
+  const cfgScheduleDays = dbData?.waAlertConfig?.scheduleDays || dbData?.waAlertSettings?.scheduleDays || 'workdays'
+  if (cfgScheduleDays === 'workdays' && (day === 0 || day === 6)) {
+    return
+  }
 
   // 1. Service alerts (overdue, h7, h30, warranty30)
   try {

@@ -6,6 +6,7 @@ import { SERVICEOPS_BRANCHES } from '../../data/branches'
 import { BatchSearch } from './BatchSearch'
 import { StockResults } from './StockResults'
 import { StockUploader } from './StockUploader'
+import { useIsMobile } from '../../utils/useIsMobile'
 import './stock.css'
 
 interface NationalStockViewProps {
@@ -23,6 +24,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   forcedSubTab,
   hideSubTabSwitcher = false,
 }) => {
+  const isMobile = useIsMobile(768)
   const [activeSubTab, setActiveSubTab] = useState<'checker' | 'database'>('checker')
   const currentTab = forcedSubTab || activeSubTab
   const [branches, setBranches] = useState<BranchSummary[]>([])
@@ -151,12 +153,13 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
             alignItems: 'center',
             marginBottom: '16px',
             flexWrap: 'wrap',
-            gap: '12px',
+            gap: '10px',
           }}
         >
           <div
             style={{
-              display: 'inline-flex',
+              display: isMobile ? 'flex' : 'inline-flex',
+              width: isMobile ? '100%' : 'auto',
               background: 'var(--bg-soft)',
               padding: '3px',
               borderRadius: '8px',
@@ -169,8 +172,9 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
               className="btn btn-sm"
               onClick={() => setActiveSubTab('checker')}
               style={{
-                padding: '6px 14px',
-                fontSize: '12.5px',
+                flex: isMobile ? 1 : 'initial',
+                padding: '7px 12px',
+                fontSize: isMobile ? '12px' : '12.5px',
                 fontWeight: 600,
                 background: currentTab === 'checker' ? 'var(--panel)' : 'transparent',
                 color: currentTab === 'checker' ? 'var(--accent)' : 'var(--muted)',
@@ -178,17 +182,19 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
                 borderRadius: '6px',
                 boxShadow: currentTab === 'checker' ? 'var(--shadow-xs)' : 'none',
                 cursor: 'pointer',
+                textAlign: 'center',
               }}
             >
-              🔎 Cek Stok Se-IW
+              🔎 Cek Stok
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => setActiveSubTab('database')}
               style={{
-                padding: '6px 14px',
-                fontSize: '12.5px',
+                flex: isMobile ? 1 : 'initial',
+                padding: '7px 12px',
+                fontSize: isMobile ? '12px' : '12.5px',
                 fontWeight: 600,
                 background: currentTab === 'database' ? 'var(--panel)' : 'transparent',
                 color: currentTab === 'database' ? 'var(--accent)' : 'var(--muted)',
@@ -196,13 +202,14 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
                 borderRadius: '6px',
                 boxShadow: currentTab === 'database' ? 'var(--shadow-xs)' : 'none',
                 cursor: 'pointer',
+                textAlign: 'center',
               }}
             >
-              🏢 Database Cabang ({effectiveBranchCount})
+              🏢 Database ({effectiveBranchCount})
             </button>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--muted)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11.5px', color: 'var(--muted)' }}>
             <span>Terhubung ke {effectiveBranchCount} Cabang Nasional</span>
           </div>
         </div>

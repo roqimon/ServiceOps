@@ -4,6 +4,7 @@ import { parseSapStockFile } from '../../services/stockSapParser'
 import { saveBranchStock, deleteBranchStock, clearAllStock, loadServiceOpsSimulatedBranches, getBranchStockRecords } from '../../services/stockDb'
 import { fmtNumber } from '../../utils/stockNormalizer'
 import { syncBranchStockToLocalPplb, reEvaluateAllProjects } from '../../services/stockSyncService'
+import { useIsMobile } from '../../utils/useIsMobile'
 
 interface StockUploaderProps {
   branches: BranchSummary[]
@@ -14,6 +15,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   branches,
   onRefreshBranches,
 }) => {
+  const isMobile = useIsMobile(768)
   const [isDragging, setIsDragging] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
   const [processStatus, setProcessStatus] = useState<string>('')
@@ -132,80 +134,19 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   return (
     <div>
       {/* Upload Zone Card */}
-      <div className="card" style={{ padding: '16px', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text)' }}>
-            Unggah Database Stok Cabang
-          </div>
-
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              className="btn btn-good btn-sm"
-              onClick={handleLoadServiceOpsBranches}
-              disabled={isProcessing}
-              title="Muat dataset lengkap 12 cabang resmi Bina Pertiwi se-Indonesia untuk simulasi STO nasional"
-            >
-              ⚡ Muat 12 Cabang ServiceOps
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={handleLoadSamplePlb}
-              disabled={isProcessing}
-              title="Muat sampel stok lokal gudang Palembang saja untuk simulasi stok lokal & Plan Service"
-            >
-              Hanya PLB
-            </button>
-            {branches.length > 0 && (
-              <button
-                className="btn btn-danger btn-sm"
-                onClick={handleClearAll}
-                disabled={isProcessing}
-                title="Hapus seluruh database stok lokal di browser sebelum upload file SAP aktual"
-              >
-                Reset DB
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Panduan 3 Aksi Cepat Database Stok */}
+      <div className="card" style={{ padding: isMobile ? '12px' : '16px', marginBottom: '18px' }}>
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            display: 'flex',
+            flexDirection: isMobile ? 'column' : 'row',
+            justifyContent: 'space-between',
+            alignItems: isMobile ? 'stretch' : 'center',
+            marginBottom: '12px',
             gap: '10px',
-            marginBottom: '16px',
-            padding: '12px',
-            background: 'var(--bg-soft)',
-            borderRadius: '8px',
-            border: '1px solid var(--border)',
           }}
         >
-          <div style={{ fontSize: '12px', lineHeight: 1.4 }}>
-            <div style={{ fontWeight: 800, color: 'var(--good)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px' }}>
-              <span>⚡</span> Muat 12 Cabang ServiceOps
-            </div>
-            <div style={{ color: 'var(--muted)', fontSize: '11.5px' }}>
-              Memuat data simulasi 12 cabang resmi Bina Pertiwi se-Indonesia (PLB, JKT, PKB, TBT, SBY, BJM, BLP, FRP, dll.). Cocok untuk demo & testing menyeluruh ketersediaan nasional se-IW.
-            </div>
-          </div>
-
-          <div style={{ fontSize: '12px', lineHeight: 1.4 }}>
-            <div style={{ fontWeight: 800, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px' }}>
-              <span>🏢</span> Hanya PLB
-            </div>
-            <div style={{ color: 'var(--muted)', fontSize: '11.5px' }}>
-              Memuat file sampel stok lokal gudang Palembang (<code>Stock PLB.xlsx</code>) saja. Digunakan untuk menguji skenario ketersediaan gudang lokal mandiri & sinkronisasi otomatis Plan Service.
-            </div>
-          </div>
-
-          <div style={{ fontSize: '12px', lineHeight: 1.4 }}>
-            <div style={{ fontWeight: 800, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px' }}>
-              <span>🗑️</span> Reset DB
-            </div>
-            <div style={{ color: 'var(--muted)', fontSize: '11.5px' }}>
-              Mengosongkan seluruh database stok di IndexedDB browser lokal. Gunakan saat ingin menghapus data simulasi/sampel agar bersih sebelum mengunggah file stok asli dari SAP MB52/ZMM01.
-            </div>
+          <div style={{ fontWeight: 700, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
+            Unggah Database Stok Cabang
           </div>
         </div>
 
@@ -213,7 +154,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
         <div
           className={`dropzone ${isDragging ? 'active' : ''}`}
           style={{
-            padding: '28px 20px',
+            padding: isMobile ? '20px 14px' : '28px 20px',
             textAlign: 'center',
             cursor: 'pointer',
             borderRadius: '10px',
@@ -243,23 +184,25 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
             accept=".xlsx,.xls"
             style={{ display: 'none' }}
           />
-          <div style={{ fontSize: '32px', marginBottom: '8px' }}>
+          <div style={{ fontSize: isMobile ? '28px' : '32px', marginBottom: '8px' }}>
             {isProcessing ? '⏳' : isDragging ? '📥' : '📂'}
           </div>
-          <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text)' }}>
+          <div style={{ fontWeight: 800, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
             {isDragging
               ? 'Lepaskan File-File Excel Cabang di Sini'
+              : isMobile
+              ? 'Sentuh / Ketuk untuk Memilih File Excel Cabang'
               : 'Tarik & Jatuhkan File Excel Cabang ke Sini (Multi-File)'}
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>
+          <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '4px' }}>
             Bisa pilih / drop banyak file Excel cabang sekaligus (.xlsx / .xls) dari SAP MB52 / ZMM01
           </div>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700 }}
+            style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
           >
-            Pilih File dari Komputer
+            {isMobile ? 'Pilih File Excel Cabang' : 'Pilih File dari Komputer'}
           </button>
         </div>
 
@@ -281,14 +224,58 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       </div>
 
       {/* Database Summary Table Card */}
-      <div className="card" style={{ padding: '16px' }}>
-        <div style={{ fontWeight: 700, fontSize: '14px', marginBottom: '12px' }}>
+      <div className="card" style={{ padding: isMobile ? '12px' : '16px' }}>
+        <div style={{ fontWeight: 700, fontSize: isMobile ? '13px' : '14px', marginBottom: '12px' }}>
           Cabang Terdaftar ({branches.length})
         </div>
 
         {branches.length === 0 ? (
           <div style={{ padding: '24px', textAlign: 'center', color: 'var(--muted)', background: 'var(--bg-soft)', borderRadius: 'var(--radius)' }}>
-            Belum ada data cabang. Klik <strong>"Muat 12 Cabang ServiceOps"</strong> atau unggah file Excel.
+            Belum ada data cabang. Unggah file Excel cabang untuk memulai.
+          </div>
+        ) : isMobile ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {branches.map((b) => (
+              <div
+                key={b.plant}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: 'var(--bg-soft)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', flexWrap: 'wrap' }}>
+                    <span className="badge badge-blue" style={{ fontWeight: 800 }}>{b.plant}</span>
+                    <span style={{ fontSize: '12px', color: 'var(--good)', fontWeight: 800 }}>
+                      {fmtNumber(b.totalQty)} qty
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                      ({fmtNumber(b.skuCount)} SKU)
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <code>{b.fileName}</code>
+                  </div>
+                  <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '2px' }}>
+                    📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </div>
+                </div>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
+                  onClick={() => handleDeleteBranch(b.plant)}
+                  title="Hapus cabang"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
           </div>
         ) : (
           <div className="table-wrapper">

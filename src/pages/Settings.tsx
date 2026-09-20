@@ -1542,51 +1542,32 @@ export default function Settings() {
       let errMsg = ''
       const effectiveFonnteToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
 
-      // 1. Jika di Vercel / Cloud dan ada token Fonnte, langsung kirim via Fonnte Cloud API
-      if (isCurrentCloud && effectiveFonnteToken) {
-        try {
-          const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken, currentBranch)
-          if (fRes.ok) {
+      // 1. Coba kirim via server WhatsApp Bot VPS / lokal (/api/wa/send-test) terlebih dahulu (100% Gratis via Baileys)
+      try {
+        const res = await fetch('/api/wa/send-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            branch: currentBranch,
+            phone: item.targetPhone,
+            text: item.messageText,
+            taskTitle: item.taskTitle,
+          }),
+        })
+        const contentType = res.headers.get('content-type') || ''
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json()
+          if (data.ok) {
             success = true
-            errMsg = ''
           } else {
-            errMsg = fRes.error || 'Gagal mengirim via Fonnte Cloud'
+            errMsg = data.error || 'Gagal mengirim pesan via WhatsApp Bot'
           }
-        } catch (fe: any) {
-          errMsg = fe?.message || 'Kesalahan jaringan Fonnte Cloud'
         }
+      } catch (err: any) {
+        errMsg = err?.message || 'Server WhatsApp Bot tidak terjangkau'
       }
 
-      // 2. Jika di localhost dan belum sukses, coba kirim via server lokal
-      if (!success && !isCurrentCloud) {
-        try {
-          const res = await fetch('/api/wa/send-test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              branch: currentBranch,
-              phone: item.targetPhone,
-              text: item.messageText,
-              taskTitle: item.taskTitle,
-            }),
-          })
-          const contentType = res.headers.get('content-type') || ''
-          if (res.ok && contentType.includes('application/json')) {
-            const data = await res.json()
-            if (data.ok) {
-              success = true
-            } else {
-              errMsg = data.error || 'Gagal mengirim pesan'
-            }
-          } else {
-            errMsg = 'Server lokal tidak terjangkau'
-          }
-        } catch (err: any) {
-          errMsg = err?.message || 'Server lokal tidak terjangkau'
-        }
-      }
-
-      // 3. Fallback: Direct Fonnte Cloud API jika server lokal gagal
+      // 2. Fallback: Direct Fonnte Cloud API jika WhatsApp Bot lokal belum terhubung dan ada token Fonnte
       if (!success && effectiveFonnteToken) {
         try {
           const fRes = await sendDirectFonnteMessage(item.targetPhone, item.messageText, effectiveFonnteToken, currentBranch)

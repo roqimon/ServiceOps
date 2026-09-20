@@ -226,3 +226,195 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+/* ================================================================
+   Sticky Pivot Table & Frozen Column Styles
+   ================================================================ */
+.sticky-table-container {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  position: relative;
+  max-width: 100%;
+}
+
+.freeze-col-1 {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background-color: var(--panel);
+}
+
+.freeze-col-2 {
+  position: sticky;
+  left: 38px;
+  z-index: 2;
+  background-color: var(--panel);
+}
+
+.freeze-divider {
+  border-right: 2px solid var(--border-strong) !important;
+  box-shadow: 2px 0 6px -2px rgba(0, 0, 0, 0.12);
+}
+
+thead th.freeze-col-1,
+thead th.freeze-col-2 {
+  z-index: 3;
+}
+
+/* ================================================================
+   Mobile-Friendly Styles & Responsive Components (< 768px)
+   ================================================================ */
+
+/* Horizontal Chip Scroller (Swipeable Filters & Tabs) */
+.mobile-chip-scroller {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+  margin-bottom: 8px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.mobile-chip-scroller::-webkit-scrollbar {
+  display: none;
+}
+.mobile-chip-scroller > * {
+  flex-shrink: 0;
+}
+
+/* Mobile Stock Card (Cek Stok) */
+.stock-mobile-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.stock-mobile-card:active {
+  background: var(--panel-2);
+}
+
+.stock-mobile-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stock-mobile-pn {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--text);
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stock-mobile-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.stock-mobile-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: var(--bg-soft);
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+.stock-mobile-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stock-mobile-meta-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.stock-mobile-meta-value {
+  font-weight: 800;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stock-mobile-branches-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px dashed var(--border);
+}
+
+.stock-mobile-branch-chip {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Mobile RPL Project Item Card */
+.rpl-mobile-item-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: var(--shadow-xs);
+}
+
+.rpl-mobile-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .freeze-col-1,
+  .freeze-col-2 {
+    position: static !important;
+    left: auto !important;
+    box-shadow: none !important;
+  }
+  .freeze-divider {
+    border-right: 1px solid var(--border) !important;
+    box-shadow: none !important;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 6px 8px;
+  }
+}
+

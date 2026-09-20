@@ -37,18 +37,15 @@ function PageLoader() {
 
 export default function App() {
   useEffect(() => {
-    // Inisialisasi sinkronisasi disk fisik (data/db.json)
     initDiskSync()
 
-    // Jalankan auto-sync lintas perangkat (WiFi LAN HP/Laptop)
+    // Jalankan auto-sync realtime antar-perangkat (PocketBase SSE & WiFi LAN)
     const stopNetworkSync = startNetworkSync()
 
-    // Jalankan sinkronisasi stok antara Spare Part (PPLB) dan Part Sourcing Nasional
     initializeStockSync().catch((err) => {
       console.warn('[App] Inisialisasi sinkronisasi stok:', err)
     })
 
-    // Jika URL mengandung ?lock, langsung kunci aplikasi seketika
     if (window.location.search.includes('lock')) {
       testForceLock()
       try {
@@ -64,7 +61,7 @@ export default function App() {
       cleanup()
       stopNetworkSync()
     }
-  }, [])
+    }, [])
 
   return (
     <ErrorBoundary>

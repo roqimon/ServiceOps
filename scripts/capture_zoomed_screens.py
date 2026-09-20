@@ -85,11 +85,7 @@ with sync_playwright() as p:
         time.sleep(1.5)
     page.screenshot(path=os.path.join(OUT_DIR, "ss_zoom_07_parts_pn.png"), clip={"x": 56, "y": 0, "width": 1344, "height": 860})
 
-    # 8. MOM
-    print("8. MOM...")
-    page.goto("https://service-ops-ten.vercel.app/mom", wait_until="networkidle")
     time.sleep(2)
-    page.screenshot(path=os.path.join(OUT_DIR, "ss_zoom_08_mom.png"), clip={"x": 56, "y": 0, "width": 1344, "height": 860})
 
     # 9. Master / Import
     print("9. Master Import...")

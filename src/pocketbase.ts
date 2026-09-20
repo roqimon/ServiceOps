@@ -598,8 +598,15 @@ export async function saveWaAlertConfigToPocketBase(
       branchData = {}
     }
 
-    const config: any = {}
-    const prevConfig: any = {}
+    // PENTING: sebelumnya di sini ada `const config = {}` dan `const prevConfig = {}`
+    // yang MENUTUPI parameter `config` dan tidak pernah diisi, sehingga seluruh nilai
+    // yang dikirim dari UI terbuang dan hasil merge (mergedConfig) juga tidak pernah
+    // ditulis. Akibatnya "Kunci & Simpan" tidak benar-benar menyimpan setelan ke
+    // PocketBase; setelan hanya ikut terkirim saat payload DB kebetulan disimpan,
+    // sehingga jam kirim baru terbaca cron beberapa menit kemudian.
+    const prevConfig: any =
+      (branchData && typeof branchData === 'object' && (branchData.waAlertConfig || branchData.waAlertSettings)) || {}
+    const incoming: any = config && typeof config === 'object' ? config : {}
     if (inMemoryBranchData && typeof inMemoryBranchData === 'object' && Array.isArray(inMemoryBranchData.units)) {
       branchData = { ...inMemoryBranchData, ...branchData }
     }
@@ -609,35 +616,44 @@ export async function saveWaAlertConfigToPocketBase(
     const cleanPrevToken = prevConfig.fonnteToken && !isPlb && prevConfig.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN' ? '' : prevConfig.fonnteToken
 
     const safeSelectedCategories =
-      Array.isArray(config.selectedCategories) && config.selectedCategories.length > 0
-        ? config.selectedCategories
+      Array.isArray(incoming.selectedCategories) && incoming.selectedCategories.length > 0
+        ? incoming.selectedCategories
         : Array.isArray(prevConfig.selectedCategories) && prevConfig.selectedCategories.length > 0
         ? prevConfig.selectedCategories
         : ['overdue', 'h7', 'h30', 'warranty30']
 
-    const isTimeChanged = Boolean(config.dailySendTime && prevConfig.dailySendTime && config.dailySendTime !== prevConfig.dailySendTime)
+    const isTimeChanged = Boolean(incoming.dailySendTime && prevConfig.dailySendTime && incoming.dailySendTime !== prevConfig.dailySendTime)
 
     const mergedConfig: CloudWaAlertConfig = {
-      isLocked: config.isLocked !== undefined ? config.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
-      alertMode: config.alertMode || prevConfig.alertMode || 'test',
-      targetRouting: config.targetRouting || prevConfig.targetRouting || 'test',
-      testPhone: config.testPhone !== undefined ? config.testPhone : (cleanPrevTestPhone || (isPlb ? '082189682825' : '')),
-      testName: config.testName !== undefined ? config.testName : (cleanPrevTestName || (isPlb ? 'Rohim' : '')),
+      isLocked: incoming.isLocked !== undefined ? incoming.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
+      alertMode: incoming.alertMode || prevConfig.alertMode || 'test',
+      targetRouting: incoming.targetRouting || prevConfig.targetRouting || 'test',
+      testPhone: incoming.testPhone !== undefined ? incoming.testPhone : (cleanPrevTestPhone || (isPlb ? '082189682825' : '')),
+      testName: incoming.testName !== undefined ? incoming.testName : (cleanPrevTestName || (isPlb ? 'Rohim' : '')),
       selectedCategories: safeSelectedCategories,
-      dailySendTime: config.dailySendTime || prevConfig.dailySendTime || '08:30',
-      scheduleDays: config.scheduleDays || prevConfig.scheduleDays || 'workdays',
-      dispatchDelaySecs: config.dispatchDelaySecs !== undefined ? config.dispatchDelaySecs : (prevConfig.dispatchDelaySecs !== undefined ? prevConfig.dispatchDelaySecs : 5),
-      fonnteToken: config.fonnteToken !== undefined ? config.fonnteToken : (cleanPrevToken || (isPlb ? 'njaQKQZrMSkQ6P2YxgUN' : '')),
-      lastDispatchedDate: isTimeChanged ? undefined : (config.lastDispatchedDate !== undefined ? config.lastDispatchedDate : prevConfig.lastDispatchedDate),
-      lastDispatchedSchedule: isTimeChanged ? '' : (config.lastDispatchedSchedule !== undefined ? config.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
-      lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
-      lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
-      dailyDispatchedCounts: config.dailyDispatchedCounts !== undefined ? config.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
-      categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1 },
-      onlyPendingAlerts: config.onlyPendingAlerts !== undefined ? config.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
+      dailySendTime: incoming.dailySendTime || prevConfig.dailySendTime || '08:30',
+      scheduleDays: incoming.scheduleDays || prevConfig.scheduleDays || 'workdays',
+      dispatchDelaySecs: incoming.dispatchDelaySecs !== undefined ? incoming.dispatchDelaySecs : (prevConfig.dispatchDelaySecs !== undefined ? prevConfig.dispatchDelaySecs : 5),
+      fonnteToken: incoming.fonnteToken !== undefined ? incoming.fonnteToken : (cleanPrevToken || (isPlb ? 'njaQKQZrMSkQ6P2YxgUN' : '')),
+      lastDispatchedDate: isTimeChanged ? undefined : (incoming.lastDispatchedDate !== undefined ? incoming.lastDispatchedDate : prevConfig.lastDispatchedDate),
+      lastDispatchedSchedule: isTimeChanged ? '' : (incoming.lastDispatchedSchedule !== undefined ? incoming.lastDispatchedSchedule : prevConfig.lastDispatchedSchedule),
+      lastDispatchedAt: incoming.lastDispatchedAt !== undefined ? incoming.lastDispatchedAt : prevConfig.lastDispatchedAt,
+      lastDispatchedLog: incoming.lastDispatchedLog !== undefined ? incoming.lastDispatchedLog : prevConfig.lastDispatchedLog,
+      dailyDispatchedCounts: incoming.dailyDispatchedCounts !== undefined ? incoming.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
+      categoryLimits: incoming.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1 },
+      onlyPendingAlerts: incoming.onlyPendingAlerts !== undefined ? incoming.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
       updatedAt: new Date().toISOString(),
     }
 
+
+    // Tulis hasil merge ke payload cabang agar cron langsung membacanya.
+    // Cron membaca dbData.waAlertConfig || dbData.waAlertSettings.
+    if (branchData && typeof branchData === 'object') {
+      branchData.waAlertConfig = { ...mergedConfig }
+      branchData.waAlertSettings = { ...mergedConfig }
+    } else {
+      branchData = { waAlertConfig: { ...mergedConfig }, waAlertSettings: { ...mergedConfig } }
+    }
 
     const nowIso = new Date().toISOString()
     if (rec?.id) {

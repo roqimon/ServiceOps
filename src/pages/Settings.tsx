@@ -1046,13 +1046,34 @@ export default function Settings() {
     }
   }, [currentBranch, db])
 
+  /**
+   * Tampilkan setelan yang BENAR-BENAR dipakai cron.
+   * Cron membaca PocketBase (dbData.waAlertConfig), jadi itu sumber utamanya;
+   * file setelan lokal hanya cadangan bila PocketBase tidak bisa dibaca.
+   */
   const loadWaSyncInfo = async () => {
     try {
+      // 1. Sumber utama: PocketBase (yang dibaca cron)
+      const cloudCfg: any = await loadWaAlertConfigFromSupabase(currentBranch)
+      if (cloudCfg) {
+        const t = cloudCfg.dailySendTime || cloudCfg.overdue?.sendTime || '-'
+        setWaSyncInfo({
+          savedAtWib: cloudCfg.updatedAt ? new Date(new Date(cloudCfg.updatedAt).getTime() + 7 * 3600 * 1000).toISOString().slice(11, 16) : '-',
+          sendTime: t,
+          scheduleDays: cloudCfg.scheduleDays,
+          source: 'PocketBase (dipakai cron)',
+          isLocked: cloudCfg.isLocked !== false,
+        })
+        return
+      }
+    } catch { /* lanjut ke cadangan */ }
+    try {
+      // 2. Cadangan: file setelan di server
       const res = await fetch(`/api/wa/settings-sync?branch=${encodeURIComponent(currentBranch)}`)
       const data = await res.json()
       if (data?.ok && data?.exists) {
         const t = data.settings?.overdue?.sendTime || data.settings?.h7?.sendTime || '-'
-        setWaSyncInfo({ savedAtWib: data.savedAtWib, sendTime: t, scheduleDays: data.settings?.scheduleDays })
+        setWaSyncInfo({ savedAtWib: data.savedAtWib, sendTime: t, scheduleDays: data.settings?.scheduleDays, source: 'file server' })
       } else {
         setWaSyncInfo(null)
       }
@@ -1907,7 +1928,7 @@ export default function Settings() {
   }
 
   // Status sinkron setelan WA (jam kirim efektif = kapan setelan benar-benar tersimpan di server)
-  const [waSyncInfo, setWaSyncInfo] = useState<{ savedAtWib?: string; sendTime?: string; scheduleDays?: string } | null>(null)
+  const [waSyncInfo, setWaSyncInfo] = useState<{ savedAtWib?: string; sendTime?: string; scheduleDays?: string; source?: string; isLocked?: boolean } | null>(null)
 
   // Auto-Backup & Rolling Checkpoints State
   const [backupData, setBackupData] = useState<{ daily: BackupEntry[]; intraday: BackupEntry[] }>({ daily: [], intraday: [] })
@@ -3348,9 +3369,10 @@ export default function Settings() {
                     >
                       <span>⏱️</span>
                       <span>
-                        Setelan tersimpan di server:{' '}
+                        Jam kirim yang dipakai cron:{' '}
                         <strong style={{ color: 'var(--text)' }}>{waSyncInfo.sendTime} WIB</strong>{' '}
-                        pada pukul <strong style={{ color: 'var(--text)' }}>{waSyncInfo.savedAtWib} WIB</strong>
+                        · tersimpan {waSyncInfo.savedAtWib} WIB
+                        {waSyncInfo.source ? ` · sumber: ${waSyncInfo.source}` : ''}
                       </span>
                       <button
                         type="button"

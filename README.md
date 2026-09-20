@@ -39,9 +39,9 @@ Dalam industri alat berat (pertambangan, perkebunan sawit, kehutanan, dan konstr
 - Lokasi kerja pelanggan tersebar di berbagai koridor lintas kabupaten/provinsi (misalnya koridor Palembang–Prabumulih, Betung–Sekayu, Lahat–Muara Enim).
 - Penugasan teknisi yang tidak terencana menyebabkan teknisi bolak-balik ke jalur yang sama di hari yang berdekatan (*erratic dispatching*), yang melipatgandakan biaya bahan bakar, tol, uang saku, dan risiko keselamatan perjalanan dinas.
 
-### 4. Tindak Lanjut Evaluasi (Action Items / MOM) Hilang di WhatsApp Chat
-- Isu teknis, keluhan customer, dan komitmen jadwal yang dibahas dalam rapat mingguan (*Minutes of Meeting*) biasanya hanya dicatat di notula kertas atau grup WhatsApp.
-- Tidak ada sistem pengingat otomatis (*auto-reminder*) dan pelacakan status hingga tuntas, sehingga komitmen kepada pelanggan sering terabaikan dan menurunkan kepuasan pelanggan (*Customer Satisfaction Score*).
+### 4. Pengingat Servis Manual yang Tidak Konsisten
+- Pengingat servis berkala (Overdue, H-7, H-30, dan akhir garansi) dikirim manual satu per satu dari spreadsheet, sehingga sering terlewat pada saat beban kerja tinggi.
+- Tidak ada batas kuota dan penanda "sudah dikirim", sehingga satu unit bisa menerima beberapa pesan pengingat pada hari yang sama.
 
 ### 5. Antarmuka Kaku yang Sulit Diakses di Lapangan
 - Aplikasi ERP atau spreadsheet perusahaan umumnya dirancang untuk monitor kantor. Supervisor lapangan dan teknisi mekanik yang berada di remote site kesulitan membuka tabel 15 kolom dari layar sentuh HP dengan koneksi internet terbatas.
@@ -119,18 +119,11 @@ Dalam industri alat berat (pertambangan, perkebunan sawit, kehutanan, dan konstr
 - **Dashboard Visual Diagram**: Grafik donat dan batang untuk memantau rasio kesiapan suku cadang per periode.
 - **Quick Export**: Salin format WhatsApp sekali klik, salin TSV untuk Microsoft Excel, dan download file `.xlsx`.
 
-### 5. Minutes of Meeting (MOM) & Tindak Lanjut Tugas (`/mom`)
-- **Pencatatan Notula Terintegrasi**: Mengikat topik pembahasan rapat langsung ke data pelanggan dan sesi rapat.
-- **Pelacakan Action Item**: Deskripsi tugas, PIC (terhubung ke master data teknisi), target *Due Date*, status, dan riwayat log progres.
-- **Sistem Pengingat & Alert WhatsApp**: Pembuatan template pesan WhatsApp resmi yang rapi untuk dikirimkan langsung ke teknisi yang bersangkutan.
-- **Auto-Hide & Lanjut Fase**: Task yang dicentang selesai otomatis disembunyikan (*auto-hide*), dan tersedia tombol **➕ Lanjut** untuk membuat sub-task fase pengerjaan berikutnya.
-- **Mobile Action Item Cards**: Pengoperasian mudah di HP dengan checkbox sentuh 20×20 px dan input cepat satu baris.
-
-### 6. Master Data & Multi-Branch Tenancy
+### 5. Master Data & Multi-Branch Tenancy
 - **Dukungan Multi-Cabang**: Data terisolasi per cabang (misal Cabang Palembang `PLB`) dengan selektor cabang cepat.
 - **Role-Based Access Control (RBAC)**:
   - `Super Admin`: Akses penuh konfigurasi sistem, audit data, dan pergantian cabang.
-  - `Branch Admin / Editor`: Pengelolaan unit, jadwal plan, suku cadang, dan MOM.
+  - `Branch Admin / Editor`: Pengelolaan unit, jadwal plan, suku cadang, dan stock.
   - `Viewer / Read-Only`: Hak akses pemantauan tanpa izin modifikasi data.
 - **Master Data Lengkap**: Customers (dengan identitas warna tema otomatis), Units, Mechanics, Materials, dan Service Matrix Intervals.
 
@@ -246,8 +239,8 @@ File hasil kompilasi yang teroptimasi akan berada di folder `/dist` dan siap di-
    [ Field Service Engineer ]
               │ Membuka jadwal di HP, cek rute Google Maps, lakukan servis, update status
               ▼
-      [ Meeting Evaluasi ]
-                Mencatat Action Items di MOM, kirim reminder WhatsApp otomatis
+      [ Monitoring & Evaluasi ]
+                Cek status plan, kesiapan part, dan riwayat pengingat WhatsApp
 ```
 
 - **Service Manager**: Memantau kesehatan armada secara helikopter melalui Dashboard TV Mode dan laporan performa servis bulanan.
@@ -269,7 +262,6 @@ ServiceOps/
 │   │   ├── Units.tsx        # Manajemen data unit & kartu mobile
 │   │   ├── Plans.tsx        # Jadwal servis (Timeline, Area, Calendar)
 │   │   ├── Parts.tsx        # Kebutuhan suku cadang & readiness matriks
-│   │   ├── Mom.tsx          # Minutes of Meeting & task tracking
 │   │   ├── Master.tsx       # Master Customers, Mechanics, Materials
 │   │   └── Reports.tsx      # Laporan KPI & performa cabang
 │   ├── ui/                  # Komponen antarmuka yang dapat digunakan ulang

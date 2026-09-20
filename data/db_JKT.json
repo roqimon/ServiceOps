@@ -1,5 +1,4 @@
 {
-  "moms": [],
   "units": [],
   "version": 22,
   "seededAt": "2026-09-11T08:25:35.246Z",
@@ -8,7 +7,6 @@
   "materials": [],
   "mechanics": [],
   "updatedAt": "2026-09-11T15:09:19.676Z",
-  "momActions": [],
   "pendingParts": [],
   "servicePlans": [],
   "serviceMatrix": [

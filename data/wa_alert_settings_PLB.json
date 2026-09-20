@@ -24,11 +24,5 @@
     "testPhone": "082189682825"
   },
   "dispatchDelaySecs": 5,
-  "waSentMap": {},
-  "mom": {
-    "enabled": false,
-    "sendTime": "19:59",
-    "testMode": false,
-    "testPhone": "082189682825"
-  }
+  "waSentMap": {}
 }

@@ -31,7 +31,6 @@ ss_modal = img_b64(os.path.join(ASSETS_DIR, "ss_03_plans_modal.png"))
 ss_units = img_b64(os.path.join(ASSETS_DIR, "ss_04_units_warranty.png"))
 ss_parts_cust = img_b64(os.path.join(ASSETS_DIR, "ss_05_parts_customer.png"))
 ss_parts_pn = img_b64(os.path.join(ASSETS_DIR, "ss_06_parts_pn.png"))
-ss_mom = img_b64(os.path.join(ASSETS_DIR, "screenshot_mom.png"))
 ss_master = img_b64(os.path.join(ASSETS_DIR, "ss_07_master_import.png"))
 
 print("Images converted to base64 successfully for V1.")

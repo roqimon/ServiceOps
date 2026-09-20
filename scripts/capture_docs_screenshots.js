@@ -6,7 +6,6 @@ const outDir = 'D:\\Apps\\ServiceOps\\docs_assets'
 
 const targets = [
   { name: 'screenshot_plans.png', url: 'https://service-ops-ten.vercel.app/plans' },
-  { name: 'screenshot_mom.png', url: 'https://service-ops-ten.vercel.app/mom' },
   { name: 'screenshot_settings.png', url: 'https://service-ops-ten.vercel.app/settings' },
 ]
 

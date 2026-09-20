@@ -30,7 +30,6 @@ img_plans_area_zoom = b64(ZOOM_DIR, "ss_zoom_03_plans_by_area.png")
 img_parts_pn_zoom = b64(ZOOM_DIR, "ss_zoom_07_parts_pn.png")
 img_parts_cust_zoom = b64(ZOOM_DIR, "ss_zoom_06_parts_cust.png")
 img_units_zoom = b64(ZOOM_DIR, "ss_zoom_05_units_warranty.png")
-img_mom_zoom = b64(ZOOM_DIR, "ss_zoom_08_mom.png")
 img_master_zoom = b64(ZOOM_DIR, "ss_zoom_09_master_import.png")
 
 print("All zoomed images successfully encoded in base64!")

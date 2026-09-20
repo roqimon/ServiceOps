@@ -9,7 +9,7 @@
 
 ## 📂 Struktur Halaman & Fitur Utama
 1. **Control Tower / Dashboard (/)**
-   - KPI Ringkasan: Total Unit (36), Service Rate %, Overdue (12), Part Gap Plans (16), Open MOM (7).
+   - KPI Ringkasan: Total Unit (36), Service Rate %, Overdue (12), Part Gap Plans (16).
    - Planning Horizon: Overdue, Hari Ini, Minggu Ini (H-7), W2-W4, Bulan Depan+.
 2. **Plan Service (/plans)**
    - Filter single-row inline: 📅 Periode Waktu, 🔧 Job / PS, 🚜 Model Unit, 🏢 Customer, 🚦 Part Readiness, 🔃 Urutkan Rute Sejalan.
@@ -23,10 +23,7 @@
      - Sort by Model: Model Unit ➔ PT Customer | SN ➔ Daftar Part Number.
    - Mesin Pencari Alias Customer (SWP, AKS, UTT, KMP, PWS, BA, dll.).
    - Ekspor: Copy TSV & Download XLSX.
-4. **Minutes of Meeting / MOM (/mom)**
-   - Notulen rapat & action items.
-   - Checklist dengan autohide otomatis saat diceklis selesai.
-   - Fitur hapus rapat di header kartu dan di modal edit.
+
 5. **Raw Data & Service Matrix (/master)**
    - Tab Import Data (Upload XLSX Performance Monitoring).
    - Tab Data Customer & Data Mekanik (CRUD inline).

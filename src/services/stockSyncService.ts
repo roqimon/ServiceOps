@@ -1,8 +1,8 @@
 import type { StockRecord, BranchSummary } from '../types/stock'
 import { normalizePartNumber, extractItcPartNumbers } from '../utils/stockNormalizer'
-import { saveBranchStock, getBranchSummary, getBranchStockRecords, upsertBranchStockPartNumbers } from './stockDb'
+import { saveBranchStock, getBranchSummary, getBranchStockRecords, upsertBranchStockPartNumbers, getAllBranchSummaries } from './stockDb'
 import { getAllProjects, evaluateProjectReadiness, saveProject } from './projectStorage'
-import { saveStockPplb, getStockPplb, type StockItem } from '../db'
+import { saveStockPplb, getStockPplb, clearStockPplb, type StockItem } from '../db'
 
 /**
  * Event Name untuk notifikasi realtime antar modul/halaman
@@ -213,28 +213,54 @@ export async function reEvaluateAllProjects(
 
 /**
  * 4. Inisialisasi Sinkronisasi Otomatis saat Aplikasi Dimuat
- * Memastikan jika ada data di db.stockPplb namun belum ada di IndexedDB (atau sebaliknya),
- * keduanya langsung terhubung dan tersinkronisasi secara otomatis.
+ * Memastikan status stok konsisten di seluruh modul (Spare Part, Plan Service, Project & RPL Tracker):
+ * - Jika Central Stock (IndexedDB) KOSONG (0 SKU nasional):
+ *   Kosongkan stok fisik db.stockPplb, re-alokasikan seluruh plan service ke not-ready,
+ *   dan evaluasi ulang seluruh project di RPL Tracker menjadi empty (0 pcs).
+ * - Jika Central Stock BERISI stok:
+ *   Sinkronkan stok cabang origin (PLB) ke db.stockPplb dan re-evaluasi project.
  */
 export async function initializeStockSync(originBranch: string = 'PLB'): Promise<void> {
   try {
+    const normOrigin = originBranch.trim().toUpperCase()
+    const allSummaries = await getAllBranchSummaries()
+    const totalNationalSku = allSummaries.reduce((sum, b) => sum + (b.skuCount || 0), 0)
+    const originSummary = allSummaries.find((b) => (b.plant || '').toUpperCase() === normOrigin)
+
+    // KASUS 1: Central Stock KOSONG (tidak ada cabang yang memiliki file stock / 0 SKU)
+    if (totalNationalSku === 0) {
+      console.log('[stockSyncService] Central Stock kosong. Memastikan seluruh modul (Spare Part, Plan Service, Project Tracker) berstatus stok kosong (0 pcs)...')
+      // 1. Kosongkan stok PPLB dan alokasi plan ke not-ready
+      clearStockPplb(true)
+      // 2. Evaluasi ulang seluruh project di RPL Tracker ke status empty (0 pcs)
+      await reEvaluateAllProjects(normOrigin, {})
+      // 3. Notifikasikan UI agar refresh
+      dispatchStockUpdatedEvent({ branch: 'ALL', source: 'empty-init' })
+      return
+    }
+
+    // KASUS 2: Central Stock memiliki data
     const localStock = getStockPplb()
     const localCount = Object.keys(localStock).length
 
-    const plbSummary = await getBranchSummary('PLB')
-
-    // Kasus A dihapus: jangan menanam ulang cabang PLB dari db.stockPplb saat database
-    // national stock kosong. Kosong = user memang belum upload atau sengaja menghapus.
-    // (Dulu: kalau stockPplb lokal masih ada, IndexedDB PLB diisi ulang otomatis ->
-    //  file stok yang dihapus user muncul kembali.)
-    if (localCount === 0 && plbSummary && plbSummary.skuCount > 0) {
-      console.log(`[stockSyncService] Memuat ${plbSummary.skuCount} SKU dari database nasional ke stok lokal PPLB...`)
-      const records = await getBranchStockRecords('PLB')
-      if (records && records.length > 0) {
-        await syncBranchStockToLocalPplb('PLB', records, plbSummary.fileName || 'National Stock DB')
+    if (originSummary && originSummary.skuCount > 0) {
+      if (localCount === 0) {
+        console.log(`[stockSyncService] Memuat ${originSummary.skuCount} SKU dari database nasional ke stok lokal ${normOrigin}...`)
+        const records = await getBranchStockRecords(normOrigin)
+        if (records && records.length > 0) {
+          await syncBranchStockToLocalPplb(normOrigin, records, originSummary.fileName || 'National Stock DB')
+        }
+      }
+    } else {
+      if (localCount > 0) {
+        clearStockPplb(true)
       }
     }
+
+    // Evaluasi ulang kesiapan proyek terhadap stok terkini
+    await reEvaluateAllProjects(normOrigin)
   } catch (err) {
     console.warn('[stockSyncService] Inisialisasi sinkronisasi gagal:', err)
   }
 }
+

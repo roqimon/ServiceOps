@@ -226,13 +226,18 @@ export async function evaluateProjectReadiness(
     let recommendedBranchQty = 0
 
     if (match) {
-      for (const [code, val] of Object.entries(match.branchStocks || {})) {
+      const bMap = match.branchQuantities || (match as any).branchStocks || {}
+      for (const [code, val] of Object.entries(bMap)) {
         const q = Number(val) || 0
         branchStocks[code] = q
         nationalTotal += q
         if (code === originBranch && q > localQty) {
           localQty = q
         }
+      }
+
+      if (match.totalNationalQty !== undefined && match.totalNationalQty > nationalTotal) {
+        nationalTotal = match.totalNationalQty
       }
 
       if (match.recommendation) {

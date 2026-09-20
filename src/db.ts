@@ -1734,6 +1734,14 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
+    // Pastikan jika stok gudang fisik kosong, alokasi part plan servis konsisten (not-ready)
+    if (!loadedDb.stockPplb || Object.keys(loadedDb.stockPplb).length === 0) {
+      if (reallocatePplbStockToAllPlans(loadedDb) > 0) {
+        try {
+          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
+        } catch { /* non-fatal */ }
+      }
+    }
     // Migrasi: tandai plan auto-filled (data lama tanpa penanda)
     if (markAutoFilled(loadedDb)) {
       try {
@@ -2435,6 +2443,8 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   }
   // FIX: pembersihan destruktif tidak lagi otomatis (lihat cleanObsoleteAutoFilledPlans).
   syncPlansWithUnitsAndCustomers(db)
+  // Pastikan alokasi stok part plan service selalu sinkron dengan db.stockPplb
+  reallocatePplbStockToAllPlans(db)
   // Sembuhkan rantai plan jika perlu dan simpan balik LOKAL saja (JANGAN kirim balik ke cloud!)
   if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db, false, { skipCloud: true })
 
@@ -4478,14 +4488,16 @@ export function getStockPplb(): Record<string, StockItem> {
  * stok PLB dihapus di menu Sourcing -> Update Stock. Stok kosong dievaluasi ulang
  * sehingga seluruh plan servis / menu Spare Part ikut menghitung kosong.
  */
-export function clearStockPplb(): number {
-  if (!isEditAllowed()) {
+export function clearStockPplb(force: boolean = false): number {
+  if (!force && !isEditAllowed()) {
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data stok gudang. Silakan login sebagai Editor.', 'err')
     return 0
   }
   db.stockPplb = {}
   const changed = reallocatePplbStockToAllPlans(db)
-  persist()
+  if (isEditAllowed() || force) {
+    persist()
+  }
   return changed
 }
 

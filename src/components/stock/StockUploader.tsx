@@ -75,11 +75,12 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
         await deleteBranchStock(plant)
       }
       if (clearLocalStock) {
-        clearStockPplb()
+        clearStockPplb(true)
       }
       if (clearRpl) {
         await reEvaluateAllProjects('PLB')
       }
+      dispatchStockUpdatedEvent({ branch: plants.join(','), source: 'delete' })
       await onRefreshBranches()
       notify(
         `🗑️ ${plants.length} file stok cabang dihapus` +
@@ -101,8 +102,8 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     setErrorMessage(null)
     try {
       await clearAllStock()
-      clearStockPplb()
-      await reEvaluateAllProjects('PLB')
+      clearStockPplb(true)
+      await reEvaluateAllProjects('PLB', {})
       dispatchStockUpdatedEvent({ branch: 'ALL', source: 'reset-all' })
       await onRefreshBranches()
       notify('🗑️ Seluruh database stok part berhasil dikosongkan. Seluruh menu (Cek Stok, RPL Tracker, Spare Part) kini berstatus stok kosong (0 pcs).', 'ok')

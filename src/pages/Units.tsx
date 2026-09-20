@@ -1167,6 +1167,7 @@ export default function Units() {
       'Customer',
       'Model',
       'SN',
+      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
@@ -1174,7 +1175,6 @@ export default function Units() {
       'Tanggal Delivery',
       'Start Warranty',
       'End Warranty',
-      'Status Garansi',
       'Lokasi',
     ]
 
@@ -1192,6 +1192,7 @@ export default function Units() {
         item.custName,
         item.unit.model || '',
         item.unit.serial || '',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
@@ -1199,7 +1200,6 @@ export default function Units() {
         item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
         item.startWarranty ? fmt(item.startWarranty) : '-',
         item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         item.location || '-',
       ]
     })
@@ -1219,6 +1219,7 @@ export default function Units() {
       'Customer',
       'Model',
       'Serial Number (SN)',
+      'Status Garansi',
       'FGC',
       'PS1',
       'PS2',
@@ -1226,7 +1227,6 @@ export default function Units() {
       'Tanggal Delivery',
       'Start Warranty',
       'End Warranty',
-      'Status Garansi',
       'Lokasi',
     ]
 
@@ -1244,6 +1244,7 @@ export default function Units() {
         item.custName,
         item.unit.model || '',
         item.unit.serial || '',
+        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         getPlanStatusText(item.fgcPlan),
         getPlanStatusText(item.ps1Plan),
         getPlanStatusText(item.ps2Plan),
@@ -1251,7 +1252,6 @@ export default function Units() {
         item.unit.deliveryDate ? fmt(item.unit.deliveryDate) : '-',
         item.startWarranty ? fmt(item.startWarranty) : '-',
         item.endWarranty ? fmt(item.endWarranty) : '-',
-        isUnderWarranty ? 'Warranty' : 'Not Warranty',
         item.location || '-',
       ]
     })
@@ -1274,6 +1274,7 @@ export default function Units() {
       { wch: 28 }, // Customer
       { wch: 16 }, // Model
       { wch: 18 }, // SN
+      { wch: 16 }, // Status Garansi
       { wch: 18 }, // FGC
       { wch: 18 }, // PS1
       { wch: 18 }, // PS2
@@ -1281,7 +1282,6 @@ export default function Units() {
       { wch: 15 }, // Delivery
       { wch: 15 }, // Start Warranty
       { wch: 15 }, // End Warranty
-      { wch: 16 }, // Status Garansi
       { wch: 22 }, // Lokasi
     ]
 
@@ -3505,6 +3505,7 @@ export default function Units() {
               {renderSortTh('customer', 'Customer')}
               {renderSortTh('model', 'Model')}
               {renderSortTh('serial', 'SN')}
+              {renderSortTh('status', 'Status Garansi', 'center')}
               {renderSortTh('fgc', 'FGC', 'center')}
               {renderSortTh('ps1', 'PS1', 'center')}
               {renderSortTh('ps2', 'PS2', 'center')}
@@ -3512,7 +3513,6 @@ export default function Units() {
               {renderSortTh('deliveryDate', 'Tanggal Delivery', 'center')}
               {renderSortTh('startWarranty', 'Start Warranty', 'center')}
               {renderSortTh('endWarranty', 'End Warranty', 'center')}
-              {renderSortTh('status', 'Status Garansi', 'center')}
               {renderSortTh('location', 'Lokasi')}
               <th
                 style={{
@@ -3632,43 +3632,6 @@ export default function Units() {
                       {u.serial || '-'}
                     </td>
 
-
-
-                    {/* FGC */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.fgcPlan)}
-                    </td>
-
-                    {/* PS1 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps1Plan)}
-                    </td>
-
-                    {/* PS2 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps2Plan)}
-                    </td>
-
-                    {/* PS3 */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
-                      {renderServiceCell(item.ps3Plan)}
-                    </td>
-
-                    {/* Tanggal Delivery */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                      {u.deliveryDate ? fmt(u.deliveryDate) : '-'}
-                    </td>
-
-                    {/* Start Warranty */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                      {item.startWarranty ? fmt(item.startWarranty) : '-'}
-                    </td>
-
-                    {/* End Warranty */}
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
-                      {item.endWarranty ? fmt(item.endWarranty) : '-'}
-                    </td>
-
                     {/* Status Garansi (Warranty / Tidak Warranty) */}
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
                       {(() => {
@@ -3721,6 +3684,43 @@ export default function Units() {
                       })()}
                     </td>
 
+
+
+
+                    {/* FGC */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.fgcPlan)}
+                    </td>
+
+                    {/* PS1 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps1Plan)}
+                    </td>
+
+                    {/* PS2 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps2Plan)}
+                    </td>
+
+                    {/* PS3 */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 10px' }}>
+                      {renderServiceCell(item.ps3Plan)}
+                    </td>
+
+                    {/* Tanggal Delivery */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
+                      {u.deliveryDate ? fmt(u.deliveryDate) : '-'}
+                    </td>
+
+                    {/* Start Warranty */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
+                      {item.startWarranty ? fmt(item.startWarranty) : '-'}
+                    </td>
+
+                    {/* End Warranty */}
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap', padding: '7px 12px' }}>
+                      {item.endWarranty ? fmt(item.endWarranty) : '-'}
+                    </td>
 
                     {/* Lokasi (Site Aktual Unit - Bebas Alamat HO Jakarta) */}
                     <td style={{ whiteSpace: 'nowrap', padding: '7px 14px' }}>

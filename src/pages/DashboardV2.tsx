@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { getSUBranchSummaries, refreshSUAggregatedData } from '../db'
 import { KNOWN_BRANCHES } from '../supabase'
 import { useApp } from '../useApp'
-import { effDate, cleanModel } from '../rules'
+import { serviceStats, effDate, cleanModel } from '../rules'
 import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
@@ -57,7 +57,7 @@ interface DashboardV2Props {
   onSwitchToClassic?: () => void
 }
 
-export default function DashboardV2() {
+export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
   const { db } = useApp()
   const nav = useNavigate()
   const isMobile = useIsMobile(768)
@@ -3907,6 +3907,17 @@ export default function DashboardV2() {
             </>
           )}
 
+          {onSwitchToClassic && !isMobile && (
+            <button
+              type="button"
+              className="btn ghost small has-tip desktop-only"
+              data-tip="Beralih ke tampilan dashboard awal (klasik)"
+              onClick={onSwitchToClassic}
+              style={{ fontSize: 11.5, height: 32, display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}
+            >
+              <span>📋 Mode Klasik</span>
+            </button>
+          )}
         </div>
       </header>
 

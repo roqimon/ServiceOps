@@ -358,12 +358,10 @@ export function buildAlertQueue(
         candidateItems = []
       }
 
-      // Urutkan item yang memiliki no HP valid di depan agar tidak membuang slot kuota harian
-      candidateItems.sort((a, b) => {
-        const aHasPhone = Boolean(a.targetPhone && a.targetPhone.replace(/\D/g, '').length >= 8)
-        const bHasPhone = Boolean(b.targetPhone && b.targetPhone.replace(/\D/g, '').length >= 8)
-        if (aHasPhone === bHasPhone) return 0
-        return aHasPhone ? -1 : 1
+      // Saring hanya item yang memiliki nomor HP valid (minimal 8 digit angka) sama persis dengan cron server
+      candidateItems = candidateItems.filter((it) => {
+        const clean = (it.targetPhone || '').replace(/\D/g, '')
+        return clean.length >= 8
       })
     }
 

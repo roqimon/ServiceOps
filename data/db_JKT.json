@@ -1,13 +1,5 @@
 {
-  "moms": [
-    {
-      "id": "f2254a4b-8222-4bb8-b062-7054af09ffdc",
-      "date": "2026-09-11",
-      "title": "PT SWP",
-      "participants": "",
-      "discussion": ""
-    }
-  ],
+  "moms": [],
   "units": [],
   "version": 22,
   "seededAt": "2026-09-11T08:25:35.246Z",
@@ -16,32 +8,7 @@
   "materials": [],
   "mechanics": [],
   "updatedAt": "2026-09-11T15:09:19.676Z",
-  "momActions": [
-    {
-      "id": "8fdccdf0-40a9-4cb7-9236-17c864605395",
-      "momId": "f2254a4b-8222-4bb8-b062-7054af09ffdc",
-      "description": "Action item baru",
-      "pic": [
-        "ANDRE PRANATA"
-      ],
-      "alertDate": "2026-09-14",
-      "alertTime": "08:00",
-      "status": "open",
-      "hidden": false
-    },
-    {
-      "id": "094907e7-ca1a-4b8f-a0cc-14c4c779d7f1",
-      "momId": "f2254a4b-8222-4bb8-b062-7054af09ffdc",
-      "description": "Action item baru",
-      "pic": [
-        "ANDRE PRANATA"
-      ],
-      "alertDate": "2026-09-14",
-      "alertTime": "08:00",
-      "status": "open",
-      "hidden": false
-    }
-  ],
+  "momActions": [],
   "pendingParts": [],
   "servicePlans": [],
   "serviceMatrix": [

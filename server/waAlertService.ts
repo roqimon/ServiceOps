@@ -16,7 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const dataDir = path.resolve(projectRoot, 'data')
 
-export type AlertType = 'overdue' | 'h7' | 'h30' | 'warranty30' | 'mom'
+export type AlertType = 'overdue' | 'h7' | 'h30' | 'warranty30'
 
 export interface AlertConfig {
   enabled: boolean
@@ -32,7 +32,6 @@ export interface AlertSettings {
   h7: AlertConfig
   h30: AlertConfig
   warranty30: AlertConfig
-  mom: AlertConfig
 }
 
 const DEFAULT_SETTINGS: AlertSettings = {
@@ -40,7 +39,6 @@ const DEFAULT_SETTINGS: AlertSettings = {
   h7: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
   h30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
   warranty30: { enabled: true, sendTime: '08:00', testMode: false, testPhone: '' },
-  mom: { enabled: false, sendTime: '08:00', testMode: false, testPhone: '' },
 }
 
 const BRANCH_CITY_MAP: Record<string, string> = {
@@ -188,7 +186,6 @@ export function typeLabel(type: AlertType): string {
     case 'h7': return '🟡 Reminder Service H-7'
     case 'h30': return '🟢 Reminder Service H-30'
     case 'warranty30': return '🔵 Reminder Garansi H-30'
-    case 'mom': return '📋 Follow-up MOM'
   }
 }
 
@@ -309,30 +306,6 @@ export function buildOfficialTemplateMessage(
       cabang: branchName,
     }
     text = applyWATokens(templates.warrantyReminder, data)
-  } else if (type === 'mom') {
-    const act = item.act
-    const mom = item.mom
-    const cust = item.customer
-    const picName = Array.isArray(act.pic) && act.pic[0] ? act.pic[0] : 'PIC'
-    const { pic, honorific } = formatContactPic(picName)
-    const customerName = cust?.name || `Internal ${branchName}`
-    const tugas = act.description || 'Task'
-    const tanggal = fmtDMY(act.dueDate)
-    const catatan = act.note || 'Sedang dalam koordinasi pengerjaan'
-    const rapat = mom?.title || 'Weekly Review Rapat Operasional'
-
-    const data: WATokenData = {
-      salam,
-      pic,
-      panggilan: honorific,
-      customer: customerName,
-      tugas,
-      tanggal,
-      catatan,
-      rapat,
-      cabang: branchName,
-    }
-    text = applyWATokens(templates.momFollowup, data)
   }
 
   return text
@@ -467,55 +440,6 @@ export async function checkAndDispatchServiceAlerts(
           }
           const msg = buildOfficialTemplateMessage('warranty30', warrantyCfg, branchCode, item, dbData)
           const res = await sendTextMessage(item.targetPhone, msg, 'Reminder Garansi H-30', key, branchCode)
-          if (res.ok) sent += 1
-          else skipped += 1
-        }
-      }
-    }
-  }
-
-  // 3. Dispatch MOM Follow-up Alert
-  const momCfg = settings.mom
-  if (momCfg && momCfg.enabled && currentHM >= momCfg.sendTime) {
-    const momActions = Array.isArray(dbData.momActions) ? dbData.momActions : []
-    const momsList = Array.isArray(dbData.moms) ? dbData.moms : []
-    const mechanics = Array.isArray(dbData.mechanics) ? dbData.mechanics : []
-    const openMoms = momActions.filter((a: any) => !a.hidden && a.status === 'open')
-
-    if (openMoms.length > 0) {
-      if (momCfg.testMode) {
-        const key = `${taskIdPrefix}sample:mom:${todayYMD}`
-        if (!alreadySentToday(sess, key, todayYMD)) {
-          const targetPhone = momCfg.testPhone
-          if (targetPhone) {
-            const act = openMoms[0]
-            const mom = momsList.find((m: any) => m.id === act.momId)
-            const cust = customers.find((c: any) => c.id === act.customerId)
-            const msg = buildOfficialTemplateMessage('mom', momCfg, branchCode, { act, mom, customer: cust }, dbData, openMoms.length)
-            const res = await sendTextMessage(targetPhone, msg, 'Template Follow-up MOM', key, branchCode)
-            if (res.ok) sent += 1
-            else skipped += 1
-          } else {
-            skipped += 1
-          }
-        }
-      } else {
-        for (const act of openMoms) {
-          const key = `${taskIdPrefix}mom:${act.id}:${todayYMD}`
-          if (alreadySentToday(sess, key, todayYMD)) continue
-
-          const picName = Array.isArray(act.pic) && act.pic[0] ? act.pic[0].toLowerCase() : ''
-          const emp = mechanics.find((m: any) => m.name && m.name.toLowerCase().includes(picName))
-          const targetPhone = emp?.phone
-          if (!targetPhone) {
-            skipped += 1
-            continue
-          }
-
-          const mom = momsList.find((m: any) => m.id === act.momId)
-          const cust = customers.find((c: any) => c.id === act.customerId)
-          const msg = buildOfficialTemplateMessage('mom', momCfg, branchCode, { act, mom, customer: cust }, dbData)
-          const res = await sendTextMessage(targetPhone, msg, 'Follow-up MOM', key, branchCode)
           if (res.ok) sent += 1
           else skipped += 1
         }

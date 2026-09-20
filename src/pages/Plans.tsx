@@ -712,7 +712,7 @@ export default function Plans() {
   const today = todayISO()
 
   const urgentReminders = useMemo(() => getReminders(db, today), [db, today])
-  /** Filter Urgent: plan yang masuk Pusat Alert (overdue + H-7 + H-30 + End Warranty) tanpa MOM. */
+  /** Filter Urgent: plan yang masuk Pusat Alert (overdue + H-7 + H-30 + End Warranty). */
   const urgentPlanIds = useMemo(() => {
     const ids = new Set<string>()
     for (const it of urgentReminders.overdue) ids.add(it.plan.id)

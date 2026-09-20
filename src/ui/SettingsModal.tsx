@@ -523,7 +523,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
                 </span>
               </div>
               <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
-                Status Baileys lokal, scan QR code, dan auto-alert pengingat MOM saat jam kerja.
+                Status Baileys lokal, scan QR code, dan auto-alert pengingat servis saat jam kerja.
               </span>
             </div>
 

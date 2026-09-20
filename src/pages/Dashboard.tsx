@@ -105,13 +105,8 @@ export default function Dashboard() {
       .sort((a, b) => effDate(db, a, today).localeCompare(effDate(db, b, today)))
       .slice(0, 8)
 
-  // alerts (part not ready this week/week2 + MOM overdue)
+  // alerts (part not ready this week/week2)
   const partGap = s.partGapPlans.slice(0, 3)
-  const momOpen = db.momActions
-    .filter((a) => !a.hidden && a.status === 'open')
-    .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'))
-  const momDue = momOpen.slice(0, 5)
-  const momLate = momOpen.filter((a) => a.dueDate && a.dueDate < today)
 
   // ring — Service Coverage = done / (done + overdue)
     const cov = s.serviceCoverage ?? 0
@@ -432,7 +427,6 @@ export default function Dashboard() {
           <section className="panel">
             <div className="sec-head">
               <h2>Perlu Perhatian</h2>
-              <button className="btn small ghost" onClick={() => nav('/mom')}>MOM →</button>
             </div>
 
             {partGap.length > 0 && (
@@ -450,19 +444,6 @@ export default function Dashboard() {
               </div>
             )}
 
-            <div className="alert-block">
-              <div className="alert-block-title"><span className="ab-icon">🎯</span> Action items MOM {momLate.length > 0 && <span className="ab-count">+{momLate.length} overdue</span>}</div>
-              {momDue.map((a) => {
-                const late = a.dueDate && a.dueDate < today
-                return (
-                  <div key={a.id} className="alert-line" onClick={() => nav('/mom')}>
-                    <span className="al-text">{a.description}</span>
-                    <span className={`al-date${late ? ' late' : ''}`}>{a.dueDate ? fmt(a.dueDate) : '—'}</span>
-                  </div>
-                )
-              })}
-              {momDue.length === 0 && <div className="small faint">Semua beres, tidak ada action open 🎉</div>}
-            </div>
           </section>
         </div>
 

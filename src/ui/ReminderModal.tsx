@@ -3,7 +3,6 @@ import { useApp } from '../useApp'
 import {
   getReminders,
   formatWhatsAppMessage,
-  formatMOMWhatsAppMessage,
   formatMechanicDispatchWhatsAppMessage,
   formatWarrantyWhatsAppMessage,
   findEmployeeByPicName,
@@ -12,7 +11,6 @@ import {
   getPicDisplayName,
   type ReminderCategory,
   type ReminderItem,
-  type MOMReminderItem,
   type WarrantyReminderItem,
 } from '../reminders'
 import { fmt, todayISO, addDays, diffDays } from '../dates'
@@ -24,11 +22,10 @@ import { IconSend, IconCheckCircle, IconWrench } from './Icons'
 import { PaginationBar } from './PaginationBar'
 import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from '../pages/PlansModal'
-import { MOMFollowUpModal } from './MOMFollowUpModal'
-import type { ServicePlan, MOMAction, Mechanic } from '../types'
+import type { ServicePlan, Mechanic } from '../types'
 import { cleanZoneName } from '../rules'
 
-export type ReminderTab = 'mom' | 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty'
+export type ReminderTab = 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty'
 
 interface Props {
   onClose: () => void
@@ -50,23 +47,19 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
     if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
     if (reminders.upcoming30d.length > 0) return 'upcoming_30d'
     if (reminders.endWarrantyCount > 0) return 'end_warranty'
-    if (reminders.momCount > 0) return 'mom'
     return 'overdue'
   })
 
   const [search, setSearch] = useState('')
   const [editPlan, setEditPlan] = useState<ServicePlan | null>(null)
   const [newPlanUnitId, setNewPlanUnitId] = useState<string | null>(null)
-  const [followUpAction, setFollowUpAction] = useState<MOMAction | null>(null)
 
-  // Filtered list (Plan Service + MOM Action Items + End Warranty)
+  // Filtered list (Plan Service + End Warranty)
   const q = search.trim().toLowerCase()
   const list = useMemo(() => {
-    let base: (ReminderItem | MOMReminderItem | WarrantyReminderItem)[] = []
+    let base: (ReminderItem | WarrantyReminderItem)[] = []
 
-    if (activeTab === 'mom') {
-      base = reminders.momAlerts
-    } else if (activeTab === 'overdue') {
+    if (activeTab === 'overdue') {
       base = reminders.overdue
     } else if (activeTab === 'upcoming_7d') {
       base = reminders.upcoming7d
@@ -75,19 +68,13 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
     } else if (activeTab === 'end_warranty') {
       base = reminders.endWarrantyAlerts
     } else {
-      base = reminders.momAlerts
+      base = reminders.overdue
     }
 
     if (!q) return base
 
     return base.filter((item) => {
-      if (item.type === 'mom') {
-        const desc = item.action.description.toLowerCase()
-        const momTitle = item.mom?.title?.toLowerCase() ?? ''
-        const pics = (item.action.pic ?? []).join(' ').toLowerCase()
-        const note = item.alertNote?.toLowerCase() ?? ''
-        return desc.includes(q) || momTitle.includes(q) || pics.includes(q) || note.includes(q)
-      } else if (item.type === 'warranty') {
+      if (item.type === 'warranty') {
         const cust = item.customer?.name.toLowerCase() ?? ''
         const model = item.unit.model.toLowerCase()
         const serial = item.unit.serial.toLowerCase()
@@ -201,25 +188,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
     }
   }
 
-  // Kirim WhatsApp untuk follow-up MOM Action Item (ke PIC Karyawan atau Customer)
-  const handleSendMOMWhatsApp = (item: MOMReminderItem, targetEmp?: Mechanic) => {
-    const emp = targetEmp || (item.picEmployees && item.picEmployees[0]) || (item.action.pic && item.action.pic[0] ? findEmployeeByPicName(item.action.pic[0], db.mechanics) : undefined)
-    const phone = emp?.phone || item.customer?.phone
-    const cleanPhone = cleanWhatsAppNumber(phone)
-
-    if (!cleanPhone) {
-      notify(`Nomor WhatsApp PIC ${emp ? emp.name : (item.action.pic?.[0] || 'Karyawan')} belum terdaftar di Data Karyawan. Pengiriman di-skip!`, 'err')
-      return
-    }
-
-    const text = formatMOMWhatsAppMessage(item, emp)
-    copyText(text)
-
-    const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
-    window.open(waUrl, '_blank')
-    notify(`Membuka WhatsApp ke PIC ${emp ? emp.name : 'PIC'} (${phone}). Pesan juga disalin!`)
-  }
-
   // Kirim WhatsApp briefing penugasan servis ke Mekanik / Karyawan
   const handleSendMechanicWhatsApp = (item: ReminderItem, mechanic: Mechanic) => {
     const text = formatMechanicDispatchWhatsAppMessage(item, mechanic, today)
@@ -265,43 +233,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       })
       notify(`Pekerjaan ${item.plan.job} berhasil ditandai selesai!`)
     }
-  }
-
-  // Mark MOM Action item done directly with checkmark (otomatis hilang dari alert)
-  const handleMarkMomDone = (item: MOMReminderItem) => {
-    upsert<MOMAction>('momActions', {
-      ...item.action,
-      status: 'done',
-    })
-    notify(`Action item "${item.action.description}" berhasil diselesaikan &amp; dihapus dari alert!`)
-  }
-
-  // Instant create follow-up sub-action
-  const handleCreateSubAction = (action: MOMAction) => {
-    const newActId = newId()
-    const nextAlert = addDays(today, 3)
-    const nextDue = action.dueDate ? addDays(action.dueDate, 7) : addDays(today, 7)
-
-    upsert<MOMAction>('momActions', {
-      id: newActId,
-      momId: action.momId,
-      customerId: action.customerId,
-      job: action.job,
-      description: `[Lanjutan] ${action.description}`,
-      pic: action.pic,
-      dueDate: nextDue,
-      alertDate: nextAlert,
-      status: 'open',
-      hidden: false,
-    })
-
-    // Mark current action as done
-    upsert<MOMAction>('momActions', {
-      ...action,
-      status: 'done',
-    })
-
-    notify(`Action item lanjutan baru berhasil dibuat! Alert diset ke ${fmt(nextAlert)}.`)
   }
 
   return (
@@ -396,18 +327,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               </span>
             </button>
 
-            <button
-              className={activeTab === 'mom' ? 'on' : ''}
-              onClick={() => handleTabChange('mom')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
-              title="Follow up MOM"
-            >
-              <span>📋</span>
-              {!isMobile && <span>Follow up MOM</span>}
-              <span className="count-pill" style={{ background: activeTab === 'mom' ? 'rgba(255,255,255,0.3)' : 'var(--accent-soft)', color: activeTab === 'mom' ? '#fff' : 'var(--accent)' }}>
-                {reminders.momCount}
-              </span>
-            </button>
           </div>
 
           {/* Quick Search */}
@@ -417,7 +336,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               className="input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari deskripsi task MOM, PIC, customer, model unit, SN, job, atau mekanik..."
+              placeholder="Cari customer, model unit, SN, job, atau mekanik..."
             />
           </div>
 
@@ -431,251 +350,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               </div>
             ) : (
               list.map((item) => {
-                // TAMPILAN 1: MOM ACTION ITEM ALERT
-                if (item.type === 'mom') {
-                  const toneColor = item.urgencyTone === 'red' ? 'var(--danger, #ef4444)' : item.urgencyTone === 'blue' ? 'var(--accent, #2563eb)' : 'var(--amber, #f59e0b)'
-                  const bgTone = item.urgencyTone === 'red' ? 'var(--danger-soft, rgba(239, 68, 68, 0.12))' : item.urgencyTone === 'blue' ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'var(--amber-soft, rgba(245, 158, 11, 0.12))'
-                  const logs = item.action.progressLogs || []
-                  const lastLog = logs.length > 0 ? logs[logs.length - 1] : null
-
-                  return (
-                    <div
-                      key={`mom_${item.id}`}
-                      className="reminder-card"
-                      style={{
-                        background: 'var(--panel)',
-                        border: '1px solid var(--border)',
-                        borderLeft: `4px solid ${toneColor}`,
-                        borderRadius: 10,
-                        padding: '12px 14px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        boxShadow: 'var(--shadow)',
-                      }}
-                    >
-                      {/* Header bar */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 800,
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              background: bgTone,
-                              color: toneColor,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                            }}
-                          >
-                            <span>⏰</span>
-                            <span>{item.urgencyLabel}</span>
-                          </span>
-                          <span className="badge slate" style={{ fontWeight: 700, fontSize: 11 }}>
-                            📋 MOM Action Item
-                          </span>
-                        </div>
-
-                        {item.dueDate && (
-                          <span className="small faint" style={{ fontWeight: 600 }}>
-                            Due: <b>{fmt(item.dueDate)}</b>
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Content & Details */}
-                      <div>
-                        <div style={{ fontWeight: 750, fontSize: 13.5, color: 'var(--text)', marginBottom: 4 }}>
-                          {item.action.description}
-                        </div>
-                        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12 }} className="faint">
-                          <span>📋 Rapat: <b>{item.mom?.title ?? 'MOM'}</b></span>
-                          {item.customer && (
-                            <span>
-                              🏢 Customer: <b>{item.customer.name}</b>
-                              {item.customer.phone && (
-                                <span style={{ marginLeft: 6, fontSize: 11.5, color: '#16a34a', fontWeight: 650 }}>
-                                  📱 {item.customer.phone}
-                                </span>
-                              )}
-                            </span>
-                          )}
-                          {item.action.pic && item.action.pic.length > 0 && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span>👤 PIC:</span>
-                              {item.action.pic.map((pName) => {
-                                const emp = findEmployeeByPicName(pName, db.mechanics)
-                                return (
-                                  <span
-                                    key={pName}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 3,
-                                      background: 'var(--panel-2, rgba(255,255,255,0.06))',
-                                      padding: '1px 6px',
-                                      borderRadius: 4,
-                                      border: '1px solid var(--border)',
-                                    }}
-                                  >
-                                    <b>{emp ? getEmployeeShortName(emp.name) : pName}</b>
-                                    {emp?.role && <span style={{ color: 'var(--muted)', fontSize: 10.5 }}>({emp.role})</span>}
-                                    {emp?.phone && (
-                                      <a
-                                        href={`https://wa.me/${cleanWhatsAppNumber(emp.phone)}?text=${encodeURIComponent(formatMOMWhatsAppMessage(item, emp))}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title={`WhatsApp PIC ${emp.name}: ${emp.phone}`}
-                                        style={{ color: '#16a34a', textDecoration: 'none', marginLeft: 2, display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                                      >
-                                        <span>📱</span>
-                                        <span style={{ fontSize: 11, fontWeight: 700 }}>{emp.phone}</span>
-                                      </a>
-                                    )}
-                                  </span>
-                                )
-                              })}
-                            </span>
-                          )}
-                          {item.alertDate && (
-                            <span>⏰ Setting Alert: <b>{fmt(item.alertDate)}</b></span>
-                          )}
-                        </div>
-
-                        {/* Preview Latest Progress Update (if any) */}
-                        {lastLog && (
-                          <div style={{ marginTop: 6, padding: '6px 10px', background: 'var(--panel-2)', borderRadius: 6, fontSize: 11.5, border: '1px solid var(--border)' }}>
-                            <span className="muted" style={{ fontWeight: 700 }}>📜 Update Terkini ({fmt(lastLog.date)}): </span>
-                            <span style={{ color: 'var(--text)' }}>{lastLog.note}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Action buttons */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, paddingTop: 6, borderTop: '1px dashed var(--border)', marginTop: 2, flexWrap: 'wrap' }}>
-                        {(() => {
-                          const empsWithPhone = (item.action.pic || [])
-                            .map((p) => findEmployeeByPicName(p, db.mechanics))
-                            .filter((e): e is Mechanic => !!e && !!e.phone)
-
-                          if (empsWithPhone.length > 1) {
-                            return (
-                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                                {empsWithPhone.map((emp) => (
-                                  <button
-                                    key={emp.id}
-                                    className="btn small"
-                                    onClick={() => handleSendMOMWhatsApp(item, emp)}
-                                    title={`Kirim reminder WhatsApp ke PIC ${emp.name} (${emp.phone})`}
-                                    style={{
-                                      fontSize: 11.5,
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 4,
-                                      padding: '3px 8px',
-                                      background: 'rgba(37, 211, 102, 0.14)',
-                                      color: '#16a34a',
-                                      border: '1px solid rgba(22, 163, 74, 0.35)',
-                                      fontWeight: 700,
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    <IconSend size={12} />
-                                    <span>WA {getEmployeeShortName(emp.name)}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            )
-                          }
-
-                          const singleEmp = empsWithPhone[0] || (item.action.pic && item.action.pic[0] ? findEmployeeByPicName(item.action.pic[0], db.mechanics) : undefined)
-
-                          return (
-                            <button
-                              className="btn small"
-                              onClick={() => handleSendMOMWhatsApp(item, singleEmp)}
-                              title={
-                                singleEmp?.phone
-                                  ? `Kirim reminder WhatsApp ke PIC ${singleEmp.name} (${singleEmp.phone})`
-                                  : item.customer?.phone
-                                    ? `Kirim reminder WhatsApp ke Customer ${item.customer.name} (${item.customer.phone})`
-                                    : `Buka WhatsApp follow-up MOM`
-                              }
-                              style={{
-                                fontSize: 11.5,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '3px 9px',
-                                background: 'rgba(37, 211, 102, 0.14)',
-                                color: '#16a34a',
-                                border: '1px solid rgba(22, 163, 74, 0.35)',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <IconSend size={13} />
-                              <span>Kirim WA {singleEmp ? getEmployeeShortName(singleEmp.name) : 'PIC'}</span>
-                            </button>
-                          )
-                        })()}
-
-                        <button
-                          className="btn small ghost"
-                          onClick={() => setFollowUpAction(item.action)}
-                          title="Tulis catatan progres terkini & jadwalkan tanggal alert pengingat berikutnya (notif hari ini akan clear)"
-                          style={{
-                            fontSize: 11.5,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '3px 8px',
-                          }}
-                        >
-                          <span>📝 Update &amp; Lanjutan</span>
-                        </button>
-
-                        <button
-                          className="btn small ghost"
-                          onClick={() => handleCreateSubAction(item.action)}
-                          title="Selesaikan item ini dan buat action item lanjutan fase baru secara instan"
-                          style={{
-                            fontSize: 11.5,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '3px 8px',
-                          }}
-                        >
-                          <span>➕ Buat Lanjutan</span>
-                        </button>
-
-                        <button
-                          className="btn small"
-                          onClick={() => handleMarkMomDone(item)}
-                          title="Centang dan tandai action item ini selesai dikerjakan (otomatis hilang dari alert)"
-                          style={{
-                            background: 'var(--good-soft, rgba(22, 163, 74, 0.15))',
-                            color: 'var(--good, #16a34a)',
-                            fontWeight: 750,
-                            fontSize: 11.5,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '3px 10px',
-                          }}
-                        >
-                          <IconCheckCircle size={13} />
-                          <span>✓ Centang Selesai</span>
-                        </button>
-                      </div>
-                    </div>
-                  )
-                }
-
-                // TAMPILAN 3: END WARRANTY (H-30 Sebelum Masa Garansi Habis)
                 if (item.type === 'warranty') {
                   const toneColor =
                     item.urgencyTone === 'red'
@@ -1249,10 +923,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         <PlanServiceModal initialUnitId={newPlanUnitId} onClose={() => setNewPlanUnitId(null)} />
       )}
 
-      {/* MOM Progress & Follow-up Update Modal */}
-      {followUpAction && (
-        <MOMFollowUpModal action={followUpAction} onClose={() => setFollowUpAction(null)} />
-      )}
     </>
   )
 }

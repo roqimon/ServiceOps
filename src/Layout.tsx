@@ -13,7 +13,7 @@ import { MaintenanceScreen } from './ui/MaintenanceScreen'
 import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
 import { safeGetItem, safeSetItem } from './utils/storage'
-import { IconGrid, IconWrench, IconBox, IconZap, IconNote, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
+import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
 
 const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
@@ -21,7 +21,6 @@ const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.J
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/parts', label: 'Spare Part', icon: IconBox },
   { to: '/sourcing', label: 'Sourcing', icon: IconZap },
-  { to: '/mom', label: 'MOM', icon: IconNote },
   { to: '/master', label: 'Raw Data', icon: IconBook },
 ]
 
@@ -54,7 +53,6 @@ export function Layout() {
 
   const reminders = useMemo(() => getReminders(db, sysToday), [db, sysToday])
   const openPlansCount = useMemo(() => (db.servicePlans || []).filter((p) => p && p.status !== 'done').length, [db.servicePlans])
-  const openMomCount = useMemo(() => (db.momActions || []).filter((a) => a && !a.hidden && a.status === 'open').length, [db.momActions])
   const pendingPartsCount = useMemo(() => (db.pendingParts || []).filter((p) => p && p.status === 'pending').length, [db.pendingParts])
 
   const navItems = useMemo(() => [
@@ -63,7 +61,6 @@ export function Layout() {
     { to: '/plans', label: 'Plan Service', icon: IconWrench },
     { to: '/parts', label: 'Spare Part', icon: IconBox },
     { to: '/sourcing', label: 'Sourcing', icon: IconZap },
-    { to: '/mom', label: 'MOM', icon: IconNote },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
   ], [canEdit])
 
@@ -71,57 +68,6 @@ export function Layout() {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
 
-  // Global WhatsApp Auto-Alert Watcher:
-  // Berjalan di semua halaman selama web ServiceOps dibuka di browser.
-  // Jika mencapai jam jadwal (toleransi 0-2 menit), sistem otomatis mengeksekusi cron WhatsApp backend.
-  useEffect(() => {
-    if (!currentBranch) return
-
-    const checkSchedule = async () => {
-      try {
-        const now = new Date()
-        const dayOfWeek = now.getDay()
-        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
-
-        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-
-        const cfg = (db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}
-        const isLocked = cfg.isLocked !== undefined ? cfg.isLocked : (safeGetItem(`serviceops_alert_locked_${currentBranch}`, 'false') === 'true')
-        if (!isLocked) return
-
-        const scheduleDays = cfg.scheduleDays || safeGetItem(`serviceops_schedule_days_${currentBranch}`, 'workdays')
-        if (scheduleDays === 'workdays' && isWeekend) return
-
-        const dailySendTime = cfg.dailySendTime || safeGetItem(`serviceops_daily_send_time_${currentBranch}`, '06:00')
-        if (!dailySendTime) return
-
-        // Hitung selisih menit saat ini terhadap jadwal (toleransi 0 s/d 2 menit agar aman dari throttling browser)
-        const [targetH, targetM] = dailySendTime.split(':').map(Number)
-        const targetTotalMinutes = (isNaN(targetH) ? 6 : targetH) * 60 + (isNaN(targetM) ? 0 : targetM)
-        const currentTotalMinutes = now.getHours() * 60 + now.getMinutes()
-        const diffMinutes = currentTotalMinutes - targetTotalMinutes
-
-        if (diffMinutes < 0 || diffMinutes > 2) return
-
-        const scheduleKey = `${todayStr}_${dailySendTime}`
-        const lastDispatchedSchedule = cfg.lastDispatchedSchedule || safeGetItem(`serviceops_last_auto_dispatched_${currentBranch}`, '')
-        if (lastDispatchedSchedule === scheduleKey) return
-
-        safeSetItem(`serviceops_last_auto_dispatched_${currentBranch}`, scheduleKey)
-
-        console.log(`[ServiceOps Global Watcher] Jadwal ${dailySendTime} WIB tercapai! Menjalankan cron WhatsApp...`)
-        const res = await fetch(`/api/cron/wa-alert?branch=${encodeURIComponent(currentBranch)}`)
-        const json = await res.json()
-        console.log('[ServiceOps Global Watcher] Selesai diproses:', json)
-      } catch (err) {
-        console.warn('[ServiceOps Global Watcher] Error:', err)
-      }
-    }
-
-    const timer = setInterval(checkSchedule, 15000)
-    checkSchedule()
-    return () => clearInterval(timer)
-  }, [currentBranch, db])
 
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
   if (maintenanceMode && !isSuperAdmin) {
@@ -282,7 +228,6 @@ export function Layout() {
             const Ico = i.icon
             const badgeCount =
               i.to === '/plans' ? openPlansCount
-              : i.to === '/mom' ? openMomCount
               : undefined
 
             return (
@@ -308,15 +253,15 @@ export function Layout() {
 
           {/* Reminder Bell Navigation Item */}
           <button
-            className={`reminder-nav-btn has-tip ${reminders.overdue.length || reminders.momCount ? 'has-overdue' : ''}`}
-            data-tip={`Pusat Reminder: ${reminders.totalCount} pendingan (${reminders.momCount} Follow up MOM, ${reminders.overdue.length} Service Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
+            className={`reminder-nav-btn has-tip ${reminders.overdue.length ? 'has-overdue' : ''}`}
+            data-tip={`Pusat Reminder: ${reminders.totalCount} pendingan (${reminders.overdue.length} Service Overdue, ${reminders.upcoming7d.length} Service H-7, ${reminders.upcoming30d.length} Service -30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
             onClick={() => setShowReminders(true)}
             style={{ marginTop: 6 }}
           >
             <span className="ico"><IconBell size={18} /></span>
             <span className="nav-label">Reminder</span>
             {reminders.totalCount > 0 && (
-              <span className={`reminder-badge ${reminders.overdue.length > 0 || reminders.momCount > 0 ? 'pulse' : ''}`}>
+              <span className={`reminder-badge ${reminders.overdue.length > 0 ? 'pulse' : ''}`}>
                 {reminders.totalCount}
               </span>
             )}
@@ -434,13 +379,6 @@ export function Layout() {
             <IconTruck size={17} />
           </div>
           <span>Data Unit</span>
-        </NavLink>
-        <NavLink to="/mom" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
-          <div className="mobile-nav-icon-wrap">
-            <IconNote size={17} />
-            {openMomCount > 0 && <span className="mobile-nav-badge">{openMomCount}</span>}
-          </div>
-          <span>MOM</span>
         </NavLink>
         <NavLink to="/master" className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}>
           <div className="mobile-nav-icon-wrap"><IconBook size={17} /></div>

@@ -3433,10 +3433,6 @@ export default function Master() {
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Part Req</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text)' }}>{pendingRestore.summary.momActions ?? pendingRestore.summary.moms ?? 0}</div>
-                  <div style={{ fontSize: '11px', color: 'var(--muted)' }}>MOM Items</div>
-                </div>
-                <div style={{ background: 'var(--panel)', padding: '8px', borderRadius: '6px', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: '15px', fontWeight: 800, color: '#10b981', paddingTop: '2px' }}>{pendingRestore.summary.hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>
                   <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Setting WA</div>
                 </div>

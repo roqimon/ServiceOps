@@ -9,7 +9,7 @@ export interface WATokenDefinition {
   label: string
   example: string
   description: string
-  category: 'kontak' | 'unit' | 'jadwal' | 'teknis' | 'mom'
+  category: 'kontak' | 'unit' | 'jadwal' | 'teknis'
 }
 
 export const WA_TOKENS: WATokenDefinition[] = [
@@ -118,27 +118,6 @@ export const WA_TOKENS: WATokenDefinition[] = [
     description: 'Tanggal kedaluwarsa masa garansi unit.',
     category: 'jadwal',
   },
-  {
-    code: '#Tugas',
-    label: 'Deskripsi Tugas / Action Item MOM',
-    example: 'Follow up penawaran oli 200L & filter kit',
-    description: 'Uraian tugas atau tindak lanjut dari notulen rapat (MOM).',
-    category: 'mom',
-  },
-  {
-    code: '#Catatan',
-    label: 'Catatan / Progres Terkini MOM',
-    example: 'Customer minta diskon 5%, menunggu persetujuan BM',
-    description: 'Catatan progres atau pengingat alert untuk MOM action item.',
-    category: 'mom',
-  },
-  {
-    code: '#Rapat',
-    label: 'Judul / Topik Rapat MOM',
-    example: 'Weekly Review Cabang Palembang',
-    description: 'Judul pertemuan rapat asal action item dibuat.',
-    category: 'mom',
-  },
 ]
 
 export interface WATemplatesStore {
@@ -146,7 +125,6 @@ export interface WATemplatesStore {
   serviceUpcoming: string      // Alert 2: Service H-7 (Mendekati Waktu Servis)
   serviceUpcoming30d: string   // Alert 3: Service H-30 (Bulan Depan & Penawaran Oli)
   warrantyReminder: string     // Alert 4: End Warranty H-30 (Garansi Berakhir)
-  momFollowup: string          // Alert 5: Follow-up MOM Action Items
   mechanicDispatch: string     // Penugasan Teknisi Lapangan
 }
 
@@ -218,18 +196,6 @@ Mengingat masa garansi unit sudah mendekati batas akhir, pastikan seluruh hak se
 Kira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?
 
 Terima kasih atas kepercayaan Bapak/Ibu kepada PT Bina Pertiwi.`,
-
-  momFollowup:
-`#Salam #PIC
-
-Izin follow-up action item rapat #Rapat:
-
-• Tugas: #Tugas
-• Customer: #Customer
-• Target Selesai: #Tanggal
-• Catatan: #Catatan
-
-Gimana progres pengerjaannya #Panggilan, apakah aman atau ada kendala lapangan? Mohon infonya ya, terima kasih!`,
 
   mechanicDispatch:
 `#Salam Mas #Teknisi
@@ -321,7 +287,6 @@ export function loadWATemplates(branch?: string): WATemplatesStore {
       serviceUpcoming: sanitizeStored('serviceUpcoming', parsed.serviceUpcoming, DEFAULT_WA_TEMPLATES.serviceUpcoming),
       serviceUpcoming30d: sanitizeStored('serviceUpcoming30d', parsed.serviceUpcoming30d, DEFAULT_WA_TEMPLATES.serviceUpcoming30d),
       warrantyReminder: sanitizeStored('warrantyReminder', parsed.warrantyReminder, DEFAULT_WA_TEMPLATES.warrantyReminder),
-      momFollowup: sanitizeStored('momFollowup', parsed.momFollowup, DEFAULT_WA_TEMPLATES.momFollowup),
       mechanicDispatch: sanitizeStored('mechanicDispatch', parsed.mechanicDispatch, DEFAULT_WA_TEMPLATES.mechanicDispatch),
     }
 
@@ -331,7 +296,6 @@ export function loadWATemplates(branch?: string): WATemplatesStore {
       loaded.serviceUpcoming !== parsed.serviceUpcoming ||
       loaded.serviceUpcoming30d !== parsed.serviceUpcoming30d ||
       loaded.warrantyReminder !== parsed.warrantyReminder ||
-      loaded.momFollowup !== parsed.momFollowup ||
       loaded.mechanicDispatch !== parsed.mechanicDispatch
     )) {
       try {

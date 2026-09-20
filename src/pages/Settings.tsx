@@ -13,6 +13,8 @@ import {
   setEditorPin,
   type BackupPreviewSummary,
   fetchBackupList,
+  fetchBackupStatus,
+  type BackupStatusResponse,
   createManualCheckpoint,
   restoreFromServerBackup,
   type BackupEntry,
@@ -94,7 +96,6 @@ export interface WaAlertSettings {
   h7: WaAlertConfig
   h30: WaAlertConfig
   warranty30: WaAlertConfig
-  mom: WaAlertConfig
   dispatchDelaySecs?: number
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
 }
@@ -104,7 +105,6 @@ const DEFAULT_ALERT_SETTINGS: WaAlertSettings = {
   h7: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
   h30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
   warranty30: { enabled: true, sendTime: '08:30', testMode: false, testPhone: '' },
-  mom: { enabled: false, sendTime: '08:30', testMode: false, testPhone: '' },
   dispatchDelaySecs: 60,
   waSentMap: {},
 }
@@ -152,17 +152,6 @@ const ALERT_CATEGORIES_META = [
     icon: '🔵',
     description: 'Peringatan 30 hari sebelum masa garansi unit berakhir agar customer dapat menjadwalkan inspeksi akhir.',
     targetRecipient: 'Customer / Owner Unit',
-    defaultTime: '08:00',
-  },
-  {
-    key: 'mom' as const,
-    name: 'MOM Action Items (Tindak Lanjut Rapat)',
-    badgeColor: '#8b5cf6',
-    badgeBg: 'rgba(139, 92, 246, 0.12)',
-    badgeBorder: 'rgba(139, 92, 246, 0.3)',
-    icon: '📋',
-    description: 'Pengingat notulen rapat (MOM) yang berstatus Open langsung ke nomor WhatsApp PIC mekanik terkait.',
-    targetRecipient: 'Mekanik / PIC yang Ditugaskan',
     defaultTime: '08:00',
   },
 ]
@@ -422,7 +411,7 @@ export default function Settings() {
         const merged: WATemplatesStore = { ...current }
         let ada = false
         for (const key of Object.keys(merged) as (keyof WATemplatesStore)[]) {
-          const v = (cloud as Record<string, string | undefined>)[key]
+          const v = (cloud as Record<string, string | undefined>)[key] as any
           if (typeof v === 'string' && v.trim()) {
             merged[key] = v
             ada = true
@@ -489,7 +478,7 @@ export default function Settings() {
     fetchFonnteStatus(tok)
   }, [currentBranch])
 
-  // Bot WhatsApp MOM State
+  // Bot WhatsApp State
   const [waStatusData, setWaStatusData] = useState<WaBotStatusResponse>({
     status: 'disconnected',
     qrDataUrl: null,
@@ -663,7 +652,7 @@ export default function Settings() {
   const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>(() => {
     const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
     if (Array.isArray(dbCats) && dbCats.length > 0) return dbCats
-    return ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+    return ['overdue', 'h7', 'h30', 'warranty30']
   })
   const [dailySendTime, setDailySendTime] = useState<string>(() => {
     const saved = localStorage.getItem(`serviceops_daily_send_time_${currentBranch}`)
@@ -688,7 +677,7 @@ export default function Settings() {
       const dbLimits = (db as any)?.waAlertConfig?.categoryLimits ?? (db as any)?.waAlertSettings?.categoryLimits
       if (dbLimits) return dbLimits
     } catch {}
-    return { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 }
+    return { overdue: 1, h7: 1, h30: 1, warranty30: 1 }
   })
 
   const handleCategoryLimitChange = (catKey: AlertCategoryKey, val: number) => {
@@ -1113,7 +1102,7 @@ export default function Settings() {
         if (Array.isArray(cloudCfg.selectedCategories)) {
           const cats = cloudCfg.selectedCategories.length > 0
             ? (cloudCfg.selectedCategories as AlertCategoryKey[])
-            : (['overdue', 'h7', 'h30', 'warranty30', 'mom'] as AlertCategoryKey[])
+            : (['overdue', 'h7', 'h30', 'warranty30'] as AlertCategoryKey[])
           setSelectedCategories(cats)
         }
         if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
@@ -1269,7 +1258,7 @@ export default function Settings() {
     setResetKey((k) => k + 1)
 
     const updated: WaAlertSettings = { ...alertSettings }
-    const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+    const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30']
     for (const c of cats) {
       if (updated[c]) {
         updated[c] = { ...updated[c], sendTime: newTime }
@@ -1336,7 +1325,7 @@ export default function Settings() {
       const effectiveDelay = manualDelayInput.trim() === '' ? 0 : dispatchDelaySecs
 
       const updated: WaAlertSettings = { ...alertSettings }
-      const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+      const cats: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30']
       for (const c of cats) {
         updated[c] = {
           enabled: safeCategories.includes(c),
@@ -1903,6 +1892,7 @@ export default function Settings() {
   // Auto-Backup & Rolling Checkpoints State
   const [backupData, setBackupData] = useState<{ daily: BackupEntry[]; intraday: BackupEntry[] }>({ daily: [], intraday: [] })
   const [loadingBackups, setLoadingBackups] = useState(false)
+  const [backupStatus, setBackupStatus] = useState<BackupStatusResponse | null>(null)
   const [creatingCheckpoint, setCreatingCheckpoint] = useState(false)
   const [serverRestoreModal, setServerRestoreModal] = useState<{ entry: BackupEntry; type: 'daily' | 'intraday' } | null>(null)
 
@@ -1933,10 +1923,11 @@ export default function Settings() {
   const loadBackups = async () => {
     setLoadingBackups(true)
     try {
-      const res = await fetchBackupList()
+      const [res, status] = await Promise.all([fetchBackupList(), fetchBackupStatus()])
       if (res.ok) {
         setBackupData({ daily: res.daily, intraday: res.intraday })
       }
+      if (status) setBackupStatus(status)
     } finally {
       setLoadingBackups(false)
     }
@@ -2512,7 +2503,7 @@ export default function Settings() {
                     <div>
                       <h2 className="settings-hero-title">Perlindungan Data &amp; Konfigurasi Menyeluruh</h2>
                       <p className="settings-hero-subtitle">
-                        Mencakup 100% data operasional: Customer, Karyawan, Unit, Plan Service, Service Matrix, Kebutuhan Part, MOM Action Items, serta seluruh Pengaturan WhatsApp (Template, Jam Kirim, Nomor Alih, Pelacakan Status).
+                        Mencakup 100% data operasional: Customer, Karyawan, Unit, Plan Service, Service Matrix, Kebutuhan Part, serta seluruh Pengaturan WhatsApp (Template, Jam Kirim, Nomor Alih, Pelacakan Status).
                       </p>
                     </div>
                   </div>
@@ -2561,7 +2552,7 @@ export default function Settings() {
                     <span className="settings-kpi-num" style={{ color: '#6366f1' }}>
                       Lengkap
                     </span>
-                    <span className="settings-kpi-label">🛡️ Setting WA, Matrix &amp; MOM Termasuk</span>
+                    <span className="settings-kpi-label">🛡️ Setting WA &amp; Matrix Termasuk</span>
                   </div>
                 </div>
               </section>
@@ -2656,6 +2647,58 @@ export default function Settings() {
                   <IconRefresh size={14} className={loadingBackups ? 'settings-spin' : ''} />
                   <span>{loadingBackups ? 'Memuat...' : 'Segarkan'}</span>
                 </button>
+
+                {backupStatus && (
+                  <div
+                    style={{
+                      flexBasis: '100%',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      alignItems: 'center',
+                      padding: '10px 12px',
+                      marginTop: 4,
+                      border: '1px solid var(--border)',
+                      borderRadius: 10,
+                      background: 'var(--panel-2)',
+                      fontSize: 12,
+                    }}
+                  >
+                    <span style={{ fontWeight: 700 }}>🛡️ Status Backup</span>
+                    <span
+                      style={{
+                        color: backupStatus.lastRun?.ok ? 'var(--good)' : 'var(--danger)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {backupStatus.lastRun
+                        ? `Terakhir: ${new Date(backupStatus.lastRun.finished_at).toLocaleString('id-ID')} (${backupStatus.lastRun.duration_s}s, ${backupStatus.lastRun.files?.length ?? 0} file)`
+                        : 'Backup terjadwal belum pernah jalan'}
+                    </span>
+                    <span style={{ color: 'var(--muted)' }}>
+                      Arsip: {backupStatus.scheduled.hourly} jam · {backupStatus.scheduled.daily} hari ·{' '}
+                      {backupStatus.scheduled.weekly} minggu · {backupStatus.scheduled.pocketbase} PocketBase
+                    </span>
+                    {(() => {
+                      const cur = backupStatus.branches.find(
+                        (b) => b.code === (safeGetItem('serviceops:current_branch', 'PLB') || 'PLB').toUpperCase(),
+                      )
+                      if (!cur) return null
+                      const base = backupStatus.baselines.find((b) => b.name.includes(`_${cur.code}_`) || b.name.includes(`_${cur.code}.`))
+                      return (
+                        <span style={{ color: 'var(--muted)' }}>
+                          Cabang {cur.code}: {cur.summary?.units ?? 0} unit / {cur.summary?.plans ?? 0} plan
+                          {base ? ` · baseline hari ini: ${base.summary?.units ?? 0} unit` : ''}
+                        </span>
+                      )
+                    })()}
+                    {backupStatus.quarantine.length > 0 && (
+                      <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                        ⚠️ {backupStatus.quarantine.length} penyimpanan ditolak (tersimpan di karantina)
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* DUA LIST: CHECKPOINT HARI INI & ARSIP HARIAN */}
@@ -4262,7 +4305,6 @@ export default function Settings() {
                       <option value="h7">🟡 H-7</option>
                       <option value="h30">🟢 H-30</option>
                       <option value="warranty30">🔵 Garansi H-30</option>
-                      <option value="mom">📋 MOM</option>
                     </select>
 
                     {/* Search Input */}
@@ -5875,10 +5917,6 @@ export default function Settings() {
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
                   </div>
                   <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{(serverRestoreModal.entry.summary as any).momActions ?? (serverRestoreModal.entry.summary as any).moms ?? 0}</div>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>MOM Items</div>
-                  </div>
-                  <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', paddingTop: 2 }}>{(serverRestoreModal.entry.summary as any).hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>Setting WA</div>
                   </div>
@@ -5946,10 +5984,6 @@ export default function Settings() {
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.partRequirements}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>Part Req</div>
-                </div>
-                <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>{pendingFileRestore.summary.momActions ?? pendingFileRestore.summary.moms ?? 0}</div>
-                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>MOM Items</div>
                 </div>
                 <div style={{ background: 'var(--panel)', padding: 8, borderRadius: 6, border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: 15, fontWeight: 800, color: '#10b981', paddingTop: 2 }}>{pendingFileRestore.summary.hasWaSettings ? '✓ Termasuk' : 'Standar'}</div>

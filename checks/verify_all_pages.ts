@@ -15,8 +15,6 @@ console.log(`   - Service Plans: ${db.servicePlans.length}`)
 console.log(`   - Part Requirements: ${db.partRequirements.length}`)
 console.log(`   - Product Families: ${db.serviceMatrix.length}`)
 console.log(`   - Active Mechanics: ${db.mechanics.filter(m => m.active).length}`)
-console.log(`   - MOM Meetings: ${db.moms.length}`)
-console.log(`   - MOM Actions: ${db.momActions.length}`)
 
 if (db.customers.length === 0 || db.units.length === 0 || db.servicePlans.length === 0) {
   throw new Error('Database seed is empty!')
@@ -64,13 +62,6 @@ for (const r of db.partRequirements) {
 }
 console.log(`   - Total Part Requirements: ${db.partRequirements.length}`)
 console.log(`   - Plans with Part Requirements: ${partsByJob.size}`)
-
-// 6. MOM Logic Verification
-console.log(`\n✅ 6. MOM & ACTION ITEMS (Page 5):`)
-const openActions = db.momActions.filter(a => !a.hidden && a.status === 'open')
-const doneActions = db.momActions.filter(a => !a.hidden && a.status === 'done')
-console.log(`   - Open Action Items: ${openActions.length}`)
-console.log(`   - Done Action Items: ${doneActions.length}`)
 
 // 7. Master & Matrix Verification
 console.log(`\n✅ 7. MASTER DATA & MATRIX (Page 6):`)

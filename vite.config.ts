@@ -58,6 +58,11 @@ function diskStoragePlugin() {
   const backupsDir = path.resolve(__dirname, 'backups')
   const dailyDir = path.join(backupsDir, 'daily')
   const intradayDir = path.join(backupsDir, 'intraday')
+  // Baseline harian (TIDAK PERNAH ditimpa) + snapshot terbaru, agar reset data
+  // tidak ikut merusak salinan hari itu.
+  const dailyBaselineDir = path.join(dailyDir, 'baseline')
+  const scheduledDir = path.join(backupsDir, 'scheduled')
+  const quarantineDir = path.join(backupsDir, 'quarantine')
 
   let lastSaved = Date.now()
   let lastIntradayTime = 0
@@ -72,7 +77,7 @@ function diskStoragePlugin() {
   }
 
   // Pastikan direktori backup tersedia
-  for (const dir of [dataDir, backupsDir, dailyDir, intradayDir]) {
+  for (const dir of [dataDir, backupsDir, dailyDir, intradayDir, dailyBaselineDir, scheduledDir, quarantineDir]) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true })
     }
@@ -118,8 +123,6 @@ function diskStoragePlugin() {
       mechanics: Array.isArray(data.mechanics) ? data.mechanics.length : 0,
       partRequirements: Array.isArray(data.partRequirements) ? data.partRequirements.length : 0,
       matrix: Array.isArray(data.serviceMatrix) ? data.serviceMatrix.length : 0,
-      moms: Array.isArray(data.moms) ? data.moms.length : 0,
-      momActions: Array.isArray(data.momActions) ? data.momActions.length : 0,
       hasWaSettings: Boolean(data.waAlertSettings),
     }
   }
@@ -146,6 +149,72 @@ function diskStoragePlugin() {
     }
   }
 
+  // ------------------------------------------------------------------
+  // SAFETY GATE: cegah kehilangan data akibat reset/timpa yang tidak disengaja
+  // ------------------------------------------------------------------
+  const SHRINK_MIN_COUNT = 25          // di bawah ini: selalu tolak penurunan besar
+  const SHRINK_RATIO = 0.5             // penurunan > 50% pada data besar: tolak
+
+  interface SafetyCheck {
+    allow: boolean
+    reason: string
+    existing: any
+    incoming: any
+  }
+
+  function countRows(d: any) {
+    return {
+      units: Array.isArray(d?.units) ? d.units.length : 0,
+      plans: Array.isArray(d?.servicePlans) ? d.servicePlans.length : 0,
+      customers: Array.isArray(d?.customers) ? d.customers.length : 0,
+      parts: Array.isArray(d?.partRequirements) ? d.partRequirements.length : 0,
+    }
+  }
+
+  /**
+   * Bandingkan data yang mau disimpan dengan file yang ada di disk.
+   * force=true (pengguna sadar mengganti data) melewati pemeriksaan.
+   */
+  function safetyCheck(existing: any, incoming: any, force: boolean): SafetyCheck {
+    const ex = countRows(existing)
+    const inc = countRows(incoming)
+    const res: SafetyCheck = { allow: true, reason: '', existing: ex, incoming: inc }
+    if (force || !existing) return res
+
+    const kinds: Array<'units' | 'plans' | 'customers' | 'parts'> = ['units', 'plans', 'customers', 'parts']
+    for (const k of kinds) {
+      const before = ex[k]
+      const after = inc[k]
+      if (before < SHRINK_MIN_COUNT) continue
+      if (after >= before) continue
+      const drop = (before - after) / before
+      if (drop > SHRINK_RATIO) {
+        res.allow = false
+        res.reason = `Penurunan drastis pada ${k}: ${before} -> ${after} (${Math.round(drop * 100)}% hilang)`
+        return res
+      }
+    }
+    return res
+  }
+
+  /** Simpan payload yang ditolak ke folder karantina agar bisa diaudit/dipulihkan. */
+  function quarantinePayload(branchCode: string, payload: any, reason: string, check: SafetyCheck) {
+    try {
+      const stamp = `${getLocalYMD()}_${getLocalTimeCode()}`
+      const name = `REJECTED_${branchCode || 'HO'}_${stamp}.json`
+      const full = path.join(quarantineDir, name)
+      fs.writeFileSync(full, JSON.stringify(payload, null, 2), 'utf8')
+      const logFile = path.join(quarantineDir, 'rejections.log')
+      const line = `${new Date().toISOString()}\t${branchCode || 'HO'}\t${name}\t${reason}\texisting=${JSON.stringify(check.existing)}\tincoming=${JSON.stringify(check.incoming)}\n`
+      fs.appendFileSync(logFile, line, 'utf8')
+      pruneDirectory(quarantineDir, 200)
+      return name
+    } catch (err) {
+      console.error('[safety-gate] gagal menyimpan karantina:', err)
+      return ''
+    }
+  }
+
   function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', forceIntraday = false) {
     try {
       let branchCode = ''
@@ -162,7 +231,17 @@ function diskStoragePlugin() {
       const summary = extractSummary(data)
       const prefix = branchCode && branchCode !== 'HO' ? `${branchCode.toUpperCase()}_` : ''
 
-      // 1. Daily Backup: 1 snapshot per hari (update snapshot hari ini jika ada perubahan baru)
+      // 1a. Baseline harian: dibuat SEKALI per hari dan TIDAK PERNAH ditimpa.
+      // Ini yang melindungi dari skenario reset: salinan kondisi awal hari tetap utuh.
+      const baselineName = `Baseline_${prefix}${ymd}.json`
+      const baselinePath = path.join(dailyBaselineDir, baselineName)
+      if (!fs.existsSync(baselinePath)) {
+        fs.writeFileSync(baselinePath, content, 'utf8')
+        summaryCache.set(`baseline/${baselineName}`, summary)
+      }
+      pruneDirectory(dailyBaselineDir, 60) // 60 hari riwayat baseline
+
+      // 1b. Snapshot harian terbaru (boleh berubah mengikuti kondisi terkini)
       const dailyFileName = `ServiceOps_Daily_${prefix}${ymd}.json`
       const dailyPath = path.join(dailyDir, dailyFileName)
       fs.writeFileSync(dailyPath, content, 'utf8')
@@ -181,7 +260,7 @@ function diskStoragePlugin() {
         fs.writeFileSync(intradayPath, content, 'utf8')
         lastIntradayTime = Date.now()
         summaryCache.set(intradayFileName, summary)
-        pruneDirectory(intradayDir, 10) // Maksimal 10 checkpoint rolling (jam 08:00 s/d 17:00)
+        pruneDirectory(intradayDir, 48) // 48 checkpoint rolling (dulu 10 — terlalu cepat terpangkas)
       }
     } catch (err) {
       console.error('[disk-storage] Auto-backup failed:', err)
@@ -232,6 +311,31 @@ function diskStoragePlugin() {
             }
             const parsed = JSON.parse(body)
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.customers)) {
+              // 0. GERBANG KESELAMATAN: tolak penurunan data drastis kecuali dipaksa sadar.
+              const forceSave =
+                url.searchParams.get('force') === 'true' || req.headers['x-force-save'] === 'true'
+              let existingData: any = null
+              try {
+                if (fs.existsSync(targetDbFile)) {
+                  existingData = JSON.parse(fs.readFileSync(targetDbFile, 'utf8'))
+                }
+              } catch { /* file lama rusak -> anggap tidak ada */ }
+              const check = safetyCheck(existingData, parsed, forceSave)
+              if (!check.allow) {
+                const qname = quarantinePayload(targetBranch, parsed, check.reason, check)
+                console.error(`[safety-gate] SIMPAN DITOLAK (${targetBranch || 'HO'}): ${check.reason} -> karantina: ${qname}`)
+                res.writeHead(409, { 'Content-Type': 'application/json' })
+                res.end(JSON.stringify({
+                  ok: false,
+                  blocked: true,
+                  reason: check.reason,
+                  quarantine: qname,
+                  existing: check.existing,
+                  incoming: check.incoming,
+                }))
+                return
+              }
+
               // 1. Tulis ke file sementara (.tmp)
               fs.writeFileSync(targetTmpFile, JSON.stringify(parsed, null, 2), 'utf8')
               // 2. Simpan backup file sebelumnya (.bak) jika targetDbFile sudah ada
@@ -255,7 +359,7 @@ function diskStoragePlugin() {
                             }
 
                             res.writeHead(200, { 'Content-Type': 'application/json' })
-                            res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved, branch: targetBranch }))
+                            res.end(JSON.stringify({ ok: true, timestamp: new Date().toISOString(), lastSaved, branch: targetBranch, counts: check.incoming }))
               return
             }
           } catch (err) {
@@ -376,6 +480,109 @@ function diskStoragePlugin() {
           return
         } catch (err) {
           console.error('[disk-storage] Failed to list backups:', err)
+          res.writeHead(500, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: String(err) }))
+          return
+        }
+      }
+      next()
+    })
+
+    // Status backup berkala + ringkasan data tersimpan (untuk indikator di Setting)
+    server.middlewares.use('/api/backup-status', (req: any, res: any, next: any) => {
+      if (req.method === 'GET') {
+        try {
+          const scheduledDir = path.join(backupsDir, 'scheduled')
+          const countFiles = (dir: string): number => {
+            if (!fs.existsSync(dir)) return 0
+            let n = 0
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name)
+              if (entry.isDirectory()) n += countFiles(full)
+              else if (entry.name.endsWith('.gz')) n += 1
+            }
+            return n
+          }
+
+          let lastRun: any = null
+          try {
+            const statusFile = path.join(backupsDir, 'backup_status.json')
+            if (fs.existsSync(statusFile)) {
+              lastRun = JSON.parse(fs.readFileSync(statusFile, 'utf8'))
+            }
+          } catch { /* belum pernah jalan */ }
+
+          // Ringkasan data tersimpan per cabang (dibaca langsung dari file, bukan cache)
+          const branches: any[] = []
+          try {
+            for (const f of fs.readdirSync(dataDir).filter((x: string) => /^db(_[A-Z]+)?\.json$/.test(x))) {
+              const full = path.join(dataDir, f)
+              const stat = fs.statSync(full)
+              let summary: any = {}
+              try {
+                summary = extractSummary(JSON.parse(fs.readFileSync(full, 'utf8')))
+              } catch { summary = { error: 'tidak bisa dibaca' } }
+              branches.push({
+                file: f,
+                code: f === 'db.json' ? 'HO' : f.slice(3, -5),
+                size: stat.size,
+                mtime: stat.mtime.toISOString(),
+                summary,
+              })
+            }
+          } catch { /* non-fatal */ }
+
+          // Baseline harian yang TIDAK pernah ditimpa
+          const baselines: any[] = []
+          try {
+            for (const f of fs.readdirSync(dailyBaselineDir).filter((x: string) => x.endsWith('.json'))) {
+              const full = path.join(dailyBaselineDir, f)
+              const stat = fs.statSync(full)
+              let summary = summaryCache.get(`baseline/${f}`)
+              if (!summary) {
+                try {
+                  summary = extractSummary(JSON.parse(fs.readFileSync(full, 'utf8')))
+                  summaryCache.set(`baseline/${f}`, summary)
+                } catch { summary = {} }
+              }
+              baselines.push({ name: f, size: stat.size, mtime: stat.mtime.toISOString(), summary })
+            }
+            baselines.sort((a, b) => b.mtime.localeCompare(a.mtime))
+          } catch { /* non-fatal */ }
+
+          const quarantineDirPath = path.join(backupsDir, 'quarantine')
+          let quarantine: any[] = []
+          try {
+            if (fs.existsSync(quarantineDirPath)) {
+              quarantine = fs
+                .readdirSync(quarantineDirPath)
+                .filter((x: string) => x.endsWith('.json'))
+                .map((name) => {
+                  const stat = fs.statSync(path.join(quarantineDirPath, name))
+                  return { name, size: stat.size, mtime: stat.mtime.toISOString() }
+                })
+                .sort((a, b) => b.mtime.localeCompare(a.mtime))
+                .slice(0, 20)
+            }
+          } catch { /* non-fatal */ }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({
+            ok: true,
+            lastRun,
+            scheduled: {
+              hourly: countFiles(path.join(scheduledDir, 'hourly')),
+              daily: countFiles(path.join(scheduledDir, 'daily')),
+              weekly: countFiles(path.join(scheduledDir, 'weekly')),
+              pocketbase: countFiles(path.join(scheduledDir, 'pocketbase')),
+            },
+            baselines: baselines.slice(0, 10),
+            branches,
+            quarantine,
+          }))
+          return
+        } catch (err) {
+          console.error('[disk-storage] Failed to read backup status:', err)
           res.writeHead(500, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ ok: false, error: String(err) }))
           return
@@ -769,7 +976,7 @@ function diskStoragePlugin() {
           const testPhone: string = parsed.testPhone || '0821-8968-2825'
           const types: string[] = Array.isArray(parsed.types) && parsed.types.length > 0
             ? parsed.types
-            : ['overdue', 'h7', 'h30', 'warranty30', 'mom']
+            : ['overdue', 'h7', 'h30', 'warranty30']
 
           const settings = getAlertSettings(branch)
           // Force test mode untuk semua tipe yang diminta

@@ -475,7 +475,6 @@ export interface CloudWATemplates {
   serviceUpcoming?: string
   serviceUpcoming30d?: string
   warrantyReminder?: string
-  momFollowup?: string
   mechanicDispatch?: string
 }
 
@@ -495,7 +494,6 @@ export async function saveWaTemplatesToPocketBase(branchCode: string, templates:
   try {
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${branchCode.toUpperCase()}"`)
     const d = typeof rec?.data === 'string' ? JSON.parse(rec.data) : (rec?.data || {})
-    d.waTemplates = { ...(d.waTemplates || {}), ...templates }
     await pb.collection('branch_databases').update(rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
@@ -527,6 +525,7 @@ export const loadBranchMetaFromPocketBase = async (
 }
 
 export interface CloudWaAlertConfig {
+  [key: string]: any
   isLocked: boolean
   alertMode: 'test' | 'trial' | 'active'
   targetRouting: 'test' | 'real'
@@ -542,7 +541,6 @@ export interface CloudWaAlertConfig {
   lastDispatchedAt?: string
   lastDispatchedLog?: any[]
   dailyDispatchedCounts?: Record<string, Record<string, number>>
-  waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
   categoryLimits?: Record<string, number>
   onlyPendingAlerts?: boolean
   updatedAt: string
@@ -554,8 +552,8 @@ export async function loadWaAlertConfigFromPocketBase(branchCode: string): Promi
     const bCode = branchCode.toUpperCase()
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`)
     const bData = typeof rec?.data === 'string' ? JSON.parse(rec.data) : rec?.data
+    const cfg: CloudWaAlertConfig | null = null
     if (bData && typeof bData === 'object') {
-      const cfg = bData.waAlertConfig || bData.waAlertSettings || null
       if (cfg && typeof cfg === 'object') {
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
           cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30']
@@ -594,11 +592,12 @@ export async function saveWaAlertConfigToPocketBase(
       branchData = {}
     }
 
+    const config: any = {}
+    const prevConfig: any = {}
     if (inMemoryBranchData && typeof inMemoryBranchData === 'object' && Array.isArray(inMemoryBranchData.units)) {
       branchData = { ...inMemoryBranchData, ...branchData }
     }
 
-    const prevConfig = branchData.waAlertConfig || branchData.waAlertSettings || {}
     const cleanPrevTestPhone = prevConfig.testPhone && !isPlb && (prevConfig.testPhone.replace(/\D/g, '') === '082189682825' || prevConfig.testPhone.replace(/\D/g, '') === '6282189682825') ? '' : prevConfig.testPhone
     const cleanPrevTestName = prevConfig.testName && !isPlb && prevConfig.testName.toLowerCase() === 'rohim' ? '' : prevConfig.testName
     const cleanPrevToken = prevConfig.fonnteToken && !isPlb && prevConfig.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN' ? '' : prevConfig.fonnteToken
@@ -628,15 +627,11 @@ export async function saveWaAlertConfigToPocketBase(
       lastDispatchedAt: config.lastDispatchedAt !== undefined ? config.lastDispatchedAt : prevConfig.lastDispatchedAt,
       lastDispatchedLog: config.lastDispatchedLog !== undefined ? config.lastDispatchedLog : prevConfig.lastDispatchedLog,
       dailyDispatchedCounts: config.dailyDispatchedCounts !== undefined ? config.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
-      waSentMap: config.waSentMap !== undefined ? config.waSentMap : (prevConfig.waSentMap || {}),
       categoryLimits: config.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1, mom: 1 },
       onlyPendingAlerts: config.onlyPendingAlerts !== undefined ? config.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
       updatedAt: new Date().toISOString(),
     }
 
-    branchData.waAlertConfig = mergedConfig
-    branchData.waAlertSettings = mergedConfig
-    branchData.waSentMap = mergedConfig.waSentMap
 
     const nowIso = new Date().toISOString()
     if (rec?.id) {
@@ -655,7 +650,6 @@ export async function saveWaAlertConfigToPocketBase(
     }
     return true
   } catch (err) {
-    console.error('[PocketBase] Gagal menyimpan waAlertConfig:', err)
     return false
   }
 }

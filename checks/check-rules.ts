@@ -33,7 +33,6 @@ assert(lines.length === 2 && lines.find(l => l.material === 'A')?.qty === 5, 'ma
 // seed + template
 const db = seedDB()
 assert(db.units.length > 0 && db.servicePlans.length > 0 && db.serviceMatrix.length >= 4, 'seed shape')
-assert(db.moms.length === 3 && db.momActions.length >= 8, 'seed MOM')
 const freshUnit = { id: 'u-new', customerId: 'c1', model: 'MX5100', serial: 'MX-NEW', productFamily: 'Kubota', deliveryDate: '2026-08-25', hm: 0, hmUpdatedAt: '2026-08-25' }
 const tpl = nextPlanTemplate(db, freshUnit)
 assert(tpl.job === 'FGC' && tpl.plannedDate === '2026-08-25', 'no-plan unit -> FGC = Delivery')
@@ -62,9 +61,6 @@ const usedUnit = { ...freshUnit, hm: 1232 }
 assert(computePlannedDate({ basis: 'hm', baseDate: '2026-08-29', hmInterval: 250, hoursPerDay: 5, daysPerWeek: 5 }, usedUnit) === '2026-11-07', 'smart hm interval: 250h @ 5/day·5d/wk = 70d from 29/08 -> 07/11')
 const mxUnit = { ...freshUnit, hm: 50 }
 assert(computePlannedDate({ basis: 'hm', baseDate: '2026-09-01', hmInterval: 150, hoursPerDay: 5, daysPerWeek: 5 }, mxUnit) === '2026-10-13', '+Hour Meter: 150h @ 25h/wk = 42d from 01/09 -> 13/10')
-
-// MOM multi-PIC tersimpan sebagai array
-assert(db.momActions.some((a) => Array.isArray(a.pic) && a.pic && a.pic.length >= 2), 'mom pic arrays')
 
 // ensure horizon partitions all open plans
 import { serviceStats, HORIZON_ORDER } from '../src/rules.ts'

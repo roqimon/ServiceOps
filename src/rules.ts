@@ -649,69 +649,6 @@ export function formatCleanPartName(desc: string): string {
 /**
  * Format ringkasan kebutuhan suku cadang untuk pesan WhatsApp dengan penanda (Free) atau (Disediakan user)
  */
-export function formatMatrixPartsForWhatsApp(
-  matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[],
-  planParts?: { material?: string; description?: string; qty?: number; support?: string; uom?: string }[],
-  job: string = 'PS1'
-): string {
-  // 1. Ambil dari hasil Service Matrix jika tersedia
-  if (matrixParts && matrixParts.length > 0) {
-    const items = matrixParts.map((p) => {
-      const tag = getPartSupportTag(p.support, job, p.description)
-      const uom = (p.uom && (p.uom.toLowerCase() === 'liter' || p.uom.toLowerCase() === 'l')) ? 'L' : (p.uom || 'pcs')
-      const qtyStr = p.qty > 0 ? ` (${p.qty} ${uom})` : ''
-      const name = formatCleanPartName(p.description || p.material)
-      return {
-        text: `• ${name}${qtyStr} ${tag}`,
-        isFree: tag === '(Free)',
-      }
-    })
-
-    // Kelompokkan part (Free) di urutan awal, disusul (Disediakan user)
-    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
-    return items.map((it) => it.text).join('\n')
-  }
-
-  // 2. Fallback jika ada dari database partRequirements
-  if (planParts && planParts.length > 0) {
-    const items = planParts.map((p) => {
-      const tag = getPartSupportTag(p.support, job, p.description)
-      const qty = p.qty ?? 0
-      const uom = (p as any).uom ? (p as any).uom : 'pcs'
-      const qtyStr = qty > 0 ? ` (${qty} ${uom})` : ''
-      const name = formatCleanPartName(p.description || p.material || 'Part')
-      return {
-        text: `• ${name}${qtyStr} ${tag}`,
-        isFree: tag === '(Free)',
-      }
-    })
-    items.sort((a, b) => (a.isFree === b.isFree ? 0 : a.isFree ? -1 : 1))
-    return items.map((it) => it.text).join('\n')
-  }
-
-  // 3. Fallback berbasis jenis pekerjaan (job) jika matriks tidak mencakup model ini
-  const j = job.toUpperCase()
-  if (j.includes('PS3')) {
-    return [
-      '• Cartridge Oil Filter (1 pcs) (Free)',
-      '• Filter Hydraulic (1 pcs) (Free)',
-      '• Cartridge Fuel (1 pcs) (Free)',
-      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
-      '• Kubota Oil UDT13 (18 L) (1 pcs) (Disediakan user)',
-    ].join('\n')
-  }
-  if (j.includes('PS2')) {
-    return [
-      '• Cartridge Oil Filter (1 pcs) (Free)',
-      '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
-    ].join('\n')
-  }
-  return [
-    '• Cartridge Oil Filter (1 pcs) (Free)',
-    '• Filter Hydraulic (1 pcs) (Free)',
-    '• Kubota Engine Oil (5 L) (2 pcs) (Disediakan user)',
-  ].join('\n')
-}
 
 // ---------------------------------------------------------------- horizons
 
@@ -806,7 +743,6 @@ export function serviceStats(db: DB, today: string = todayISO()) {
   const partGapPlans = db.servicePlans.filter(
       (p) => p.status !== 'done' && p.partStatus && p.partStatus !== 'ready' && (horizonFor(effDate(db, p, today), today) === 'thisWeek' || horizonFor(effDate(db, p, today), today) === 'week2'),
     )
-  const openMomActions = db.momActions.filter((a) => !a.hidden && a.status === 'open').length
 
   return {
     totalUnits,
@@ -830,7 +766,6 @@ export function serviceStats(db: DB, today: string = todayISO()) {
     readyOpen,
     notReadyOpen,
     partGapPlans,
-    openMomActions,
   }
 }
 
@@ -1845,4 +1780,8 @@ export function effectivePlanDate(
 export function effDate(db: DB, plan: ServicePlan, today: string = todayISO()): string {
   const ref = getRefSettings()
   return effectivePlanDate(db, plan, ref, today)
+}
+/** Stub - WA auto-send telah dihapus */
+export function formatMatrixPartsForWhatsApp(): string {
+  return ''
 }

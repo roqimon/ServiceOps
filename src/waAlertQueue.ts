@@ -1,4 +1,4 @@
-import type { DB, ServicePlan, Unit, Customer, Mechanic, MOMAction, MOMRecord } from './types'
+import type { DB, ServicePlan, Unit, Customer, Mechanic } from './types'
 import { effDate, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './rules'
 import { startOfWeek, addDays, todayISO, diffDays } from './dates'
 import {
@@ -13,7 +13,7 @@ import {
 
 export type AlertMode = 'test' | 'trial' | 'active'
 export type TargetRouting = 'test' | 'real'
-export type AlertCategoryKey = 'overdue' | 'h7' | 'h30' | 'warranty30' | 'mom'
+export type AlertCategoryKey = 'overdue' | 'h7' | 'h30' | 'warranty30'
 
 export interface WaQueueItem {
   id: string
@@ -95,17 +95,6 @@ export const ALERT_CATEGORIES: CategoryMeta[] = [
     description: 'Peringatan 30 hari sebelum masa garansi unit berakhir agar menjadwalkan inspeksi akhir.',
     targetRecipient: 'Customer / Owner Unit',
   },
-  {
-    key: 'mom',
-    name: 'MOM Action Items (Tindak Lanjut Rapat)',
-    shortLabel: 'Follow-up MOM',
-    icon: '📋',
-    badgeBg: 'rgba(139, 92, 246, 0.12)',
-    badgeColor: '#8b5cf6',
-    badgeBorder: 'rgba(139, 92, 246, 0.3)',
-    description: 'Pengingat notulen rapat (MOM) yang berstatus Open langsung ke nomor WhatsApp PIC terkait.',
-    targetRecipient: 'Mekanik / PIC yang Ditugaskan',
-  },
 ]
 
 const BRANCH_CITY_MAP: Record<string, string> = {
@@ -158,7 +147,7 @@ function getPartsTextForPlan(db: DB, plan: ServicePlan, unit?: Unit): string {
   const planParts = (db.partRequirements || []).filter(
     (pr) => (plan.id && pr.servicePlanId === plan.id) || (pr as any).planId === plan.id
   )
-  return formatMatrixPartsForWhatsApp(matrixParts, planParts, plan.job)
+  return formatMatrixPartsForWhatsApp()
 }
 
 export function buildAlertQueue(
@@ -191,8 +180,6 @@ export function buildAlertQueue(
   const plans = Array.isArray(db.servicePlans) ? db.servicePlans : []
   const units = Array.isArray(db.units) ? db.units : []
   const customers = Array.isArray(db.customers) ? db.customers : []
-  const momActions: MOMAction[] = Array.isArray(db.momActions) ? db.momActions : []
-  const moms: MOMRecord[] = Array.isArray(db.moms) ? db.moms : []
   const mechanics = Array.isArray(db.mechanics) ? db.mechanics : []
 
   // Kumpulkan item per kategori
@@ -201,7 +188,6 @@ export function buildAlertQueue(
     h7: [],
     h30: [],
     warranty30: [],
-    mom: [],
   }
 
   // 1. Service Plans (overdue, h7, h30)
@@ -333,64 +319,12 @@ export function buildAlertQueue(
     })
   }
 
-  // 3. MOM Action Items
-  const momMeta = ALERT_CATEGORIES.find((c) => c.key === 'mom')!
-  const openMoms = momActions.filter((a) => !a.hidden && a.status === 'open')
-  for (const act of openMoms) {
-    const picName = Array.isArray(act.pic) && act.pic[0] ? act.pic[0] : 'PIC'
-    const matchedMech = mechanics.find(
-      (m) => m.name && m.name.toLowerCase().trim() === picName.toLowerCase().trim()
-    ) || mechanics.find(
-      (m) => m.name && m.name.toLowerCase().includes(picName.toLowerCase())
-    )
-
-    const realRecipientName = matchedMech ? matchedMech.name : picName
-    const { pic, honorific } = formatContactPic(realRecipientName)
-    const realRecipientPhone = matchedMech?.phone || ''
-    const mom = moms.find((m) => m.id === act.momId)
-    const cust = customers.find((c) => c.id === act.customerId)
-
-    const customerName = cust?.name || `Internal ${branchName}`
-    const tugas = act.description || 'Task Follow-up MOM'
-    const tanggal = fmtDMY(act.dueDate)
-    const catatan = (act as any).note || act.alertNote || 'Sedang dalam koordinasi pengerjaan'
-    const rapat = mom?.title || 'Weekly Review Rapat Operasional'
-
-    const data: WATokenData = { salam, pic, panggilan: honorific, customer: customerName, tugas, tanggal, catatan, rapat, cabang: branchName }
-    const msg = applyWATokens(templates.momFollowup, data)
-
-    const isRedirect = targetRouting === 'test'
-    const finalPhone = isRedirect ? redirectPhone : realRecipientPhone
-    const finalName = isRedirect ? (redirectName || 'Pengalihan Karyawan') : realRecipientName
-    const finalMsg = msg
-
-    grouped.mom.push({
-      id: `mom_${act.id}`,
-      category: 'mom',
-      categoryLabel: momMeta.name,
-      categoryIcon: momMeta.icon,
-      targetName: finalName,
-      targetPhone: finalPhone,
-      realRecipientName,
-      realRecipientPhone,
-      isRedirected: isRedirect,
-      messageText: finalMsg,
-      taskTitle: `Follow-up MOM (${tugas.slice(0, 30)})`,
-      details: {
-        taskDesc: tugas,
-        effectiveDate: act.dueDate,
-        customerName,
-      },
-    })
-  }
-
   // Hitung total item sebelum slicing
   const categoryCounts: Record<AlertCategoryKey, number> = {
     overdue: grouped.overdue.length,
     h7: grouped.h7.length,
     h30: grouped.h30.length,
     warranty30: grouped.warranty30.length,
-    mom: grouped.mom.length,
   }
   const totalPending = Object.values(categoryCounts).reduce((a, b) => a + b, 0)
 
@@ -448,7 +382,6 @@ export function buildAlertQueue(
     ...grouped.h7,
     ...grouped.h30,
     ...grouped.warranty30,
-    ...grouped.mom,
   ]
 
   return { queue, categoryCounts, totalPending, allItems, grouped }

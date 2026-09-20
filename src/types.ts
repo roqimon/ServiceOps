@@ -159,59 +159,13 @@ export interface ServiceMatrixEntry {
   rows?: MatrixRowItem[]
 }
 
-export interface MOMAttendanceItem {
-  name: string
-  status: 'present' | 'online' | 'out_office' | 'absent'
-  note?: string
-}
 
-export interface MOMRecord {
-  id: ID
-  date: string
-  title: string
-  participants: string
-  discussion: string
-  branch?: string
-  hidden?: boolean // meeting dimmed (ala referensi serviceops.html)
-  organizer?: string // Penyelenggara (misal: PSED)
-  venue?: string // Lokasi (misal: BP Palembang)
-  time?: string // Waktu rapat (misal: 13:30 WIB)
-  agendaPeriod?: string // Agenda Periode (misal: Agenda W2 - September)
-  attendance?: MOMAttendanceItem[]
-}
 
-export interface MOMProgressLog {
-  id: ID
-  date: string // YYYY-MM-DD
-  time?: string // HH:mm
-  note: string
-  rescheduledAlert?: string
-  rescheduledTime?: string
-  newDueDate?: string
-  createdAt?: string
-}
 
-export interface MOMAction {
-  id: ID
-  momId: ID
-  customerId?: ID
-  job?: string
-  description: string
-  pic?: string[] // multi PIC
-  dueDate?: string
-  alertDate?: string // Tanggal pengingat manual (misal '2026-09-03' atau ISO string)
-  alertTime?: string // Jam pengingat manual (misal '15:30')
-  alertNote?: string // Catatan khusus pengingat alert
-  progressLogs?: MOMProgressLog[] // Riwayat catatan tindak lanjut & progres
-  status: 'open' | 'hold' | 'done' // status open, hold (tertunda), atau done
-  holdReason?: string // Alasan spesifik jika pekerjaan di-HOLD / tertunda
-  section?: string // Divisi / Seksi terkait (PSED, MMM, SCM, PSE)
-  topic?: string // Topik spesifik / No. PO (misal: PO Vendor 5400021192)
-  category?: string // Kategori pekerjaan (Part & PO, PS Warranty, Overhaul, dll)
-  branch?: string
-  hidden?: boolean
-  createdAt?: string // Tanggal task dibuat (YYYY-MM-DD)
-}
+
+
+
+
 
 // ---------------------------------------------------------------- execution tracking & delay logging
 export type ExecutionStage = 'persiapan' | 'perjalanan' | 'pengerjaan' | 'testing-qc' | 'selesai' | 'scheduled' | 'dispatched' | 'in_progress' | 'pending_part' | 'completed' | 'cancelled'
@@ -309,15 +263,13 @@ export interface DB {
   materials: Material[]
   mechanics: Mechanic[]
   serviceMatrix: ServiceMatrixEntry[]
-  moms: MOMRecord[]
-  momActions: MOMAction[]
+  waAlertSettings?: any
+  waTemplates?: any
   serviceExecutions: ServiceExecution[]
   stockPplb?: Record<string, StockItem>
 
   // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
-  waAlertSettings?: any
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>
-  waTemplates?: any
   fonnteToken?: string
   corridorSettings?: any
   systemSettings?: {

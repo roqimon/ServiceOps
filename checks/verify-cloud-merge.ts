@@ -40,8 +40,8 @@ const r3b = mergeBranchData(cloud3, local3, new Set(['u2', 'u3']))
 cek('record yang dihapus (deletedIds) TIDAK dihidupkan kembali', r3b.merged.units.length === 1 && !r3b.merged.units.some((u: any) => u.id === 'u2' || u.id === 'u3'))
 
 // --- skenario 4: tabel baru sepenuhnya (local kosong) ---
-const r4 = mergeBranchData({ moms: [{ id: 'm1' }] }, {})
-cek('tabel kosong di lokal terisi dari cloud', Array.isArray(r4.merged.moms) && r4.merged.moms.length === 1)
+const r4 = mergeBranchData({ partRequirements: [{ id: 'pr1' }] }, {})
+cek('tabel kosong di lokal terisi dari cloud', Array.isArray(r4.merged.partRequirements) && r4.merged.partRequirements.length === 1)
 
 // --- skenario 5: cloud kosong / null -> tidak merusak apa pun ---
 const r5 = mergeBranchData(null, { units: [{ id: 'u1' }] })

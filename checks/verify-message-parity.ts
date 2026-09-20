@@ -42,7 +42,6 @@ const pasangan: [string, string, string][] = [
   ['h7', 'Izin mengingatkan, unit berikut', D.serviceUpcoming],
   ['h30', 'Izin menginformasikan, bulan depan', D.serviceUpcoming30d],
   ['warranty30', 'terkait masa garansi resmi', D.warrantyReminder],
-  ['mom', 'Mengingatkan follow-up action item', D.momFollowup],
 ]
 
 console.log('PERBANDINGAN pesan tetap cron vs template produk (newline dipertahankan)\n')

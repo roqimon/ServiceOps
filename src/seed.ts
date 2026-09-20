@@ -385,12 +385,6 @@ export function seedDB(): DB {
     }
   })
 
-  //--- moms (kosong default)
-  const moms: DB['moms'] = []
-  const momActions: DB['momActions'] = []
-
-
-
   //--- Sample Service Executions (Demo Progres, Delay, Biaya)
   const serviceExecutions: DB['serviceExecutions'] = []
   
@@ -487,8 +481,6 @@ export function seedDB(): DB {
       materials,
       mechanics,
       serviceMatrix,
-      moms,
-      momActions,
       serviceExecutions,
     }
 }

@@ -1,5 +1,5 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem, MOMRecord, MOMAction } from './types'
+import type { DB, ID, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem } from './types'
 export type { StockItem } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
@@ -109,17 +109,65 @@ export function safeLocalStorageSet(key: string, value: string): boolean {
 /** Array tables in DB. */
 const TABLES = [
   'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
-  'materials', 'mechanics', 'serviceMatrix', 'moms', 'momActions',
+  'materials', 'mechanics', 'serviceMatrix',
   'serviceExecutions',
 ] as const
 export type Table = (typeof TABLES)[number]
 
 // ---------------------------------------------------------------- store
 
+/**
+ * true bila data awal diambil dari seed contoh (localStorage kosong/rusak).
+ * Dipakai untuk MENCEGAH seed contoh ikut dikirim ke server dan menimpa data asli.
+ */
+let loadedFromSeedFallback = false
+
+/**
+ * Status penolakan penyimpanan terakhir dari gerbang keselamatan server.
+ * UI memakainya untuk memberi tahu pengguna, bukan menyimpan diam-diam.
+ */
+export interface SaveBlockedInfo {
+  reason: string
+  quarantine: string
+  at: number
+  branch: string
+  existing: any
+  incoming: any
+}
+let saveBlocked: SaveBlockedInfo | null = null
+
+export function getSaveBlocked(): SaveBlockedInfo | null {
+  return saveBlocked
+}
+
+export function clearSaveBlocked(): void {
+  saveBlocked = null
+  notifyListeners()
+}
+
+/** Izinkan SATU penyimpanan berikutnya melewati gerbang keselamatan (impor yang disengaja). */
+let forceNextSave = false
+
+export function requestForceSave(): void {
+  forceNextSave = true
+}
+
+export function isForceSavePending(): boolean {
+  return forceNextSave
+}
+
+function notifyListeners() {
+  listeners.forEach((l) => {
+    try { l() } catch { /* ignore */ }
+  })
+}
+
 let db: DB = load()
 if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
   db.serviceMatrix = seedFresh().serviceMatrix
-  persist()
+  // PENTING: jangan persist otomatis saat boot. Dulu baris ini menulis ke server
+  // sehingga data seed contoh bisa menimpa data cabang yang sebenarnya.
+  if (!loadedFromSeedFallback) persist()
 }
 
 /** Jendela garansi efektif sebuah unit (eksplisit → data alat → delivery + 12 bulan). */
@@ -515,29 +563,10 @@ function cleanObsoleteAutoFilledPlans(d: DB): boolean {
     return changed
   }
 
-  /** Pastikan ada data realistis untuk mitigasi risiko (MOM PICs, garansi) */
+  /** Pastikan ada data realistis untuk mitigasi risiko (garansi) */
   function ensureRiskMitigationSeedData(d: DB): boolean {
     let changed = false
     const today = demoToday()
-
-    // 1. MOM Actions PIC diversification (agar tidak semuanya Rohim)
-    const activeMomActions = (d.momActions || []).filter((a) => !a.hidden && a.status === 'open')
-    const picSet = new Set(activeMomActions.flatMap((a) => a.pic || []))
-    if (activeMomActions.length > 0 && picSet.size <= 1) {
-      const picAssignments = [
-        ['Rohim'],
-        ['Wira Admajaya'],
-        ['Dedi Sutrisno'],
-        ['Rohim'],
-        ['Wira Admajaya'],
-        ['Dedi Sutrisno'],
-        ['Bagus Prasetyo'],
-      ]
-      activeMomActions.forEach((a, idx) => {
-        a.pic = picAssignments[idx % picAssignments.length]
-        changed = true
-      })
-    }
 
     // 3. Pastikan kepatuhan masa garansi standar prinsipal 1 tahun (12 bulan).
     // JANGAN pernah meng-overwrite u.warrantyEndDate dengan nilai acak/dummy relatif.
@@ -1522,72 +1551,6 @@ export function ensureRentalMatrix(database: DB = db): boolean {
   }
 }
 
-export const MOM_PURGE_KEY = 'serviceops:mom_clean_target_v3'
-
-/** Hapus seluruh sesi rapat dan task MOM secara menyeluruh dan permanen */
-export function clearAllMoms(): void {
-  db = {
-    ...db,
-    updatedAt: new Date().toISOString(),
-    moms: [],
-    momActions: [],
-  }
-  try {
-    const serialized = JSON.stringify(db)
-    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-      timestamp: new Date().toISOString(),
-      db,
-    }))
-    safeSetItem(MOM_PURGE_KEY, 'done')
-    safeSetItem(MOM_PURGE_KEY + '_idb', 'done')
-    idbSet('serviceops:data', db).catch(() => {})
-  } catch {}
-  if (isEditAllowed()) {
-    persist(true, { forceOverwrite: true })
-  } else {
-    listeners.forEach((l) => {
-      try { l() } catch {}
-    })
-  }
-}
-
-/** Hapus satu sesi rapat beserta seluruh action items terkait */
-export function deleteSingleMom(momId: string): void {
-  if (!momId) return
-  sessionDeletedIds.add(momId)
-  const relatedActions = (db.momActions || []).filter((a) => a.momId === momId)
-  for (const a of relatedActions) {
-    if (a.id) sessionDeletedIds.add(a.id)
-  }
-  db = {
-    ...db,
-    updatedAt: new Date().toISOString(),
-    moms: (db.moms || []).filter((m) => m.id !== momId),
-    momActions: (db.momActions || []).filter((a) => a.momId !== momId),
-  }
-  try {
-    const serialized = JSON.stringify(db)
-    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-      timestamp: new Date().toISOString(),
-      db,
-    }))
-    idbSet('serviceops:data', db).catch(() => {})
-  } catch {}
-  if (isEditAllowed()) {
-    persist(true, { forceOverwrite: true })
-  } else {
-    listeners.forEach((l) => {
-      try { l() } catch {}
-    })
-  }
-}
-
-export function ensureMomDummyData(_database: DB = db): boolean {
-  return false
-}
-
 /**
  * Menyelaraskan seluruh suku cadang pada plan servis terbuka (planned / in-progress)
  * dengan standar suku cadang terbaru dari Service Matrix.
@@ -1676,6 +1639,7 @@ function load(): DB {
       if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
         return snap.db
       }
+      loadedFromSeedFallback = true
       return seedFresh()
     }
     const parsed = JSON.parse(raw)
@@ -1684,6 +1648,7 @@ function load(): DB {
       if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
         return snap.db
       }
+      loadedFromSeedFallback = true
       return seedFresh()
     }
     const loadedDb = parsed.db as DB
@@ -1693,6 +1658,7 @@ function load(): DB {
       if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
         return snap.db
       }
+      loadedFromSeedFallback = true
       return seedFresh()
     }
 
@@ -1700,16 +1666,6 @@ function load(): DB {
     if (!Array.isArray(loadedDb.partRequirements)) loadedDb.partRequirements = []
     if (!Array.isArray(loadedDb.materials)) loadedDb.materials = []
     if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
-    if (!Array.isArray(loadedDb.moms)) loadedDb.moms = []
-    if (!Array.isArray(loadedDb.momActions)) loadedDb.momActions = []
-    if (safeGetItem(MOM_PURGE_KEY, '') !== 'done') {
-      loadedDb.moms = []
-      loadedDb.momActions = []
-      safeSetItem(MOM_PURGE_KEY, 'done')
-      try {
-        safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
-      } catch {}
-    }
     if (!Array.isArray(loadedDb.pendingParts)) loadedDb.pendingParts = []
     if (!loadedDb.stockPplb || typeof loadedDb.stockPplb !== 'object') loadedDb.stockPplb = {}
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
@@ -1772,7 +1728,7 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
-    // Upgrade: pastikan data dummy mitigasi risiko (overdue part ready, MOM PICs, end warranty) tersedia
+    // Upgrade: pastikan data dummy mitigasi risiko (overdue part ready, end warranty) tersedia
     if (ensureRiskMitigationSeedData(loadedDb)) {
       try {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
@@ -1891,45 +1847,6 @@ function load(): DB {
       try {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
-    }
-
-    // Migrasi: Arahkan PIC seluruh MOM Action Items ke Andre (ANDRE PRANATA) dan pasang default alert
-    if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
-      let momUpdated = false
-      const MIGRATION_MOM_ANDRE_KEY = 'serviceops:migrated_mom_andre_v1'
-      const alreadyMigrated = safeStorage.getItem(MIGRATION_MOM_ANDRE_KEY)
-      if (!alreadyMigrated) {
-        const nextWorkday = getNextWorkingDay()
-        for (const act of loadedDb.momActions) {
-          act.pic = ['ANDRE PRANATA']
-          if (act.status === 'open' && !act.alertDate) {
-            act.alertDate = nextWorkday
-            act.alertTime = '08:00'
-          }
-          momUpdated = true
-        }
-        try {
-          safeStorage.setItem(MIGRATION_MOM_ANDRE_KEY, 'true')
-        } catch { /* non-fatal */ }
-      }
-      if (momUpdated) {
-        try {
-          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
-        } catch { /* non-fatal */ }
-      }
-    }
-
-    // Set test alert jam 11:00 hari ini (09/09/2026) untuk task ma3 Andre
-    if (loadedDb.momActions && Array.isArray(loadedDb.momActions)) {
-      const ma3 = loadedDb.momActions.find((a) => a.id === 'ma3')
-      if (ma3 && (ma3.alertTime !== '11:00' || ma3.alertDate !== '2026-09-09' || !ma3.pic?.includes('ANDRE PRANATA'))) {
-        ma3.alertDate = '2026-09-09'
-        ma3.alertTime = '11:00'
-        ma3.pic = ['ANDRE PRANATA']
-        try {
-          safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
-        } catch { /* non-fatal */ }
-      }
     }
 
     // Hanya untuk cabang PLB kontak default diset ke Rohim (0821-8968-2825).
@@ -2233,6 +2150,7 @@ function load(): DB {
     if (snap?.db && Array.isArray(snap.db.customers) && snap.db.customers.length > 0) {
       return snap.db
     }
+    loadedFromSeedFallback = true
     return seedFresh()
   }
 }
@@ -2277,17 +2195,24 @@ export function scheduleDiskSync(
     try {
       const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
       const snapshotMutationAt = lastLocalMutationAt
-      if (isLocalServer) {
+      // LINDUNGAN: data contoh dari seed fallback TIDAK BOLEH dikirim ke server.
+      // Kalau tidak, browser dengan localStorage kosong akan menimpa data cabang asli.
+      const seedFallbackBelumAdaAksi = loadedFromSeedFallback && lastLocalMutationAt === 0
+      if (isLocalServer && !seedFallbackBelumAdaAksi) {
         try {
-          const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+          const sendForce = forceNextSave
+          const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}${sendForce ? '&force=true' : ''}`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'x-branch-code': currentBranch,
+              ...(sendForce ? { 'x-force-save': 'true' } : {}),
             },
             body: JSON.stringify(currentDb),
           })
           if (res.ok) {
+            forceNextSave = false
+            if (saveBlocked) { saveBlocked = null; notifyListeners() }
             try {
               const meta = await res.json()
               if (meta?.lastSaved) {
@@ -2298,6 +2223,29 @@ export function scheduleDiskSync(
             } catch {
               lastSyncTimestamp = Date.now()
             }
+          } else if (res.status === 409) {
+            // Gerbang keselamatan server menolak: data yang ada lebih lengkap.
+            try {
+              const body = await res.json()
+              saveBlocked = {
+                reason: body?.reason || 'Penyimpanan ditolak oleh gerbang keselamatan.',
+                quarantine: body?.quarantine || '',
+                at: Date.now(),
+                branch: currentBranch,
+                existing: body?.existing,
+                incoming: body?.incoming,
+              }
+            } catch {
+              saveBlocked = {
+                reason: 'Penyimpanan ditolak oleh gerbang keselamatan.',
+                quarantine: '',
+                at: Date.now(),
+                branch: currentBranch,
+                existing: null,
+                incoming: null,
+              }
+            }
+            notifyListeners()
           }
         } catch {
           // non-fatal
@@ -2391,8 +2339,6 @@ function normalizeLoadedBranchDb(data: any): DB {
     materials: Array.isArray(data.materials) ? data.materials : [],
     mechanics: Array.isArray(data.mechanics) ? data.mechanics : [],
     serviceMatrix: Array.isArray(data.serviceMatrix) && data.serviceMatrix.length > 0 ? data.serviceMatrix : seedFresh().serviceMatrix,
-    moms: Array.isArray(data.moms) ? data.moms : [],
-    momActions: Array.isArray(data.momActions) ? data.momActions : [],
     serviceExecutions: Array.isArray(data.serviceExecutions) ? data.serviceExecutions : [],
     pendingParts: Array.isArray(data.pendingParts) ? data.pendingParts : [],
     stockPplb: data.stockPplb && typeof data.stockPplb === 'object' ? data.stockPplb : {},
@@ -2576,20 +2522,10 @@ export async function initDiskSync(): Promise<void> {
   try {
     const idbDb = await idbGet<DB>('serviceops:data')
     if (idbDb && typeof idbDb === 'object' && Array.isArray(idbDb.units) && idbDb.units.length > 0) {
-      if (safeGetItem(MOM_PURGE_KEY + '_idb', '') !== 'done') {
-        idbDb.moms = []
-        idbDb.momActions = []
-        safeSetItem(MOM_PURGE_KEY + '_idb', 'done')
-        idbSet('serviceops:data', idbDb).catch(() => {})
-      }
       const idbTime = idbDb.updatedAt || idbDb.seededAt || ''
       const currentDbTime = db?.updatedAt || db?.seededAt || ''
       if (!currentDbTime || (idbTime && idbTime >= currentDbTime)) {
         db = idbDb
-        if (safeGetItem(MOM_PURGE_KEY, '') === 'done') {
-          db.moms = []
-          db.momActions = []
-        }
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })
@@ -2681,7 +2617,7 @@ export async function initDiskSync(): Promise<void> {
         const hasLocalUnits = db && Array.isArray(db.units) && db.units.length > 0
 
         // HEMAT EGRESS: Jika sudah punya cache lokal, periksa updated_at cloud (~30 bytes)
-        let needsDownload = !hasLocalUnits || !localCloudTime || safeGetItem(MOM_PURGE_KEY + '_cloud', '') !== 'done'
+        let needsDownload = !hasLocalUnits || !localCloudTime
         if (!needsDownload) {
           const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
           if (remoteUpdatedAt) {
@@ -2697,15 +2633,15 @@ export async function initDiskSync(): Promise<void> {
 
         if (needsDownload) {
           const remoteData = await loadBranchDbFromSupabase(currentBranch)
-          safeSetItem(MOM_PURGE_KEY + '_cloud', 'done')
           if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
             const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
             const localTime = db?.updatedAt || ''
 
             // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
-            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer || safeGetItem(MOM_PURGE_KEY + '_applied', '') !== 'done') {
-              safeSetItem(MOM_PURGE_KEY + '_applied', 'done')
+            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
               db = normalizeLoadedBranchDb(remoteData)
+              // Data dari cloud = data asli, bukan seed contoh -> izinkan sinkronisasi disk lagi.
+              loadedFromSeedFallback = false
               if (currentBranch !== 'HO') {
                 sanitizeBranchDatabase(db, currentBranch)
               }
@@ -2792,8 +2728,6 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
     const plans = Array.isArray(remoteData.servicePlans) ? remoteData.servicePlans : []
     const customers = Array.isArray(remoteData.customers) ? remoteData.customers : []
     const mechanics = Array.isArray(remoteData.mechanics) ? remoteData.mechanics : []
-    const moms = Array.isArray(remoteData.moms) ? remoteData.moms : []
-    const momActions = Array.isArray(remoteData.momActions) ? remoteData.momActions : []
     const partRequirements = Array.isArray(remoteData.partRequirements) ? remoteData.partRequirements : []
 
     // 1. Perbarui ringkasan cabang ini di suBranchSummaries
@@ -2830,12 +2764,6 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
     const otherMechanics = db.mechanics.filter((m) => (m.branch || '').toUpperCase() !== bCode)
     const formattedMechanics = mechanics.map((m: any) => ({ ...m, branch: bCode }))
 
-    const otherMoms = db.moms.filter((m) => (m.branch || '').toUpperCase() !== bCode)
-    const formattedMoms = moms.map((m: any) => ({ ...m, id: m.id || `${bCode}_mom_${Math.random()}`, branch: bCode }))
-
-    const otherMomActions = db.momActions.filter((a) => (a.branch || '').toUpperCase() !== bCode)
-    const formattedMomActions = momActions.map((a: any) => ({ ...a, id: a.id || `${bCode}_act_${Math.random()}`, branch: bCode }))
-
     const otherPartReqs = db.partRequirements.filter((pr) => !plans.some((p: any) => p.id === pr.servicePlanId))
 
     db = {
@@ -2844,8 +2772,6 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
       servicePlans: [...otherPlans, ...formattedPlans],
       customers: [...otherCustomers, ...formattedCustomers],
       mechanics: [...otherMechanics, ...formattedMechanics],
-      moms: [...otherMoms, ...formattedMoms],
-      momActions: [...otherMomActions, ...formattedMomActions],
       partRequirements: [...otherPartReqs, ...partRequirements],
       updatedAt: new Date().toISOString(),
     }
@@ -2967,8 +2893,6 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
         const combinedPartRequirements: any[] = []
         const combinedExecutions: any[] = []
         const combinedPendingParts: any[] = []
-        const combinedMoms: any[] = []
-        const combinedMomActions: any[] = []
         const summaries: any[] = []
 
         const seenCust = new Set<string>()
@@ -2977,8 +2901,6 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
         const seenMech = new Set<string>()
         const seenPr = new Set<string>()
         const seenExec = new Set<string>()
-        const seenMom = new Set<string>()
-        const seenAction = new Set<string>()
 
         for (const row of allRows) {
           const bCode = row.branch_code
@@ -2992,8 +2914,6 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           const partReqs = Array.isArray(bData.partRequirements) ? bData.partRequirements : []
           const executions = Array.isArray(bData.serviceExecutions) ? bData.serviceExecutions : []
           const pendingParts = Array.isArray(bData.pendingParts) ? bData.pendingParts : []
-          const moms = Array.isArray(bData.moms) ? bData.moms : []
-          const momActions = Array.isArray(bData.momActions) ? bData.momActions : []
 
           summaries.push({
             branchCode: bCode,
@@ -3053,20 +2973,6 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           pendingParts.forEach((pp: any) => {
             combinedPendingParts.push(pp)
           })
-          moms.forEach((mom: any) => {
-            const momId = mom.id || `${bCode}_mom_${Math.random()}`
-            if (!seenMom.has(momId)) {
-              seenMom.add(momId)
-              combinedMoms.push({ ...mom, id: momId, branch: bCode })
-            }
-          })
-          momActions.forEach((act: any) => {
-            const actId = act.id || `${bCode}_act_${Math.random()}`
-            if (!seenAction.has(actId)) {
-              seenAction.add(actId)
-              combinedMomActions.push({ ...act, id: actId, branch: bCode })
-            }
-          })
         }
 
         db = {
@@ -3082,8 +2988,6 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           serviceMatrix: seedFresh().serviceMatrix,
           serviceExecutions: combinedExecutions,
           pendingParts: combinedPendingParts,
-          moms: combinedMoms,
-          momActions: combinedMomActions,
           materials: [],
         }
         suBranchSummaries = summaries
@@ -3192,8 +3096,6 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
       serviceMatrix: seedFresh().serviceMatrix,
       serviceExecutions: [],
       pendingParts: [],
-      moms: [],
-      momActions: [],
       materials: [],
     }
     if (isSupabaseConfigured && isEditAllowed()) {
@@ -3289,8 +3191,6 @@ function persist(immediate = false, options?: { forceOverwrite?: boolean }) {
     materials: [...db.materials],
     mechanics: [...db.mechanics],
     serviceMatrix: [...db.serviceMatrix],
-    moms: [...db.moms],
-    momActions: [...db.momActions],
     serviceExecutions: [...(db.serviceExecutions || [])],
     stockPplb: db.stockPplb ? { ...db.stockPplb } : {},
   }
@@ -3587,17 +3487,6 @@ function cascadeDeleteRelational(table: Table, idSet: Set<ID>): void {
       db.serviceExecutions = db.serviceExecutions.filter((se) => {
         if (idSet.has(se.servicePlanId)) {
           if (se.id) sessionDeletedIds.add(se.id)
-          return false
-        }
-        return true
-      })
-    }
-  } else if (table === 'moms') {
-    // Hapus seluruh action items yang terkait dengan sesi rapat yang dihapus
-    if (db.momActions) {
-      db.momActions = db.momActions.filter((a) => {
-        if (a.momId && idSet.has(a.momId)) {
-          if (a.id) sessionDeletedIds.add(a.id)
           return false
         }
         return true
@@ -5062,6 +4951,15 @@ export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { pl
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
     return { plansRemoved: 0, unitsRemoved: 0 }
   }
+  // WAJIB: buat checkpoint dulu supaya penghapusan besar masih bisa dibatalkan.
+  try {
+    fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(safeGetItem('serviceops:current_branch', 'PLB'))}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: `sebelum clearImportedData(${mode})` }),
+    }).catch(() => {})
+  } catch { /* non-fatal */ }
+
   const importedPlans = db.servicePlans.filter((p) => p.importedFrom === 'import')
   const plansToRemove = mode === 'all' ? importedPlans : importedPlans.filter((p) => p.status === 'done')
   const importedPlanIds = new Set(plansToRemove.map((p) => p.id))
@@ -5240,8 +5138,6 @@ export interface BackupPreviewSummary {
   mechanics: number
   matrix: number
   partRequirements: number
-  moms?: number
-  momActions?: number
   hasWaSettings?: boolean
   hasWaTemplates?: boolean
   hasWaSentMap?: boolean
@@ -5269,8 +5165,6 @@ export function parseBackupFile(json: string): {
         mechanics: parsed.mechanics?.length || 0,
         matrix: parsed.serviceMatrix?.length || 0,
         partRequirements: parsed.partRequirements?.length || 0,
-        moms: parsed.moms?.length || 0,
-        momActions: parsed.momActions?.length || 0,
         hasWaSettings: Boolean(parsed.waAlertSettings),
         hasWaTemplates: Boolean(parsed.waTemplates),
         hasWaSentMap: Boolean(parsed.waSentMap && Object.keys(parsed.waSentMap).length > 0),
@@ -5456,6 +5350,10 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
       return { ok: false, error: 'Format JSON tidak valid — bukan file backup ServiceOps.' }
     }
+    // Impor ini tindakan sadar pengguna: tandai data bukan seed fallback dan
+    // izinkan satu penyimpanan melewati gerbang keselamatan server.
+    loadedFromSeedFallback = false
+    forceNextSave = true
 
     // Buat emergency snapshot dari DB saat ini sebelum ditimpa
     try {
@@ -5480,8 +5378,6 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
       mechanics: parsed.mechanics || [],
       serviceMatrix: parsed.serviceMatrix || [],
       editorPin: parsed.editorPin || db.editorPin || '1993',
-      moms: parsed.moms || [],
-      momActions: parsed.momActions || [],
       serviceExecutions: parsed.serviceExecutions || [],
       waAlertSettings: parsed.waAlertSettings || db.waAlertSettings,
       waSentMap: parsed.waSentMap || db.waSentMap,
@@ -5649,8 +5545,6 @@ interface CloudCheckpointItem {
     mechanics?: number
     matrix?: number
     partRequirements?: number
-    moms?: number
-    momActions?: number
     hasWaSettings?: boolean
   }
   snapshot: DB
@@ -5699,8 +5593,6 @@ export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: bo
         mechanics: currentDb.mechanics?.length || 0,
         matrix: currentDb.serviceMatrix?.length || 0,
         partRequirements: currentDb.partRequirements?.length || 0,
-        moms: currentDb.moms?.length || 0,
-        momActions: currentDb.momActions?.length || 0,
         hasWaSettings: Boolean(extras.waAlertSettings),
       },
       snapshot: JSON.parse(str),
@@ -5712,6 +5604,27 @@ export function saveCloudCheckpoint(branchCode: string, currentDb: DB): { ok: bo
   } catch (err) {
     return { ok: false, message: `Gagal menyimpan snapshot cloud: ${err instanceof Error ? err.message : String(err)}` }
   }
+}
+
+export interface BackupStatusResponse {
+  ok: boolean
+  lastRun: any
+  scheduled: { hourly: number; daily: number; weekly: number; pocketbase: number }
+  baselines: Array<{ name: string; size: number; mtime: string; summary: any }>
+  branches: Array<{ file: string; code: string; size: number; mtime: string; summary: any }>
+  quarantine: Array<{ name: string; size: number; mtime: string }>
+}
+
+/** Status backup berkala (cron) + ringkasan data tersimpan + daftar karantina. */
+export async function fetchBackupStatus(): Promise<BackupStatusResponse | null> {
+  try {
+    const res = await fetch('/api/backup-status')
+    const ct = res.headers.get('content-type') || ''
+    if (res.ok && ct.includes('application/json')) {
+      return await res.json()
+    }
+  } catch { /* server lama / offline */ }
+  return null
 }
 
 export async function fetchBackupList(): Promise<BackupListResponse> {
@@ -5856,8 +5769,6 @@ export async function restoreFromServerBackup(
         mechanics: result.data.mechanics || [],
         serviceMatrix: result.data.serviceMatrix || [],
         editorPin: result.data.editorPin || db.editorPin || '1993',
-        moms: result.data.moms || [],
-        momActions: result.data.momActions || [],
         serviceExecutions: result.data.serviceExecutions || [],
         waAlertSettings: result.data.waAlertSettings || db.waAlertSettings,
         waSentMap: result.data.waSentMap || db.waSentMap,

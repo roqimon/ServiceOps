@@ -29,7 +29,6 @@ export default function Reports() {
     { l: 'Unit Service Rate', v: `${s.serviceRate}%`, sub: `${s.servicedCount} dari ${s.totalUnits} unit`, t: s.serviceRate >= 80 ? 'green' : s.serviceRate >= 50 ? 'amber' : 'red', to: '/plans' },
     { l: 'Overdue Plans', v: String(s.byHorizon.overdue), sub: 'perlu tindakan segera', t: s.byHorizon.overdue ? 'red' : 'green', to: '/plans' },
     { l: 'Part Readiness', v: s.readiness == null ? '—' : `${s.readiness}%`, sub: `${s.notReadyOpen.length} belum siap`, t: s.notReadyOpen.length ? 'amber' : 'green', to: '/parts' },
-    { l: 'Open MOM Actions', v: String(s.openMomActions), sub: 'action item belum tuntas', t: s.openMomActions ? 'amber' : 'green', to: '/mom' },
   ]
 
   // FIX: readiness hanya dari OPEN plans (satu sumber kebenaran = serviceStats)

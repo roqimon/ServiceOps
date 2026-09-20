@@ -13,7 +13,6 @@ console.log('notServiced:', s.notServiced)
 console.log('byHorizon:', JSON.stringify(s.byHorizon))
 console.log('overduePlans:', s.overduePlans.length)
 console.log('readiness:', s.readiness, `(${s.readyOpen.length} ready / ${s.notReadyOpen.length} not)`)
-console.log('openMomActions:', s.openMomActions)
 console.log('partGapPlans:', s.partGapPlans.length)
 
 const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL:', m); process.exit(1) } }

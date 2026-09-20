@@ -1,5 +1,5 @@
-// Reminder Engine: -7 Hari Sebelum Servis, Pekerjaan Hari Ini, Pekerjaan Overdue, MOM Action Items Alert, dan End Warranty H-30
-import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement, MOMAction, MOMRecord } from './types'
+// Reminder Engine: -7 Hari Sebelum Servis, Pekerjaan Hari Ini, Pekerjaan Overdue, dan End Warranty H-30
+import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement } from './types'
 import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
 import { cleanModel, cleanZoneName, checkWarrantyWindow, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './rules'
 import { getEquipmentWarrantyEnd } from './warrantyData'
@@ -26,7 +26,7 @@ function isNonPeriodicUnit(unit?: Unit): boolean {
   return NON_PERIODIC_MODEL_PATTERN.test(text) || NON_PERIODIC_MAT_GROUPS.has((unit.productFamily || '').trim().toUpperCase())
 }
 
-export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'mom' | 'end_warranty'
+export type ReminderCategory = 'overdue' | 'today' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty'
 
 export interface ReminderItem {
   id: string
@@ -39,25 +39,6 @@ export interface ReminderItem {
   matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[]
   category: ReminderCategory
   diffDays: number // < 0 (overdue), === 0 (today), > 0 (upcoming in next 7 or 30 days)
-  urgencyLabel: string
-  urgencyTone: 'red' | 'amber' | 'blue' | 'green'
-}
-
-export interface MOMReminderItem {
-  id: string
-  type: 'mom'
-  action: MOMAction
-  mom?: MOMRecord
-  customer?: Customer
-  picEmployees?: Mechanic[]
-  category: 'mom'
-  dueDate?: string
-  alertDate?: string
-  alertTime?: string
-  alertNote?: string
-  isDue: boolean
-  isAlertTriggered: boolean
-  diffDaysDue: number
   urgencyLabel: string
   urgencyTone: 'red' | 'amber' | 'blue' | 'green'
 }
@@ -84,23 +65,20 @@ export interface ReminderSummary {
   upcoming7d: ReminderItem[]
   upcoming30d: ReminderItem[]
   allPlans: ReminderItem[]
-  momAlerts: MOMReminderItem[]
   endWarrantyAlerts: WarrantyReminderItem[]
-  all: (ReminderItem | MOMReminderItem | WarrantyReminderItem)[]
+  all: (ReminderItem | WarrantyReminderItem)[]
   totalCount: number
   planCount: number
-  momCount: number
   endWarrantyCount: number
 }
 
-/** Hitung seluruh reminder aktif (Plan Service + MOM Action Items) berdasarkan tanggal acuan (today). */
+/** Hitung seluruh reminder aktif (Plan Service + End Warranty) berdasarkan tanggal acuan (today). */
 export function getReminders(db: DB, today: string = todayISO()): ReminderSummary {
   // 1. PLAN SERVICE REMINDERS
   const plans = (db.servicePlans || []).filter((p) => p && p.status !== 'done')
     const unitsById = new Map((db.units || []).map((u) => [u.id, u]))
     const custsById = new Map((db.customers || []).map((c) => [c.id, c]))
     const mechsById = new Map((db.mechanics || []).map((m) => [m.id, m]))
-    const momsById = new Map((db.moms || []).map((m) => [m.id, m]))
 
     // Unit tanpa kewajiban service berkala (AUTOLUBE / HIAB / OPT / IMPTRAC) tidak
     // boleh memunculkan alert plan service maupun end warranty.
@@ -200,96 +178,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
 
   const allPlans = [...overdue, ...upcoming7d, ...upcoming30d]
 
-  // 2. MOM ACTION ITEMS ALERTS (Custom Alert Date / Due Date / Time)
-  const momAlerts: MOMReminderItem[] = []
-  const activeMomActions = (db.momActions || []).filter((a) => !a.hidden && a.status === 'open')
-  const nowTime = currentTimeStr()
-
-  for (const act of activeMomActions) {
-    const mom = momsById.get(act.momId)
-    const cust = act.customerId ? custsById.get(act.customerId) : undefined
-
-    const rawAlertDate = act.alertDate ? act.alertDate.split('T')[0] : undefined
-    const alertTime = act.alertTime || (act.alertDate && act.alertDate.includes('T') ? act.alertDate.split('T')[1]?.slice(0, 5) : undefined)
-
-    let isAlertDatePassed = false
-    if (rawAlertDate) {
-      if (rawAlertDate < today) {
-        isAlertDatePassed = true
-      } else if (rawAlertDate === today) {
-        if (alertTime) {
-          isAlertDatePassed = alertTime <= nowTime
-        } else {
-          isAlertDatePassed = true
-        }
-      }
-    }
-
-    const diffDue = act.dueDate ? diffDays(today, act.dueDate) : 999
-    const isDuePassed = act.dueDate ? act.dueDate <= today : false
-
-    // Alert dipicu jika:
-    // a. Waktu alert manual telah tiba (alertDate <= today dan alertTime <= now), ATAU
-    // b. Tanggal due date telah tiba / lewat (dueDate <= today), ATAU
-    // c. Mendekati due date (H-1 sebelum dueDate jika belum ada custom alert)
-    const hasAlert = !!rawAlertDate
-    const isTriggered = isAlertDatePassed || isDuePassed || (!hasAlert && diffDue <= 1)
-
-    const picEmployees = (act.pic || [])
-      .map((pName) => findEmployeeByPicName(pName, db.mechanics))
-      .filter(Boolean) as Mechanic[]
-
-    if (isTriggered) {
-      let urgencyLabel = ''
-      let urgencyTone: 'red' | 'amber' | 'blue' | 'green' = 'amber'
-      const alertDateTimeLabel = rawAlertDate ? fmtDateTime(rawAlertDate, alertTime) : ''
-
-      if (isDuePassed && diffDue < 0) {
-        urgencyLabel = `Lewat Due Date ${Math.abs(diffDue)} hari`
-        urgencyTone = 'red'
-      } else if (isDuePassed && diffDue === 0) {
-        urgencyLabel = `Jatuh Tempo Hari Ini`
-        urgencyTone = 'red'
-      } else if (isAlertDatePassed) {
-        urgencyLabel = `Alert Terpicu (${alertDateTimeLabel})`
-        urgencyTone = 'amber'
-      } else {
-        urgencyLabel = `Due Besok`
-        urgencyTone = 'blue'
-      }
-
-      if (act.alertNote) {
-        urgencyLabel += ` · 📝 ${act.alertNote}`
-      }
-
-      momAlerts.push({
-        id: act.id,
-        type: 'mom',
-        action: act,
-        mom,
-        customer: cust,
-        picEmployees,
-        category: 'mom',
-        dueDate: act.dueDate,
-        alertDate: rawAlertDate,
-        alertTime,
-        alertNote: act.alertNote,
-        isDue: isDuePassed,
-        isAlertTriggered: isAlertDatePassed,
-        diffDaysDue: diffDue,
-        urgencyLabel,
-        urgencyTone,
-      })
-    }
-  }
-
-  momAlerts.sort((a, b) => {
-    const da = a.action.alertDate || a.action.dueDate || '9999'
-    const dbVal = b.action.alertDate || b.action.dueDate || '9999'
-    return da.localeCompare(dbVal)
-  })
-
-  // 3. END WARRANTY ALERTS (H-30 Masa Garansi Habis - Hanya unit yang masih memiliki pendingan pekerjaan/PS)
+  // 2. END WARRANTY ALERTS (H-30 Masa Garansi Habis - Hanya unit yang masih memiliki pendingan pekerjaan/PS)
   const endWarrantyAlerts: WarrantyReminderItem[] = []
   const plansByUnitId = new Map<string, ServicePlan[]>()
   const plansBySerial = new Map<string, ServicePlan[]>()
@@ -417,7 +306,7 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     return a.diffDays - b.diffDays || (a.customer?.name ?? '').localeCompare(b.customer?.name ?? '')
   })
 
-  const all = [...allPlans, ...momAlerts, ...endWarrantyAlerts]
+  const all = [...allPlans, ...endWarrantyAlerts]
 
   return {
     overdue,
@@ -425,12 +314,10 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     upcoming7d,
     upcoming30d,
     allPlans,
-    momAlerts,
     endWarrantyAlerts,
     all,
     totalCount: all.length,
     planCount: allPlans.length,
-    momCount: momAlerts.length,
     endWarrantyCount: endWarrantyAlerts.length,
   }
 }
@@ -568,7 +455,7 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   const hmTarget = item.plan.hmInterval ? `${item.plan.hmInterval} HM` : item.unit?.hm ? `${item.unit.hm} HM` : '250 HM'
   const validMechs = item.mechanics.filter(isMechanic)
   const mechs = validMechs.map((m) => m.name).join(', ') || 'Mekanik'
-  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
+  const partsSummary = formatMatrixPartsForWhatsApp()
   const branchName = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   // 1. OVERDUE (Mengingatkan unit sudah melewati waktu servis)
@@ -677,53 +564,6 @@ export function formatWhatsAppMessage(item: ReminderItem, today: string = todayI
   )
 }
 
-/** Generate format teks pesan WhatsApp untuk follow-up MOM Action Item (ke PIC Karyawan) */
-export function formatMOMWhatsAppMessage(item: MOMReminderItem, targetEmployee?: Mechanic, branch?: string): string {
-  const branchCode = branch || item.customer?.branch || targetEmployee?.branch
-  const customTemplates = loadWATemplates(branchCode)
-  const shortName = targetEmployee
-    ? getEmployeeShortName(targetEmployee.name)
-    : item.action.pic && item.action.pic.length > 0
-      ? item.action.pic.map((p) => getPicDisplayName(p, [])).join(', ')
-      : 'PIC'
-  const greeting = getTimeGreeting()
-  const task = item.action.description || 'Task MOM'
-  const dueDateStr = item.dueDate ? fmt(item.dueDate) : '-'
-  const noteStr = item.alertNote ? item.alertNote : 'Sedang dalam proses follow up'
-  const momTitle = item.mom?.title || 'Rapat Operasional'
-  const custName = item.customer?.name || 'Customer'
-  const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : 'Bina Pertiwi'
-
-  if (customTemplates.momFollowup) {
-    return applyWATokens(customTemplates.momFollowup, {
-      salam: greeting,
-      pic: shortName,
-      customer: custName,
-      tugas: task,
-      tanggal: dueDateStr,
-      sisaHari: item.urgencyLabel || 'Segera',
-      catatan: noteStr,
-      rapat: momTitle,
-      cabang: branchText,
-    })
-  }
-
-  const targetLine = item.dueDate ? `\n• Target: ${dueDateStr}` : ''
-  const noteLine = item.alertNote ? `\n• Catatan: ${item.alertNote}` : ''
-  const closing = targetEmployee
-    ? 'Gimana progresnya, aman? Info ya Mas, makasih!'
-    : 'Gimana progresnya, aman? Info ya, makasih!'
-
-  return formatSafeWhatsAppText(
-    `Halo Mas ${shortName}\n\n` +
-    `Mau follow up task:\n` +
-    `• ${task}` +
-    targetLine +
-    noteLine +
-    `\n\n${closing}`
-  )
-}
-
 /** Generate format teks pesan WhatsApp briefing penugasan servis ke Mekanik / Karyawan - bersih tanpa icon emoji dan tanda bintang (*) */
 export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechanic: Mechanic, today: string = todayISO(), branch?: string): string {
   const branchCode = branch || mechanic?.branch || item.unit?.branch || item.plan?.branch
@@ -740,7 +580,7 @@ export function formatMechanicDispatchWhatsAppMessage(item: ReminderItem, mechan
     'Site'
   const job = item.plan.job || 'Servis Berkala'
   const dateStr = item.plan.plannedDate === today ? 'Hari Ini' : fmt(item.plan.plannedDate)
-  const partsSummary = formatMatrixPartsForWhatsApp(item.matrixParts, item.parts, job)
+  const partsSummary = formatMatrixPartsForWhatsApp()
   const branchText = branchCode ? (branchCode === 'HO' ? 'Kantor Pusat' : `Cabang ${branchCode}`) : item.unit?.branch ? `Cabang ${item.unit.branch}` : 'Bina Pertiwi'
 
   if (customTemplates.mechanicDispatch) {

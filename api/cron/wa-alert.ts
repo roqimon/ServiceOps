@@ -349,7 +349,7 @@ function diffDays(aStr: string, bStr: string): number {
  */
 function pickTemplate(
   tpl: Record<string, string> | undefined,
-  key: 'overdue' | 'h7' | 'h30' | 'warranty30' | 'mom',
+  key: 'overdue' | 'h7' | 'h30' | 'warranty30',
   fallback: string,
 ): string {
   if (!tpl) return fallback
@@ -358,7 +358,6 @@ function pickTemplate(
     h7: tpl.serviceUpcoming,
     h30: tpl.serviceUpcoming30d,
     warranty30: tpl.warrantyReminder,
-    mom: tpl.momFollowup,
   }
   const custom = mapped[key]
   return typeof custom === 'string' && custom.trim() ? custom : fallback
@@ -811,8 +810,6 @@ export default async function handler(req: any, res: any) {
       const plans = Array.isArray(dbData.servicePlans) ? dbData.servicePlans : []
       const units = Array.isArray(dbData.units) ? dbData.units : []
       const customers = Array.isArray(dbData.customers) ? dbData.customers : []
-      const momActions = Array.isArray(dbData.momActions) ? dbData.momActions : []
-      const moms = Array.isArray(dbData.moms) ? dbData.moms : []
       const mechanics = Array.isArray(dbData.mechanics) ? dbData.mechanics : []
 
       const mode: 'test' | 'trial' | 'active' = cfg.alertMode || 'test'
@@ -845,7 +842,6 @@ export default async function handler(req: any, res: any) {
         h7: [],
         h30: [],
         warranty30: [],
-        mom: [],
       }
 
       // A. Kumpulkan Service Plans
@@ -967,53 +963,6 @@ export default async function handler(req: any, res: any) {
             phone: finalPhone,
             name: finalName,
             title: `Garansi H-30 (${model} ${sn})`,
-            text: finalMsg,
-          })
-        }
-      }
-
-      // C. Kumpulkan Follow-up MOM
-      if (selectedCats.includes('mom')) {
-        const openMoms = momActions.filter((a: any) => !a.hidden && a.status === 'open')
-        for (const act of openMoms) {
-          const picName = Array.isArray(act.pic) && act.pic[0] ? act.pic[0] : 'PIC'
-          const matchedMech = mechanics.find(
-            (m: any) => m.name && m.name.toLowerCase().trim() === picName.toLowerCase().trim(),
-          ) || mechanics.find((m: any) => m.name && m.name.toLowerCase().includes(picName.toLowerCase()))
-
-          const realName = matchedMech ? matchedMech.name : picName
-          const { pic, honorific } = formatContactPic(realName)
-          let realPhone = matchedMech?.phone || ''
-          if (!isPlb && realPhone) {
-            const cleanP = realPhone.replace(/\D/g, '')
-            if (cleanP === '082189682825' || cleanP === '6282189682825') {
-              realPhone = ''
-            }
-          }
-          const mom = moms.find((m: any) => m.id === act.momId)
-          const tugas = act.description || 'Task Follow-up MOM'
-          const tanggal = fmtDMY(act.dueDate)
-          const rapat = mom?.title || 'Review Rapat Operasional'
-
-          let msg = ''
-          const tpl_mom = pickTemplate(waTpl, 'mom', '')
-          if (tpl_mom) {
-            msg = applyWATokens(tpl_mom, { salam, pic, panggilan: honorific, tugas, rapat, tanggal, cabang: branchName })
-          } else {
-            msg = `${salam} ${pic},\n\nSaya Planner dari PT Bina Pertiwi (${branchName}).\nMengingatkan follow-up action item rapat:\n\n• Tugas: ${tugas}\n• Rapat Terkait: ${rapat}\n• Target Selesai: ${tanggal}\n\nMohon update progres pengerjaan di sistem ServiceOps. Terima kasih!\n\nPT Bina Pertiwi - ${branchName}`
-          }
-
-          const isRedirect = targetRouting === 'test'
-          const finalPhone = isRedirect ? redirectPhone : realPhone
-          const finalName = isRedirect ? `${redirectName} (Test Mode)` : pic
-          const finalMsg = msg
-
-          grouped.mom.push({
-            id: `mom_${act.id}`,
-            category: 'mom',
-            phone: finalPhone,
-            name: finalName,
-            title: `Follow-up MOM (${tugas.slice(0, 30)})`,
             text: finalMsg,
           })
         }

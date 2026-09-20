@@ -738,7 +738,7 @@ export function UploadDataView({
         customerIdx = findCol(['customer', 'nama customer', 'pelanggan'])
         lokasiIdx = findCol(['lokasi', 'site', 'alamat'])
         statusUnitIdx = findCol(['status unit', 'status'])
-        dateIdx = findCol(['date', 'tgl plan', 'plan date', 'tanggal plan'])
+        dateIdx = findCol(['plan date', 'tgl plan', 'tanggal plan', 'date'])
         partKitIdx = findCol(['part number 1x', 'part number', 'pn kit', 'kit'])
         woIdx = findCol(['no wo', 'wo', 'work order'])
         tecoWoIdx = findCol(['teco wo', 'teco', 'status wo'])

@@ -18,7 +18,6 @@ const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
 const Units = lazyWithRetry(() => import('./pages/Units'), 'Units')
 const Parts = lazyWithRetry(() => import('./pages/Parts'), 'Parts')
 const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'), 'Sourcing')
-const Mom = lazyWithRetry(() => import('./pages/Mom'), 'Mom')
 const Master = lazyWithRetry(() => import('./pages/Master'), 'Master')
 const Settings = lazyWithRetry(() => import('./pages/Settings'), 'Settings')
 
@@ -79,7 +78,6 @@ export default function App() {
                   <Route path="data-unit" element={<Navigate to="/units" replace />} />
                   <Route path="parts" element={<Parts />} />
                   <Route path="sourcing" element={<Sourcing />} />
-                  <Route path="mom" element={<Mom />} />
                   <Route path="master" element={<Master />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="*" element={<Dashboard />} />

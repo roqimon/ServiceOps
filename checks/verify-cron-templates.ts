@@ -10,7 +10,6 @@ function pickTemplate(tpl: Record<string, string> | undefined, key: string, fall
     h7: tpl.serviceUpcoming,
     h30: tpl.serviceUpcoming30d,
     warranty30: tpl.warrantyReminder,
-    mom: tpl.momFollowup,
   }
   const custom = mapped[key]
   return typeof custom === 'string' && custom.trim() ? custom : fallback
@@ -32,7 +31,6 @@ const KEYMAP: [string, string][] = [
   ['h7', 'serviceUpcoming'],
   ['h30', 'serviceUpcoming30d'],
   ['warranty30', 'warrantyReminder'],
-  ['mom', 'momFollowup'],
 ]
 for (const [cat, field] of KEYMAP) {
   const picked = pickTemplate(D, cat, FALLBACK)

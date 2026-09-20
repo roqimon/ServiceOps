@@ -26,7 +26,7 @@ import type { ServicePlan } from '../types'
 import { useIsMobile } from '../utils/useIsMobile'
 
 type TimeframeType = 'month' | 'year' | 'all'
-type AlertBoardTab = 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty' | 'mom' | 'today'
+type AlertBoardTab = 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty' | 'today'
 
 const TYPE_TONE: Record<string, string> = { FGC: 'fgc', PS1: 'ps1', PS2: 'ps2', PS3: 'ps3' }
 const TYPE_COLOR: Record<string, string> = {
@@ -951,30 +951,11 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
     })
     const topImpactedCustomers = Array.from(custMap.values()).sort((a, b) => b.count - a.count).slice(0, 3)
 
-    const picMap = new Map<string, number>()
-    ;(reminders?.momAlerts || []).forEach((item) => {
-      const rawPic = item?.action?.pic
-      const pics: string[] = Array.isArray(rawPic)
-        ? rawPic
-        : rawPic
-        ? [String(rawPic)]
-        : ['Belum diisi']
-      pics.forEach((p) => {
-        const cleanPic = String(p).trim() || 'Belum diisi'
-        picMap.set(cleanPic, (picMap.get(cleanPic) || 0) + 1)
-      })
-    })
-    const topPics = Array.from(picMap.entries())
-      .map(([pic, count]) => ({ pic, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 3)
-
     return {
       criticalOverdue,
       overdueWithPartReady,
       overdueWaitingPart,
       topImpactedCustomers,
-      topPics,
     }
   }, [reminders])
 
@@ -2005,115 +1986,6 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
           {(() => {
             const listLimit = alertLimit
 
-            if (alertTab === 'mom') {
-              const list = reminders.momAlerts.slice(0, listLimit)
-              if (list.length === 0) {
-                return (
-                  <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 12 }}>
-                    🎉 Semua action items MOM berstatus selesai atau tidak ada yang mendesak!
-                  </div>
-                )
-              }
-              return list.map((item) => {
-                const isLate = item.diffDaysDue < 0
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => setReminderModalTab('mom')}
-                    style={{
-                      display: 'flex',
-                      flexDirection: isMobile ? 'column' : 'row',
-                      alignItems: isMobile ? 'stretch' : 'center',
-                      justifyContent: 'space-between',
-                      padding: isMobile ? '9px 11px' : '8px 10px',
-                      background: 'var(--panel-2)',
-                      border: `1px solid ${isLate ? 'var(--danger)' : 'var(--border)'}`,
-                      borderLeft: `4px solid ${isLate ? 'var(--danger)' : 'var(--warn)'}`,
-                      borderRadius: 8,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                      gap: isMobile ? 6 : 8,
-                      boxShadow: 'var(--shadow-xs)',
-                    }}
-                    title="Klik untuk buka data MOM lengkap di Modal Notifikasi"
-                  >
-                    {isMobile ? (
-                      <>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                          <span
-                            style={{
-                              fontSize: 10,
-                              fontWeight: 800,
-                              padding: '2px 6px',
-                              borderRadius: 4,
-                              background: isLate ? 'rgba(239, 68, 68, 0.12)' : 'rgba(217, 119, 6, 0.12)',
-                              color: isLate ? 'var(--danger)' : 'var(--warn)',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isLate ? '⚡ Terlewat' : '🎯 Action Item'}
-                          </span>
-                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                            <span style={{ fontSize: 11, fontWeight: 800, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
-                              {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
-                            </span>
-                            <span style={{ fontSize: 9.5, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: 750, marginLeft: 6 }}>
-                              {item.urgencyLabel}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 700, lineHeight: 1.35, wordBreak: 'break-word' }}>
-                          {item.action.description}
-                        </div>
-
-                        <div style={{ fontSize: 10.5, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', paddingTop: 3, borderTop: '1px dashed var(--border-subtle, rgba(148, 163, 184, 0.2))' }}>
-                          <span>PIC: <strong style={{ color: 'var(--text)' }}>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong></span>
-                          <span>·</span>
-                          <span>{item.customer?.name || item.mom?.title || 'Rapat Servis'}</span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                          <span
-                            style={{
-                              fontSize: 10,
-                              fontWeight: 800,
-                              padding: '2px 6px',
-                              borderRadius: 4,
-                              background: isLate ? 'rgba(239, 68, 68, 0.12)' : 'rgba(217, 119, 6, 0.12)',
-                              color: isLate ? 'var(--danger)' : 'var(--warn)',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isLate ? '⚡ Terlewat' : '🎯 Action'}
-                          </span>
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <strong style={{ fontSize: 12, color: 'var(--text)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {item.action.description}
-                            </strong>
-                            <span style={{ fontSize: 10.5, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              PIC: <strong>{Array.isArray(item.action.pic) ? (item.action.pic.length > 0 ? item.action.pic.join(', ') : 'Belum diisi') : (item.action.pic || 'Belum diisi')}</strong> · {item.customer?.name || item.mom?.title || 'Rapat Servis'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div style={{ textAlign: 'right', minWidth: 100, flexShrink: 0 }}>
-                          <div style={{ fontSize: 11, fontWeight: 750, color: isLate ? 'var(--danger)' : 'var(--text)' }}>
-                            {item.action.dueDate ? fmt(item.action.dueDate) : '—'}
-                          </div>
-                          <div style={{ fontSize: 10, color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 750 : 500 }}>
-                            {item.urgencyLabel}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )
-              })
-            }
-
             if (alertTab === 'end_warranty') {
               const list = reminders.endWarrantyAlerts.slice(0, listLimit)
               if (list.length === 0) {
@@ -2412,9 +2284,7 @@ export default function DashboardV2({ onSwitchToClassic }: DashboardV2Props) {
             {(() => {
               const listLimit = alertLimit
               const total =
-                alertTab === 'mom'
-                  ? reminders.momAlerts.length
-                  : alertTab === 'end_warranty'
+                alertTab === 'end_warranty'
                   ? reminders.endWarrantyCount
                   : (alertTab === 'overdue'
                       ? reminders.overdue

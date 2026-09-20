@@ -410,7 +410,7 @@ export async function sendTextMessage(
   }
 }
 
-/** Evaluasi berkala untuk pengiriman alert MOM + Service otomatis per cabang */
+/** Evaluasi berkala untuk pengiriman alert Service otomatis per cabang */
 export async function checkAndDispatchAlerts(branchCodeInput?: string) {
   const sess = getBranchSession(branchCodeInput)
   if (sess.connectionStatus !== 'connected' || !sess.sock) return
@@ -461,7 +461,6 @@ export async function checkAndDispatchAlerts(branchCodeInput?: string) {
     console.error(`[WA-BOT-${sess.branchCode}] Error checking service alerts:`, err)
   }
 
-  // MOM alerts dinonaktifkan sesuai permintaan pengguna (jangan kirim notif MOM)
 }
 
 function startAlertScheduler() {
@@ -470,7 +469,7 @@ function startAlertScheduler() {
     for (const [code, sess] of sessions.entries()) {
       if (sess.connectionStatus === 'connected' && sess.sock) {
         checkAndDispatchAlerts(code).catch((err) => {
-          console.error(`[WA-BOT-${code}] Error checking MOM alerts:`, err)
+          console.error(`[WA-BOT-${code}] Error checking service alerts:`, err)
         })
       }
     }

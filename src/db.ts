@@ -1522,184 +1522,70 @@ export function ensureRentalMatrix(database: DB = db): boolean {
   }
 }
 
-/**
- * Memastikan sesi MOM simulasi dummy (W3 September 2026) tersedia pada database lokal
- * sehingga pengguna langsung dapat melihat dan menguji fitur MOM modern format kantor.
- */
-export function ensureMomDummyData(database: DB = db): boolean {
-  if (!database) return false
-  if (!Array.isArray(database.moms)) database.moms = []
-  if (!Array.isArray(database.momActions)) database.momActions = []
+export const MOM_PURGE_KEY = 'serviceops:mom_clean_target_v3'
 
-  const dummyMomId = 'mom-dummy-2026-09-19'
-  const existingIdx = database.moms.findIndex((m) => m.id === dummyMomId)
-  if (existingIdx >= 0) return false
-
-  const dummyMom: MOMRecord = {
-    id: dummyMomId,
-    date: '2026-09-19',
-    title: '[SIMULASI] Rapat Produksi Mingguan PSED - SCM (W3 September)',
-    organizer: 'PSED & SCM',
-    venue: 'BP Palembang (Ruang Training 1) & Hybrid Zoom',
-    time: '14:00 WIB',
-    agendaPeriod: 'Agenda W3 - September 2026',
-    participants: 'Aris (Hadir), Sugi (Hadir), Dimas (Online), Trio (Hadir), Alam (Dinas Luar), Budi (Hadir), Rohim (Hadir), Reza (Hadir), Wira (Izin), Iksan (Hadir), Ari (Online), Andre (Hadir)',
-    discussion: 'Sesi simulasi koordinasi mingguan operasional Palembang: review kendala on-hold sparepart, tindak lanjut PO customer, jadwal overhaul unit genset & forklift, serta evaluasi presensi tim.',
-    attendance: [
-      { name: 'Aris', status: 'present', note: 'Leader PSED' },
-      { name: 'Sugi', status: 'present', note: 'PIC Lapangan' },
-      { name: 'Dimas', status: 'online', note: 'Join via Zoom site Muara Enim' },
-      { name: 'Trio', status: 'present', note: 'SCM Officer' },
-      { name: 'Alam', status: 'out_office', note: 'Dinas luar audit site Lahat' },
-      { name: 'Budi', status: 'present' },
-      { name: 'Rohim', status: 'present' },
-      { name: 'Reza', status: 'present' },
-      { name: 'Wira', status: 'absent', note: 'Izin cuti tahunan' },
-      { name: 'Iksan', status: 'present' },
-      { name: 'Ari', status: 'online', note: 'Join Zoom HO Jakarta' },
-      { name: 'Andre', status: 'present' },
-    ],
+/** Hapus seluruh sesi rapat dan task MOM secara menyeluruh dan permanen */
+export function clearAllMoms(): void {
+  db = {
+    ...db,
+    updatedAt: new Date().toISOString(),
+    moms: [],
+    momActions: [],
   }
-
-  // Prepend ke posisi paling atas agar langsung menjadi sesi aktif default
-  database.moms.unshift(dummyMom)
-
-  // Cari ID customer riil dari database
-  const pama = database.customers?.find((c) => c.name.toLowerCase().includes('pama')) || database.customers?.[0]
-  const indofood = database.customers?.find((c) => c.name.toLowerCase().includes('indofood')) || database.customers?.[1]
-  const sip = database.customers?.find((c) => c.name.toLowerCase().includes('sumber indah') || c.name.toLowerCase().includes('sip')) || database.customers?.[2]
-  const hoktong = database.customers?.find((c) => c.name.toLowerCase().includes('hok tong')) || database.customers?.[3]
-
-  const dummyActions: MOMAction[] = [
-    {
-      id: 'act-dummy-pama-01',
-      momId: dummyMomId,
-      customerId: pama?.id,
-      section: 'PSED',
-      topic: 'PO Vendor 5400031890 (Overhaul Komatsu Genset)',
-      category: 'Overhaul',
-      description: 'Perbaikan cylinder head dan penggantian injector unit Genset EGS630 di site Tanjung Enim',
-      status: 'hold',
-      holdReason: 'Menunggu approval penambahan budget PO Oli & coolant dari Procurement HO',
-      pic: ['Budi', 'Rohim'],
-      dueDate: '2026-09-24',
-      createdAt: '2026-09-19',
-      alertDate: '2026-09-21T08:30:00',
-      alertTime: '08:30',
-      alertNote: 'Telepon Pak Hendra (Procurement PAMA) untuk konfirmasi approval',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-pama-02',
-      momId: dummyMomId,
-      customerId: pama?.id,
-      section: 'SCM',
-      topic: 'PO Vendor 5400031890 (Overhaul Komatsu Genset)',
-      category: 'Part & PO',
-      description: 'Monitoring ekspedisi spare part kit piston & liner kiriman dari DC Balikpapan',
-      status: 'open',
-      pic: ['Trio'],
-      dueDate: '2026-09-22',
-      createdAt: '2026-09-19',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-indofood-01',
-      momId: dummyMomId,
-      customerId: indofood?.id,
-      section: 'PSED',
-      topic: 'Periodic Service PS2 - Forklift FD30T',
-      category: 'PS Warranty',
-      description: 'Pelaksanaan servis berkala PS2 500 HM unit Forklift #02 area Gudang Finished Goods',
-      status: 'open',
-      pic: ['Sugi', 'Andre'],
-      dueDate: '2026-09-21',
-      createdAt: '2026-09-19',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-indofood-02',
-      momId: dummyMomId,
-      customerId: indofood?.id,
-      section: 'MMM',
-      topic: 'Periodic Service PS2 - Forklift FD30T',
-      category: 'Admin / AR',
-      description: 'Safety induction sertifikasi K3 mekanik sebelum akses ke ring 1 pabrik makanan',
-      status: 'done',
-      pic: ['Sugi'],
-      dueDate: '2026-09-19',
-      createdAt: '2026-09-18',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-sip-01',
-      momId: dummyMomId,
-      customerId: sip?.id,
-      section: 'PSED',
-      topic: 'Warranty Part Sensor Engine',
-      category: 'Breakdown',
-      description: 'Klaim garansi modul electronic controller unit loader yang error kode E-03',
-      status: 'hold',
-      holdReason: 'Menunggu part pengganti dikirim dari main warehouse Surabaya (ETA 25 September)',
-      pic: ['Reza'],
-      dueDate: '2026-09-26',
-      createdAt: '2026-09-19',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-sip-02',
-      momId: dummyMomId,
-      customerId: sip?.id,
-      section: 'SCM',
-      topic: 'Warranty Part Sensor Engine',
-      category: 'Part & PO',
-      description: 'Penerbitan surat jalan retur modul controller rusak lama ke vendor prinsipal',
-      status: 'open',
-      pic: ['Trio', 'Aris'],
-      dueDate: '2026-09-23',
-      createdAt: '2026-09-19',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-hoktong-01',
-      momId: dummyMomId,
-      customerId: hoktong?.id,
-      section: 'PSED',
-      topic: 'Tire & Mast Forklift FD50',
-      category: 'Breakdown',
-      description: 'Penggantian solid tire roda depan dan rekondisi seal hydraulic tilt cylinder',
-      status: 'open',
-      pic: ['Iksan', 'Budi'],
-      dueDate: '2026-09-17',
-      createdAt: '2026-09-14',
-      hidden: false,
-    },
-    {
-      id: 'act-dummy-internal-01',
-      momId: dummyMomId,
-      section: 'PSE',
-      topic: 'Admin & Billing BAST',
-      category: 'Admin / AR',
-      description: 'Rekonsiliasi berkas Berita Acara Serah Terima (BAST) fisik dan invoice tagihan periode berjalan',
-      status: 'open',
-      pic: ['Aris'],
-      dueDate: '2026-09-25',
-      createdAt: '2026-09-19',
-      hidden: false,
-    },
-  ]
-
-  database.momActions.unshift(...dummyActions)
-
-  // Persist ke localStorage dan IndexedDB jika di browser
-  if (typeof window !== 'undefined') {
-    try {
-      const serialized = JSON.stringify(database)
-      safeLocalStorageSet(KEY, JSON.stringify({ db: database, crc: fnv1a(serialized) }))
-    } catch { /* ignore */ }
+  try {
+    const serialized = JSON.stringify(db)
+    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      timestamp: new Date().toISOString(),
+      db,
+    }))
+    safeSetItem(MOM_PURGE_KEY, 'done')
+    safeSetItem(MOM_PURGE_KEY + '_idb', 'done')
+    idbSet('serviceops:data', db).catch(() => {})
+  } catch {}
+  if (isEditAllowed()) {
+    persist(true, { forceOverwrite: true })
+  } else {
+    listeners.forEach((l) => {
+      try { l() } catch {}
+    })
   }
+}
 
-  return true
+/** Hapus satu sesi rapat beserta seluruh action items terkait */
+export function deleteSingleMom(momId: string): void {
+  if (!momId) return
+  sessionDeletedIds.add(momId)
+  const relatedActions = (db.momActions || []).filter((a) => a.momId === momId)
+  for (const a of relatedActions) {
+    if (a.id) sessionDeletedIds.add(a.id)
+  }
+  db = {
+    ...db,
+    updatedAt: new Date().toISOString(),
+    moms: (db.moms || []).filter((m) => m.id !== momId),
+    momActions: (db.momActions || []).filter((a) => a.momId !== momId),
+  }
+  try {
+    const serialized = JSON.stringify(db)
+    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      timestamp: new Date().toISOString(),
+      db,
+    }))
+    idbSet('serviceops:data', db).catch(() => {})
+  } catch {}
+  if (isEditAllowed()) {
+    persist(true, { forceOverwrite: true })
+  } else {
+    listeners.forEach((l) => {
+      try { l() } catch {}
+    })
+  }
+}
+
+export function ensureMomDummyData(_database: DB = db): boolean {
+  return false
 }
 
 /**
@@ -1813,9 +1699,17 @@ function load(): DB {
     if (!Array.isArray(loadedDb.mechanics)) loadedDb.mechanics = []
     if (!Array.isArray(loadedDb.partRequirements)) loadedDb.partRequirements = []
     if (!Array.isArray(loadedDb.materials)) loadedDb.materials = []
+    if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
     if (!Array.isArray(loadedDb.moms)) loadedDb.moms = []
     if (!Array.isArray(loadedDb.momActions)) loadedDb.momActions = []
-    if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
+    if (safeGetItem(MOM_PURGE_KEY, '') !== 'done') {
+      loadedDb.moms = []
+      loadedDb.momActions = []
+      safeSetItem(MOM_PURGE_KEY, 'done')
+      try {
+        safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+      } catch {}
+    }
     if (!Array.isArray(loadedDb.pendingParts)) loadedDb.pendingParts = []
     if (!loadedDb.stockPplb || typeof loadedDb.stockPplb !== 'object') loadedDb.stockPplb = {}
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
@@ -2682,10 +2576,20 @@ export async function initDiskSync(): Promise<void> {
   try {
     const idbDb = await idbGet<DB>('serviceops:data')
     if (idbDb && typeof idbDb === 'object' && Array.isArray(idbDb.units) && idbDb.units.length > 0) {
+      if (safeGetItem(MOM_PURGE_KEY + '_idb', '') !== 'done') {
+        idbDb.moms = []
+        idbDb.momActions = []
+        safeSetItem(MOM_PURGE_KEY + '_idb', 'done')
+        idbSet('serviceops:data', idbDb).catch(() => {})
+      }
       const idbTime = idbDb.updatedAt || idbDb.seededAt || ''
       const currentDbTime = db?.updatedAt || db?.seededAt || ''
       if (!currentDbTime || (idbTime && idbTime >= currentDbTime)) {
         db = idbDb
+        if (safeGetItem(MOM_PURGE_KEY, '') === 'done') {
+          db.moms = []
+          db.momActions = []
+        }
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })
@@ -2777,7 +2681,7 @@ export async function initDiskSync(): Promise<void> {
         const hasLocalUnits = db && Array.isArray(db.units) && db.units.length > 0
 
         // HEMAT EGRESS: Jika sudah punya cache lokal, periksa updated_at cloud (~30 bytes)
-        let needsDownload = !hasLocalUnits || !localCloudTime
+        let needsDownload = !hasLocalUnits || !localCloudTime || safeGetItem(MOM_PURGE_KEY + '_cloud', '') !== 'done'
         if (!needsDownload) {
           const remoteUpdatedAt = await getBranchRemoteUpdatedAt(currentBranch)
           if (remoteUpdatedAt) {
@@ -2793,12 +2697,14 @@ export async function initDiskSync(): Promise<void> {
 
         if (needsDownload) {
           const remoteData = await loadBranchDbFromSupabase(currentBranch)
+          safeSetItem(MOM_PURGE_KEY + '_cloud', 'done')
           if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
             const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
             const localTime = db?.updatedAt || ''
 
             // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
-            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
+            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer || safeGetItem(MOM_PURGE_KEY + '_applied', '') !== 'done') {
+              safeSetItem(MOM_PURGE_KEY + '_applied', 'done')
               db = normalizeLoadedBranchDb(remoteData)
               if (currentBranch !== 'HO') {
                 sanitizeBranchDatabase(db, currentBranch)

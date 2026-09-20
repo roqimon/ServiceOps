@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import type { MOMAction, MOMRecord, MOMAttendanceItem, Mechanic, Customer } from '../types'
-import { newId, upsert, remove, removeFromTwoTables, ensureMomDummyData } from '../db'
+import { newId, upsert, remove, removeFromTwoTables, clearAllMoms, deleteSingleMom } from '../db'
 import { fmt, todayISO, addDays, currentTimeStr, fmtDateTime, getNextWorkingDay } from '../dates'
 import { Badge } from '../ui/Badge'
 import { Modal, Field, DatePicker } from '../ui'
@@ -534,20 +534,6 @@ export default function Mom() {
             <button
               type="button"
               className="btn small"
-              onClick={() => {
-                ensureMomDummyData(db)
-                setFilterMomId('mom-dummy-2026-09-19')
-                notify('Sesi MOM simulasi dummy berhasil dimuat!')
-              }}
-              title="Muat atau tampilkan sesi rapat simulasi dummy (W3 September 2026)"
-              style={{ fontSize: 11, height: 30, background: '#fef3c7', color: '#854d0e', border: '1px solid #fde047', fontWeight: 750 }}
-            >
-              ⚡ Muat Contoh MOM
-            </button>
-
-            <button
-              type="button"
-              className="btn small"
               onClick={handleCopyExcelTsv}
               title="Salin seluruh tabel agar bisa langsung di-paste (Ctrl+V) ke Microsoft Excel"
               style={{ fontSize: 11, height: 30, background: 'var(--panel-2)' }}
@@ -564,6 +550,24 @@ export default function Mom() {
             >
               📊 Download .xlsx
             </button>
+
+            {((db.moms && db.moms.length > 0) || (db.momActions && db.momActions.length > 0)) && (
+              <button
+                type="button"
+                className="btn small danger ghost"
+                onClick={() => {
+                  if (confirm('Apakah Anda yakin ingin menghapus SELURUH sesi rapat dan seluruh task MOM? Aksi ini akan membersihkan semua data MOM secara permanen.')) {
+                    clearAllMoms()
+                    setFilterMomId('all')
+                    notify('Seluruh sesi rapat dan task MOM berhasil dihapus!')
+                  }
+                }}
+                style={{ fontSize: 11, height: 30, color: '#ef4444', borderColor: '#fca5a5', fontWeight: 650 }}
+                title="Hapus seluruh data rapat dan task MOM secara permanen"
+              >
+                🗑️ Hapus Semua Rapat
+              </button>
+            )}
 
             {canEdit && (
               <>
@@ -594,25 +598,6 @@ export default function Mom() {
                 >
                   ＋ Catat Sesi Rapat Baru
                 </button>
-                {((db.moms && db.moms.length > 0) || (db.momActions && db.momActions.length > 0)) && (
-                  <button
-                    type="button"
-                    className="btn small danger ghost"
-                    onClick={() => {
-                      if (confirm('Apakah Anda yakin ingin menghapus SELURUH sesi rapat dan seluruh task MOM? Aksi ini akan menghapus semua data MOM secara permanen.')) {
-                        const momIds = (db.moms || []).map((m) => m.id)
-                        const actionIds = (db.momActions || []).map((a) => a.id)
-                        removeFromTwoTables('moms', momIds, 'momActions', actionIds)
-                        setFilterMomId('all')
-                        notify('Seluruh sesi rapat dan task MOM berhasil dihapus!')
-                      }
-                    }}
-                    style={{ fontSize: 11, height: 30, color: '#ef4444', borderColor: '#fca5a5', fontWeight: 650 }}
-                    title="Hapus seluruh data rapat dan task MOM secara permanen"
-                  >
-                    🗑️ Hapus Semua Rapat
-                  </button>
-                )}
               </>
             )}
           </div>
@@ -1381,8 +1366,7 @@ export default function Mom() {
                   className="btn small danger ghost"
                   onClick={() => {
                     if (confirm(`Yakin ingin menghapus sesi rapat "${activeSelectedMom.title}" beserta seluruh tasknya?`)) {
-                      const actionIds = (db.momActions || []).filter((a) => a.momId === activeSelectedMom.id).map((a) => a.id)
-                      removeFromTwoTables('moms', [activeSelectedMom.id], 'momActions', actionIds)
+                      deleteSingleMom(activeSelectedMom.id)
                       setFilterMomId('all')
                       notify('Sesi rapat berhasil dihapus!')
                     }
@@ -3821,8 +3805,7 @@ function MomRecordModal({
 
   function delMom() {
     if (!canEdit || !mom) return
-    const actionIds = db.momActions.filter((a) => a.momId === mom.id).map((a) => a.id)
-    removeFromTwoTables('moms', [mom.id], 'momActions', actionIds)
+    deleteSingleMom(mom.id)
     notify('Sesi rapat berhasil dihapus')
     onClose()
   }

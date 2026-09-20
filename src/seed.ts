@@ -385,41 +385,9 @@ export function seedDB(): DB {
     }
   })
 
-  //--- moms (3 mingguan rapat terakhir)
+  //--- moms (kosong default)
   const moms: DB['moms'] = []
-  for (let w = 0; w < 3; w++) {
-    moms.push({
-      id: `mom${w + 1}`,
-      date: relativeDate(today, -w * 7),
-      title: `Rapat Mingguan Service #${14 - w}`,
-      participants: w === 0 ? 'Service · Logistik · Sales' : w === 1 ? 'Service · Logistik' : 'Service · Logistik · Sales',
-      discussion:
-        w === 0
-          ? 'Review backlog overdue + prioritas part untuk planned service minggu ini. Jadwal mekanik outstation dikonfirmasi untuk site remote.'
-          : w === 1
-            ? 'Override rencana PS genset karena kiriman part telat; follow-up brake pad forklift ke supplier. Update matrix HM sesuai spec OEM.'
-            : 'Backlog overdue genset dievaluasi; konfirmasi jadwal mekanik untuk planned FGC unit baru pekan ini.',
-                })
-              }
-
-                const act = (id: string, momIdx: number, unitIdx: number, job: string, desc: string, pic: string[], due: string, status: 'open' | 'done') => ({
-    id, momId: moms[momIdx].id, customerId: units[unitIdx]?.customerId,
-    job: `${job} · ${units[unitIdx]?.model ?? ''}`, description: desc, pic,
-    dueDate: due, status, hidden: false,
-    createdAt: moms[momIdx].date,
-  })
-  const momActions: DB['momActions'] = [
-    act('ma1', 0, 0, 'PS1', 'Follow-up filter fuel ke logistik', ['ANDRE PRANATA', 'WIRA ADMAJAYA'], relativeDate(today, -4), 'done'),
-    act('ma2', 0, 1, 'FGC', 'Konfirmasi jadwal mekanik untuk unit baru', ['ANDRE PRANATA'], relativeDate(today, -2), 'done'),
-    act('ma3', 1, 2, 'PS2', 'Update matrix HM sesuai spec OEM', ['ANDRE PRANATA', 'ROHIM'], relativeDate(today, 2), 'open'),
-    act('ma4', 1, 3, 'PS3', 'Pesanan brake pad qty 4', ['ANDRE PRANATA'], relativeDate(today, 5), 'open'),
-    act('ma5', 2, 5, 'PS1', 'Cek ketersediaan oil filter minggu ini', ['ANDRE PRANATA'], relativeDate(today, 1), 'open'),
-    act('ma6', 2, 7, 'FGC', 'Kirim reminder FGC ke customer', ['ANDRE PRANATA', 'REZA'], relativeDate(today, 3), 'open'),
-    act('ma7', 0, 4, 'PS2', 'Klaim garansi filter element ke principal', ['ANDRE PRANATA'], relativeDate(today, -6), 'done'),
-    act('ma8', 1, 6, 'PS1', 'Konfirmasi jam operasional site (shift malam)', ['ANDRE PRANATA'], relativeDate(today, 4), 'open'),
-    act('ma9', 2, 8, 'FGC', 'Siapkan pre-filter untuk unit baru', ['ANDRE PRANATA'], relativeDate(today, 2), 'open'),
-    act('ma10', 2, 9, 'PS3', 'Reminder overhaul komponen yang jatuh tempo', ['ANDRE PRANATA'], relativeDate(today, 8), 'open'),
-  ]
+  const momActions: DB['momActions'] = []
 
 
 

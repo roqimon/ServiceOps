@@ -45,6 +45,10 @@ backups/
 *.pdf
 docs_assets/
 
+# Python cache
+__pycache__/
+*.pyc
+
 # Vercel
 .vercel
 

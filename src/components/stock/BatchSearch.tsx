@@ -248,7 +248,6 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
             lineHeight: 1.4,
             fontFamily: 'var(--font-mono)',
           }}
-          placeholder={isMobile ? "Ketik / tempel part di sini (contoh: 15521-43160 2)..." : "Paste nomor part di sini (contoh: 15521-43160 1, atau drag & drop file Excel RPL ke area ini)... atau gunakan tombol Upload Excel di atas"}
           value={pasteText}
           onChange={(e) => setPasteText(e.target.value)}
         />

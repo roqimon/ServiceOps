@@ -5,6 +5,9 @@ import { saveBranchStock, deleteBranchStock, clearAllStock, loadServiceOpsSimula
 import { fmtNumber } from '../../utils/stockNormalizer'
 import { syncBranchStockToLocalPplb, reEvaluateAllProjects } from '../../services/stockSyncService'
 import { useIsMobile } from '../../utils/useIsMobile'
+const STALE_MS = 24 * 60 * 60 * 1000
+const isStale = (t: string) => Date.now() - new Date(t).getTime() > STALE_MS
+
 
 interface StockUploaderProps {
   branches: BranchSummary[]
@@ -116,11 +119,9 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const handleDeleteBranch = async (plant: string) => {
-    if (window.confirm(`Hapus data stok cabang ${plant}?`)) {
-      await deleteBranchStock(plant)
-      await reEvaluateAllProjects('PLB')
-      await onRefreshBranches()
-    }
+    await deleteBranchStock(plant)
+    await reEvaluateAllProjects('PLB')
+    await onRefreshBranches()
   }
 
   const handleClearAll = async () => {
@@ -262,7 +263,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                   <div style={{ fontSize: '11px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     <code>{b.fileName}</code>
                   </div>
-                  <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '2px' }}>
+                  <div style={{ fontSize: '10.5px', marginTop: '2px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
                     📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </div>
                 </div>
@@ -311,7 +312,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                     <td style={{ textAlign: 'center' }}>
                       <span className="bin-badge">📍 {fmtNumber(b.binsCount)}</span>
                     </td>
-                    <td style={{ textAlign: 'right', fontSize: '12px', color: 'var(--muted)' }}>
+                    <td style={{ textAlign: 'right', fontSize: '12px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
                       {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td style={{ textAlign: 'center' }}>

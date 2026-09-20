@@ -1704,9 +1704,6 @@ export default function Sourcing() {
                       ? 'Sentuh / Ketuk untuk Memilih File Dokumen RPL'
                       : 'Tarik & Jatuhkan Dokumen RPL (.xls / .xlsx) ke Sini'}
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '4px' }}>
-                    Dukung <b>Multi-File Upload</b> • Format Overhaul, Quotation, & IOF/IOT
-                  </div>
                   <button
                     type="button"
                     className="btn primary small"
@@ -1727,31 +1724,6 @@ export default function Sourcing() {
                     marginBottom: '16px',
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="btn primary"
-                      disabled={isParsingRpl}
-                      onClick={() => fileInputRef.current?.click()}
-                      style={{
-                        padding: '8px 14px',
-                        fontSize: '12.5px',
-                        fontWeight: 800,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        width: isMobile ? '100%' : 'auto',
-                      }}
-                    >
-                      <span>📁</span>
-                      <span>{isParsingRpl ? 'Membaca RPL…' : '+ Upload File RPL'}</span>
-                    </button>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)', textAlign: isMobile ? 'center' : 'left' }}>
-                      Format Overhaul, Quotation, &amp; IOF/IOT Komatsu/Kubota
-                    </span>
-                  </div>
-
                   <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: 'stretch', gap: '8px', width: isMobile ? '100%' : 'auto' }}>
                     <select
                       value={projectFilterStatus}
@@ -1778,23 +1750,7 @@ export default function Sourcing() {
                                     </div>
                                   </>
                                   {/* Grid Cards Proyek */}
-                                  {filteredProjects.length === 0 ? (
-                                    <div
-                                      style={{
-                                        padding: '48px 16px',
-                                        textAlign: 'center',
-                                        background: 'var(--panel)',
-                                        borderRadius: '10px',
-                                        border: '1px dashed var(--border)',
-                                      }}
-                                    >
-                                      <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
-                                      <div style={{ fontSize: '15px', fontWeight: 800 }}>Belum Ada Proyek Sourcing</div>
-                                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '400px', margin: '4px auto 16px' }}>
-                                        Upload file RPL / BOM (contoh: Overhaul Engine L5018 atau Major Repair) untuk mulai memantau kesiapan stok per project. Tarik &amp; jatuhkan file langsung di area di atas.
-                                      </div>
-                                    </div>
-                                  ) : (
+                                  {filteredProjects.length > 0 && (
                                     <div
                     style={{
                       display: 'grid',

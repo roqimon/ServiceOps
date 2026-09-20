@@ -156,15 +156,6 @@ export default function Mom() {
     })
   }, [canEdit, db.customers, db.mechanics, db.momActions, momMap, today])
 
-  // Auto-pastikan sesi MOM simulasi dummy (W3 September 2026) tersedia di browser pengguna
-  useEffect(() => {
-    if (!db.moms || !db.moms.some((m) => m.id === 'mom-dummy-2026-09-19')) {
-      if (ensureMomDummyData(db)) {
-        setFilterMomId('mom-dummy-2026-09-19')
-      }
-    }
-  }, [db])
-
   // -------------------------------- Grouping Action Items by Customer --------------------------------
   const customerGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -603,6 +594,25 @@ export default function Mom() {
                 >
                   ＋ Catat Sesi Rapat Baru
                 </button>
+                {((db.moms && db.moms.length > 0) || (db.momActions && db.momActions.length > 0)) && (
+                  <button
+                    type="button"
+                    className="btn small danger ghost"
+                    onClick={() => {
+                      if (confirm('Apakah Anda yakin ingin menghapus SELURUH sesi rapat dan seluruh task MOM? Aksi ini akan menghapus semua data MOM secara permanen.')) {
+                        const momIds = (db.moms || []).map((m) => m.id)
+                        const actionIds = (db.momActions || []).map((a) => a.id)
+                        removeFromTwoTables('moms', momIds, 'momActions', actionIds)
+                        setFilterMomId('all')
+                        notify('Seluruh sesi rapat dan task MOM berhasil dihapus!')
+                      }
+                    }}
+                    style={{ fontSize: 11, height: 30, color: '#ef4444', borderColor: '#fca5a5', fontWeight: 650 }}
+                    title="Hapus seluruh data rapat dan task MOM secara permanen"
+                  >
+                    🗑️ Hapus Semua Rapat
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1371,8 +1381,8 @@ export default function Mom() {
                   className="btn small danger ghost"
                   onClick={() => {
                     if (confirm(`Yakin ingin menghapus sesi rapat "${activeSelectedMom.title}" beserta seluruh tasknya?`)) {
-                      db.momActions.filter((a) => a.momId === activeSelectedMom.id).forEach((a) => remove('momActions', a.id))
-                      remove('moms', activeSelectedMom.id)
+                      const actionIds = (db.momActions || []).filter((a) => a.momId === activeSelectedMom.id).map((a) => a.id)
+                      removeFromTwoTables('moms', [activeSelectedMom.id], 'momActions', actionIds)
                       setFilterMomId('all')
                       notify('Sesi rapat berhasil dihapus!')
                     }

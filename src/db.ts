@@ -1822,7 +1822,6 @@ function load(): DB {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
     ensureRentalMatrix(loadedDb)
-    ensureMomDummyData(loadedDb)
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
     let currentBranch = safeGetItem('serviceops:current_branch', '')
@@ -2766,10 +2765,6 @@ export async function initDiskSync(): Promise<void> {
     } catch (err) {
       console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
     }
-
-    if (ensureMomDummyData(db)) {
-      scheduleDiskSync(db)
-    }
   }
 
   // Sinkronisasi awal dengan Supabase untuk cabang aktif (dengan smart check hemat egress)
@@ -3686,6 +3681,17 @@ function cascadeDeleteRelational(table: Table, idSet: Set<ID>): void {
       db.serviceExecutions = db.serviceExecutions.filter((se) => {
         if (idSet.has(se.servicePlanId)) {
           if (se.id) sessionDeletedIds.add(se.id)
+          return false
+        }
+        return true
+      })
+    }
+  } else if (table === 'moms') {
+    // Hapus seluruh action items yang terkait dengan sesi rapat yang dihapus
+    if (db.momActions) {
+      db.momActions = db.momActions.filter((a) => {
+        if (a.momId && idSet.has(a.momId)) {
+          if (a.id) sessionDeletedIds.add(a.id)
           return false
         }
         return true

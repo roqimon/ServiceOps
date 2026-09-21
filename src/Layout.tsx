@@ -172,7 +172,7 @@ export function Layout() {
           )}
           <button
             type="button"
-            className="mobile-bell-btn"
+            className={`mobile-bell-btn ${reminders.overdue.length > 0 ? 'has-overdue' : reminders.totalCount > 0 ? 'has-pending' : ''}`}
             onClick={() => setShowReminders(true)}
             aria-label="Reminder"
           >
@@ -295,30 +295,20 @@ export function Layout() {
           {/* Reminder Bell Navigation Item */}
           <button
             type="button"
-            className={`nav-link has-tip${showReminders ? ' active' : ''}`}
-            data-tip="Pengingat Garansi & Servis"
+            className={`reminder-nav-btn has-tip ${reminders.overdue.length > 0 ? 'has-overdue' : reminders.totalCount > 0 ? 'has-pending' : ''}${showReminders ? ' active' : ''}`}
+            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.overdue.length} Overdue, ${reminders.upcoming7d.length} H-7, ${reminders.upcoming30d.length} H-30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
             onClick={() => setShowReminders(true)}
             aria-label="Buka Pengingat Garansi & Servis"
+            style={{ marginTop: 4 }}
           >
-            <span className="ico" style={{ position: 'relative' }}>
+            <span className="ico">
               <IconBell size={18} />
-              {reminders.totalCount > 0 && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: -2,
-                    right: -2,
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    background: 'var(--danger)',
-                  }}
-                />
-              )}
             </span>
             <span className="nav-label">Pengingat</span>
             {reminders.totalCount > 0 && (
-              <span className="nav-count-badge">{reminders.totalCount}</span>
+              <span className={`reminder-badge ${reminders.overdue.length > 0 ? 'pulse' : ''}`}>
+                {reminders.totalCount}
+              </span>
             )}
           </button>
         </nav>

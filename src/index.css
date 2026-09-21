@@ -528,9 +528,26 @@ th, td { text-align: left; }
   transform: translateX(2px);
 }
 .reminder-nav-btn.has-overdue {
-  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+  background: color-mix(in srgb, var(--danger) 13%, var(--panel));
   border-color: var(--danger-border);
   color: var(--danger);
+  font-weight: 700;
+}
+.reminder-nav-btn.has-pending {
+  background: color-mix(in srgb, #f97316 13%, var(--panel));
+  border-color: rgba(249, 115, 22, 0.35);
+  color: #ea580c;
+  font-weight: 700;
+}
+.reminder-nav-btn.has-overdue:hover,
+.reminder-nav-btn.has-pending:hover {
+  background: color-mix(in srgb, var(--danger) 18%, var(--panel));
+  border-color: var(--danger);
+  color: var(--danger);
+  transform: translateX(2px);
+}
+.reminder-nav-btn.active {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
 }
 .reminder-badge {
   margin-left: auto;
@@ -4339,6 +4356,16 @@ table.data td.link:hover { text-decoration: underline; }
     place-items: center;
     cursor: pointer;
     position: relative;
+  }
+  .mobile-bell-btn.has-overdue {
+    background: color-mix(in srgb, var(--danger) 14%, var(--panel));
+    border-color: var(--danger-border);
+    color: var(--danger);
+  }
+  .mobile-bell-btn.has-pending {
+    background: color-mix(in srgb, #f97316 14%, var(--panel));
+    border-color: rgba(249, 115, 22, 0.35);
+    color: #ea580c;
   }
 
   .mobile-bell-badge {

@@ -11,12 +11,11 @@ interface BatchSearchProps {
   initialText?: string
 }
 
-const SAMPLE_DATA = `Part Number\tMaterial Description\tTotal Qty
-15521-43160\tASSY.CARTRIDGE (FUEL)\t8
-HH164-32430\tCARTRIDGE,OIL FILTER\t8
-HHTA0-37710\tASSY FILTER (HYDRAULIC)\t8
-W52SP-30016\tKUBOTA OIL UDT13 (18 L)\t8
-W52SP-30037\tKUBOTA ENGINE OIL (5 L)\t16`
+const SAMPLE_DATA = `15521-43160
+HH164-32430
+HHTA0-37710
+W52SP-30016
+W52SP-30037`
 
 export const BatchSearch: React.FC<BatchSearchProps> = ({
   onExecuteSearch,

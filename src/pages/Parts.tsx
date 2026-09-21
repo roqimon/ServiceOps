@@ -444,6 +444,46 @@ function SearchableDropdown({
 }
 export type { PlanWithParts } from '../partsCalc'
 
+interface SavedPartsFilters {
+  periodFilter?: string[]
+  customerFilter?: string[]
+  unitModelFilter?: string[]
+  jobFilter?: string[]
+  serviceJobFilter?: string[]
+  readinessFilter?: string[]
+  statusFilter?: string[]
+  supportFilter?: string[]
+  searchQuery?: string
+  monthFilter?: string
+  yearFilter?: string
+  viewMode?: 'customer' | 'pn'
+  showDashboard?: boolean
+}
+
+function getPartsFiltersStorageKey(branch?: string): string {
+  return `serviceops:parts:filters:${(branch || 'default').trim().toUpperCase()}`
+}
+
+function loadSavedPartsFilters(branch?: string): SavedPartsFilters {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(getPartsFiltersStorageKey(branch))
+    if (!raw) return {}
+    return JSON.parse(raw) as SavedPartsFilters
+  } catch {
+    return {}
+  }
+}
+
+function savePartsFilters(branch: string | undefined, data: SavedPartsFilters) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(getPartsFiltersStorageKey(branch), JSON.stringify(data))
+  } catch {
+    // ignore
+  }
+}
+
 export default function Parts() {
   const isMobile = useIsMobile(768)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
@@ -454,59 +494,87 @@ export default function Parts() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
+  const savedFilters = useMemo(() => loadSavedPartsFilters(currentBranch), [currentBranch])
+
   // 1 Baris Filter dengan Searchable Dropdown (multi-select: array kosong = semua)
+  // Nilai diambil dari URL jika ada, jika tidak dari localStorage tersimpan, atau default.
   const [periodFilter, setPeriodFilter] = useState<string[]>(() => {
     const p = searchParams.get('period')
-    return p ? p.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (p !== null) return p ? p.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.periodFilter ?? []
   })
   const [customerFilter, setCustomerFilter] = useState<string[]>(() => {
     const c = searchParams.get('customer')
-    if (!c) return []
-    const tokens = c.split(',').map((x) => x.trim()).filter(Boolean)
-    const result: string[] = []
-    for (const t of tokens) {
-      result.push(t)
-      const match = db.customers.find(
-        (cust) => cust.id === t || cust.name.toLowerCase() === t.toLowerCase() || cust.code.toLowerCase() === t.toLowerCase()
-      )
-      if (match) {
-        if (!result.includes(match.id)) result.push(match.id)
-        if (!result.includes(match.name)) result.push(match.name)
+    if (c !== null) {
+      if (!c) return []
+      const tokens = c.split(',').map((x) => x.trim()).filter(Boolean)
+      const result: string[] = []
+      for (const t of tokens) {
+        result.push(t)
+        const match = db.customers.find(
+          (cust) => cust.id === t || cust.name.toLowerCase() === t.toLowerCase() || cust.code.toLowerCase() === t.toLowerCase()
+        )
+        if (match) {
+          if (!result.includes(match.id)) result.push(match.id)
+          if (!result.includes(match.name)) result.push(match.name)
+        }
       }
+      return result
     }
-    return result
+    return savedFilters.customerFilter ?? []
   })
   const [unitModelFilter, setUnitModelFilter] = useState<string[]>(() => {
     const m = searchParams.get('model') || searchParams.get('unitModel')
-    return m ? m.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (m !== null) return m ? m.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.unitModelFilter ?? []
   })
   const [jobFilter, setJobFilter] = useState<string[]>(() => {
     const j = searchParams.get('job') || searchParams.get('serviceType')
-    return j ? j.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (j !== null) return j ? j.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.jobFilter ?? []
   })
   // Filter JENIS PEKERJAAN (serviceType: PS1/PS2/PS3/FGC) — dari tab breakdown "Job" di diagram.
-  // Terpisah dari jobFilter (yang sekarang berisi LOKASI), agar keduanya tidak saling menimpa.
   const [serviceJobFilter, setServiceJobFilter] = useState<string[]>(() => {
     const sj = searchParams.get('serviceJob')
-    return sj ? sj.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (sj !== null) return sj ? sj.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.serviceJobFilter ?? []
   })
   const [readinessFilter, setReadinessFilter] = useState<string[]>(() => {
     const r = searchParams.get('readiness') || searchParams.get('partStatus')
-    return r ? r.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (r !== null) return r ? r.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.readinessFilter ?? []
   })
   const [statusFilter, setStatusFilter] = useState<string[]>(() => {
     const s = searchParams.get('status')
-    return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []
+    if (s !== null) return s ? s.split(',').map((x) => x.trim()).filter(Boolean) : []
+    return savedFilters.statusFilter ?? []
   })
   const [supportFilter, setSupportFilter] = useState<string[]>(() => {
     const sp = searchParams.get('support')
-    if (sp === null) return ['bp'] // Default tampilan: By BP (tanggung jawab internal)
-    if (sp === 'all' || !sp) return []
-    return sp.split(',').map((x) => x.trim()).filter(Boolean)
+    if (sp !== null) {
+      if (sp === 'all' || !sp) return []
+      return sp.split(',').map((x) => x.trim()).filter(Boolean)
+    }
+    if (savedFilters.supportFilter !== undefined) {
+      return savedFilters.supportFilter
+    }
+    return ['bp'] // Default tampilan: By BP (tanggung jawab internal)
   })
-  const [searchQuery, setSearchQuery] = useState<string>(() => searchParams.get('search') || searchParams.get('q') || '')
-  const [monthFilter, setMonthFilter] = useState<string>(() => searchParams.get('month') || '')
-  const [yearFilter, setYearFilter] = useState<string>(() => searchParams.get('year') || '')
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    const q = searchParams.get('search') || searchParams.get('q')
+    if (q !== null) return q
+    return savedFilters.searchQuery ?? ''
+  })
+  const [monthFilter, setMonthFilter] = useState<string>(() => {
+    const m = searchParams.get('month')
+    if (m !== null) return m
+    return savedFilters.monthFilter ?? ''
+  })
+  const [yearFilter, setYearFilter] = useState<string>(() => {
+    const y = searchParams.get('year')
+    if (y !== null) return y
+    return savedFilters.yearFilter ?? ''
+  })
 
   // State untuk Fitur Upload & Alokasi Stok SAP (PPLB)
   const [stockUploadModalOpen, setStockUploadModalOpen] = useState(false)
@@ -516,10 +584,22 @@ export default function Parts() {
   const stockFileInputRef = useRef<HTMLInputElement>(null)
 
   // Toggle Tampilan Dashboard Visual (default tampil, bisa ditutup manual)
-  const [showDashboard, setShowDashboard] = useState<boolean>(true)
+  const [showDashboard, setShowDashboard] = useState<boolean>(() => {
+    return savedFilters.showDashboard ?? true
+  })
+
+  // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN)
+  const [viewMode, setViewMode] = useState<'customer' | 'pn'>(() => {
+    const vm = searchParams.get('view')
+    if (vm === 'pn' || vm === 'customer') return vm
+    return savedFilters.viewMode ?? 'customer'
+  })
 
   // Sync state if URL query params change dynamically
   useEffect(() => {
+    const hasAnyParam = Array.from(searchParams.keys()).length > 0
+    if (!hasAnyParam) return
+
     const p = searchParams.get('period')
     if (p !== null) {
       setPeriodFilter(p ? p.split(',').map((x) => x.trim()).filter(Boolean) : [])
@@ -580,7 +660,68 @@ export default function Parts() {
     if (yr !== null) {
       setYearFilter(yr)
     }
+    const vm = searchParams.get('view')
+    if (vm === 'pn' || vm === 'customer') {
+      setViewMode(vm)
+    }
   }, [searchParams, db.customers])
+
+  // Simpan filter ke localStorage setiap kali ada perubahan sehingga filter tetap terjaga
+  // sebelum dilepas manual oleh user atau di-reset
+  useEffect(() => {
+    savePartsFilters(currentBranch, {
+      periodFilter,
+      customerFilter,
+      unitModelFilter,
+      jobFilter,
+      serviceJobFilter,
+      readinessFilter,
+      statusFilter,
+      supportFilter,
+      searchQuery,
+      monthFilter,
+      yearFilter,
+      viewMode,
+      showDashboard,
+    })
+  }, [
+    currentBranch,
+    periodFilter,
+    customerFilter,
+    unitModelFilter,
+    jobFilter,
+    serviceJobFilter,
+    readinessFilter,
+    statusFilter,
+    supportFilter,
+    searchQuery,
+    monthFilter,
+    yearFilter,
+    viewMode,
+    showDashboard,
+  ])
+
+  // Ketika cabang berganti, reload filter yang tersimpan di cabang tersebut
+  const prevBranchRef = useRef(currentBranch)
+  useEffect(() => {
+    if (prevBranchRef.current !== currentBranch) {
+      prevBranchRef.current = currentBranch
+      const loaded = loadSavedPartsFilters(currentBranch)
+      setPeriodFilter(loaded.periodFilter ?? [])
+      setCustomerFilter(loaded.customerFilter ?? [])
+      setUnitModelFilter(loaded.unitModelFilter ?? [])
+      setJobFilter(loaded.jobFilter ?? [])
+      setServiceJobFilter(loaded.serviceJobFilter ?? [])
+      setReadinessFilter(loaded.readinessFilter ?? [])
+      setStatusFilter(loaded.statusFilter ?? [])
+      setSupportFilter(loaded.supportFilter ?? ['bp'])
+      setSearchQuery(loaded.searchQuery ?? '')
+      setMonthFilter(loaded.monthFilter ?? '')
+      setYearFilter(loaded.yearFilter ?? '')
+      if (loaded.viewMode) setViewMode(loaded.viewMode)
+      if (loaded.showDashboard !== undefined) setShowDashboard(loaded.showDashboard)
+    }
+  }, [currentBranch])
 
   // Grouping & Sorting: customer | date | route | model | qty | readiness
   const [sortBy, setSortBy] = useState<SortField>('customer')
@@ -626,9 +767,6 @@ export default function Parts() {
     },
     [selectedPlanIds, clearPlanSelection, canEdit],
   )
-
-  // Mode tampilan: 'customer' (list per cust) | 'pn' (list per PN)
-  const [viewMode, setViewMode] = useState<'customer' | 'pn'>('customer')
 
   // Sorted items from PartsFormatPreview to keep copy/download aligned with screen order
   const [sortedAggPn, setSortedAggPn] = useState<AggregatedPartItem[] | null>(null)
@@ -1331,11 +1469,21 @@ export default function Parts() {
     setJobFilter([])
     setServiceJobFilter([])
     setReadinessFilter([])
-    setSupportFilter([])
+    setSupportFilter(['bp'])
     setSearchQuery('')
     setStatusFilter([])
     setMonthFilter('')
     setYearFilter('')
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(getPartsFiltersStorageKey(currentBranch))
+      } catch (err) {
+        console.error('Failed to remove saved parts filters:', err)
+      }
+    }
+    if (searchParams.toString()) {
+      navigate('/parts', { replace: true })
+    }
   }
 
   // Accordion toggle helpers:

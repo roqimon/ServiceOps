@@ -929,6 +929,47 @@ export default function Parts() {
       .filter((item) => item.parts.length > 0)
   }, [plansExcluding, supportFilter, getEffectiveReadiness])
 
+  // Data plan untuk diagram dashboard: menerapkan seluruh filter (periode/urgent, customer, unit, job, support)
+  // KECUALI filter readiness agar komposisi Ready vs Belum Siap vs Partial tetap utuh dan interaktif
+  const plansForDashboard = useMemo(() => {
+    const base = plansExcluding('readiness')
+    const isBp = supportFilter.includes('bp')
+    const isCust = supportFilter.includes('customer')
+
+    return base
+      .map((item) => {
+        let filteredParts = item.parts
+        if (supportFilter.length > 0 && !(isBp && isCust)) {
+          filteredParts = item.parts.filter((pt) => {
+            const s = (pt.support || '').toLowerCase()
+            if (isBp && !isCust) {
+              return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+            }
+            if (isCust && !isBp) {
+              return s.includes('customer')
+            }
+            return true
+          })
+        }
+        const effReadiness = getEffectiveReadiness(item, supportFilter)
+        const totalQty = filteredParts.reduce((sum, p) => sum + p.qty, 0)
+        const uniqueSkuCount = new Set(filteredParts.map((p) => p.material)).size
+        return {
+          ...item,
+          parts: filteredParts,
+          totalQty,
+          uniqueSkuCount,
+          readinessKey: effReadiness,
+          plan: {
+            ...item.plan,
+            partStatus: effReadiness,
+            partReady: effReadiness === 'ready',
+          },
+        }
+      })
+      .filter((item) => item.parts.length > 0)
+  }, [plansExcluding, supportFilter, getEffectiveReadiness])
+
   // Total Summary
   const totalFilteredQty = useMemo(() => {
     return filteredPlans.reduce((s, p) => s + p.totalQty, 0)
@@ -2517,7 +2558,7 @@ export default function Parts() {
         {/* 3. DASHBOARD DIAGRAMS (KESIAPAN PART & BREAKDOWN) */}
         {showDashboard && (
           <PartsDashboardCharts
-            plans={filteredPlans}
+            plans={plansForDashboard}
             allPlansCount={plansWithCalculatedParts.length}
             readinessFilter={readinessFilter}
             onReadinessFilterChange={setReadinessFilter}

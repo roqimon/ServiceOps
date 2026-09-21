@@ -429,15 +429,17 @@ export function PartsDashboardCharts({
         {/* KPI 1: TOTAL SERVICE PLAN */}
         <div
           onClick={() => {
-            if (onResetFilters) {
+            if (onReadinessFilterChange) {
+              onReadinessFilterChange([])
+            } else if (onResetFilters) {
               onResetFilters()
             } else if (onNavigate) {
               onNavigate({})
             }
           }}
           style={{
-            background: 'var(--panel)',
-            border: '1px solid var(--border)',
+            background: readinessFilter.length === 0 ? 'var(--accent-soft)' : 'var(--panel)',
+            border: `1.5px solid ${readinessFilter.length === 0 ? 'var(--accent)' : 'var(--border)'}`,
             borderRadius: '10px',
             padding: isCompact ? '8px 10px' : '10px 12px',
             boxShadow: 'var(--shadow-xs)',
@@ -445,12 +447,12 @@ export function PartsDashboardCharts({
             flexDirection: 'column',
             justifyContent: 'space-between',
             gap: '4px',
-            cursor: onResetFilters || onNavigate ? 'pointer' : 'default',
-            transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+            cursor: onReadinessFilterChange || onResetFilters || onNavigate ? 'pointer' : 'default',
+            transition: 'all 0.15s ease',
           }}
           title={
-            onResetFilters
-              ? 'Klik untuk menampilkan seluruh plan (Semua Filter)'
+            onReadinessFilterChange
+              ? 'Klik untuk menampilkan seluruh status kesiapan part (Semua Kesiapan)'
               : onNavigate
               ? 'Klik untuk melihat seluruh kebutuhan part plan service di menu spare part'
               : 'Total Plan'
@@ -1037,14 +1039,20 @@ export function PartsDashboardCharts({
                 </button>
               </div>
 
-              {(customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 || serviceJobFilter.length > 0) && (
+              {((breakdownTab === 'customer' && customerFilter.length > 0) ||
+                (breakdownTab === 'job' && serviceJobFilter.length > 0) ||
+                (breakdownTab === 'period' && periodFilter.some((p) => ['overdue', 'thisWeek', 'beli', 'w1', 'w2', 'w3', 'w4', 'nextmonth'].includes(p)))) && (
                 <button
                   type="button"
                   onClick={() => {
-                    onCustomerFilterChange?.([])
-                    onPeriodFilterChange?.([])
-                    onJobFilterChange?.([])
-                    onServiceJobFilterChange?.([])
+                    if (breakdownTab === 'customer') {
+                      onCustomerFilterChange?.([])
+                    } else if (breakdownTab === 'job') {
+                      onServiceJobFilterChange?.([])
+                    } else if (breakdownTab === 'period') {
+                      const breakdownPeriodBuckets = ['overdue', 'thisWeek', 'beli', 'w1', 'w2', 'w3', 'w4', 'nextmonth']
+                      onPeriodFilterChange?.(periodFilter.filter((p) => !breakdownPeriodBuckets.includes(p)))
+                    }
                   }}
                   style={{
                     fontSize: '9.5px',
@@ -1056,7 +1064,7 @@ export function PartsDashboardCharts({
                     cursor: 'pointer',
                     fontWeight: 750,
                   }}
-                  title="Reset seluruh filter breakdown (Customer, Periode, Job)"
+                  title="Reset filter tab breakdown ini"
                 >
                   ✕ Reset
                 </button>

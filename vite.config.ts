@@ -1332,6 +1332,12 @@ export default defineConfig({
   build: {
     sourcemap: false, // Nonaktifkan sourcemap agar source code asli (.tsx) tidak bisa diintip via browser DevTools (F12)
     chunkSizeWarningLimit: 1500,
+    modulePreload: {
+      filter(filename) {
+        // Jangan preload vendor-xlsx di awal agar navigasi antar-halaman super ringan & instan
+        return !filename.includes('vendor-xlsx')
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {

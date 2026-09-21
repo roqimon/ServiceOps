@@ -1,5 +1,4 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react'
-import * as XLSX from 'xlsx'
 import { parseSmartInput, isUnitMetadataRow } from '../../utils/stockNormalizer'
 import { parseRplWorkbook } from '../../services/rplParser'
 import type { SearchQueryItem } from '../../types/stock'
@@ -56,11 +55,12 @@ export const BatchSearch: React.FC<BatchSearchProps> = ({
         setPasteText(clean)
         setSelectedFileName(file.name)
       } else if (file.name.match(/\.(xlsx|xls)$/i)) {
+        const XLSX = await import('xlsx')
         const buffer = await file.arrayBuffer()
         const wb = XLSX.read(buffer, { type: 'array' })
 
         // 1. Coba parse menggunakan adaptive RPL parser
-        const rplResult = parseRplWorkbook(wb, file.name)
+        const rplResult = parseRplWorkbook(wb, file.name, undefined, XLSX)
         if (rplResult && rplResult.items.length > 0) {
           const validItems = rplResult.items.filter((it) => !isUnitMetadataRow(it.partNumber, it.description))
           const tsv = validItems

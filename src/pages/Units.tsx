@@ -14,7 +14,6 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { PlanServiceModal } from './PlansModal'
-import XLSX from 'xlsx-js-style'
 
 type UnitSortField =
   | 'no'
@@ -1213,6 +1212,9 @@ export default function Units() {
       notify('Tidak ada data unit untuk diekspor', 'err')
       return
     }
+
+    const xlsxMod = await import('xlsx-js-style')
+    const XLSX = (xlsxMod as any).default || xlsxMod
 
     const headers = [
       'No',

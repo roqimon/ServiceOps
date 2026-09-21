@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx'
 import type { StockRecord, BranchSummary } from '../types/stock'
 import { normalizePartNumber, extractItcPartNumbers } from '../utils/stockNormalizer'
 
@@ -63,6 +62,7 @@ export interface ParseResult {
  * - Menangani urutan kolom yang fleksibel
  */
 export async function parseSapStockFile(file: File): Promise<ParseResult> {
+  const XLSX = await import('xlsx')
   const buffer = await file.arrayBuffer()
   const wb = XLSX.read(buffer, { type: 'array' })
 

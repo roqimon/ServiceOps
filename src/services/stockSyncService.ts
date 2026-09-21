@@ -229,19 +229,34 @@ export async function initializeStockSync(originBranch: string = 'PLB'): Promise
 
     // KASUS 1: Central Stock KOSONG (tidak ada cabang yang memiliki file stock / 0 SKU)
     if (totalNationalSku === 0) {
-      console.log('[stockSyncService] Central Stock kosong. Memastikan seluruh modul (Spare Part, Plan Service, Project Tracker) berstatus stok kosong (0 pcs)...')
-      // 1. Kosongkan stok PPLB dan alokasi plan ke not-ready
-      clearStockPplb(true)
-      // 2. Evaluasi ulang seluruh project di RPL Tracker ke status empty (0 pcs)
-      await reEvaluateAllProjects(normOrigin, {})
-      // 3. Notifikasikan UI agar refresh
-      dispatchStockUpdatedEvent({ branch: 'ALL', source: 'empty-init' })
+      const localStock = getStockPplb()
+      const localCount = Object.keys(localStock).length
+      let didChange = false
+
+      if (localCount > 0) {
+        clearStockPplb(true)
+        didChange = true
+      }
+
+      const currentProjects = getAllProjects()
+      const hasNonEmpty = currentProjects.some(
+        (p) => (p.summary?.readyLocalSku || 0) > 0 || (p.summary?.sourcingSku || 0) > 0
+      )
+      if (hasNonEmpty) {
+        await reEvaluateAllProjects(normOrigin, {})
+        didChange = true
+      }
+
+      if (didChange) {
+        dispatchStockUpdatedEvent({ branch: 'ALL', source: 'empty-init' })
+      }
       return
     }
 
     // KASUS 2: Central Stock memiliki data
     const localStock = getStockPplb()
     const localCount = Object.keys(localStock).length
+    let didSync = false
 
     if (originSummary && originSummary.skuCount > 0) {
       if (localCount === 0) {
@@ -249,16 +264,19 @@ export async function initializeStockSync(originBranch: string = 'PLB'): Promise
         const records = await getBranchStockRecords(normOrigin)
         if (records && records.length > 0) {
           await syncBranchStockToLocalPplb(normOrigin, records, originSummary.fileName || 'National Stock DB')
+          didSync = true
         }
       }
     } else {
       if (localCount > 0) {
         clearStockPplb(true)
+        didSync = true
       }
     }
 
-    // Evaluasi ulang kesiapan proyek terhadap stok terkini
-    await reEvaluateAllProjects(normOrigin)
+    if (didSync) {
+      await reEvaluateAllProjects(normOrigin)
+    }
   } catch (err) {
     console.warn('[stockSyncService] Inisialisasi sinkronisasi gagal:', err)
   }

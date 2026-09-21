@@ -14,7 +14,6 @@ import {
   evaluateProjectReadiness,
   type SourcingProject,
 } from '../services/projectStorage'
-import * as XLSX from 'xlsx'
 import { notify } from '../notify'
 import { initializeStockSync, STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateAllProjects } from '../services/stockSyncService'
 
@@ -225,7 +224,8 @@ export default function Sourcing() {
   }
 
   // Export Surat Permintaan STO / Rekap Project ke Excel
-  const handleExportProjectExcel = (proj: SourcingProject) => {
+  const handleExportProjectExcel = async (proj: SourcingProject) => {
+    const XLSX = await import('xlsx')
     const rows = proj.items.map((it, idx) => {
       const localQ = it.localQty ?? it.branchStocks?.[originBranch] ?? 0
       let ket = 'Kosong'

@@ -309,8 +309,8 @@ export const StockResults: React.FC<StockResultsProps> = ({
     }
   }
 
-  const handleExportExcel = () => {
-    exportSearchResultsToExcel(
+  const handleExportExcel = async () => {
+    await exportSearchResultsToExcel(
       results,
       visibleBranchColumns,
       originBranch,

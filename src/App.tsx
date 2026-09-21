@@ -13,6 +13,8 @@ import { lazyWithRetry } from './utils/lazyWithRetry'
 import { initializeStockSync } from './services/stockSyncService'
 import { ensurePocketBaseAuth } from './pocketbase'
 
+import { PageContentLoader } from './ui/PageContentLoader'
+
 // Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
 const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'), 'Dashboard')
 const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
@@ -22,17 +24,26 @@ const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'), 'Sourcing')
 const Master = lazyWithRetry(() => import('./pages/Master'), 'Master')
 const Settings = lazyWithRetry(() => import('./pages/Settings'), 'Settings')
 
+export const routePreloadMap: Record<string, () => Promise<any>> = {
+  '/': () => import('./pages/DashboardWrapper'),
+  '/plans': () => import('./pages/Plans'),
+  '/units': () => import('./pages/Units'),
+  '/parts': () => import('./pages/Parts'),
+  '/sourcing': () => import('./pages/Sourcing'),
+  '/master': () => import('./pages/Master'),
+  '/settings': () => import('./pages/Settings'),
+}
+
+export function preloadRoute(path: string): void {
+  const fn = routePreloadMap[path]
+  if (fn) {
+    fn().catch(() => {})
+  }
+}
+
 function DemoReseed() {
   useDemoReseed()
   return null
-}
-
-function PageLoader() {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '60px 0', color: 'var(--muted)', fontSize: 13 }}>
-      Memuat…
-    </div>
-  )
 }
 
 export default function App() {
@@ -75,7 +86,7 @@ export default function App() {
         <AppProvider>
           <AuthProvider>
             <DemoReseed />
-            <Suspense fallback={<PageLoader />}>
+            <Suspense fallback={<PageContentLoader />}>
               <Routes>
                 <Route element={<Layout />}>
                   <Route index element={<Dashboard />} />

@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx'
+import type { WorkBook } from 'xlsx'
 
 export interface ParsedRplItem {
   id: string
@@ -70,8 +70,14 @@ export function cleanPartNumber(val: string): string {
 /**
  * Parsing ArrayBuffer Workbook RPL menjadi data terstruktur
  */
-export function parseRplWorkbook(wb: XLSX.WorkBook, fileName: string = '', preferredSheet?: string): ParsedRplResult {
+export function parseRplWorkbook(
+  wb: WorkBook,
+  fileName: string = '',
+  preferredSheet?: string,
+  xlsxMod?: any
+): ParsedRplResult {
   const availableSheets = wb.SheetNames
+  const xlsxUtils = xlsxMod?.utils || (window as any).XLSX?.utils
 
   // 1. Tentukan sheet terbaik yang memiliki data part paling banyak
   let targetSheetName = preferredSheet && availableSheets.includes(preferredSheet) ? preferredSheet : ''
@@ -82,7 +88,7 @@ export function parseRplWorkbook(wb: XLSX.WorkBook, fileName: string = '', prefe
     if (preferredSheet && sheetName !== preferredSheet) continue
     const sheet = wb.Sheets[sheetName]
     if (!sheet) continue
-    const data = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 })
+    const data = xlsxUtils ? xlsxUtils.sheet_to_json(sheet, { header: 1 }) : []
     
     let partCount = 0
     for (const row of data) {
@@ -102,7 +108,7 @@ export function parseRplWorkbook(wb: XLSX.WorkBook, fileName: string = '', prefe
   if (!bestSheetData) {
     targetSheetName = availableSheets[0] || 'Sheet1'
     const sheet = wb.Sheets[targetSheetName]
-    bestSheetData = sheet ? XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1 }) : []
+    bestSheetData = sheet && xlsxUtils ? xlsxUtils.sheet_to_json(sheet, { header: 1 }) : []
   }
 
   // 2. Ekstraksi Metadata (Customer, Model, Serial Number, Job/Project Name)
@@ -343,7 +349,9 @@ export function parseRplWorkbook(wb: XLSX.WorkBook, fileName: string = '', prefe
  * Baca File binary dari input file HTML dan kembalikan hasil parse
  */
 export async function parseRplFile(file: File, preferredSheet?: string): Promise<ParsedRplResult> {
+  const XLSX = await import('xlsx')
   const buffer = await file.arrayBuffer()
   const wb = XLSX.read(buffer, { type: 'array' })
-  return parseRplWorkbook(wb, file.name, preferredSheet)
+  return parseRplWorkbook(wb, file.name, preferredSheet, XLSX)
 }
+

@@ -1,17 +1,18 @@
-import * as XLSX from 'xlsx-js-style'
 import type { SearchResultItem } from '../types/stock'
 import { getBranchesSortedByDistance, getBranchInfo } from '../data/branches'
 
 /**
  * Ekspor hasil pengecekan stok ke Excel (.xlsx) dengan styling rapi & terminologi IW
  */
-export function exportSearchResultsToExcel(
+export async function exportSearchResultsToExcel(
   results: SearchResultItem[],
   activeBranches: string[],
   originBranch = 'PLB',
   exportFileName = 'Hasil_Cek_Stok_IW.xlsx',
   stoStrategy: 'single' | 'split' = 'single'
 ) {
+  const xlsxModule = await import('xlsx-js-style')
+  const XLSX = (xlsxModule as any).default || xlsxModule
   const wb = XLSX.utils.book_new()
   const hasAnyRequestedQty = results.some((r) => r.requestedQty !== undefined)
 

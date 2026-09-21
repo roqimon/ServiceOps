@@ -15,30 +15,16 @@ import { ensurePocketBaseAuth } from './pocketbase'
 
 import { PageContentLoader } from './ui/PageContentLoader'
 
-// Lazy-load setiap halaman dengan auto-retry saat deployment baru / network skew
-const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'), 'Dashboard')
-const Plans = lazyWithRetry(() => import('./pages/Plans'), 'Plans')
-const Units = lazyWithRetry(() => import('./pages/Units'), 'Units')
-const Parts = lazyWithRetry(() => import('./pages/Parts'), 'Parts')
-const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'), 'Sourcing')
-const Master = lazyWithRetry(() => import('./pages/Master'), 'Master')
-const Settings = lazyWithRetry(() => import('./pages/Settings'), 'Settings')
+import Dashboard from './pages/DashboardWrapper'
+import Plans from './pages/Plans'
+import Units from './pages/Units'
+import Parts from './pages/Parts'
+import Sourcing from './pages/Sourcing'
+import Master from './pages/Master'
+import Settings from './pages/Settings'
 
-export const routePreloadMap: Record<string, () => Promise<any>> = {
-  '/': () => import('./pages/DashboardWrapper'),
-  '/plans': () => import('./pages/Plans'),
-  '/units': () => import('./pages/Units'),
-  '/parts': () => import('./pages/Parts'),
-  '/sourcing': () => import('./pages/Sourcing'),
-  '/master': () => import('./pages/Master'),
-  '/settings': () => import('./pages/Settings'),
-}
-
-export function preloadRoute(path: string): void {
-  const fn = routePreloadMap[path]
-  if (fn) {
-    fn().catch(() => {})
-  }
+export function preloadRoute(_path: string): void {
+  // No-op: rute inti sudah siap di memori untuk navigasi 0 ms
 }
 
 function DemoReseed() {

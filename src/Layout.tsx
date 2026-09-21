@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, Suspense } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { sysTodayISO } from './dates'
 import { useApp } from './useApp'
@@ -14,8 +14,6 @@ import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
 import { safeGetItem, safeSetItem } from './utils/storage'
 import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
-import { preloadRoute } from './App'
-import { PageContentLoader } from './ui/PageContentLoader'
 
 const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
@@ -69,17 +67,6 @@ export function Layout() {
   useEffect(() => {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
-
-  // Pemanasan rute di latar belakang (idle preload) agar navigasi halaman berikutnya instan (0 ms)
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      preloadRoute('/plans')
-      preloadRoute('/parts')
-      preloadRoute('/sourcing')
-      preloadRoute('/units')
-    }, 1000)
-    return () => clearTimeout(timer)
-  }, [])
 
 
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
@@ -276,8 +263,6 @@ export function Layout() {
                 end={i.to === '/'}
                 className={({ isActive }) => `nav-link has-tip${isActive ? ' active' : ''}`}
                 data-tip={i.label}
-                onMouseEnter={() => preloadRoute(i.to)}
-                onTouchStart={() => preloadRoute(i.to)}
               >
                 {Ico ? (
                   <span className="ico"><Ico size={18} /></span>
@@ -353,8 +338,6 @@ export function Layout() {
 
           <NavLink
             to="/settings"
-            onMouseEnter={() => preloadRoute('/settings')}
-            onTouchStart={() => preloadRoute('/settings')}
             className={({ isActive }) => `btn ghost small has-tip sidebar-settings-btn${isActive ? ' active' : ''}`}
             data-tip={canEdit ? 'Pengaturan Aplikasi (Auto-Backup, WhatsApps, Keamanan PIN, Tema, Barcode HP)' : 'Pengaturan Aplikasi (Tema Tampilan, Barcode WiFi, Kotak Saran)'}
             style={{
@@ -396,10 +379,9 @@ export function Layout() {
           </NavLink>
         </div>
       </aside>
+
       <main className="main">
-        <Suspense fallback={<PageContentLoader />}>
-          <Outlet />
-        </Suspense>
+        <Outlet />
       </main>
 
       {/* MOBILE BOTTOM NAVIGATION BAR (< 768px) */}
@@ -407,8 +389,6 @@ export function Layout() {
         <NavLink
           to="/"
           end
-          onMouseEnter={() => preloadRoute('/')}
-          onTouchStart={() => preloadRoute('/')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconGrid size={17} /></div>
@@ -416,8 +396,6 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/plans"
-          onMouseEnter={() => preloadRoute('/plans')}
-          onTouchStart={() => preloadRoute('/plans')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap">
@@ -428,8 +406,6 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/parts"
-          onMouseEnter={() => preloadRoute('/parts')}
-          onTouchStart={() => preloadRoute('/parts')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconBox size={17} /></div>
@@ -437,8 +413,6 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/sourcing"
-          onMouseEnter={() => preloadRoute('/sourcing')}
-          onTouchStart={() => preloadRoute('/sourcing')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconZap size={17} /></div>
@@ -446,8 +420,6 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/master"
-          onMouseEnter={() => preloadRoute('/master')}
-          onTouchStart={() => preloadRoute('/master')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconBook size={17} /></div>
@@ -455,8 +427,6 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/settings"
-          onMouseEnter={() => preloadRoute('/settings')}
-          onTouchStart={() => preloadRoute('/settings')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconSettings size={17} /></div>

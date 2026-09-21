@@ -292,10 +292,16 @@ export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()
       return true
     })
 
-    const stKey = standardJobKey(plan.job)
-    const isStandardPeriodicJob = ['FGC', 'PS1', 'PS2', 'PS3'].includes(stKey)
+    const rawJob = (plan.job || plan.serviceType || '').trim().toUpperCase()
+    const stKey = standardJobKey(rawJob)
+    const isStandardPeriodicJob =
+      ['FGC', 'PS1', 'PS2', 'PS3', 'PM'].includes(stKey) ||
+      rawJob.startsWith('PM') ||
+      rawJob.startsWith('PS') ||
+      rawJob === 'FGC' ||
+      rawJob.includes('PERIODIC')
 
-    // PROTEKSI PLAN MANUAL NON-PERIODIK (BUKAN FGC-PS3):
+    // PROTEKSI PLAN MANUAL NON-PERIODIK (BUKAN SERVIS BERKALA / PM / PS / FGC):
     // Jika plan adalah pekerjaan di luar servis berkala standar (misal: Call service, Trouble Warranty, Perbaikan)
     // dan status part diatur secara manual (misal: 'ready', 'partial', 'by-customer'),
     // maka hormati status manual dari user dan JANGAN ditimpa/diturunkan oleh kalkulasi stok gudang SAP.

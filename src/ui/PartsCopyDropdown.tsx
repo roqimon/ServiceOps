@@ -205,20 +205,24 @@ export function PartsCopyDropdown({
       if (it.parts.length === 0) {
         return [[c, u, s, j, d, '—', 'Belum ada spare part terpetakan', '0', 'PC', '—', '—', r]]
       }
-      return it.parts.map((p) => [
-        c,
-        u,
-        s,
-        j,
-        d,
-        p.material,
-        p.description,
-        String(p.qty),
-        p.uom || 'PC',
-        p.support || '—',
-        p.remarks || '—',
-        r,
-      ])
+      return it.parts.map((p) => {
+        const isPartCust = (p.support || '').toLowerCase().includes('customer') && !(p.support || '').toLowerCase().includes('bina pertiwi')
+        const rowReadiness = isPartCust ? 'By Customer' : r
+        return [
+          c,
+          u,
+          s,
+          j,
+          d,
+          p.material,
+          p.description,
+          String(p.qty),
+          p.uom || 'PC',
+          p.support || '—',
+          p.remarks || '—',
+          rowReadiness,
+        ]
+      })
     })
     copyTsv(headers, rows, `Disalin (By Customer): ${rows.length} baris kebutuhan part`)
   }

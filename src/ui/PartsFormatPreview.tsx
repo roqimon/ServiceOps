@@ -216,6 +216,17 @@ export function PartsFormatPreview({
   const [pnSortCol, setPnSortCol] = useState<PnSortCol>('support')
   const [pnSortDir, setPnSortDir] = useState<SortDir>('asc')
   const [supportSortTarget, setSupportSortTarget] = useState<SupportSortTarget>('bp')
+  const [pnStockFilter, setPnStockFilter] = useState<'all' | 'deficit' | 'fulfilled'>('all')
+
+  const filteredAggPn = useMemo(() => {
+    if (pnStockFilter === 'deficit') {
+      return aggPn.filter((it) => (it.stockPplb ?? 0) < it.totalQty)
+    }
+    if (pnStockFilter === 'fulfilled') {
+      return aggPn.filter((it) => (it.stockPplb ?? 0) >= it.totalQty)
+    }
+    return aggPn
+  }, [aggPn, pnStockFilter])
 
   const handlePnSort = (col: PnSortCol) => {
     if (col === 'support') {
@@ -240,9 +251,9 @@ export function PartsFormatPreview({
 
   const sortedAggPn = useMemo(() => {
     if (pnSortCol === 'no') {
-      return pnSortDir === 'asc' ? aggPn : [...aggPn].reverse()
+      return pnSortDir === 'asc' ? filteredAggPn : [...filteredAggPn].reverse()
     }
-    return [...aggPn].sort((a, b) => {
+    return [...filteredAggPn].sort((a, b) => {
       let cmp = 0
       if (pnSortCol === 'material') {
         cmp = a.material.localeCompare(b.material)
@@ -587,7 +598,7 @@ export function PartsFormatPreview({
   // Reset pagination saat daftar plans atau sort berubah
   useEffect(() => {
     setPnPage(1)
-  }, [plans, pnSortCol, pnSortDir])
+  }, [plans, pnSortCol, pnSortDir, pnStockFilter])
 
   useEffect(() => {
     setCustPage(1)
@@ -742,6 +753,8 @@ export function PartsFormatPreview({
         const fallback = matrixGlobalMap.get(p.material.trim().toUpperCase())
         const sup = p.support || fallback?.support || '—'
         const rem = p.remarks || fallback?.remarks || '—'
+        const isPartCust = sup.toLowerCase().includes('customer') && !sup.toLowerCase().includes('bina pertiwi')
+        const rowReadiness = isPartCust ? 'By Customer' : readiness
         rows.push([
           customer,
           model,
@@ -753,7 +766,7 @@ export function PartsFormatPreview({
           `${p.qty} ${p.uom || 'PC'}`,
           sup,
           rem,
-          readiness,
+          rowReadiness,
         ])
       }
     }
@@ -780,7 +793,68 @@ export function PartsFormatPreview({
       {/* TAMPILAN 1: BY PART NUMBER (FORMAT SEBELUMNYA - WEB DESIGN) */}
       {/* ============================================================== */}
       {formatView === 'pn' && (
-        <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'var(--bg-soft, #F8FAFC)', padding: '3px 4px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+              <button
+                type="button"
+                onClick={() => setPnStockFilter('all')}
+                style={{
+                  fontSize: '11px',
+                  fontWeight: pnStockFilter === 'all' ? 700 : 500,
+                  padding: '3px 8px',
+                  borderRadius: '4px',
+                  border: 'none',
+                  background: pnStockFilter === 'all' ? 'var(--panel, #FFFFFF)' : 'transparent',
+                  color: pnStockFilter === 'all' ? 'var(--text)' : 'var(--muted)',
+                  cursor: 'pointer',
+                  boxShadow: pnStockFilter === 'all' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                }}
+              >
+                Semua PN ({aggPn.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPnStockFilter('deficit')}
+                style={{
+                  fontSize: '11px',
+                  fontWeight: pnStockFilter === 'deficit' ? 700 : 500,
+                  padding: '3px 8px',
+                  borderRadius: '4px',
+                  border: 'none',
+                  background: pnStockFilter === 'deficit' ? '#FEE2E2' : 'transparent',
+                  color: pnStockFilter === 'deficit' ? '#B91C1C' : '#EF4444',
+                  cursor: 'pointer',
+                  boxShadow: pnStockFilter === 'deficit' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                }}
+                title="Hanya tampilkan spare part yang stok PPLB-nya kurang dari total kebutuhan"
+              >
+                ⚠️ Hanya Defisit ({aggPn.filter((it) => (it.stockPplb ?? 0) < it.totalQty).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPnStockFilter('fulfilled')}
+                style={{
+                  fontSize: '11px',
+                  fontWeight: pnStockFilter === 'fulfilled' ? 700 : 500,
+                  padding: '3px 8px',
+                  borderRadius: '4px',
+                  border: 'none',
+                  background: pnStockFilter === 'fulfilled' ? '#DCFCE7' : 'transparent',
+                  color: pnStockFilter === 'fulfilled' ? '#15803D' : '#10B981',
+                  cursor: 'pointer',
+                  boxShadow: pnStockFilter === 'fulfilled' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                }}
+                title="Hanya tampilkan spare part yang stok PPLB-nya sudah mencukupi total kebutuhan"
+              >
+                🟢 Stok Cukup ({aggPn.filter((it) => (it.stockPplb ?? 0) >= it.totalQty).length})
+              </button>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600 }}>
+              Menampilkan {sortedAggPn.length} dari {aggPn.length} part number
+            </div>
+          </div>
+          <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
           <table className="data" style={{ width: '100%', minWidth: 'max-content', fontSize: '11.5px', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
@@ -1079,6 +1153,7 @@ export function PartsFormatPreview({
             }}
           />
         </div>
+        </>
       )}
 
       {/* ============================================================== */}

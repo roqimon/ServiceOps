@@ -655,7 +655,33 @@ export default function Parts() {
     return ids
   }, [db, today])
 
-  // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
+  // 2. Evaluasi status kesiapan part secara dinamis berdasarkan cakupan Support Filter aktif
+  const getEffectiveReadiness = useCallback((
+    item: PlanWithParts,
+    supFilter: string[] = []
+  ): PartStatus => {
+    const isBp = supFilter.includes('bp')
+    const isCust = supFilter.includes('customer')
+
+    // Jika filter khusus 'By Customer' aktif: seluruh part yang dievaluasi adalah part customer
+    if (isCust && !isBp) {
+      return 'by-customer'
+    }
+
+    // Cek part yang ditanggung Bina Pertiwi
+    const bpParts = item.parts.filter((p) => {
+      const s = (p.support || '').toLowerCase()
+      return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+    })
+
+    if (bpParts.length === 0) {
+      return item.parts.length === 0 ? 'ready' : 'by-customer'
+    }
+
+    return (item.plan.partStatus as PartStatus) || (item.plan.partReady ? 'ready' : 'not-ready')
+  }, [])
+
+  // 3. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
   const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job' | 'serviceJob' | 'support') => {
     return plansWithCalculatedParts.filter((item) => {
       const { unit, customerDisplayName } = item
@@ -685,7 +711,8 @@ export default function Parts() {
       }
 
       if (exclude !== 'readiness' && readinessFilter.length > 0) {
-        if (!readinessFilter.includes(item.readinessKey)) return false
+        const effReadiness = getEffectiveReadiness(item, supportFilter)
+        if (!readinessFilter.includes(effReadiness)) return false
       }
 
       if (exclude !== 'status' && statusFilter.length > 0) {
@@ -723,27 +750,29 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds, getEffectiveReadiness])
 
   const filteredPlans = useMemo(() => {
     const base = plansExcluding('none')
-    if (supportFilter.length === 0) return base
     const isBp = supportFilter.includes('bp')
     const isCust = supportFilter.includes('customer')
-    if (isBp && isCust) return base
 
     return base
       .map((item) => {
-        const filteredParts = item.parts.filter((pt) => {
-          const s = (pt.support || '').toLowerCase()
-          if (isBp && !isCust) {
-            return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
-          }
-          if (isCust && !isBp) {
-            return s.includes('customer')
-          }
-          return true
-        })
+        let filteredParts = item.parts
+        if (supportFilter.length > 0 && !(isBp && isCust)) {
+          filteredParts = item.parts.filter((pt) => {
+            const s = (pt.support || '').toLowerCase()
+            if (isBp && !isCust) {
+              return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+            }
+            if (isCust && !isBp) {
+              return s.includes('customer')
+            }
+            return true
+          })
+        }
+        const effReadiness = getEffectiveReadiness(item, supportFilter)
         const totalQty = filteredParts.reduce((sum, p) => sum + p.qty, 0)
         const uniqueSkuCount = new Set(filteredParts.map((p) => p.material)).size
         return {
@@ -751,10 +780,16 @@ export default function Parts() {
           parts: filteredParts,
           totalQty,
           uniqueSkuCount,
+          readinessKey: effReadiness,
+          plan: {
+            ...item.plan,
+            partStatus: effReadiness,
+            partReady: effReadiness === 'ready',
+          },
         }
       })
       .filter((item) => item.parts.length > 0)
-  }, [plansExcluding, supportFilter])
+  }, [plansExcluding, supportFilter, getEffectiveReadiness])
 
   // Total Summary
   const totalFilteredQty = useMemo(() => {
@@ -881,7 +916,7 @@ export default function Parts() {
   const readinessOptions = useMemo<DropdownOption[]>(() => {
     const counts = new Map<string, number>()
     for (const p of plansExcluding('readiness')) {
-      const r = p.readinessKey
+      const r = getEffectiveReadiness(p, supportFilter)
       counts.set(r, (counts.get(r) ?? 0) + 1)
     }
     const states: { v: string; l: string; kw: string }[] = [
@@ -898,7 +933,7 @@ export default function Parts() {
         sublabel: `${counts.get(s.v) ?? 0} plan`,
         keywords: s.kw,
       }))
-  }, [plansExcluding])
+  }, [plansExcluding, supportFilter, getEffectiveReadiness])
 
   const jobOptions = useMemo<DropdownOption[]>(() => {
     const counts = new Map<string, number>()

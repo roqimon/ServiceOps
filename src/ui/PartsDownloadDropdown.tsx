@@ -75,20 +75,24 @@ export function PartsDownloadDropdown({
       if (it.parts.length === 0) {
         return [[c, u, s, j, d, '—', 'Belum ada spare part terpetakan', 0, 'PC', '—', '—', rStatus]]
       }
-      return it.parts.map((p) => [
-        c,
-        u,
-        s,
-        j,
-        d,
-        p.material,
-        p.description,
-        p.qty,
-        p.uom || 'PC',
-        p.support || '—',
-        p.remarks || '—',
-        rStatus,
-      ])
+      return it.parts.map((p) => {
+        const isPartCust = (p.support || '').toLowerCase().includes('customer') && !(p.support || '').toLowerCase().includes('bina pertiwi')
+        const rowReadiness = isPartCust ? 'By Customer' : rStatus
+        return [
+          c,
+          u,
+          s,
+          j,
+          d,
+          p.material,
+          p.description,
+          p.qty,
+          p.uom || 'PC',
+          p.support || '—',
+          p.remarks || '—',
+          rowReadiness,
+        ]
+      })
     })
 
     const filename = getFilename

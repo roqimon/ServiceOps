@@ -693,7 +693,7 @@ export default function DashboardV2() {
       if (r) params.set('readiness', r)
       if (c) params.set('customer', c)
       if (p) params.set('period', p)
-      if (j) params.set('job', j)
+      if (j) params.set('serviceJob', j)
       const qs = params.toString()
       nav(qs ? `/parts?${qs}` : '/parts')
     },
@@ -735,7 +735,7 @@ export default function DashboardV2() {
         if (!matchesPeriod) return false
       }
 
-      // Filter Job / Jenis Pekerjaan (dari diagram job)
+      // Filter Job / Jenis Pekerjaan (dari tab breakdown "Job" di diagram): nilai = serviceType (PS1/PS2/PS3/FGC)
       if (chartJobFilter.length > 0) {
         const j = (p.plan.job || p.plan.serviceType || 'PS').trim().toUpperCase()
         const match = chartJobFilter.some((jf) => jf.trim().toUpperCase() === j)
@@ -2664,8 +2664,10 @@ export default function DashboardV2() {
               onCustomerFilterChange={setChartCustomerFilter}
               periodFilter={chartPeriodFilter}
               onPeriodFilterChange={setChartPeriodFilter}
-              jobFilter={chartJobFilter}
-              onJobFilterChange={setChartJobFilter}
+              jobFilter={[]}
+              onJobFilterChange={() => {}}
+              serviceJobFilter={chartJobFilter}
+              onServiceJobFilterChange={setChartJobFilter}
               onResetFilters={handleResetChartFilters}
               hasActiveFilters={hasActiveChartFilters}
               urgentPlanIds={urgentPlanIds}

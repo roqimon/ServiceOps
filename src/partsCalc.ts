@@ -164,7 +164,24 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
       let resolvedParts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[] = []
 
       if (explicitParts.length > 0) {
-        resolvedParts = explicitParts.map((r) => {
+        // Defensive deduplication per Part Number (PN): jika di database ada baris ganda, utamakan yang memiliki support / note lengkap
+        const dedupedExplicit = new Map<string, PartRequirement>()
+        for (const r of explicitParts) {
+          const matKey = (r.material || '').trim().toUpperCase()
+          if (!matKey) continue
+          const existing = dedupedExplicit.get(matKey)
+          if (!existing) {
+            dedupedExplicit.set(matKey, r)
+          } else {
+            const scoreCurr = (r.support ? 4 : 0) + (r.note ? 2 : 0) + (r.interval ? 1 : 0)
+            const scorePrev = (existing.support ? 4 : 0) + (existing.note ? 2 : 0) + (existing.interval ? 1 : 0)
+            if (scoreCurr > scorePrev) {
+              dedupedExplicit.set(matKey, r)
+            }
+          }
+        }
+
+        resolvedParts = Array.from(dedupedExplicit.values()).map((r) => {
           const matKey = (r.material || '').trim().toUpperCase()
           const matched = matrixByMat.get(matKey)
           const fallback = matrixLookupByMaterial.get(matKey)

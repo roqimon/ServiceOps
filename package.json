@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "seed": "tsx scripts/build-seed.ts",
-    "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts",
+    "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts && tsx checks/check-rental-rolling.ts",
     "preview": "vite preview"
   },
   "dependencies": {

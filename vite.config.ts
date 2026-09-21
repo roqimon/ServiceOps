@@ -1234,7 +1234,9 @@ function diskStoragePlugin() {
               // Part Requirements
               partReqs.forEach((pr: any) => {
                 const prid = pr.id || `${branchCode}_pr_${Math.random()}`
-                if (!seenPrIds.has(prid)) {
+                const pKey = `${pr.servicePlanId || ''}_${(pr.material || '').trim().toUpperCase()}`
+                if (!seenPrIds.has(pKey) && !seenPrIds.has(prid)) {
+                  seenPrIds.add(pKey)
                   seenPrIds.add(prid)
                   combinedPartRequirements.push({ ...pr, id: prid })
                 }

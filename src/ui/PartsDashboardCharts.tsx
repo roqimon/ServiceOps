@@ -12,8 +12,12 @@ interface PartsDashboardChartsProps {
   onCustomerFilterChange?: (customers: string[]) => void
   periodFilter?: string[]
   onPeriodFilterChange?: (periods: string[]) => void
+  /** Filter LOKASI (dari dropdown "📍 Lokasi" di toolbar) — nilai = customer.location / unit.location UPPERCASE */
   jobFilter?: string[]
-  onJobFilterChange?: (jobs: string[]) => void
+  onJobFilterChange?: (locations: string[]) => void
+  /** Filter JENIS PEKERJAAN (dari tab breakdown "Job") — nilai = serviceType (PS1/PS2/PS3/FGC) */
+  serviceJobFilter?: string[]
+  onServiceJobFilterChange?: (jobs: string[]) => void
   onResetFilters?: () => void
   hasActiveFilters?: boolean
   onNavigate?: (filter: { readiness?: string; customer?: string; period?: string; job?: string }) => void
@@ -50,6 +54,8 @@ export function PartsDashboardCharts({
   onPeriodFilterChange,
   jobFilter = [],
   onJobFilterChange,
+  serviceJobFilter = [],
+  onServiceJobFilterChange,
   onResetFilters,
   hasActiveFilters = false,
   onNavigate,
@@ -76,15 +82,25 @@ export function PartsDashboardCharts({
       res = res.filter((p) => matchPeriodFilter(p.effectiveDate, periodFilter, today, p.plan.status, urgentPlanIds, p.plan.id))
     }
 
-    if (jobFilter.length > 0) {
-      res = res.filter((p) => {
-        const j = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
-        return jobFilter.some((jf) => jf.trim().toUpperCase() === j)
-      })
-    }
+    // ---- FILTER LOKASI (dropdown "📍 Lokasi"): nilai = customer.location / unit.location (UPPERCASE) ----
+        if (jobFilter.length > 0) {
+          res = res.filter((p) => {
+            const loc = (p.customer?.location || p.unit?.location || '').trim().toUpperCase()
+            if (!loc) return true // plan tanpa lokasi tetap tampil (konsisten dengan filter list di Parts.tsx)
+            return jobFilter.includes(loc)
+          })
+        }
 
-    return res
-  }, [plans, customerFilter, periodFilter, jobFilter, urgentPlanIds])
+        // ---- FILTER JENIS PEKERJAAN (tab breakdown "Job"): nilai = serviceType (PS1/PS2/PS3/FGC) ----
+        if (serviceJobFilter.length > 0) {
+          res = res.filter((p) => {
+            const j = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
+            return serviceJobFilter.includes(j)
+          })
+        }
+
+        return res
+      }, [plans, customerFilter, periodFilter, jobFilter, serviceJobFilter, urgentPlanIds])
 
   // 1. STATISTIK KESIAPAN (TERSINKRONISASI DENGAN FILTER BREAKDOWN)
   const stats = useMemo(() => {
@@ -378,17 +394,17 @@ export function PartsDashboardCharts({
     }
   }
 
-  // Click Handler for Job (Dukungan multi-choice toggle)
+  // Click Handler for Job (jenis pekerjaan — terpisah dari filter Lokasi)
   const handleJobClick = (job: string) => {
     if (onNavigate) {
       onNavigate({ job })
       return
     }
-    if (!onJobFilterChange) return
-    if (jobFilter.includes(job)) {
-      onJobFilterChange(jobFilter.filter((j) => j !== job))
+    if (!onServiceJobFilterChange) return
+    if (serviceJobFilter.includes(job)) {
+      onServiceJobFilterChange(serviceJobFilter.filter((j) => j !== job))
     } else {
-      onJobFilterChange([...jobFilter, job])
+      onServiceJobFilterChange([...serviceJobFilter, job])
     }
   }
 
@@ -676,10 +692,14 @@ export function PartsDashboardCharts({
                     ⚡ Filter Periode: {periodFilter.length} terpilih
                   </span>
                 ) : jobFilter.length > 0 ? (
-                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
-                    ⚡ Filter Pekerjaan: {jobFilter.length} terpilih
-                  </span>
-                ) : onNavigate ? (
+                                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
+                                    ⚡ Filter Lokasi: {jobFilter.length} terpilih
+                                  </span>
+                                ) : serviceJobFilter.length > 0 ? (
+                                  <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
+                                    ⚡ Filter Pekerjaan: {serviceJobFilter.length} terpilih
+                                  </span>
+                                ) : onNavigate ? (
                   'Klik diagram / legenda untuk buka menu spare part terfilter'
                 ) : (
                   'Rasio ketersediaan suku cadang dari plan service'
@@ -906,9 +926,9 @@ export function PartsDashboardCharts({
                 <span>📊</span> Breakdown Kesiapan Part
               </h3>
               <span style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
-                {customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 ? (
+                {customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 || serviceJobFilter.length > 0 ? (
                   <span style={{ color: 'var(--accent)', fontWeight: 750 }}>
-                    ⚡ {customerFilter.length + periodFilter.length + jobFilter.length} kategori dipilih (Multi-pilihan)
+                    ⚡ {customerFilter.length + periodFilter.length + jobFilter.length + serviceJobFilter.length} kategori dipilih (Multi-pilihan)
                   </span>
                 ) : onNavigate ? (
                   'Klik baris untuk buka daftar terfilter di menu Spare Part'
@@ -1009,21 +1029,22 @@ export function PartsDashboardCharts({
                   title="Breakdown per Jenis Pekerjaan (Multi-pilihan)"
                 >
                   <span>🛠️ Job</span>
-                  {jobFilter.length > 0 && (
+                  {serviceJobFilter.length > 0 && (
                     <span style={{ fontSize: '9px', padding: '0 4px', borderRadius: '10px', background: 'var(--accent)', color: '#fff', fontWeight: 800 }}>
-                      {jobFilter.length}
+                      {serviceJobFilter.length}
                     </span>
                   )}
                 </button>
               </div>
 
-              {(customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0) && (
+              {(customerFilter.length > 0 || periodFilter.length > 0 || jobFilter.length > 0 || serviceJobFilter.length > 0) && (
                 <button
                   type="button"
                   onClick={() => {
                     onCustomerFilterChange?.([])
                     onPeriodFilterChange?.([])
                     onJobFilterChange?.([])
+                    onServiceJobFilterChange?.([])
                   }}
                   style={{
                     fontSize: '9.5px',
@@ -1177,7 +1198,7 @@ export function PartsDashboardCharts({
                 const rPct = total > 0 ? Math.round((row.ready / total) * 100) : 0
                 const pPct = total > 0 ? Math.round((row.partial / total) * 100) : 0
                 const nrPct = total > 0 ? Math.round((row.notReady / total) * 100) : 0
-                const isSelected = jobFilter.includes(row.job)
+                const isSelected = serviceJobFilter.includes(row.job)
 
                 return (
                   <div

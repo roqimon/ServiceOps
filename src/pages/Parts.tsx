@@ -484,6 +484,12 @@ export default function Parts() {
     const j = searchParams.get('job') || searchParams.get('serviceType')
     return j ? j.split(',').map((x) => x.trim()).filter(Boolean) : []
   })
+  // Filter JENIS PEKERJAAN (serviceType: PS1/PS2/PS3/FGC) — dari tab breakdown "Job" di diagram.
+  // Terpisah dari jobFilter (yang sekarang berisi LOKASI), agar keduanya tidak saling menimpa.
+  const [serviceJobFilter, setServiceJobFilter] = useState<string[]>(() => {
+    const sj = searchParams.get('serviceJob')
+    return sj ? sj.split(',').map((x) => x.trim()).filter(Boolean) : []
+  })
   const [readinessFilter, setReadinessFilter] = useState<string[]>(() => {
     const r = searchParams.get('readiness') || searchParams.get('partStatus')
     return r ? r.split(',').map((x) => x.trim()).filter(Boolean) : []
@@ -541,6 +547,10 @@ export default function Parts() {
     const j = searchParams.get('job') || searchParams.get('serviceType')
     if (j !== null) {
       setJobFilter(j ? j.split(',').map((x) => x.trim()).filter(Boolean) : [])
+    }
+    const sj = searchParams.get('serviceJob')
+    if (sj !== null) {
+      setServiceJobFilter(sj ? sj.split(',').map((x) => x.trim()).filter(Boolean) : [])
     }
     const r = searchParams.get('readiness') || searchParams.get('partStatus')
     if (r !== null) {
@@ -646,7 +656,7 @@ export default function Parts() {
   }, [db, today])
 
   // 2. Filter Kebutuhan Part — helper yang menerapkan semua filter kecuali satu (untuk cross-filtering options)
-  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job' | 'support') => {
+  const plansExcluding = useCallback((exclude: 'none' | 'period' | 'customer' | 'model' | 'readiness' | 'status' | 'job' | 'serviceJob' | 'support') => {
     return plansWithCalculatedParts.filter((item) => {
       const { unit, customerDisplayName } = item
 
@@ -666,6 +676,12 @@ export default function Parts() {
       if (exclude !== 'job' && jobFilter.length > 0) {
         const loc = (item.customer?.location || item.unit?.location || '').trim().toUpperCase()
         if (loc && !jobFilter.includes(loc)) return false
+      }
+
+      // Filter JENIS PEKERJAAN (serviceType) — dari tab breakdown "Job" di diagram
+      if (exclude !== 'serviceJob' && serviceJobFilter.length > 0) {
+        const j = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
+        if (!serviceJobFilter.includes(j)) return false
       }
 
       if (exclude !== 'readiness' && readinessFilter.length > 0) {
@@ -707,7 +723,7 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds])
 
   const filteredPlans = useMemo(() => {
     const base = plansExcluding('none')
@@ -1267,6 +1283,7 @@ export default function Parts() {
     readinessFilter.length > 0,
     supportFilter.length > 0,
     searchQuery.trim().length > 0,
+    serviceJobFilter.length > 0,
     Boolean(monthFilter),
     Boolean(yearFilter),
     statusFilter.length > 0,
@@ -1277,6 +1294,7 @@ export default function Parts() {
     setCustomerFilter([])
     setUnitModelFilter([])
     setJobFilter([])
+    setServiceJobFilter([])
     setReadinessFilter([])
     setSupportFilter([])
     setSearchQuery('')
@@ -2326,6 +2344,8 @@ export default function Parts() {
             onPeriodFilterChange={setPeriodFilter}
             jobFilter={jobFilter}
             onJobFilterChange={setJobFilter}
+            serviceJobFilter={serviceJobFilter}
+            onServiceJobFilterChange={setServiceJobFilter}
             onResetFilters={resetAllFilters}
             hasActiveFilters={activeFiltersCount > 0}
             today={today}

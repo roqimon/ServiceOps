@@ -407,28 +407,29 @@ export function buildRentalEntities(
     }
     units.push(unit)
 
-    // Sequence 3 Plan Window
-    // Logika:
-    // Jika job1 == 'PM': PM -> PS1 -> PM (atau PS2)
-    // Jika job1 == 'PS2': PS2 -> PM -> PS3
+    // Sequence 3 Plan Window — Rolling Bulanan (+1 bulan antar jadwal)
+    // Ritme: PM -> PM -> PS1 -> PM -> PM -> PS2 -> PM -> PM -> PS3 -> PM -> PM -> PS1...
     const job1 = (r.job1 || 'PM').toUpperCase()
-    let job2 = 'PS1'
-    let job3 = 'PM'
+    let job2 = 'PM'
+    let job3 = 'PS1'
 
     if (job1 === 'PM') {
-      job2 = 'PS1'
-      job3 = 'PM'
+      job2 = 'PM'
+      job3 = 'PS1'
     } else if (job1 === 'PS2') {
       job2 = 'PM'
-      job3 = 'PS3'
+      job3 = 'PM' // saat rolling nanti plan ke-4 menjadi PS3
     } else if (job1 === 'PS1') {
       job2 = 'PM'
-      job3 = 'PS2'
+      job3 = 'PM' // saat rolling nanti plan ke-4 menjadi PS2
+    } else if (job1 === 'PS3') {
+      job2 = 'PM'
+      job3 = 'PM' // saat rolling nanti plan ke-4 menjadi PS1
     }
 
     const date1 = r.planDate1 || todayISO()
-    const date2 = addMonths(date1, 3)
-    const date3 = addMonths(date1, 6)
+    const date2 = addMonths(date1, 1)
+    const date3 = addMonths(date1, 2)
 
     const unitPlansData = [
       { job: job1, date: date1, kitPn: ('kitPn1' in r ? r.kitPn1 : undefined) },
@@ -445,7 +446,7 @@ export function buildRentalEntities(
         customerName: 'RENTAL',
         job: pd.job,
         basis: 'time',
-        basisLabel: `${pd.job} Plan (3 Bulan)`,
+        basisLabel: `${pd.job} Rental (Bulanan)`,
         baseDate: date1,
         plannedDate: pd.date,
         areaZone,

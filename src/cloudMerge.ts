@@ -63,6 +63,14 @@ function getBusinessKey(r: any, table: string): string | null {
     }
     return null
   }
+  if (table === 'partRequirements') {
+    const planId = String(r.servicePlanId || '').trim()
+    const mat = String(r.material || '').trim().toUpperCase()
+    if (planId && mat) {
+      return `part_req:${planId}|${mat}`
+    }
+    return null
+  }
   return null
 }
 
@@ -155,6 +163,22 @@ export function mergeBranchData(
         }
 
         // Record ada di lokal DAN ada di cloud!
+        if (tabel === 'partRequirements') {
+          // Preferensi record dengan isi lebih kaya (support & note terisi)
+          const localScore = (lr.support ? 4 : 0) + (lr.note ? 2 : 0) + (lr.interval ? 1 : 0)
+          const cloudScore = (cr.support ? 4 : 0) + (cr.note ? 2 : 0) + (cr.interval ? 1 : 0)
+          const mergedPr = { ...cr, ...lr, id: lr.id }
+          if (cloudScore > localScore) {
+            if (cr.support) mergedPr.support = cr.support
+            if (cr.note) mergedPr.note = cr.note
+            if (cr.interval) mergedPr.interval = cr.interval
+          }
+          localResult.push(mergedPr)
+          cloudMap.delete(cr.id)
+          if (lr.id !== cr.id) cloudMap.delete(lr.id)
+          continue
+        }
+
         const isLocallyMutated = sessionMutatedIds ? sessionMutatedIds.has(lr.id) : false
         const localUpdated = String(lr.updatedAt || lr.createdAt || '')
         const cloudUpdated = String(cr.updatedAt || cr.createdAt || '')

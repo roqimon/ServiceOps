@@ -3,17 +3,38 @@ import type { BranchSummary } from '../../types/stock'
 import { parseSapStockFile } from '../../services/stockSapParser'
 import { saveBranchStock, deleteBranchStock, clearAllStock } from '../../services/stockDb'
 import { fmtNumber } from '../../utils/stockNormalizer'
-import { syncBranchStockToLocalPplb, reEvaluateAllProjects, dispatchStockUpdatedEvent } from '../../services/stockSyncService'
+import { syncBatchBranchStockToLocal, reEvaluateAllProjects, dispatchStockUpdatedEvent } from '../../services/stockSyncService'
 import { clearStockPplb } from '../../db'
 import { Modal } from '../../ui/Modal'
 import { notify } from '../../notify'
 import { useIsMobile } from '../../utils/useIsMobile'
+
 const STALE_MS = 24 * 60 * 60 * 1000
 const isStale = (t: string) => Date.now() - new Date(t).getTime() > STALE_MS
+
+const formatFileSize = (bytes: number): string => {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+export interface BatchFileItem {
+  id: string
+  name: string
+  size: number
+  status: 'pending' | 'processing' | 'done' | 'error'
+  plant?: string
+  skuCount?: number
+  totalQty?: number
+  binsCount?: number
+  errorMessage?: string
+}
 
 interface StockUploaderProps {
   branches: BranchSummary[]
   onRefreshBranches: () => Promise<void>
+  originBranch?: string
 }
 
 interface DeleteConfirmation {
@@ -26,6 +47,7 @@ interface DeleteConfirmation {
 export const StockUploader: React.FC<StockUploaderProps> = ({
   branches,
   onRefreshBranches,
+  originBranch = 'PLB',
 }) => {
   const isMobile = useIsMobile(768)
   const [isDragging, setIsDragging] = useState(false)
@@ -33,6 +55,9 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   const [processStatus, setProcessStatus] = useState<string>('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [batchItems, setBatchItems] = useState<BatchFileItem[]>([])
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null)
+  const dragCounter = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Multi-select & konfirmasi hapus file cabang
@@ -115,48 +140,112 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     }
   }
 
-  const processFiles = async (files: FileList | File[]) => {
-    if (!files || files.length === 0) return
+  const processFiles = async (fileList: FileList | File[]) => {
+    if (!fileList || fileList.length === 0) return
 
+    const files = Array.from(fileList)
     setIsProcessing(true)
     setErrorMessage(null)
     setSuccessMessage(null)
 
+    const initialItems: BatchFileItem[] = files.map((f, idx) => ({
+      id: `${f.name}_${f.size}_${idx}_${Date.now()}`,
+      name: f.name,
+      size: f.size,
+      status: 'pending',
+    }))
+
+    setBatchItems(initialItems)
+    setBatchProgress({ current: 0, total: files.length })
+
     let successCount = 0
     let totalSkuAdded = 0
+    let totalQtyAdded = 0
+    const successfulBatches: { plant: string; records: any[]; fileName: string }[] = []
     const errors: string[] = []
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
+      const itemId = initialItems[i].id
+
+      setBatchProgress({ current: i + 1, total: files.length })
+      setProcessStatus(`Memproses file ${i + 1} dari ${files.length}: ${file.name}...`)
+
+      setBatchItems((prev) =>
+        prev.map((it) => (it.id === itemId ? { ...it, status: 'processing' } : it))
+      )
+
       if (!file.name.match(/\.(xlsx|xls)$/i)) {
-        errors.push(`"${file.name}" bukan file Excel (.xlsx/.xls)`)
+        const err = 'Bukan file Excel (.xlsx / .xls)'
+        errors.push(`${file.name}: ${err}`)
+        setBatchItems((prev) =>
+          prev.map((it) => (it.id === itemId ? { ...it, status: 'error', errorMessage: err } : it))
+        )
         continue
       }
-
-      setProcessStatus(`Memproses ${file.name}...`)
 
       try {
         const parsed = await parseSapStockFile(file)
         await saveBranchStock(parsed.plant, parsed.summary, parsed.records)
-        // Otomatis sinkronkan ke stok lokal PPLB & Plan Service jika cabang adalah PLB, dan re-evaluasi seluruh proyek RPL
-        await syncBranchStockToLocalPplb(parsed.plant, parsed.records, file.name)
+
+        successfulBatches.push({
+          plant: parsed.plant,
+          records: parsed.records,
+          fileName: file.name,
+        })
+
         successCount++
         totalSkuAdded += parsed.records.length
+        totalQtyAdded += parsed.summary.totalQty || 0
+
+        setBatchItems((prev) =>
+          prev.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  status: 'done',
+                  plant: parsed.plant,
+                  skuCount: parsed.records.length,
+                  totalQty: parsed.summary.totalQty,
+                  binsCount: parsed.summary.binsCount,
+                }
+              : it
+          )
+        )
       } catch (err: any) {
-        errors.push(`Gagal ${file.name}: ${err.message}`)
+        const msg = err?.message || String(err)
+        errors.push(`${file.name}: ${msg}`)
+        setBatchItems((prev) =>
+          prev.map((it) => (it.id === itemId ? { ...it, status: 'error', errorMessage: msg } : it))
+        )
       }
     }
 
-    await onRefreshBranches()
+    if (successfulBatches.length > 0) {
+      setProcessStatus('Menyinkronkan status plan servis & RPL Tracker...')
+      try {
+        await syncBatchBranchStockToLocal(successfulBatches, originBranch)
+        await onRefreshBranches()
+      } catch (err) {
+        console.warn('Batch sync post-process warning:', err)
+      }
+
+      const distinctPlants = Array.from(new Set(successfulBatches.map((b) => b.plant))).join(', ')
+      setSuccessMessage(
+        `✅ Berhasil mengunggah ${successCount} dari ${files.length} file cabang [${distinctPlants}] (${fmtNumber(totalSkuAdded)} baris SKU, ${fmtNumber(totalQtyAdded)} total stok fisik)! Database dan status plan servis telah diperbarui.`
+      )
+    }
+
+    if (errors.length > 0) {
+      setErrorMessage(
+        `${errors.length} file gagal diproses: ` +
+          errors.slice(0, 3).join(' | ') +
+          (errors.length > 3 ? ` (+${errors.length - 3} file lainnya)` : '')
+      )
+    }
+
     setIsProcessing(false)
     setProcessStatus('')
-
-    if (successCount > 0) {
-      setSuccessMessage(`✅ Berhasil memperbarui ${successCount} cabang (${fmtNumber(totalSkuAdded)} baris data) & mensinkronkan status plan servis!`)
-    }
-    if (errors.length > 0) {
-      setErrorMessage(errors.join(' | '))
-    }
   }
 
   const deleteSummary =
@@ -196,28 +285,61 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
         <div
           className={`dropzone ${isDragging ? 'active' : ''}`}
           style={{
-            padding: isMobile ? '20px 14px' : '28px 20px',
+            padding: isMobile ? '24px 14px' : '32px 20px',
             textAlign: 'center',
-            cursor: 'pointer',
-            borderRadius: '10px',
-            border: isDragging ? '2px dashed var(--accent)' : '2px dashed var(--border)',
-            background: isDragging ? 'rgba(var(--accent-rgb, 59, 130, 246), 0.12)' : 'var(--bg-soft)',
+            cursor: isProcessing ? 'wait' : 'pointer',
+            borderRadius: '12px',
+            border: isDragging
+              ? '2.5px dashed var(--accent)'
+              : '2px dashed var(--border)',
+            background: isDragging
+              ? 'rgba(59, 130, 246, 0.12)'
+              : 'var(--bg-soft)',
+            boxShadow: isDragging ? '0 0 20px rgba(59, 130, 246, 0.25)' : 'none',
             transition: 'all 0.2s ease',
+            position: 'relative',
           }}
-          onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
-          onDragLeave={() => setIsDragging(false)}
+          onDragEnter={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            dragCounter.current += 1
+            if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+              setIsDragging(true)
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            e.dataTransfer.dropEffect = 'copy'
+            if (!isDragging) setIsDragging(true)
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            dragCounter.current -= 1
+            if (dragCounter.current <= 0) {
+              dragCounter.current = 0
+              setIsDragging(false)
+            }
+          }}
           onDrop={(e) => {
             e.preventDefault()
+            e.stopPropagation()
+            dragCounter.current = 0
             setIsDragging(false)
-            if (e.dataTransfer.files) processFiles(e.dataTransfer.files)
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              processFiles(e.dataTransfer.files)
+            }
           }}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            if (!isProcessing) fileInputRef.current?.click()
+          }}
         >
           <input
             type="file"
             ref={fileInputRef}
             onChange={(e) => {
-              if (e.target.files) {
+              if (e.target.files && e.target.files.length > 0) {
                 processFiles(e.target.files)
                 e.target.value = ''
               }
@@ -226,41 +348,296 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
             accept=".xlsx,.xls"
             style={{ display: 'none' }}
           />
-          <div style={{ fontSize: isMobile ? '28px' : '32px', marginBottom: '8px' }}>
-            {isProcessing ? '⏳' : isDragging ? '📥' : '📂'}
+
+          <div style={{ pointerEvents: 'none', userSelect: 'none' }}>
+            <div
+              style={{
+                fontSize: isMobile ? '36px' : '44px',
+                marginBottom: '10px',
+                display: 'inline-block',
+                transform: isDragging ? 'scale(1.15)' : 'scale(1)',
+                transition: 'transform 0.2s ease',
+              }}
+            >
+              {isProcessing ? '⏳' : isDragging ? '📥' : '📂'}
+            </div>
+
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: isMobile ? '14px' : '16px',
+                color: isDragging ? 'var(--accent)' : 'var(--text)',
+                letterSpacing: '-0.01em',
+              }}
+            >
+              {isDragging
+                ? 'Lepaskan File-File Excel Cabang di Sini (Multi-File Drop)'
+                : isMobile
+                ? 'Sentuh / Ketuk untuk Memilih Banyak File Excel Cabang'
+                : 'Tarik & Jatuhkan Beberapa File Excel Cabang ke Sini (Multi-File)'}
+            </div>
+
+            <div
+              style={{
+                fontSize: '12px',
+                color: 'var(--muted)',
+                marginTop: '6px',
+                maxWidth: '620px',
+                marginInline: 'auto',
+                lineHeight: 1.5,
+              }}
+            >
+              Bisa pilih / drop banyak file Excel cabang sekaligus (.xlsx / .xls) dari SAP MB52 / ZMM01.
+              Cabang terdeteksi otomatis (misal: <code>Stock_PLB.xlsx</code>, <code>Stock_TKG.xlsx</code>, <code>MB52_SBY.xlsx</code>).
+            </div>
+
+            <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={isProcessing}
+                style={{
+                  fontWeight: 700,
+                  fontSize: '12.5px',
+                  padding: '7px 18px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  borderRadius: '6px',
+                }}
+              >
+                <span>📂</span>
+                <span>{isMobile ? 'Pilih File Excel' : 'Pilih File dari Komputer (Multi-Select)'}</span>
+              </button>
+            </div>
           </div>
-          <div style={{ fontWeight: 800, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
-            {isDragging
-              ? 'Lepaskan File-File Excel Cabang di Sini'
-              : isMobile
-              ? 'Sentuh / Ketuk untuk Memilih File Excel Cabang'
-              : 'Tarik & Jatuhkan File Excel Cabang ke Sini (Multi-File)'}
-          </div>
-          <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '4px' }}>
-            Bisa pilih / drop banyak file Excel cabang sekaligus (.xlsx / .xls) dari SAP MB52 / ZMM01
-          </div>
-          <button
-            type="button"
-            className="btn small"
-            style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
-          >
-            {isMobile ? 'Pilih File Excel Cabang' : 'Pilih File dari Komputer'}
-          </button>
         </div>
 
-        {isProcessing && (
-          <div style={{ marginTop: '10px', fontSize: '12.5px', color: 'var(--accent)', fontWeight: 600 }}>
-            ⏳ {processStatus}
+        {/* Progress Bar Batch Pemrosesan */}
+        {isProcessing && batchProgress && (
+          <div
+            style={{
+              marginTop: '16px',
+              padding: '12px 16px',
+              borderRadius: '8px',
+              background: 'var(--bg-soft)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: 'var(--text)',
+                marginBottom: '8px',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    width: '12px',
+                    height: '12px',
+                    border: '2px solid var(--accent)',
+                    borderTopColor: 'transparent',
+                    borderRadius: '50%',
+                    animation: 'spin 0.8s linear infinite',
+                  }}
+                />
+                <span>{processStatus || 'Memproses file...'}</span>
+              </span>
+              <span style={{ color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>
+                {batchProgress.current} / {batchProgress.total} file ({Math.round((batchProgress.current / batchProgress.total) * 100)}%)
+              </span>
+            </div>
+            <div
+              style={{
+                width: '100%',
+                height: '7px',
+                background: 'var(--border)',
+                borderRadius: '10px',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${(batchProgress.current / batchProgress.total) * 100}%`,
+                  background: 'var(--accent)',
+                  borderRadius: '10px',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
           </div>
         )}
+
+        {/* Notifikasi Global Success / Error */}
         {successMessage && (
-          <div style={{ marginTop: '10px', fontSize: '12.5px', color: 'var(--good)', fontWeight: 600 }}>
-            {successMessage}
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.3)',
+              fontSize: '12.5px',
+              color: 'var(--good)',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <span>{successMessage}</span>
           </div>
         )}
+
         {errorMessage && (
-          <div style={{ marginTop: '10px', fontSize: '12.5px', color: 'var(--danger)', fontWeight: 600 }}>
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              fontSize: '12.5px',
+              color: 'var(--danger)',
+              fontWeight: 600,
+            }}
+          >
             ⚠️ {errorMessage}
+          </div>
+        )}
+
+        {/* Live File Items Queue / Results List */}
+        {batchItems.length > 0 && (
+          <div
+            style={{
+              marginTop: '16px',
+              padding: '12px',
+              borderRadius: '8px',
+              background: 'var(--panel)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '10px',
+                paddingBottom: '8px',
+                borderBottom: '1px solid var(--border)',
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>📋</span> Rincian Status Upload Batch ({batchItems.length} file)
+              </div>
+              {!isProcessing && (
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{ fontSize: '11px', padding: '3px 8px' }}
+                  onClick={() => {
+                    setBatchItems([])
+                    setBatchProgress(null)
+                    setSuccessMessage(null)
+                    setErrorMessage(null)
+                  }}
+                  title="Sembunyikan riwayat upload batch"
+                >
+                  ✕ Tutup Riwayat
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '280px', overflowY: 'auto' }}>
+              {batchItems.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    background: 'var(--bg-soft)',
+                    border: '1px solid var(--border)',
+                    fontSize: '12px',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                    <span style={{ fontSize: '15px' }}>
+                      {item.status === 'done' ? '📄' : item.status === 'error' ? '⚠️' : item.status === 'processing' ? '🔄' : '⏳'}
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.name}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                        {formatFileSize(item.size)}
+                        {item.binsCount ? ` · 📍 ${fmtNumber(item.binsCount)} Bin` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    {item.plant && (
+                      <span className="badge badge-blue" style={{ fontWeight: 800, fontSize: '11px' }}>
+                        {item.plant}
+                      </span>
+                    )}
+
+                    {item.status === 'pending' && (
+                      <span style={{ color: 'var(--muted)', fontSize: '11.5px' }}>Menunggu...</span>
+                    )}
+
+                    {item.status === 'processing' && (
+                      <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: '11.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        Sedang Diproses...
+                      </span>
+                    )}
+
+                    {item.status === 'done' && (
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ color: 'var(--good)', fontWeight: 800, fontSize: '12px' }}>
+                          ✓ {fmtNumber(item.skuCount || 0)} SKU
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--muted)' }}>
+                          {fmtNumber(item.totalQty || 0)} pcs
+                        </div>
+                      </div>
+                    )}
+
+                    {item.status === 'error' && (
+                      <span
+                        style={{
+                          color: 'var(--danger)',
+                          fontWeight: 600,
+                          fontSize: '11px',
+                          background: 'rgba(239, 68, 68, 0.1)',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          maxWidth: '180px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={item.errorMessage}
+                      >
+                        ✕ {item.errorMessage || 'Gagal'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

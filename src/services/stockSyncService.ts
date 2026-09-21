@@ -176,6 +176,64 @@ export async function syncBranchStockToLocal(
 
 export const syncBranchStockToLocalPplb = syncBranchStockToLocal
 
+export interface BatchStockSyncItem {
+  plant: string
+  records: StockRecord[]
+  fileName: string
+}
+
+/**
+ * 2b. Sinkronisasi Batch dari beberapa file cabang sekaligus ke Stok Lokal & RPL Tracker.
+ * Menghindari bottleneck dengan hanya melakukan 1 kali re-evaluasi seluruh proyek dan 1 kali broadcast event.
+ */
+export async function syncBatchBranchStockToLocal(
+  batchItems: BatchStockSyncItem[],
+  originBranch: string = 'PLB'
+): Promise<{ successPlants: string[] }> {
+  const normOrigin = String(originBranch || 'PLB').trim().toUpperCase()
+  const successPlants: string[] = []
+
+  for (const item of batchItems) {
+    const normPlant = String(item.plant || '').trim().toUpperCase()
+    if (!successPlants.includes(normPlant)) {
+      successPlants.push(normPlant)
+    }
+
+    if (normPlant === normOrigin || normPlant === 'PLB' || normPlant === 'PPLB') {
+      const stockItems: Record<string, StockItem> = {}
+      const now = new Date().toISOString()
+
+      for (const rec of item.records) {
+        if (!rec.material) continue
+        stockItems[rec.material] = {
+          material: rec.material,
+          description: rec.description || '',
+          qty: Number(rec.qty) || 0,
+          uom: rec.uom || 'PC',
+          storageLocation: rec.storageLocation || (normPlant === 'PLB' ? 'PPLB' : normPlant),
+          storageBin: rec.storageBin || '—',
+          plant: normPlant,
+          sourceFile: item.fileName,
+          lastUpdated: rec.uploadedAt || now,
+        }
+      }
+
+      saveStockPplb(stockItems, item.fileName)
+    }
+  }
+
+  // Re-evaluasi seluruh proyek di RPL Tracker satu kali saja untuk seluruh batch
+  await reEvaluateAllProjects(normOrigin, getStockPplb())
+
+  // Broadcast notifikasi update stok satu kali saja
+  dispatchStockUpdatedEvent({
+    branch: successPlants.join(','),
+    source: 'sourcing-batch-upload',
+  })
+
+  return { successPlants }
+}
+
 /**
  * 3. Re-evaluasi seluruh Proyek di RPL Tracker terhadap data stok terbaru
  * Menjamin status kesiapan, diagram persentase, dan rekomendasi STO selalu akurat dan sinkron!

@@ -227,6 +227,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
         <StockUploader
           branches={branches}
           onRefreshBranches={refreshBranches}
+          originBranch={originBranch}
         />
       )}
     </div>

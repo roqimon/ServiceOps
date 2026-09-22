@@ -1519,6 +1519,18 @@ export function UploadDataView({
             }
           }
         }
+        // Smart default: jika ada sheet rental, HANYA sheet rental yang terseleksi.
+        // Sheet lain (mis. "Olah Data", "ZRWOS") sering berisi semua cabang & tanpa
+        // kolom cabang yang andal, sehingga tanpa ini file HO langsung meledak jadi
+        // ribuan plan lintas cabang. Sheet lain tetap tersedia via checkbox.
+        if (!importAllBranches) {
+          const hasRentalSheet = sheetKeys.some((s) => s.toLowerCase().includes('rental'))
+          if (hasRentalSheet) {
+            for (const s of sheetKeys) {
+              if (!s.toLowerCase().includes('rental')) selections[s] = false
+            }
+          }
+        }
         setSheetItems(perSheet)
         setSheetSelections(selections)
         // Gabungkan data dari sheet yang terpilih untuk preview & import

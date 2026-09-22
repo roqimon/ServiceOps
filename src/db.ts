@@ -4718,6 +4718,11 @@ export interface BulkImportItem {
   fromSapImport?: boolean
   notes?: string
   parts?: Array<{ material: string; description: string; qty: number; uom?: string; itc?: string }>
+  /** Data mentah untuk grouping trip rental (lokasi & customer asli dari file). */
+  _rawLocation?: string
+  _rawCustomer?: string
+  /** Zona khusus rental (dipakai tampilan By Area). */
+  rentalAreaZone?: string
 }
 
 export function importBulkData(
@@ -4949,7 +4954,9 @@ export function importBulkData(
         baseDate: plannedDate,
         plannedDate,
         mechanicIds: mecIds.length ? mecIds : undefined,
-        areaZone: actualSiteZone,
+        // Rental: group trip per lokasi asli (bukan zona default hub), agar
+        // Plan By Area otomatis mengelompokkan plan rental berdasarkan lokasi.
+        areaZone: item.rentalAreaZone || actualSiteZone,
         location: actualSiteLocation,
         branch: uBranch,
         partStatus: item.partStatus || ((item.parts && item.parts.length > 0) ? 'not-ready' : 'ready'),

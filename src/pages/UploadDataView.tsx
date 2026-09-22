@@ -11,6 +11,7 @@ import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanModel, cleanZoneName, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode } from '../rules'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from '../warrantyData'
 import { getRentalPartsForPlan } from '../rentalBom'
+import { spreadRentalDates, isPalembangBranch } from '../rentalScheduler'
 import { useAuth } from '../auth'
 import { notify } from '../notify'
 import type { Customer, Unit } from '../types'
@@ -762,6 +763,10 @@ export function UploadDataView({
       const rawBranch = cabangIdx >= 0 ? cell(row, cabangIdx) : ''
       const finalBranch = normalizeBranchCode(rawBranch) || resolveItemBranch(rawBranch, serial, 'Rental', undefined, currentBranch, db.customers, db.units)
 
+      // AUTO-FILTER CABANG: file HO bisa berisi semua cabang. Untuk sheet rental
+      // khusus Palembang, hanya data cabang PLB (Palembang) yang diproses.
+      if (!isPalembangBranch(finalBranch)) continue
+
       // Multi-Cabang isolation
       if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
         const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
@@ -803,7 +808,30 @@ export function UploadDataView({
         skipMasterUnit: true,
         parts,
         partStatus: parts.length > 0 ? 'not-ready' : 'ready',
+        // Simpan lokasi & customer asli untuk grouping trip "1 kali jalan"
+        _rawLocation: lokasi,
+        _rawCustomer: endCustomer,
       })
+    }
+
+    // Sebar tanggal plan rental sesuai aturan W4 & trip (idempoten, deterministik)
+    const spread = spreadRentalDates(
+      items
+        .filter((it) => it.status !== 'done')
+        .map((it) => ({
+          serial: it.serial,
+          customer: it._rawCustomer || '',
+          location: (it._rawLocation || '').trim(),
+          job: it.job || 'PM',
+          planDate: it.planDate || today,
+          branch: it.branch || 'PLB',
+        })),
+    )
+    const dateBySn = new Map<string, string>()
+    for (const s of spread) dateBySn.set(s.serial.toUpperCase(), s.planDate)
+    for (const it of items) {
+      const d = dateBySn.get(it.serial.toUpperCase())
+      if (d && it.status !== 'done') it.planDate = d
     }
 
     return items

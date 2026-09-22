@@ -1841,7 +1841,7 @@ export default function Parts() {
       if (p.plan.status === 'done' || p.plan.partStatus === 'by-customer') continue
 
       for (const pt of p.parts) {
-        if (!pt.material || pt.support === 'customer') continue
+        if (!pt.material || (pt.support || '').toLowerCase().includes('customer')) continue
         const mat = pt.material.trim().toUpperCase()
         const qty = pt.qty || 1
         const desc = pt.description || ''

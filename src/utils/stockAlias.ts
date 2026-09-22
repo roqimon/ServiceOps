@@ -35,7 +35,8 @@ export function buildStockAliasMap(stock?: Record<string, StockLike>): Map<strin
       const alias = normKey(raw)
       if (!alias || alias === base) continue
       if (!isPartNumberCandidate(alias)) continue
-      if (stock[alias]) continue // key stok asli menang — jangan alias ke atasnya
+      const direct = stock[alias]
+      if (direct && Number(direct.qty) > 0) continue // key stok asli (berisi) menang — jangan alias ke atasnya
       if (!aliasToPool.has(alias)) aliasToPool.set(alias, base)
     }
   }

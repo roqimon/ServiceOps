@@ -33,7 +33,16 @@ assert(poolKeyFor(stock, alias, '600-211-1231') === '600-211-1231', 'no alias fo
 assert(!alias.has('ELEMENT'), 'junk token not registered as alias')
 // 5. PN tanpa stok tetap 0
 assert(stockQtyFor(stock, alias, '15521-43160') === 0, 'unknown PN -> 0')
-// 6. anti double-count: jumlah pool = jumlah key asli (alias tidak menambah pool)
+// 6. key stok qty 0 TIDAK menutup alias dari key lain (lubang yang pernah ada)
+const stock2 = {
+  ...stock,
+  '600-211-2110': { qty: 0, description: 'X' },
+  '600-211-2111': { qty: 3, description: '[OS]GASKET (OLD 600-211-2110)' },
+}
+const alias2 = buildStockAliasMap(stock2)
+assert(stockQtyFor(stock2, alias2, '600-211-2110') === 3, 'alias resolvable via qty>0 pool even when own key exists with qty 0')
+
+// 7. anti double-count: jumlah pool = jumlah key asli (alias tidak menambah pool)
 const poolTotal = Object.entries(stock)
   .filter(([k]) => !alias.has(k))
   .reduce((s, [, v]) => s + (v.qty || 0), 0)

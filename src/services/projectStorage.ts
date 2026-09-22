@@ -3,7 +3,8 @@ import type { ParsedRplResult } from './rplParser'
 import { searchStockBatch } from './stockDb'
 import { SERVICEOPS_BRANCHES } from '../data/branches'
 import type { SearchResultItem } from '../types/stock'
-import { normalizePartNumber, isUnitMetadataRow } from '../utils/stockNormalizer'
+import { isUnitMetadataRow } from '../utils/stockNormalizer'
+import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
 
 export interface SourcingProjectItem {
   id: string
@@ -191,6 +192,10 @@ export async function evaluateProjectReadiness(
     if (r.normalized) resultMap.set(r.normalized.toUpperCase(), r)
   }
 
+  // Stok PPLB lokal dicocokkan alias-aware (PN pengganti OLD/ITC/SUB), konsisten
+  // dengan /parts & Cek Stok; key stok asli selalu menang (anti double-count).
+  const localStockAliasMap = buildStockAliasMap(localStockPplb)
+
   let totalSku = 0
   let totalPieces = 0
   let readyLocalSku = 0
@@ -206,18 +211,7 @@ export async function evaluateProjectReadiness(
 
     const matKey = it.partNumber.trim().toUpperCase()
     const match = resultMap.get(matKey)
-    let localDirectQty = localStockPplb[matKey]?.qty || 0
-    if (!localDirectQty) {
-      const norm = normalizePartNumber(matKey)
-      if (norm) {
-        for (const [k, v] of Object.entries(localStockPplb)) {
-          if (normalizePartNumber(k) === norm) {
-            localDirectQty = v.qty || 0
-            break
-          }
-        }
-      }
-    }
+    let localDirectQty = stockQtyFor(localStockPplb, localStockAliasMap, matKey)
 
     const branchStocks: Record<string, number> = {}
     let nationalTotal = 0

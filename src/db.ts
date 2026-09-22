@@ -2253,10 +2253,38 @@ let lastLocalMutationAt = 0
 let lastCloudPersistedMutationAt = 0
 
 /**
- * Daftar ID record yang telah dihapus dalam sesi browser ini.
- * Digunakan agar sinkronisasi cloud tidak menghidupkan kembali data yang sengaja dihapus.
+ * Daftar ID record yang telah dihapus (tombstone) — DURABLE, disimpan di localStorage
+ * supaya tetap dikenal setelah refresh browser / di perangkat lain. Digunakan agar
+ * sinkronisasi cloud (mergeBranchData) dan restore dari disk TIDAK menghidupkan kembali
+ * data yang sengaja dihapus user (contoh: Clear Data Operasional lalu upload karyawan
+ * -> unit/customer lama datang lagi dari cloud/disk).
  */
-export const sessionDeletedIds = new Set<string>()
+const DELETED_IDS_KEY = 'serviceops:deleted_ids:v2'
+
+function loadPersistedDeletedIds(): Set<string> {
+  const s = new Set<string>()
+  try {
+    const raw = safeStorage.getItem(DELETED_IDS_KEY)
+    if (raw) {
+      const arr = JSON.parse(raw)
+      if (Array.isArray(arr)) {
+        for (const id of arr) {
+          if (id) s.add(String(id))
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  return s
+}
+
+function persistDeletedIds(ids: Set<string>): void {
+  try {
+    const arr = Array.from(ids).slice(-4000)
+    safeStorage.setItem(DELETED_IDS_KEY, JSON.stringify(arr))
+  } catch { /* non-fatal */ }
+}
+
+export const sessionDeletedIds = loadPersistedDeletedIds()
 
 export function markDeletedIds(ids: string[] | Set<string>): void {
   for (const id of ids) {
@@ -2265,6 +2293,50 @@ export function markDeletedIds(ids: string[] | Set<string>): void {
       sessionMutatedIds.delete(id)
     }
   }
+  persistDeletedIds(sessionDeletedIds)
+}
+
+/**
+ * Buang semua record yang sudah di-tombstone dari sebuah DB yang baru dimuat
+ * (dari disk / cloud / cabang lain). WAJIB dipanggil setiap kali db ditimpa dari
+ * sumber eksternal: tanpa ini data yang sengaja dikosongkan user akan MUNCUL LAGI
+ * saat sync berikutnya (gejala: Clear Data -> upload karyawan -> unit kembali).
+ */
+export function purgeDeletedFromDb(d: DB): number {
+  if (!d || sessionDeletedIds.size === 0) return 0
+  let removed = 0
+  const del = sessionDeletedIds
+  const tables: Array<keyof DB> = [
+    'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
+    'materials', 'mechanics', 'serviceMatrix', 'serviceExecutions',
+  ]
+  for (const t of tables) {
+    const arr = (d as any)[t]
+    if (!Array.isArray(arr) || arr.length === 0) continue
+    const kept = arr.filter((r: any) => !(r && r.id && del.has(String(r.id))))
+    if (kept.length !== arr.length) {
+      removed += arr.length - kept.length
+      ;(d as any)[t] = kept
+    }
+  }
+  // Part/eksekusi yatim: plan-nya sudah dihapus, jadi record ini tidak boleh hidup sendiri
+  if (Array.isArray(d.partRequirements) && Array.isArray(d.servicePlans)) {
+    const livePlanIds = new Set(d.servicePlans.map((p) => p.id))
+    const kept = d.partRequirements.filter((pr) => !pr?.servicePlanId || livePlanIds.has(pr.servicePlanId))
+    if (kept.length !== d.partRequirements.length) {
+      removed += d.partRequirements.length - kept.length
+      d.partRequirements = kept
+    }
+  }
+  if (Array.isArray(d.serviceExecutions) && Array.isArray(d.servicePlans)) {
+    const livePlanIds = new Set(d.servicePlans.map((p) => p.id))
+    const kept = d.serviceExecutions.filter((ex) => !ex?.servicePlanId || livePlanIds.has(ex.servicePlanId))
+    if (kept.length !== d.serviceExecutions.length) {
+      removed += d.serviceExecutions.length - kept.length
+      d.serviceExecutions = kept
+    }
+  }
+  return removed
 }
 
 /**
@@ -2486,6 +2558,10 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
     db = normalizeLoadedBranchDb(remoteData)
   }
 
+  // WAJIB: buang record yang sudah di-tombstone. Tanpa ini data yang sengaja
+  // dikosongkan user (Clear Data) akan dihidupkan kembali oleh data cloud.
+  purgeDeletedFromDb(db)
+
   if (currentBranch !== 'HO') {
     sanitizeBranchDatabase(db, currentBranch)
   }
@@ -2614,6 +2690,7 @@ export function startNetworkSync(): () => void {
                     serviceExecutions: diskData.serviceExecutions || [],
                     pendingParts: diskData.pendingParts || [],
                   }
+                  purgeDeletedFromDb(db)
                   if (currentBranch !== 'HO') {
                     sanitizeBranchDatabase(db, currentBranch)
                   }
@@ -2650,29 +2727,30 @@ export function startNetworkSync(): () => void {
             if (loadRes.ok) {
               const diskData = await loadRes.json()
               if (diskData && Array.isArray(diskData.customers)) {
-                db = {
-                  ...diskData,
-                  serviceExecutions: diskData.serviceExecutions || [],
-                  pendingParts: diskData.pendingParts || [],
-                }
-                if (currentBranch !== 'HO') {
-                  sanitizeBranchDatabase(db, currentBranch)
-                }
-                syncPlansWithUnitsAndCustomers(db)
-                try {
-                  const serialized = JSON.stringify(db)
-                  safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-                } catch { /* non-fatal */ }
+                              db = {
+                                ...diskData,
+                                serviceExecutions: diskData.serviceExecutions || [],
+                                pendingParts: diskData.pendingParts || [],
+                              }
+                              purgeDeletedFromDb(db)
+                              if (currentBranch !== 'HO') {
+                                sanitizeBranchDatabase(db, currentBranch)
+                              }
+                              syncPlansWithUnitsAndCustomers(db)
+                              try {
+                                const serialized = JSON.stringify(db)
+                                safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                              } catch { /* non-fatal */ }
 
-                listeners.forEach((l) => {
-                  try { l() } catch { /* ignore */ }
-                })
-              }
-            }
-          }
-        }
-      } catch { /* offline */ }
-    }, 60000)
+                              listeners.forEach((l) => {
+                                try { l() } catch { /* ignore */ }
+                              })
+                            }
+                          }
+                        }
+                      }
+                    } catch { /* offline */ }
+                  }, 60000)
   }
 
   // 2. PocketBase Realtime (SSE) sinkronisasi instan (< 1 detik) lintas HP & Laptop
@@ -2746,6 +2824,8 @@ export async function initDiskSync(): Promise<void> {
       const currentDbTime = db?.updatedAt || db?.seededAt || ''
       if (!currentDbTime || (idbTime && idbTime >= currentDbTime)) {
         db = idbDb
+        // Buang record yang sudah di-tombstone dari cache IndexedDB
+        purgeDeletedFromDb(db)
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })
@@ -2799,6 +2879,7 @@ export async function initDiskSync(): Promise<void> {
               serviceExecutions: diskData.serviceExecutions || [],
               pendingParts: diskData.pendingParts || [],
             }
+            purgeDeletedFromDb(db)
             if (currentBranch !== 'HO') {
               sanitizeBranchDatabase(db, currentBranch)
             }
@@ -2874,6 +2955,7 @@ export async function initDiskSync(): Promise<void> {
             // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
             if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
               db = normalizeLoadedBranchDb(remoteData)
+              purgeDeletedFromDb(db)
               // Data dari cloud = data asli, bukan seed contoh -> izinkan sinkronisasi disk lagi.
               loadedFromSeedFallback = false
               if (currentBranch !== 'HO') {
@@ -3011,6 +3093,7 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
     }
 
     syncPlansWithUnitsAndCustomers(db)
+    purgeDeletedFromDb(db)
     try {
       const serialized = JSON.stringify(db)
       safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -3046,10 +3129,11 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
               : seedFresh().serviceMatrix
 
             db = {
-              ...json.aggregatedDb,
-              serviceMatrix: currentMatrix,
-            }
-            suBranchSummaries = json.branchSummaries || []
+                          ...json.aggregatedDb,
+                          serviceMatrix: currentMatrix,
+                        }
+                        purgeDeletedFromDb(db)
+                        suBranchSummaries = json.branchSummaries || []
             syncPlansWithUnitsAndCustomers(db)
 
             if (true) {
@@ -3232,6 +3316,7 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           idbSet('serviceops:ho_summaries', suBranchSummaries).catch(() => {})
         } catch {}
         syncPlansWithUnitsAndCustomers(db)
+        purgeDeletedFromDb(db)
         if (true) {
           try {
             safeStorage.setItem('serviceops:current_branch', 'HO')
@@ -3341,6 +3426,9 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
 
   // 6. Terapkan database cabang ke memori aktif dan cache lokal dengan isolasi cabang
   db = loadedBranchDb
+  // Buang record yang sudah di-tombstone (dihapus user) — ID unik per record,
+  // jadi tidak akan menghapus data sah milik cabang ini.
+  purgeDeletedFromDb(db)
   if (!Array.isArray(db.serviceMatrix) || db.serviceMatrix.length === 0) {
     db.serviceMatrix = seedFresh().serviceMatrix
   }
@@ -5291,6 +5379,8 @@ export function clearImportedData(mode: 'done-only' | 'all' = 'done-only'): { pl
   }
 
   // PROTEKSI MASTER DATA: db.customers, db.mechanics, db.serviceMatrix tetap utuh 100%
+  // forceNextSave: penghapusan massal yang disengaja user harus sampai ke file disk.
+  forceNextSave = true
   persist(true, { forceOverwrite: true })
   notify(`Data import dibersihkan: ${importedPlanIds.size} plan, ${removedUnitIds.size} unit. (Master Customer, Karyawan & Matrix aman)`)
   return { plansRemoved: importedPlanIds.size, unitsRemoved: removedUnitIds.size }
@@ -5304,24 +5394,29 @@ export function clearOrphanCustomers(branchCode?: string): number {
     return 0
   }
   const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
-  const isBranchSpecific = normBranch && normBranch !== 'HO'
-  const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
-  const activePlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
+    const isBranchSpecific = normBranch && normBranch !== 'HO'
+    const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+    const activePlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
 
-  const prevCount = db.customers.length
-  db.customers = db.customers.filter((c) => {
-    // JIKA INPUT MANUAL: 100% DILINDUNGI, HANYA BISA DIHAPUS MANUAL OLEH USER!
-    if (c.isManual) return true
-    // Pertahankan customer yang memiliki unit atau memiliki plan
-    if (activeUnitCustIds.has(c.id) || activePlanCustNames.has(c.name.trim().toLowerCase())) return true
-    // Jika branch-spesifik, hanya hapus customer milik cabang ini
-    if (isBranchSpecific) {
-      const b = c.branch ? normalizeBranchCode(c.branch) : undefined
-      if (b && b !== normBranch) return true
+    const prevCount = db.customers.length
+    const removedIds = db.customers.filter((c) => {
+      // JIKA INPUT MANUAL: 100% DILINDUNGI, HANYA BISA DIHAPUS MANUAL OLEH USER!
+      if (c.isManual) return false
+      // Pertahankan customer yang memiliki unit atau memiliki plan
+      if (activeUnitCustIds.has(c.id) || activePlanCustNames.has(c.name.trim().toLowerCase())) return false
+      // Jika branch-spesifik, hanya hapus customer milik cabang ini
+      if (isBranchSpecific) {
+        const b = c.branch ? normalizeBranchCode(c.branch) : undefined
+        if (b && b !== normBranch) return false
+      }
+      return true
+    }).map((c) => c.id)
+    if (removedIds.length > 0) {
+      markDeletedIds(removedIds)
+      forceNextSave = true
     }
-    return false
-  })
-  const removed = prevCount - db.customers.length
+    db.customers = db.customers.filter((c) => !removedIds.includes(c.id))
+    const removed = prevCount - db.customers.length
   if (removed > 0) {
     persist(true, { forceOverwrite: true })
     notify(`${removed} customer tanpa unit hasil import berhasil dibersihkan. (Customer input manual tetap aman)`)
@@ -5340,6 +5435,8 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
   const isBranchSpecific = normBranch && normBranch !== 'HO'
 
   let planIds: Set<string>
+  const removedUnitIds = new Set<string>()
+  const removedCustIds = new Set<string>()
   let removedUnitsCount = 0
   let removedCustsCount = 0
 
@@ -5353,47 +5450,73 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
     db.servicePlans = db.servicePlans.filter((p) => !planIds.has(p.id))
 
     // Hapus unit cabang aktif
-    const prevUnits = db.units.length
+    db.units.forEach((u) => {
+      const b = u.branch ? normalizeBranchCode(u.branch) : undefined
+      if (!b || b === normBranch) removedUnitIds.add(u.id)
+    })
     db.units = db.units.filter((u) => {
       const b = u.branch ? normalizeBranchCode(u.branch) : undefined
       return b && b !== normBranch
     })
-    removedUnitsCount = prevUnits - db.units.length
+    removedUnitsCount = removedUnitIds.size
 
     // Bersihkan juga customer cabang ini yang sudah tidak memiliki unit atau plan,
     // KECUALI CUSTOMER INPUT MANUAL (isManual: true) yang HANYA BISA DIHAPUS MANUAL OLEH USER!
     const remainingUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
     const remainingPlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
-    const prevCusts = db.customers.length
     db.customers = db.customers.filter((c) => {
       // CUSTOMER MANUAL TIDAK BISA DIHAPUS OTOMATIS!
       if (c.isManual) return true
       const b = c.branch ? normalizeBranchCode(c.branch) : undefined
       if (b && b !== normBranch) return true
-      return remainingUnitCustIds.has(c.id) || remainingPlanCustNames.has(c.name.trim().toLowerCase())
+      const keep = remainingUnitCustIds.has(c.id) || remainingPlanCustNames.has(c.name.trim().toLowerCase())
+      if (!keep) removedCustIds.add(c.id)
+      return keep
     })
-    removedCustsCount = prevCusts - db.customers.length
+    removedCustsCount = removedCustIds.size
   } else {
     // Bersihkan seluruh plan & unit di database aktif
     planIds = new Set(db.servicePlans.map((p) => p.id))
-    removedUnitsCount = db.units.length
+    db.units.forEach((u) => removedUnitIds.add(u.id))
+    removedUnitsCount = removedUnitIds.size
     db.servicePlans = []
     db.units = []
     // Tetap lindungi customer manual saat hapus seluruh cabang!
-    const prevCusts = db.customers.length
+    db.customers.forEach((c) => { if (!c.isManual) removedCustIds.add(c.id) })
     db.customers = db.customers.filter((c) => c.isManual)
-    removedCustsCount = prevCusts - db.customers.length
+    removedCustsCount = removedCustIds.size
   }
 
   // Hapus part requirement milik plan yang dihapus
-  const partsRemoved = db.partRequirements.filter((pr) => planIds.has(pr.servicePlanId)).length
+  const removedPartIds = new Set<string>()
+  db.partRequirements.forEach((pr) => {
+    if (planIds.has(pr.servicePlanId)) removedPartIds.add(pr.id)
+  })
+  const partsRemoved = removedPartIds.size
   db.partRequirements = db.partRequirements.filter((pr) => !planIds.has(pr.servicePlanId))
 
+  const removedExecIds = new Set<string>()
   if (db.serviceExecutions) {
+    db.serviceExecutions.forEach((ex) => {
+      if (planIds.has(ex.servicePlanId)) removedExecIds.add(ex.id)
+    })
     db.serviceExecutions = db.serviceExecutions.filter((ex) => !planIds.has(ex.servicePlanId))
   }
 
+  // WAJIB: catat semua ID yang sengaja dihapus di sesi ini. Tanpa ini, merge cloud
+  // (mergeBranchData) menganggap unit/plan/customer lama sebagai "milik sesi lain"
+  // lalu MENGHIDUPKAN kembali data yang baru saja dikosongkan user.
+  const deletedForMerge = new Set<string>(planIds)
+  for (const u of removedUnitIds) deletedForMerge.add(u)
+  for (const c of removedCustIds) deletedForMerge.add(c)
+  for (const pr of removedPartIds) deletedForMerge.add(pr)
+  for (const ex of removedExecIds) deletedForMerge.add(ex)
+  if (deletedForMerge.size > 0) markDeletedIds(deletedForMerge)
+
   // PROTEKSI MASTER DATA: db.mechanics dan db.serviceMatrix tetap utuh 100%
+  // forceNextSave: aksi ini disengaja user (konfirmasi ketik "hapus"), jadi gerbang
+  // keselamatan server harus dilewati supaya file disk benar-benar ikut kosong.
+  forceNextSave = true
   persist(true, { forceOverwrite: true })
   notify(`Data operasional dibersihkan: ${planIds.size} plan, ${removedUnitsCount} unit, ${removedCustsCount} customer, ${partsRemoved} kebutuhan part.`)
   return { plansRemoved: planIds.size, unitsRemoved: removedUnitsCount, partsRemoved, customersRemoved: removedCustsCount }

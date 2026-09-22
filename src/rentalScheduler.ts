@@ -28,9 +28,9 @@ function isWorkingDay(d: string): boolean {
   return day >= 1 && day <= 5 // Senin–Jumat
 }
 
-/** Hari kerja Senin–Jumat berikutnya (bisa d itu sendiri). */
+/** Hari kerja Senin–Jumat SETELAH d (selalu maju minimal 1 hari). */
 function nextWorkingDay(d: string): string {
-  let cur = d
+  let cur = addDays(d, 1)
   while (!isWorkingDay(cur)) cur = addDays(cur, 1)
   return cur
 }
@@ -43,10 +43,12 @@ function lastWorkingDayInMonth(month: string): string {
   return d
 }
 
-/** Tanggal awal jendela W4: hari ke-21 bulan anchor, maju ke hari kerja pertama. */
+/** Hari kerja Senin–Jumat pertama pada/setelah hari ke-21 bulan anchor. */
 function w4StartDate(anchor: string): string {
   const [y, m] = anchor.split('-').map(Number)
-  return nextWorkingDay(toISO(new Date(y, m - 1, 21)))
+  let d = toISO(new Date(y, m - 1, 21))
+  while (!isWorkingDay(d)) d = addDays(d, 1)
+  return d
 }
 
 /** Normalisasi string untuk key (trim, spasi tunggal, uppercase). */
@@ -102,26 +104,33 @@ export function spreadRentalDates(items: RentalSchedItem[]): RentalSchedItem[] {
     const start = w4StartDate(anchor)
     const monthEnd = lastWorkingDayInMonth(anchor)
 
-    // Alokasi slot hari kerja berurutan dengan kapasitas per job
-    const slots: { date: string; used: number; cap: number }[] = []
-    let cursor = start
+    // Alokasi slot hari kerja berurutan dengan kapasitas per job.
+    // Satu slot menampung sampai `cap` item berturut; ganti slot bila penuh
+    // atau berganti tipe job (PM→PS / PS→PM).
+    let cur = start
+    let curCap = 0
+    let usedInSlot = 0
+    const dateBySn = new Map<string, string>()
+    let isFirst = true
     for (const it of w4Items) {
       const cap = capacityPerDay(it.job)
-      const last = slots[slots.length - 1]
-      if (!last || last.used + 1 > last.cap || last.cap !== cap) {
-        cursor = cursor > monthEnd ? monthEnd : nextWorkingDay(cursor === start ? start : cursor)
-        slots.push({ date: cursor, used: 0, cap })
-      } else {
-        slots[slots.length - 1].used++
+      if (isFirst) {
+        isFirst = false
+      } else if (usedInSlot === curCap || cap !== curCap) {
+        cur = nextWorkingDay(cur)
+        if (cur > monthEnd) cur = monthEnd
+        usedInSlot = 0
       }
+      curCap = cap
+      usedInSlot++
+      dateBySn.set(it.serial.toUpperCase(), cur)
     }
 
-    // Terapkan slot ke item W4 (urutan asli dipertahankan), non-W4 ikut file
-    let slotIdx = 0
+    // Terapkan: non-W4 ikut file, W4 pakai tanggal hasil alokasi per SN
     for (const it of ordered) {
       if (isW4Like(it.planDate)) {
-        out.push({ ...it, planDate: slots[slotIdx]?.date ?? monthEnd })
-        slotIdx++
+        const d = dateBySn.get(it.serial.toUpperCase())
+        out.push({ ...it, planDate: d ?? monthEnd })
       } else {
         out.push(it)
       }

@@ -683,6 +683,9 @@ export function UploadDataView({
     return false
   }
 
+  // Zona tampilan dari lokasi asli (trip grouping), tanpa customer di suku kata
+  const flatZone = (s: string): string => `${(s || '').trim().replace(/\s+/g, ' ').toUpperCase() || 'PALEMBANG'}`
+
   // Parser khusus sheet Plan PS Rental
   // Mendukung header dinamis (misal baris 13), customer "Rental", dan auto part BOM / Air Demineral
   const parseRentalPlanSheet = (ws: XLSX.WorkSheet): BulkImportItem[] => {
@@ -804,6 +807,8 @@ export function UploadDataView({
         woStatus: wo || undefined,
         status: isDone ? 'done' : 'planned',
         location: siteLocation || undefined,
+        // Zona rental dari lokasi asli (bukan hub) — Plan By Area akan mengelompokkan per lokasi/customer
+        rentalAreaZone: `Zona ${flatZone(lokasi)}`,
         notes: `Unit: ${unitSub || typeUnit} | Status: ${statusUnit || 'RFU'} | Penyewa: ${endCustomer || 'Rental'}${kitPn && kitPn !== 'No Part' ? ` | Kit: ${kitPn}` : ''}`,
         skipMasterUnit: true,
         parts,

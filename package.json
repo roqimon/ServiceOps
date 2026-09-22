@@ -3,17 +3,24 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "seed": "tsx scripts/build-seed.ts",
     "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts && tsx checks/check-rental-rolling.ts",
-    "preview": "vite preview"
+    "start": "tsx server/index.ts",
+    "preview": "tsx server/index.ts"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.116.0",
+    "@fastify/cors": "^11.3.0",
+    "@fastify/rate-limit": "^11.2.0",
+    "@fastify/static": "^10.1.4",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "fastify": "^5.12.5",
     "jszip": "^3.10.1",
     "leaflet": "^1.9.4",
     "pino": "^10.3.1",

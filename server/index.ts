@@ -1,0 +1,190 @@
+import Fastify from 'fastify'
+import cors from '@fastify/cors'
+import rateLimit from '@fastify/rate-limit'
+import fastifyStatic from '@fastify/static'
+import path from 'node:path'
+import fs from 'node:fs'
+import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+
+import { registerApiRoutes } from './api.js'
+import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
+import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
+import { recordRequestMetric } from './metrics.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const projectRoot = path.resolve(__dirname, '..')
+const distDir = path.join(projectRoot, 'dist')
+
+const PORT = parseInt(process.env.PORT || '5174', 10)
+const HOST = process.env.HOST || '0.0.0.0'
+
+export async function createServer() {
+  const app = Fastify({
+    logger: {
+      level: process.env.LOG_LEVEL || 'info',
+      serializers: {
+        req(req) {
+          return {
+            method: req.method,
+            url: req.url,
+            correlationId: (req as any).correlationId,
+            ip: req.ip,
+          }
+        },
+      },
+    },
+    bodyLimit: 50 * 1024 * 1024, // Dukung 50MB payload untuk sinkronisasi database
+  })
+
+  // 1. CORS
+  await app.register(cors, {
+    origin: true,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Correlation-ID',
+      'X-Idempotency-Key',
+      'X-Branch-Code',
+      'X-Force-Save',
+      'X-User-Name',
+      'X-Cron-Secret',
+    ],
+    exposedHeaders: ['X-Correlation-ID', 'X-Cache'],
+  })
+
+  // 2. Rate Limiter (Proteksi Brute-force & Abuse)
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+    allowList: ['127.0.0.1', '::1'],
+    errorResponseBuilder: () => ({
+      ok: false,
+      error: 'Batas permintaan terlampaui (Too Many Requests). Harap tunggu sejenak.',
+      code: 'RATE_LIMIT_EXCEEDED',
+    }),
+  })
+
+  // 3. Correlation ID & Timestamp Hook
+  app.addHook('onRequest', async (req, reply) => {
+    ;(req as any).startTime = Date.now()
+    let cid = req.headers['x-correlation-id'] as string
+    if (!cid || typeof cid !== 'string' || cid.length > 64 || !/^[\w-]+$/.test(cid)) {
+      cid = 'c_' + Date.now().toString(36) + '_' + crypto.randomBytes(4).toString('hex')
+    }
+    ;(req as any).correlationId = cid
+    reply.header('x-correlation-id', cid)
+  })
+
+  // 4. Request Duration & Metrics Hook
+  app.addHook('onResponse', async (req, reply) => {
+    const start = (req as any).startTime || Date.now()
+    const duration = Date.now() - start
+    recordRequestMetric(duration, reply.statusCode)
+  })
+
+  // 5. Idempotency Middleware (untuk mutasi POST/PUT/PATCH/DELETE yang membawa X-Idempotency-Key)
+  app.addHook('preHandler', async (req, reply) => {
+    const method = req.method.toUpperCase()
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return
+
+    const key = req.headers['x-idempotency-key'] as string
+    if (!key) return
+
+    const branch = (req.headers['x-branch-code'] as string) || 'HO'
+    const result = checkOrClaimIdempotency(key, branch, `${method} ${req.url}`)
+
+    if (result.status === 'hit' && result.response) {
+      reply
+        .header('x-cache', 'HIT-IDEMPOTENCY')
+        .status(result.response.status)
+        .send(result.response.body)
+      return reply
+    }
+
+    if (result.status === 'in_progress') {
+      return reply.status(409).send({
+        ok: false,
+        error: 'Permintaan sedang diproses oleh request lain. Harap tunggu.',
+        code: 'IDEMPOTENCY_IN_PROGRESS',
+      })
+    }
+
+    ;(req as any).idempotencyKey = key
+  })
+
+  // Simpan respon idempotency jika mutasi berhasil
+  app.addHook('onSend', async (req, reply, payload) => {
+    const key = (req as any).idempotencyKey
+    if (key && reply.statusCode >= 200 && reply.statusCode < 500) {
+      try {
+        const bodyToCache = typeof payload === 'string' ? payload : JSON.stringify(payload)
+        completeIdempotency(key, reply.statusCode, bodyToCache)
+      } catch {}
+    }
+  })
+
+  // 6. Daftarkan API routes
+  await registerApiRoutes(app)
+
+  // 7. Sajikan Static Files (SPA) jika dist/ tersedia (Production)
+  if (fs.existsSync(distDir)) {
+    await app.register(fastifyStatic, {
+      root: distDir,
+      prefix: '/',
+      wildcard: false,
+    })
+
+    // SPA fallback & Security traversal guard
+    app.setNotFoundHandler((req, reply) => {
+      // Tolak akses langsung ke file sensitif (.db, .json, .pb_app_cred, dsb.)
+      if (/\.(db|db-wal|db-shm|bak|tmp|env|pb_app_cred)$/i.test(req.url) || req.url.includes('/data/')) {
+        return reply.status(404).send({ ok: false, error: 'File tidak ditemukan' })
+      }
+      if (req.url.startsWith('/api')) {
+        return reply.status(404).send({ ok: false, error: 'API endpoint not found' })
+      }
+      return reply.sendFile('index.html', distDir)
+    })
+  }
+
+  return app
+}
+
+export async function start() {
+  const app = await createServer()
+
+  // Mulai Background Outbox Worker
+  startWaOutboxWorker(4000)
+
+  const address = await app.listen({ port: PORT, host: HOST })
+  console.info(`[ServiceOps Server] 🚀 Siap melayani pada ${address} (Port: ${PORT})`)
+
+  const shutdown = async (signal: string) => {
+    console.info(`[ServiceOps Server] Menerima ${signal}, memulai graceful shutdown...`)
+    stopWaOutboxWorker()
+    await app.close()
+    process.exit(0)
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'))
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+}
+
+// Jalankan jika dipanggil langsung via CLI
+const isDirectEntry = Boolean(
+  process.argv[1] && (
+    /server[\\/]index\.[tj]s$/i.test(process.argv[1]) ||
+    process.argv[1].endsWith('server') ||
+    process.env.RUN_SERVER === 'true'
+  )
+)
+
+if (isDirectEntry) {
+  start().catch((err) => {
+    console.error('[ServiceOps Server] Fatal start error:', err)
+    process.exit(1)
+  })
+}

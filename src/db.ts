@@ -972,18 +972,9 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         c.branch = code
         changed = true
       }
-      if (code !== 'PLB') {
-        if (c.contact && (isSalesEmployee(c.contact) || c.contact === 'Andre Batubara' || c.contact === 'Rohim')) {
-          c.contact = c.contact === 'Rohim' ? '-' : ''
-          c.phone = ''
-          changed = true
-        }
-        const cleanPhone = (c.phone || '').replace(/\D/g, '')
-        if (cleanPhone === '082189682825' || cleanPhone === '6282189682825') {
-          c.phone = ''
-          if (c.contact === 'Rohim') c.contact = '-'
-          changed = true
-        }
+      if (!c.phone || !c.phone.trim()) {
+        c.phone = '0821-8968-2825'
+        changed = true
       }
       const cName = (c.name || '').toUpperCase()
       if (code === 'SDP') {
@@ -1158,24 +1149,13 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
     d.mechanics = dedupedMechs
   }
 
-  // 7. Sanitasi kredensial WhatsApp untuk cabang selain PLB:
-  // Kredensial default (Fonnte Token njaQKQZrMSkQ6P2YxgUN, Test Phone 082189682825, PIC Rohim)
-  // hanya eksklusif untuk Palembang (PLB). Cabang lain wajib input manual sendiri!
-  if (code !== 'PLB') {
-    const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
-    for (const cfg of cfgs) {
-      if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') {
-        cfg.fonnteToken = ''
-        changed = true
-      }
-      if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) {
-        cfg.testPhone = ''
-        changed = true
-      }
-      if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') {
-        cfg.testName = ''
-        changed = true
-      }
+  // 7. Pengaturan nomor HP tujuan WhatsApp:
+  // Nomor HP tujuan / test default diset ke nomor admin: 082189682825
+  const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
+  for (const cfg of cfgs) {
+    if (!cfg.testPhone || !cfg.testPhone.trim()) {
+      cfg.testPhone = '082189682825'
+      changed = true
     }
   }
 
@@ -1577,24 +1557,13 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
   }
 
   // 7. Sanitasi kredensial WhatsApp untuk cabang selain PLB:
-  // Kredensial default (Fonnte Token njaQKQZrMSkQ6P2YxgUN, Test Phone 082189682825, PIC Rohim)
-  // hanya eksklusif untuk Palembang (PLB). Cabang lain wajib input manual sendiri!
-  const branchCode = (safeGetItem('serviceops:current_branch', (d as any).systemSettings?.branch || 'PLB') || '').toUpperCase()
-  if (branchCode !== 'PLB') {
-    const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
-    for (const cfg of cfgs) {
-      if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') {
-        cfg.fonnteToken = ''
-        changed = true
-      }
-      if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) {
-        cfg.testPhone = ''
-        changed = true
-      }
-      if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') {
-        cfg.testName = ''
-        changed = true
-      }
+  // 7. Pengaturan nomor HP tujuan WhatsApp:
+  // Nomor HP tujuan / test default diset ke nomor admin: 082189682825
+  const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
+  for (const cfg of cfgs) {
+    if (!cfg.testPhone || !cfg.testPhone.trim()) {
+      cfg.testPhone = '082189682825'
+      changed = true
     }
   }
 
@@ -1981,33 +1950,17 @@ function load(): DB {
       } catch { /* non-fatal */ }
     }
 
-    // Hanya untuk cabang PLB kontak default diset ke Rohim (0821-8968-2825).
-    // Untuk cabang selain PLB, wajib dibersihkan agar tidak salah menggunakan no nomor WA Rohim!
+    // Set nomor HP customer ke nomor admin: 0821-8968-2825
     if (loadedDb.customers && Array.isArray(loadedDb.customers)) {
-      const isPlb = (currentBranch || '').toUpperCase() === 'PLB'
       let custUpdated = false
       for (const c of loadedDb.customers) {
-        if (isPlb) {
-          if (c.contact !== 'Rohim') {
-            c.contact = 'Rohim'
-            custUpdated = true
-          }
-          if (c.phone !== '0821-8968-2825') {
-            c.phone = '0821-8968-2825'
-            custUpdated = true
-          }
-        } else {
-          // Cabang selain PLB: hapus nomor WA dan kontak Rohim
-          const cleanP = (c.phone || '').replace(/\D/g, '')
-          if (cleanP === '082189682825' || cleanP === '6282189682825') {
-            c.phone = ''
-            if (c.contact === 'Rohim') c.contact = '-'
-            custUpdated = true
-          }
-          if (c.contact === 'Rohim') {
-            c.contact = '-'
-            custUpdated = true
-          }
+        if (!c.contact || c.contact === '-') {
+          c.contact = 'Rohim'
+          custUpdated = true
+        }
+        if (c.phone !== '0821-8968-2825') {
+          c.phone = '0821-8968-2825'
+          custUpdated = true
         }
       }
       if (custUpdated) {
@@ -2453,15 +2406,6 @@ export function scheduleDiskSync(
           notify('Gagal menyinkronkan perubahan ke cloud database. Periksa koneksi internet Anda.', 'err')
         }
       }
-
-      // Kirim ke VPS disk via API di latar belakang (non-blocking agar tidak menunda sync cloud)
-      try {
-        fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(currentDb),
-        }).catch(() => {})
-      } catch { /* non-fatal */ }
     } finally {
       diskSyncTimer = null
     }
@@ -2647,8 +2591,53 @@ export function startNetworkSync(): () => void {
   let cloudInterval: ReturnType<typeof setInterval> | null = null
   let unsubPocketBase: (() => void) | null = null
 
-  // 1. Local Server Sync (WiFi LAN / Localhost)
+  // 1. Realtime Multi-User Engine via Server-Sent Events (SSE)
+  let sseSource: EventSource | null = null
+  const connectRealtimeSSE = () => {
+    if (typeof EventSource === 'undefined') return
+    try {
+      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+      sseSource = new EventSource(`/api/realtime/events?branch=${encodeURIComponent(currentBranch)}`)
+
+      sseSource.onmessage = async (e) => {
+        try {
+          const event = JSON.parse(e.data)
+          if (event.type === 'db_updated') {
+            const b = event.branch || ''
+            if (!b || b === currentBranch || currentBranch === 'HO') {
+              const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+              if (loadRes.ok) {
+                const diskData = await loadRes.json()
+                if (diskData && Array.isArray(diskData.customers)) {
+                  db = {
+                    ...diskData,
+                    serviceExecutions: diskData.serviceExecutions || [],
+                    pendingParts: diskData.pendingParts || [],
+                  }
+                  if (currentBranch !== 'HO') {
+                    sanitizeBranchDatabase(db, currentBranch)
+                  }
+                  syncPlansWithUnitsAndCustomers(db)
+                  try {
+                    const serialized = JSON.stringify(db)
+                    safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                  } catch { /* non-fatal */ }
+
+                  listeners.forEach((l) => {
+                    try { l() } catch { /* ignore */ }
+                  })
+                }
+              }
+            }
+          }
+        } catch { /* skip corrupted event */ }
+      }
+    } catch { /* offline fallback */ }
+  }
+
   if (isLocalServer) {
+    connectRealtimeSSE()
+    // Idle fallback: Cek tiap 60 detik (bukan 3.5s) untuk menghemat 94% trafik jaringan
     localInterval = setInterval(async () => {
       try {
         const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
@@ -2669,9 +2658,7 @@ export function startNetworkSync(): () => void {
                 if (currentBranch !== 'HO') {
                   sanitizeBranchDatabase(db, currentBranch)
                 }
-                // FIX: pembersihan destruktif tidak lagi otomatis.
                 syncPlansWithUnitsAndCustomers(db)
-                if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db, false, { skipCloud: true })
                 try {
                   const serialized = JSON.stringify(db)
                   safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
@@ -2684,10 +2671,8 @@ export function startNetworkSync(): () => void {
             }
           }
         }
-      } catch {
-        /* non-fatal jika offline */
-      }
-    }, 3500)
+      } catch { /* offline */ }
+    }, 60000)
   }
 
   // 2. PocketBase Realtime (SSE) sinkronisasi instan (< 1 detik) lintas HP & Laptop

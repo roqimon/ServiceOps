@@ -15,16 +15,22 @@ import { ensurePocketBaseAuth } from './pocketbase'
 
 import { PageContentLoader } from './ui/PageContentLoader'
 
-import Dashboard from './pages/DashboardWrapper'
-import Plans from './pages/Plans'
-import Units from './pages/Units'
-import Parts from './pages/Parts'
-import Sourcing from './pages/Sourcing'
-import Master from './pages/Master'
-import Settings from './pages/Settings'
+const Dashboard = lazyWithRetry(() => import('./pages/DashboardWrapper'))
+const Plans = lazyWithRetry(() => import('./pages/Plans'))
+const Units = lazyWithRetry(() => import('./pages/Units'))
+const Parts = lazyWithRetry(() => import('./pages/Parts'))
+const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'))
+const Master = lazyWithRetry(() => import('./pages/Master'))
+const Settings = lazyWithRetry(() => import('./pages/Settings'))
 
-export function preloadRoute(_path: string): void {
-  // No-op: rute inti sudah siap di memori untuk navigasi 0 ms
+export function preloadRoute(path: string): void {
+  const p = (path || '').toLowerCase()
+  if (p.includes('plan')) import('./pages/Plans')
+  else if (p.includes('unit')) import('./pages/Units')
+  else if (p.includes('part')) import('./pages/Parts')
+  else if (p.includes('master')) import('./pages/Master')
+  else if (p.includes('setting')) import('./pages/Settings')
+  else if (p.includes('sourcing')) import('./pages/Sourcing')
 }
 
 function DemoReseed() {

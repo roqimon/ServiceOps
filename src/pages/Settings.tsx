@@ -456,9 +456,9 @@ export default function Settings() {
     const tok = getClientFonnteToken(currentBranch)
     setFonnteToken(tok)
     const savedPhone = localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`)
-    setWaTestPhone(savedPhone !== null ? savedPhone : (isPalembang ? '0821-8968-2825' : ''))
+    setWaTestPhone(savedPhone !== null ? savedPhone : '0821-8968-2825')
     const savedName = localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`)
-    setSelectedEmpName(savedName !== null ? savedName : (isPalembang ? 'Rohim' : ''))
+    setSelectedEmpName(savedName !== null ? savedName : 'Rohim')
     try {
       const cached = localStorage.getItem(`serviceops_fonnte_status_cache_${currentBranch}`)
       if (cached) {
@@ -500,16 +500,10 @@ export default function Settings() {
   const [waLoading, setWaLoading] = useState(false)
   const [waSendingTest, setWaSendingTest] = useState(false)
   const [waTestPhone, setWaTestPhone] = useState(() => {
-    if (currentBranch === 'PLB') {
-      return localStorage.getItem('serviceops_wa_test_phone_PLB') || '0821-8968-2825'
-    }
-    return localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`) || ''
+    return localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`) || '0821-8968-2825'
   })
   const [selectedEmpName, setSelectedEmpName] = useState<string>(() => {
-    if (currentBranch === 'PLB') {
-      return localStorage.getItem('serviceops_wa_test_name_PLB') || 'Rohim'
-    }
-    return localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`) || ''
+    return localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`) || 'Rohim'
   })
   const [showEmpSuggestions, setShowEmpSuggestions] = useState(false)
   const empInputRef = useRef<HTMLDivElement>(null)
@@ -1096,31 +1090,16 @@ export default function Settings() {
         }
         const isPlb = currentBranch === 'PLB'
         if (cloudCfg.testPhone) {
-          const cleanP = cloudCfg.testPhone.replace(/\D/g, '')
-          if (!isPlb && (cleanP === '082189682825' || cleanP === '6282189682825')) {
-            setWaTestPhone('')
-            localStorage.removeItem(`serviceops_wa_test_phone_${currentBranch}`)
-          } else {
-            setWaTestPhone(cloudCfg.testPhone)
-            localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
-          }
+          setWaTestPhone(cloudCfg.testPhone)
+          localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
         } else {
-          const defaultPhone = isPlb ? '0821-8968-2825' : ''
-          setWaTestPhone(defaultPhone)
-          if (!defaultPhone) localStorage.removeItem(`serviceops_wa_test_phone_${currentBranch}`)
+          setWaTestPhone('0821-8968-2825')
         }
         if (cloudCfg.testName) {
-          if (!isPlb && cloudCfg.testName.toLowerCase() === 'rohim') {
-            setSelectedEmpName('')
-            localStorage.removeItem(`serviceops_wa_test_name_${currentBranch}`)
-          } else {
-            setSelectedEmpName(cloudCfg.testName)
-            localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, cloudCfg.testName)
-          }
+          setSelectedEmpName(cloudCfg.testName)
+          localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, cloudCfg.testName)
         } else {
-          const defaultName = isPlb ? 'Rohim' : ''
-          setSelectedEmpName(defaultName)
-          if (!defaultName) localStorage.removeItem(`serviceops_wa_test_name_${currentBranch}`)
+          setSelectedEmpName('Rohim')
         }
         if (cloudCfg.fonnteToken !== undefined) {
           let tokenToUse = cloudCfg.fonnteToken
@@ -1830,14 +1809,6 @@ export default function Settings() {
       targetPhone = matchedEmp.phone
     }
 
-    const cleanDigits = targetPhone.replace(/\D/g, '')
-    if (currentBranch !== 'PLB' && (cleanDigits === '082189682825' || cleanDigits === '6282189682825')) {
-      setWaFeedback({
-        type: 'err',
-        message: `Nomor 0821-8968-2825 hanya khusus untuk Cabang Palembang (PLB). Untuk Cabang ${currentBranch}, silakan input manual nomor HP tujuan cabang Anda sendiri.`,
-      })
-      return
-    }
 
     const effectiveToken = (fonnteToken || getClientFonnteToken(currentBranch)).trim()
     if (isCurrentCloud && !effectiveToken) {

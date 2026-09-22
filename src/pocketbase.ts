@@ -227,19 +227,19 @@ export async function ensurePocketBaseAuth(): Promise<boolean> {
   if (pbAuthPromise) return pbAuthPromise
   pbAuthPromise = (async () => {
     try {
-      const res = await fetch('/api/pb-app-cred', { cache: 'no-store' })
+      const res = await fetch('/api/auth/token', { method: 'POST', cache: 'no-store' })
       if (!res.ok) {
-        console.warn('[PocketBase] Kredensial app tidak tersedia (endpoint server). Mode baca saja untuk cloud.')
+        console.warn('[PocketBase] Token otentikasi cloud belum tersedia. Mode penyimpanan lokal aktif.')
         return false
       }
-      const cred = await res.json()
-      if (!cred?.identity || !cred?.password) return false
-      await pb.collection('users').authWithPassword(cred.identity, cred.password)
+      const data = await res.json()
+      if (!data?.token) return false
+      pb.authStore.save(data.token, data.record)
       cloudWriteReady = true
-      console.info('[PocketBase] Autentikasi akun aplikasi berhasil — penyimpanan cloud aktif.')
+      console.info('[PocketBase] Autentikasi JWT cloud berhasil aktif.')
       return true
     } catch (err) {
-      console.warn('[PocketBase] Login akun aplikasi gagal:', (err as any)?.message || err)
+      console.warn('[PocketBase] Login cloud gagal:', (err as any)?.message || err)
       return false
     } finally {
       pbAuthPromise = null
@@ -674,11 +674,6 @@ export async function loadWaAlertConfigFromPocketBase(branchCode: string): Promi
         if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
           cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30']
         }
-        if (bCode !== 'PLB') {
-          if (cfg.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN') cfg.fonnteToken = ''
-          if (cfg.testPhone && (cfg.testPhone.replace(/\D/g, '') === '082189682825' || cfg.testPhone.replace(/\D/g, '') === '6282189682825')) cfg.testPhone = ''
-          if (cfg.testName && cfg.testName.toLowerCase() === 'rohim') cfg.testName = ''
-        }
         return cfg
       }
     }
@@ -721,25 +716,21 @@ export async function saveWaAlertConfigToPocketBase(
       branchData = { ...inMemoryBranchData, ...branchData }
     }
 
-    const cleanPrevTestPhone = prevConfig.testPhone && !isPlb && (prevConfig.testPhone.replace(/\D/g, '') === '082189682825' || prevConfig.testPhone.replace(/\D/g, '') === '6282189682825') ? '' : prevConfig.testPhone
-    const cleanPrevTestName = prevConfig.testName && !isPlb && prevConfig.testName.toLowerCase() === 'rohim' ? '' : prevConfig.testName
     const cleanPrevToken = prevConfig.fonnteToken && !isPlb && prevConfig.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN' ? '' : prevConfig.fonnteToken
-
     const safeSelectedCategories =
       Array.isArray(incoming.selectedCategories) && incoming.selectedCategories.length > 0
         ? incoming.selectedCategories
         : Array.isArray(prevConfig.selectedCategories) && prevConfig.selectedCategories.length > 0
         ? prevConfig.selectedCategories
         : ['overdue', 'h7', 'h30', 'warranty30']
-
     const isTimeChanged = Boolean(incoming.dailySendTime && prevConfig.dailySendTime && incoming.dailySendTime !== prevConfig.dailySendTime)
 
     const mergedConfig: CloudWaAlertConfig = {
       isLocked: incoming.isLocked !== undefined ? incoming.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
       alertMode: incoming.alertMode || prevConfig.alertMode || 'test',
       targetRouting: incoming.targetRouting || prevConfig.targetRouting || 'test',
-      testPhone: incoming.testPhone !== undefined ? incoming.testPhone : (cleanPrevTestPhone || (isPlb ? '082189682825' : '')),
-      testName: incoming.testName !== undefined ? incoming.testName : (cleanPrevTestName || (isPlb ? 'Rohim' : '')),
+      testPhone: incoming.testPhone !== undefined ? incoming.testPhone : (prevConfig.testPhone || '082189682825'),
+      testName: incoming.testName !== undefined ? incoming.testName : (prevConfig.testName || 'Rohim'),
       selectedCategories: safeSelectedCategories,
       dailySendTime: incoming.dailySendTime || prevConfig.dailySendTime || '08:30',
       scheduleDays: incoming.scheduleDays || prevConfig.scheduleDays || 'workdays',

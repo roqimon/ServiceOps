@@ -57,6 +57,7 @@ __pycache__/
 /data/db_*.json
 /data/wa_*.json
 /data/db.json
+data/*.db*
 
 # kredensial app runtime
 .pb_app_cred

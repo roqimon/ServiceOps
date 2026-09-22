@@ -1,0 +1,123 @@
+import { DatabaseSync } from 'node:sqlite'
+import path from 'node:path'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const dataDir = path.resolve(__dirname, '..', 'data')
+
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true })
+}
+
+const dbPath = path.join(dataDir, 'serviceops_system.db')
+export const sysDb = new DatabaseSync(dbPath)
+
+// Aktifkan WAL mode untuk konkurensi tinggi & ACID reliability
+sysDb.exec('PRAGMA journal_mode = WAL;')
+sysDb.exec('PRAGMA synchronous = NORMAL;')
+sysDb.exec('PRAGMA foreign_keys = ON;')
+// Beri toleransi tunggu hingga 5000ms pada writer konkurensi sebelum SQLITE_BUSY
+sysDb.exec('PRAGMA busy_timeout = 5000;')
+
+// Skema tabel idempotency, audit log, wa outbox, dan wa history
+sysDb.exec(`
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key TEXT PRIMARY KEY,
+  branch TEXT NOT NULL,
+  action TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('processing', 'completed', 'failed')),
+  lease_expires_at INTEGER NOT NULL,
+  response_status INTEGER,
+  response_body TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_lease ON idempotency_keys(lease_expires_at);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  branch TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  user TEXT NOT NULL,
+  diff TEXT NOT NULL,
+  correlation_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_branch_entity ON audit_logs(branch, entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS wa_outbox (
+  id TEXT PRIMARY KEY,
+  branch TEXT NOT NULL,
+  recipient_phone TEXT NOT NULL,
+  recipient_name TEXT,
+  text TEXT NOT NULL,
+  text_hash TEXT NOT NULL,
+  provider_msg_id TEXT,
+  ack_status TEXT,
+  metadata TEXT,
+  status TEXT NOT NULL CHECK(status IN ('pending', 'claiming', 'sent', 'failed', 'skipped')),
+  lease_expires_at INTEGER NOT NULL,
+  retry_count INTEGER NOT NULL DEFAULT 0,
+  max_retries INTEGER NOT NULL DEFAULT 3,
+  last_error TEXT,
+  correlation_id TEXT,
+  created_at INTEGER NOT NULL,
+  sent_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_claim ON wa_outbox(status, lease_expires_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_dedup ON wa_outbox(recipient_phone, text_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS wa_history_records (
+  id TEXT PRIMARY KEY,
+  branch TEXT NOT NULL,
+  recipient_phone TEXT NOT NULL,
+  recipient_name TEXT,
+  text TEXT NOT NULL,
+  text_hash TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  task_id TEXT,
+  task_title TEXT,
+  correlation_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wa_history_dedup ON wa_history_records(recipient_phone, text_hash, created_at);
+`)
+
+// Tambah kolom jika migrasi dari database lama (sebelum index dibuat)
+try {
+  sysDb.exec('ALTER TABLE wa_outbox ADD COLUMN provider_msg_id TEXT;')
+} catch {}
+try {
+  sysDb.exec('ALTER TABLE wa_outbox ADD COLUMN ack_status TEXT;')
+} catch {}
+try {
+  sysDb.exec('ALTER TABLE wa_history_records ADD COLUMN provider_msg_id TEXT;')
+} catch {}
+
+try {
+  sysDb.exec('CREATE INDEX IF NOT EXISTS idx_outbox_provider_id ON wa_outbox(provider_msg_id);')
+} catch {}
+
+/**
+ * Helper untuk menjalankan operasi tulis dengan proteksi busy retry
+ */
+export function withBusyRetry<T>(operation: () => T, maxRetries = 5, backoffMs = 50): T {
+  let attempt = 0
+  while (true) {
+    try {
+      return operation()
+    } catch (err: any) {
+      if (err.message && err.message.toLowerCase().includes('busy') && attempt < maxRetries) {
+        attempt++
+        const sleepMs = backoffMs * Math.pow(2, attempt) + Math.floor(Math.random() * 25)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleepMs)
+        continue
+      }
+      throw err
+    }
+  }
+}

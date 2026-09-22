@@ -282,6 +282,9 @@ export function UploadDataView({
   const [isDragging, setIsDragging] = useState<boolean>(false)
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge')
   const [autoLinkParts, setAutoLinkParts] = useState<boolean>(true)
+  // Default: import hanya data cabang aktif user (mis. PLB) meskipun file berisi semua cabang (HO).
+  // Khusus Super Admin yang bisa menyalakannya untuk import penuh seluruh Indonesia.
+  const [importAllBranches, setImportAllBranches] = useState<boolean>(false)
 
   // Confirmation modal & results
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false)
@@ -396,7 +399,7 @@ export function UploadDataView({
             const selected = Object.keys(sheetItems).filter((s) => sheetSelections[s])
             baseList = selected.flatMap((s) => sheetItems[s] || [])
           }
-          if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+          if (!importAllBranches && currentBranch && currentBranch !== 'HO') {
             const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
             return baseList.filter((it) => {
               const b = (normalizeBranchCode(it.branch) || it.branch || '').toUpperCase()
@@ -479,7 +482,7 @@ export function UploadDataView({
       const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
 
       // Multi-Cabang: jika bukan Super Admin (JKT), lewati data milik cabang lain
-      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+      if (!importAllBranches && currentBranch && currentBranch !== 'HO') {
         const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
         const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
         if (bUpper !== curUpper) {
@@ -509,7 +512,7 @@ export function UploadDataView({
       })
     }
     return items
-  }, [rawRows, columnMapping, sapItems, sheetItems, sheetSelections, db.customers, db.units, currentBranch, isSuperAdmin])
+  }, [rawRows, columnMapping, sapItems, sheetItems, sheetSelections, db.customers, db.units, currentBranch, isSuperAdmin, importAllBranches])
 
   // Setup sheet data
     const loadSheetData = (ws: XLSX.WorkSheet) => {
@@ -601,7 +604,7 @@ export function UploadDataView({
         const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
 
         // Multi-Cabang: jika bukan Super Admin (JKT), lewati data milik cabang lain
-        if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+        if (!importAllBranches && currentBranch && currentBranch !== 'HO') {
           const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
           const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
           if (bUpper !== curUpper) {
@@ -771,7 +774,7 @@ export function UploadDataView({
       if (!isPalembangBranch(finalBranch)) continue
 
       // Multi-Cabang isolation
-      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+      if (!importAllBranches && currentBranch && currentBranch !== 'HO') {
         const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
         const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
         if (bUpper !== curUpper) continue
@@ -1174,7 +1177,7 @@ export function UploadDataView({
       const finalBranch = resolveItemBranch(rawBranch, serial, customerName, location, currentBranch, db.customers, db.units)
 
       // Multi-Cabang Isolation: jika bukan Super Admin (JKT), saring hanya unit untuk cabang aktif
-      if (!isSuperAdmin && currentBranch && currentBranch !== 'HO') {
+      if (!importAllBranches && currentBranch && currentBranch !== 'HO') {
         const curUpper = (normalizeBranchCode(currentBranch) || currentBranch).toUpperCase()
         const bUpper = (normalizeBranchCode(finalBranch) || finalBranch).toUpperCase()
         if (bUpper !== curUpper) {
@@ -2407,7 +2410,27 @@ export function UploadDataView({
                 />
                 <span>📦 Otomatis hubungkan Spare Part dari Service Matrix</span>
               </label>
+
+              {/* Import Semua Cabang (khusus Super Admin) — default OFF → hanya cabang aktif */}
+              {isSuperAdmin && (
+                <label title="Matikan untuk hanya mengimpor data cabang aktif (mis. PLB). Nyalakan bila file HO ingin diimpor penuh seluruh Indonesia."
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={importAllBranches}
+                    onChange={(e) => setImportAllBranches(e.target.checked)}
+                  />
+                  <span>🏢 Import Semua Cabang (Multi-Branch HO)</span>
+                </label>
+              )}
             </div>
+
+            {/* Peringatan bila non-rental & bukan semua cabang */}
+            {isSuperAdmin && !importAllBranches && (
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>
+                ℹ️ Default: hanya data cabang <strong>{currentBranch}</strong> yang diimpor (file HO multi-cabang akan tersaring).
+              </div>
+            )}
 
             {/* Execute Button triggers Confirmation Preview Modal */}
             <div style={{ display: 'flex', gap: 10 }}>

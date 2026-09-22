@@ -2,6 +2,7 @@ import type { DB, ServicePlan, Unit, Customer, PartRequirement, PartStatus } fro
 import { resolvePlanUnit, resolvePlanCustomer, customerName } from './selectors'
 import { getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, effDate, standardJobKey } from './rules'
 import { addDays, startOfWeek, todayISO } from './dates'
+import { buildStockAliasMap, poolKeyFor } from './utils/stockAlias'
 
 const RENTAL_CUSTOMER_ID = 'cust-rental'
 
@@ -260,6 +261,8 @@ export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()
 
   // 1. Inisialisasi stok virtual yang tersedia di gudang PPLB
   //    (boleh kosong: kondisi stok kosong -> seluruh plan jadi not-ready)
+  //    Pool = key stok asli. PN pengganti (OLD/ITC) di deskripsi tidak menambah pool
+  //    baru, hanya memetakan kebutuhan PN lama ke pool yang sama (anti double-count).
   const virtualStock = new Map<string, number>()
   for (const [mat, item] of Object.entries(stockPplb)) {
     if (item && typeof item.qty === 'number' && item.qty > 0) {
@@ -267,6 +270,7 @@ export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()
       virtualStock.set(key, (virtualStock.get(key) || 0) + item.qty)
     }
   }
+  const stockAliasMap = buildStockAliasMap(stockPplb)
 
   // 2. Ambil semua plan aktif yang belum selesai (status !== 'done') beserta kebutuhan part-nya
   const allOpenPlans = getPlansWithCalculatedParts(db, today)
@@ -309,7 +313,7 @@ export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()
       statusMapToApply[plan.id] = plan.partStatus
       // Jika part tersebut kebetulan ada di gudang, kurangi stok virtual agar tidak double-count ke plan lain
       for (const pt of relevantParts) {
-        const matKey = (pt.material || '').trim().toUpperCase()
+        const matKey = poolKeyFor(stockPplb, stockAliasMap, pt.material || '')
         const needed = pt.qty || 1
         const currentAvail = virtualStock.get(matKey) || 0
         if (currentAvail >= needed) {
@@ -332,7 +336,7 @@ export function reallocatePplbStockToAllPlans(db: DB, today: string = todayISO()
     let hasPartialAllocation = false
 
     for (const pt of relevantParts) {
-      const matKey = (pt.material || '').trim().toUpperCase()
+      const matKey = poolKeyFor(stockPplb, stockAliasMap, pt.material || '')
       const needed = pt.qty || 1
 
       const currentAvail = virtualStock.get(matKey) || 0

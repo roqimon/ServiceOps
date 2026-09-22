@@ -7,6 +7,7 @@ import { copyTsv, copyText, notify } from '../export'
 import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
 import { cleanModel } from '../rules'
+import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
 import { fmt } from '../dates'
 import { PaginationBar } from './PaginationBar'
 
@@ -70,11 +71,12 @@ function aggregatePartsByMaterial(
     }
   }
 
+  const stockAliasMap = stockPplbMap ? buildStockAliasMap(stockPplbMap) : new Map<string, string>()
   return Array.from(map.values())
     .map((item) => {
       const key = item.material.trim().toUpperCase()
-      const stockItem = stockPplbMap ? stockPplbMap[key] : undefined
-      const stockPplb = stockItem !== undefined ? (Number(stockItem.qty) || 0) : null
+      const qty = stockQtyFor(stockPplbMap, stockAliasMap, key)
+      const stockPplb = qty > 0 ? qty : stockPplbMap && key in stockPplbMap ? 0 : null
       return {
         material: item.material,
         description: item.description,
@@ -203,6 +205,9 @@ export function PartsFormatPreview({
     }
     return map
   }, [db.serviceMatrix])
+
+  // Peta alias PN pengganti (OLD/ITC) → pool stok asli, dipakai badge PPLB per baris
+  const stockAliasMap = useMemo(() => buildStockAliasMap(db.stockPplb), [db.stockPplb])
 
   // Data teragregasi By Part Number
   const aggPn = useMemo(() => {
@@ -1836,8 +1841,8 @@ export function PartsFormatPreview({
                           {(() => {
                             const matKey = (p.material || '').trim().toUpperCase()
                             const stockItem = db.stockPplb?.[matKey]
-                            if (!stockItem) return null
-                            const sq = Number(stockItem.qty) || 0
+                            const sq = stockQtyFor(db.stockPplb, stockAliasMap, p.material || '')
+                            if (!stockItem && sq === 0) return null
                             const needed = p.qty || 1
                             const isEnough = sq >= needed
                             return (
@@ -1851,7 +1856,7 @@ export function PartsFormatPreview({
                                   border: `1px solid ${isEnough ? '#86EFAC' : sq > 0 ? '#FDE68A' : '#FCA5A5'}`,
                                   fontWeight: 800,
                                 }}
-                                title={`Stok fisik PPLB: ${sq} ${stockItem.uom || 'PC'}`}
+                                title={`Stok fisik PPLB: ${sq} ${stockItem?.uom || 'PC'}`}
                               >
                                 PPLB: {sq}
                               </span>

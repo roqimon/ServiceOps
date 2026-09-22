@@ -22,6 +22,7 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { useIsMobile } from '../utils/useIsMobile'
+import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
 import { PartsStockUploadModal, type SimulationSummary, type SimulationPlanResult, type SimulationShortage } from '../ui/PartsStockUploadModal'
 import { syncTargetedUploadToCentral, syncPplbToNationalStock } from '../services/stockSyncService'
@@ -1256,10 +1257,15 @@ export default function Parts() {
       }
 
       // 3. Simulasi alokasi stok ke plan
+      //    Pool = PN utama file. PN pengganti (OLD/ITC) di deskripsi hanya memetakan
+      //    kebutuhan PN lama ke pool yang sama, bukan menambah pool baru (anti double-count).
       const virtualStock = new Map<string, number>()
       for (const [mat, data] of stockMap.entries()) {
         virtualStock.set(mat, data.qty)
       }
+      const uploadStockLookup: Record<string, { qty: number; description?: string }> = {}
+      for (const [mat, data] of stockMap.entries()) uploadStockLookup[mat] = { qty: data.qty, description: data.description }
+      const uploadAliasMap = buildStockAliasMap(uploadStockLookup)
 
       const totalNeededPerMaterial = new Map<string, { needed: number; description: string; uom: string }>()
       const simulationPlans: SimulationPlanResult[] = []
@@ -1293,7 +1299,7 @@ export default function Parts() {
 
           // Deduct virtualStock if any parts match
           for (const pt of relevantParts) {
-            const matKey = pt.material.trim().toUpperCase()
+            const matKey = poolKeyFor(uploadStockLookup, uploadAliasMap, pt.material || '')
             const needed = pt.qty || 1
             const currentAvail = virtualStock.get(matKey) || 0
             if (currentAvail >= needed) {
@@ -1346,6 +1352,7 @@ export default function Parts() {
 
         for (const pt of relevantParts) {
           const matKey = pt.material.trim().toUpperCase()
+          const poolKey = poolKeyFor(uploadStockLookup, uploadAliasMap, pt.material || '')
           const needed = pt.qty || 1
           const uom = pt.uom || 'PC'
 
@@ -1353,12 +1360,12 @@ export default function Parts() {
           globalRec.needed += needed
           totalNeededPerMaterial.set(matKey, globalRec)
 
-          const currentAvail = virtualStock.get(matKey) || 0
+          const currentAvail = virtualStock.get(poolKey) || 0
           if (currentAvail >= needed) {
-            virtualStock.set(matKey, currentAvail - needed)
+            virtualStock.set(poolKey, currentAvail - needed)
             fulfilledCount++
           } else if (currentAvail > 0) {
-            virtualStock.set(matKey, 0)
+            virtualStock.set(poolKey, 0)
             missing.push({
               material: pt.material,
               description: pt.description,
@@ -1409,7 +1416,7 @@ export default function Parts() {
       const shortages: SimulationShortage[] = []
       for (const [mat, rec] of totalNeededPerMaterial.entries()) {
         const stockInfo = stockMap.get(mat)
-        const stockPplb = stockInfo?.qty || 0
+        const stockPplb = stockInfo ? stockInfo.qty : stockQtyFor(uploadStockLookup, uploadAliasMap, mat)
         if (stockPplb < rec.needed) {
           shortages.push({
             material: mat,
@@ -1823,6 +1830,9 @@ export default function Parts() {
   // -------------------------------------------------------------
   // SHORTAGE CALCULATION FOR 1-CLICK NATIONAL STO SOURCING
   // -------------------------------------------------------------
+  // Peta alias PN pengganti (OLD/ITC) -> pool stok asli, dipakai hitung defisit
+  const stockAliasMap = useMemo(() => buildStockAliasMap(db.stockPplb), [db.stockPplb])
+
   const shortageItems = useMemo(() => {
     const map = new Map<string, { material: string; description: string; needed: number; avail: number; uom?: string }>()
     const pplbStock = db.stockPplb || {}
@@ -1838,7 +1848,7 @@ export default function Parts() {
         const uom = pt.uom || 'PC'
 
         if (!map.has(mat)) {
-          const avail = pplbStock[mat]?.qty || 0
+          const avail = stockQtyFor(pplbStock, stockAliasMap, mat)
           map.set(mat, { material: mat, description: desc, needed: 0, avail, uom })
         }
         map.get(mat)!.needed += qty
@@ -1857,7 +1867,7 @@ export default function Parts() {
       }
     }
     return shortages
-  }, [filteredPlans, db.stockPplb])
+  }, [filteredPlans, db.stockPplb, stockAliasMap])
 
   // -------------------------------------------------------------
   // PAGINATION & VIEWPORT OPTIMIZATION

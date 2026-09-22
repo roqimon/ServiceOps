@@ -7,14 +7,14 @@ echo "========================================="
 echo " ServiceOps Deployment Script (DATA-SAFE)"
 echo "========================================="
 
-# Verifikasi Node.js >= 24 untuk node:sqlite native support
-NODE_MAJOR=$(node -v | cut -d'.' -f1 | tr -d 'v')
-if [ "$NODE_MAJOR" -lt 24 ]; then
-  echo "❌ ERROR: ServiceOps membutuhkan Node.js versi 24 atau lebih baru (terdeteksi: $(node -v))."
-  echo "   Silakan upgrade Node.js via nvm / apt sebelum melanjutkan."
+# Verifikasi node:sqlite benar-benar tersedia (tujuan sebenarnya guard ini).
+# Cek kemampuan, bukan angka versi: Node 22.5+ sudah punya node:sqlite (eksperimental).
+if ! node -e "import('node:sqlite').then(()=>process.exit(0)).catch(()=>process.exit(1))" 2>/dev/null; then
+  echo "❌ ERROR: Node.js $(node -v) tidak menyediakan modul node:sqlite yang dibutuhkan server."
+  echo "   Upgrade Node.js (minimal 22.5, disarankan 24 LTS) lalu ulangi deploy."
   exit 1
 fi
-echo "==> Verifikasi Lingkungan: Node.js $(node -v) (OK)"
+echo "==> Verifikasi Lingkungan: Node.js $(node -v) dengan node:sqlite (OK)"
 
 echo "==> 0. BACKUP data/ SEBELUM git reset (WAJIB)..."
 BACKUP_DIR="backups/pre_deploy_$(date +%Y%m%d_%H%M%S)"

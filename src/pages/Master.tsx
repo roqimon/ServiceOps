@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { useApp } from '../useApp'
+import { WA_ADMIN } from '../waAdmin'
 import { useAuth } from '../auth'
 import type { Customer, Mechanic, ServiceMatrixEntry, MatrixRowItem } from '../types'
 import {
@@ -1032,7 +1033,7 @@ export default function Master() {
       areaZone: defaultZone,
       location: defaultCity,
       contact: 'Rohim',
-      phone: '0821-8968-2825',
+      phone: WA_ADMIN.display,
       branch: activeBranch,
       isManual: true,
       importedFrom: 'manual',

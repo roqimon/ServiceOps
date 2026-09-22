@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { WA_ADMIN } from '../../src/waAdmin'
 
 export const maxDuration = 60
 
@@ -842,7 +843,7 @@ export default async function handler(req: any, res: any) {
       const mode: 'test' | 'trial' | 'active' = cfg.alertMode || 'test'
       const targetRouting: 'test' | 'real' = cfg.targetRouting || 'test'
       const isPlb = branchCode === 'PLB'
-      const redirectPhone = cfg.testPhone || (isPlb ? '082189682825' : '')
+      const redirectPhone = cfg.testPhone || (isPlb ? WA_ADMIN.raw : '')
       const redirectName = cfg.testName || (isPlb ? 'Rohim' : '')
       const fonnteToken = cfg.fonnteToken || (isPlb ? DEFAULT_FONNTE_TOKEN : '')
 
@@ -891,7 +892,7 @@ export default async function handler(req: any, res: any) {
         let realPhone = cust?.phone || cust?.picPhone || cust?.contactPhone || ''
         if (!isPlb && realPhone) {
           const cleanP = realPhone.replace(/\D/g, '')
-          if (cleanP === '082189682825' || cleanP === '6282189682825') {
+          if (cleanP === WA_ADMIN.raw || cleanP === WA_ADMIN.intl) {
             realPhone = ''
           }
         }
@@ -961,7 +962,7 @@ export default async function handler(req: any, res: any) {
           let realPhone = cust?.phone || cust?.picPhone || ''
           if (!isPlb && realPhone) {
             const cleanP = realPhone.replace(/\D/g, '')
-            if (cleanP === '082189682825' || cleanP === '6282189682825') {
+            if (cleanP === WA_ADMIN.raw || cleanP === WA_ADMIN.intl) {
               realPhone = ''
             }
           }

@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { WA_ADMIN } from '../src/waAdmin'
 
-const TARGET_PHONE = '082189682825'
-const FORMATTED_PHONE = '0821-8968-2825'
+const TARGET_PHONE = WA_ADMIN.display
+const FORMATTED_PHONE = WA_ADMIN.display
 const dataDir = path.resolve('data')
 
 const files = fs.readdirSync(dataDir).filter(f => /^db(_[A-Z]+)?\.json$/.test(f))

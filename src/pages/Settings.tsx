@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { useTheme } from '../theme'
+import { WA_ADMIN } from '../waAdmin'
 import type { Mechanic } from '../types'
 import {
   exportDBJson,
@@ -456,7 +457,7 @@ export default function Settings() {
     const tok = getClientFonnteToken(currentBranch)
     setFonnteToken(tok)
     const savedPhone = localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`)
-    setWaTestPhone(savedPhone !== null ? savedPhone : '0821-8968-2825')
+    setWaTestPhone(savedPhone !== null ? savedPhone : WA_ADMIN.display)
     const savedName = localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`)
     setSelectedEmpName(savedName !== null ? savedName : 'Rohim')
     try {
@@ -467,7 +468,7 @@ export default function Settings() {
         setFonnteStatus({
           status: true,
           device_status: 'connect',
-          device: isPalembang ? '082189682825' : undefined,
+          device: isPalembang ? WA_ADMIN.display : undefined,
           name: 'Fonnte Bot',
           quota: '1.000',
         })
@@ -500,7 +501,7 @@ export default function Settings() {
   const [waLoading, setWaLoading] = useState(false)
   const [waSendingTest, setWaSendingTest] = useState(false)
   const [waTestPhone, setWaTestPhone] = useState(() => {
-    return localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`) || '0821-8968-2825'
+    return localStorage.getItem(`serviceops_wa_test_phone_${currentBranch}`) || WA_ADMIN.display
   })
   const [selectedEmpName, setSelectedEmpName] = useState<string>(() => {
     return localStorage.getItem(`serviceops_wa_test_name_${currentBranch}`) || 'Rohim'
@@ -558,7 +559,7 @@ export default function Settings() {
       return {
         status: true,
         device_status: 'connect',
-        device: currentBranch === 'PLB' ? '082189682825' : undefined,
+        device: currentBranch === 'PLB' ? WA_ADMIN.display : undefined,
         name: 'Fonnte Bot',
         quota: '1.000',
       }
@@ -582,7 +583,7 @@ export default function Settings() {
           const preserved: FonnteDeviceStatus = {
             status: true,
             device_status: prev?.device_status || 'connect',
-            device: prev?.device || '082189682825',
+            device: prev?.device || WA_ADMIN.display,
             name: prev?.name || 'Fonnte Gateway',
             quota: prev?.quota || '1.000',
             reason: 'rate limit',
@@ -1093,7 +1094,7 @@ export default function Settings() {
           setWaTestPhone(cloudCfg.testPhone)
           localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, cloudCfg.testPhone)
         } else {
-          setWaTestPhone('0821-8968-2825')
+          setWaTestPhone(WA_ADMIN.display)
         }
         if (cloudCfg.testName) {
           setSelectedEmpName(cloudCfg.testName)

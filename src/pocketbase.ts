@@ -1,5 +1,6 @@
 import PocketBase from 'pocketbase'
 import { mergeBranchData, MANAGED_FIELDS } from './cloudMerge'
+import { WA_ADMIN } from './waAdmin'
 import { isEditAllowed } from './utils/authCheck'
 
 export interface BranchInfo {
@@ -729,7 +730,7 @@ export async function saveWaAlertConfigToPocketBase(
       isLocked: incoming.isLocked !== undefined ? incoming.isLocked : (prevConfig.isLocked !== undefined ? prevConfig.isLocked : true),
       alertMode: incoming.alertMode || prevConfig.alertMode || 'test',
       targetRouting: incoming.targetRouting || prevConfig.targetRouting || 'test',
-      testPhone: incoming.testPhone !== undefined ? incoming.testPhone : (prevConfig.testPhone || '082189682825'),
+      testPhone: incoming.testPhone !== undefined ? incoming.testPhone : (prevConfig.testPhone || WA_ADMIN.display),
       testName: incoming.testName !== undefined ? incoming.testName : (prevConfig.testName || 'Rohim'),
       selectedCategories: safeSelectedCategories,
       dailySendTime: incoming.dailySendTime || prevConfig.dailySendTime || '08:30',

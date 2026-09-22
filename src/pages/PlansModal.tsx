@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ServicePlan, PartRequirement, Unit, Customer, ServiceMatrixEntry, PlanBasis, Mechanic } from '../types'
 import { newId, upsert, remove } from '../db'
 import { useApp } from '../useApp'
+import { WA_ADMIN } from '../waAdmin'
 import { useAuth } from '../auth'
 import { Modal, DatePicker } from '../ui'
 import { nextPlanTemplate, computePlannedDate, normalizeAreaZone, getMatrixPartsForPlan, inferProductFamily, matrixFor, cleanModel, cleanZoneName, checkWarrantyWindow, BRANCH_HUB_MAP, buildLocationSuggestions, normalizeBranchCode } from '../rules'
@@ -1122,11 +1123,11 @@ export function PlanServiceModal({
     if (!customer) {
       const newCustId = newId()
       const branchPic = currentBranch === 'PLB'
-        ? { contact: 'Rohim', phone: '0821-8968-2825' }
+        ? { contact: WA_ADMIN.name, phone: WA_ADMIN.display }
         : (() => {
             const spv = db.mechanics.find((m) => m.active && (m.role?.toLowerCase().includes('spv') || m.role?.toLowerCase().includes('admin') || m.role?.toLowerCase().includes('service')))
             const spvPhone = (spv?.phone || '').replace(/\D/g, '')
-            const safePhone = (spvPhone === '082189682825' || spvPhone === '6282189682825') ? '' : (spv?.phone || '')
+            const safePhone = (spvPhone === WA_ADMIN.raw || spvPhone === WA_ADMIN.intl) ? '' : (spv?.phone || '')
             return {
               contact: spv?.name || 'PIC Service',
               phone: safePhone,

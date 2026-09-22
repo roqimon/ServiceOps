@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../auth'
 import { Modal } from './Modal'
+import { WA_ADMIN } from '../waAdmin'
 import {
   getClientFonnteToken,
   setClientFonnteToken,
@@ -57,7 +58,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   const [loading, setLoading] = useState(false)
 
   // Test send state
-  const [testPhone, setTestPhone] = useState(() => '0821-8968-2825')
+  const [testPhone, setTestPhone] = useState<string>(() => WA_ADMIN.display)
   const [testText, setTestText] = useState(
     `Selamat pagi Bapak/Ibu,\n\nSaya Planner dari PT Bina Pertiwi (${currentBranch === 'HO' ? 'Kantor Pusat' : `Cabang ${currentBranch}`}).\nIzin konfirmasi dan koordinasi terkait servis berkala unit:\n\n• Unit: Kubota M8540 (SN: 52410)\n• Pekerjaan: Servis Berkala (PS1 - 250 HM)\n• Tanggal Jadwal: 15/09/2026\n\nKira-kira kapan unit standby agar teknisi kami dapat dijadwalkan untuk kunjungan servis?\n\nTerima kasih atas kerja samanya.`
   )
@@ -75,7 +76,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
         setFonnteStatus((prev) => ({
           status: true,
           device_status: prev?.device_status || 'connect',
-          device: prev?.device || (currentBranch === 'PLB' ? '082189682825' : undefined),
+          device: prev?.device || (currentBranch === 'PLB' ? WA_ADMIN.display : undefined),
           name: prev?.name || 'Fonnte Gateway',
           quota: prev?.quota || '1.000',
           reason: 'rate limit',
@@ -97,7 +98,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   useEffect(() => {
     const tok = getClientFonnteToken(currentBranch)
     setFonnteTokenState(tok)
-    setTestPhone('0821-8968-2825')
+    setTestPhone(WA_ADMIN.display)
     fetchFonnteStatus(tok)
   }, [currentBranch])
 
@@ -576,7 +577,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                 className="input"
                 value={testPhone}
                 onChange={(e) => setTestPhone(e.target.value)}
-                placeholder={currentBranch === 'PLB' ? '0821-8968-2825' : 'Contoh: 08123456789'}
+                placeholder={currentBranch === 'PLB' ? WA_ADMIN.display : 'Contoh: 08123456789'}
                 style={{ width: '100%' }}
               />
             </div>

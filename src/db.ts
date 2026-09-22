@@ -7,6 +7,7 @@ import { demoToday, subscribeDemoChange } from './demo'
 import { inferProductFamily, getMatrixPartsForPlan, matrixFor, JOB_SEQUENCE, cleanZoneName, standardJobKey, getCustomerSiteGeo, normalizeAreaZone, detectActualSiteLocation, HO_JAKARTA_REGEX, LONG_ADDRESS_REGEX, simplifyLocation, SOUTH_SUMATRA_LOCATIONS, NON_SULAWESI_LOCATIONS, getCustomerBranch, normalizeBranchCode, BRANCH_HUB_MAP, computePlannedDate, resolveHmRate, resolveMatrixHmInterval } from './rules'
 import rentalMatrixData from './rentalMatrixFamily.json'
 import { notify } from './notify'
+import { WA_ADMIN } from './waAdmin'
 import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
@@ -973,7 +974,7 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
         changed = true
       }
       if (!c.phone || !c.phone.trim()) {
-        c.phone = '0821-8968-2825'
+        c.phone = WA_ADMIN.display
         changed = true
       }
       const cName = (c.name || '').toUpperCase()
@@ -1150,11 +1151,11 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
   }
 
   // 7. Pengaturan nomor HP tujuan WhatsApp:
-  // Nomor HP tujuan / test default diset ke nomor admin: 082189682825
+  // Nomor HP tujuan / test default diset ke nomor admin: 0821-8968-2825
   const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
   for (const cfg of cfgs) {
     if (!cfg.testPhone || !cfg.testPhone.trim()) {
-      cfg.testPhone = '082189682825'
+      cfg.testPhone = WA_ADMIN.display
       changed = true
     }
   }
@@ -1558,11 +1559,11 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
 
   // 7. Sanitasi kredensial WhatsApp untuk cabang selain PLB:
   // 7. Pengaturan nomor HP tujuan WhatsApp:
-  // Nomor HP tujuan / test default diset ke nomor admin: 082189682825
+  // Nomor HP tujuan / test default diset ke nomor admin: 0821-8968-2825
   const cfgs = [(d as any).waAlertConfig, (d as any).waAlertSettings].filter(Boolean)
   for (const cfg of cfgs) {
     if (!cfg.testPhone || !cfg.testPhone.trim()) {
-      cfg.testPhone = '082189682825'
+      cfg.testPhone = WA_ADMIN.display
       changed = true
     }
   }
@@ -1958,8 +1959,8 @@ function load(): DB {
           c.contact = 'Rohim'
           custUpdated = true
         }
-        if (c.phone !== '0821-8968-2825') {
-          c.phone = '0821-8968-2825'
+        if (c.phone !== WA_ADMIN.display) {
+          c.phone = WA_ADMIN.display
           custUpdated = true
         }
       }
@@ -4433,7 +4434,7 @@ export function bulkImportCustomers(
         name,
         code: getCustomerCode(name),
         contact: it.contact?.trim() || (isPlb ? 'Rohim' : ''),
-        phone: cleanPhone || (isPlb ? '0821-8968-2825' : ''),
+        phone: cleanPhone || (isPlb ? WA_ADMIN.display : ''),
         location: it.location?.trim() || '',
         areaZone: it.areaZone?.trim() || '',
         branch: branch || 'PLB',
@@ -4861,7 +4862,7 @@ export function importBulkData(
         //    Jika file hanya berisi Sales Employee, PIC & No HP dikosongkan agar diisi kontak resmi customer di Master.
         // 2. Rohim (0821-8968-2825) untuk testing di cabang PLB saja.
         contact: validContact || (isPlb ? 'Rohim' : ''),
-        phone: validPhone || (isPlb ? '0821-8968-2825' : ''),
+        phone: validPhone || (isPlb ? WA_ADMIN.display : ''),
         isManual: false,
         importedFrom: 'excel',
       }
@@ -4892,7 +4893,7 @@ export function importBulkData(
           if (validPhone) {
             customer.phone = validPhone
           } else if (isPlb) {
-            customer.phone = '0821-8968-2825'
+            customer.phone = WA_ADMIN.display
           }
         }
         if (!customer.branch) {

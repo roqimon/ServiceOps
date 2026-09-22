@@ -13,6 +13,7 @@ import {
   clearAllPlans,
   clearOrphanCustomers,
   clearImportedData,
+  clearAllData,
   exportDBJson,
   importDBJson,
   parseBackupFile,
@@ -144,7 +145,7 @@ export default function Master() {
   const [showClearConfirm, setShowClearConfirm] = useState(false)
     const [clearMode, setClearMode] = useState<'done-only' | 'all'>('done-only')
     const [clearConfirmCode, setClearConfirmCode] = useState('')
-    const [clearTargets, setClearTargets] = useState<'all-plans' | 'import-only'>('all-plans')
+    const [clearTargets, setClearTargets] = useState<'all-plans' | 'import-only' | 'everything'>('all-plans')
 
   // Full Backup & Restore State
   const [pendingRestore, setPendingRestore] = useState<{ rawJson: string; fileName: string; summary: BackupPreviewSummary } | null>(null)
@@ -2812,6 +2813,8 @@ export default function Master() {
                     if (clearConfirmCode.trim().toLowerCase() !== 'hapus') return
                     if (clearTargets === 'all-plans') {
                       clearAllPlans(currentBranch)
+                    } else if (clearTargets === 'everything') {
+                      clearAllData()
                     } else {
                       clearImportedData(clearMode)
                     }
@@ -2906,6 +2909,32 @@ export default function Master() {
                     </span>
                   </div>
                 </label>
+
+                <label
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 10,
+                    padding: '10px 14px',
+                    background: clearTargets === 'everything' ? 'var(--danger-soft)' : 'var(--panel)',
+                    border: `1px solid ${clearTargets === 'everything' ? 'var(--danger)' : 'var(--border)'}`,
+                    borderRadius: 8, cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="clearTarget"
+                    checked={clearTargets === 'everything'}
+                    onChange={() => setClearTargets('everything')}
+                    style={{ width: 18, height: 18, cursor: 'pointer' }}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>
+                      💥 Hapus SEMUA Data (termasuk input manual)
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Menghapus seluruh data cabang ini: customer (termasuk input manual), karyawan/mekanik, unit, plan service, kebutuhan part, dan eksekusi servis. Hanya Service Matrix &amp; Stok yang dipertahankan.
+                    </span>
+                  </div>
+                </label>
               </div>
 
               {/* Opsi cakupan untuk mode import */}
@@ -2936,19 +2965,31 @@ export default function Master() {
               {/* Proteksi Master Data */}
               <div
                 style={{
-                  background: 'var(--panel)',
-                  border: '1px solid var(--good)',
+                  background: clearTargets === 'everything' ? 'var(--danger-soft)' : 'var(--panel)',
+                  border: `1px solid ${clearTargets === 'everything' ? 'var(--danger)' : 'var(--good)'}`,
                   borderRadius: 8,
                   padding: '10px 14px',
                   fontSize: 12.5,
                   lineHeight: 1.5,
                 }}
               >
-                <div style={{ color: 'var(--good)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <span>🛡️</span>
-                  <span>Data Profil Customer & Karyawan Terlindungi 100% (Tidak Terhapus)</span>
+                <div style={{ color: clearTargets === 'everything' ? 'var(--danger)' : 'var(--good)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                  <span>{clearTargets === 'everything' ? '⚠️' : '🛡️'}</span>
+                  <span>
+                    {clearTargets === 'everything'
+                      ? 'Mode Hapus SEMUA: Customer & Karyawan IKUT TERHAPUS'
+                      : 'Data Profil Customer & Karyawan Terlindungi 100% (Tidak Terhapus)'}
+                  </span>
                 </div>
-                Data <strong>Customer</strong> (PIC, Nomor HP, Lokasi Site), <strong>Karyawan / Mekanik</strong>, dan <strong>Matrix Part</strong> <u>TIDAK AKAN DIHAPUS</u> oleh proses ini. Data ini adalah acuan profil utama yang Anda kelola sendiri lewat tabel Master.
+                {clearTargets === 'everything' ? (
+                  <>
+                    Data <strong>Customer</strong> (termasuk input manual) dan <strong>Karyawan / Mekanik</strong> akan <u>IKUT DIHAPUS</u> pada cabang ini. Hanya <strong>Matrix Part</strong> dan <strong>Stok</strong> yang dipertahankan. Tindakan ini <strong>PERMANEN</strong> — pastikan backup sudah diekspor sebelum melanjutkan.
+                  </>
+                ) : (
+                  <>
+                    Data <strong>Customer</strong> (PIC, Nomor HP, Lokasi Site), <strong>Karyawan / Mekanik</strong>, dan <strong>Matrix Part</strong> <u>TIDAK AKAN DIHAPUS</u> oleh proses ini. Data ini adalah acuan profil utama yang Anda kelola sendiri lewat tabel Master.
+                  </>
+                )}
               </div>
 
               {/* Konfirmasi Keamanan Ketik "hapus" */}
@@ -2978,6 +3019,8 @@ export default function Master() {
                     if (e.key === 'Enter' && clearConfirmCode.trim().toLowerCase() === 'hapus') {
                       if (clearTargets === 'all-plans') {
                         clearAllPlans(currentBranch)
+                      } else if (clearTargets === 'everything') {
+                        clearAllData()
                       } else {
                         clearImportedData(clearMode)
                       }

@@ -2280,7 +2280,10 @@ function loadPersistedDeletedIds(): Set<string> {
 
 function persistDeletedIds(ids: Set<string>): void {
   try {
-    const arr = Array.from(ids).slice(-4000)
+    // Batas 20.000 id: satu aksi Clear Data (hapus semua) dapat menghasilkan
+    // ~5.000 tombstone sekaligus. Batas lama (4.000) memotong id tertua sehingga
+    // record yang sengaja dihapus bisa dihidupkan kembali oleh merge cloud.
+    const arr = Array.from(ids).slice(-20000)
     safeStorage.setItem(DELETED_IDS_KEY, JSON.stringify(arr))
   } catch { /* non-fatal */ }
 }
@@ -5528,6 +5531,65 @@ export function clearAllPlans(branchCode?: string): { plansRemoved: number; unit
   persist(true, { forceOverwrite: true })
   notify(`Data operasional dibersihkan: ${planIds.size} plan, ${removedUnitsCount} unit, ${removedCustsCount} customer, ${partsRemoved} kebutuhan part.`)
   return { plansRemoved: planIds.size, unitsRemoved: removedUnitsCount, partsRemoved, customersRemoved: removedCustsCount }
+}
+
+/** Hapus SEMUA data operasional & master cabang aktif: Customer (termasuk input manual),
+ *  Karyawan/Mekanik, Unit, Plan Service, Kebutuhan Part, Eksekusi Servis, dan Material Pending.
+ *  Data Matrix Part dan Stok Cabang (stockPplb) TETAP dipertahankan.
+ *  Semua ID di-tombstone sehingga data yang sudah dihapus TIDAK akan hidup kembali
+ *  dari cloud/disk saat sinkronisasi berikutnya (mergeBranchData / purgeDeletedFromDb).
+ *  PERMANEN: checkpoint backup dibuat sebelum eksekusi, tidak ada undo. */
+export function clearAllData(): { customersRemoved: number; mechanicsRemoved: number; unitsRemoved: number; plansRemoved: number; partsRemoved: number; executionsRemoved: number; materialsRemoved: number; pendingPartsRemoved: number } {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menghapus data. Silakan login sebagai Editor.', 'err')
+    return { customersRemoved: 0, mechanicsRemoved: 0, unitsRemoved: 0, plansRemoved: 0, partsRemoved: 0, executionsRemoved: 0, materialsRemoved: 0, pendingPartsRemoved: 0 }
+  }
+  // WAJIB: buat checkpoint dulu supaya penghapusan besar masih bisa dibatalkan via backup.
+  try {
+    fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(safeGetItem('serviceops:current_branch', 'PLB'))}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'sebelum clearAllData()' }),
+    }).catch(() => {})
+  } catch { /* non-fatal */ }
+
+  const removed = {
+    customersRemoved: db.customers.length,
+    mechanicsRemoved: db.mechanics.length,
+    unitsRemoved: db.units.length,
+    plansRemoved: db.servicePlans.length,
+    partsRemoved: db.partRequirements.length,
+    executionsRemoved: db.serviceExecutions?.length ?? 0,
+    materialsRemoved: db.materials.length,
+    pendingPartsRemoved: db.pendingParts?.length ?? 0,
+  }
+
+  // Tombstone SEMUA id: mencegah record yang baru saja dihapus dihidupkan kembali
+  // oleh merge cloud/disk (mergeBranchData & purgeDeletedFromDb) pada sesi berikutnya.
+  const allIds = new Set<string>()
+  for (const t of ['customers', 'mechanics', 'units', 'servicePlans', 'partRequirements', 'serviceExecutions', 'materials', 'pendingParts'] as const) {
+    const arr = (db as any)[t]
+    if (!Array.isArray(arr)) continue
+    for (const r of arr) if (r && r.id) allIds.add(r.id)
+  }
+  if (allIds.size > 0) markDeletedIds(allIds)
+
+  db.customers = []
+  db.mechanics = []
+  db.units = []
+  db.servicePlans = []
+  db.partRequirements = []
+  db.serviceExecutions = []
+  db.pendingParts = []
+  db.materials = []
+
+  // PROTEKSI: db.serviceMatrix (acuan part) dan db.stockPplb (stok cabang) tetap utuh.
+  // forceNextSave: aksi ini disengaja user (konfirmasi ketik "hapus"), jadi gerbang
+  // keselamatan server harus dilewati supaya file disk & cloud benar-benar ikut kosong.
+  forceNextSave = true
+  persist(true, { forceOverwrite: true })
+  notify(`SEMUA data dibersihkan: ${removed.customersRemoved} customer, ${removed.mechanicsRemoved} karyawan, ${removed.unitsRemoved} unit, ${removed.plansRemoved} plan, ${removed.partsRemoved} part. (Matrix Part & Stok aman)`)
+  return removed
 }
 
 /** Pulihkan data Service Matrix ke standar bawaan pabrik (Komatsu, Kubota, Bomag, dll) */

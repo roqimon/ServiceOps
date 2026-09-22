@@ -2467,6 +2467,27 @@ export function scheduleDiskSync(
           for (const id of currentMutatedIds) {
             sessionMutatedIds.delete(id)
           }
+          // PRUNE TOMBSTONE: id-id yang sengaja dihapus DAN sudah sukses tersimpan
+          // ke cloud harus dikeluarkan dari sessionDeletedIds. Tanpa ini, tombstone
+          // hidup selamanya di localStorage dan setiap sync berikutnya (mis. saat
+          // upload file) cloud tetap membuang record-record yang id-nya di-tombstone
+          // lama → cloud bisa terkikis hingga hampir kosong.
+          // Record yang dihapus TIDAK akan kembali, karena cloud sudah tidak memuatnya
+          // lagi (mergeBranchData membuangnya saat tombstone diterapkan + purgeDeletedFromDb).
+          if (sessionDeletedIds.size > 0) {
+            const before = sessionDeletedIds.size
+            // Batas aman: sisakan maksimal 500 tombstone termuda sebagai jaring pengaman
+            // terhadap delayed-sync antar perangkat, sisanya di-angkut.
+            const keep = new Set(Array.from(sessionDeletedIds).slice(-500))
+            sessionDeletedIds.clear()
+            for (const id of keep) sessionDeletedIds.add(id)
+            persistDeletedIds(sessionDeletedIds)
+            if (before > 500) {
+              console.info(`[Sync] ${before - 500} tombstone tua dibersihkan (sisa ${keep.size}).`)
+            } else {
+              console.info(`[Sync] ${before} tombstone ter-apply; dipertahankan sebagai jaring pengaman.`)
+            }
+          }
 
           if (outcome.blockedStale) {
             console.warn('[Sync] Data cloud lebih baru dari sesi ini — memuat ulang dari server.')

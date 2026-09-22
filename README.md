@@ -88,7 +88,7 @@ Dalam industri alat berat (pertambangan, perkebunan sawit, kehutanan, dan konstr
 ## 🚀 Fitur-Fitur Utama Platform
 
 ### 1. Dashboard Eksekutif & Mode TV Presentasi (`/`)
-- **KPI Real-Time**: Service Rate (%), Total Unit Aktif, Rasio Unit Bergaransi, Part Readiness Rate (%), dan Estimasi Total Biaya Perjalanan Dinas Zona.
+- **KPI Real-Time**: Service Rate (%), Total Unit Aktif, Rasio Unit Bergaransi, Part Readiness Rate (%).
 - **Horizon Filter**: Filter terpadu untuk unit berstatus *Overdue* (terlambat), *Minggu Ini (W1)*, *W2–W4*, *Bulan Ini (M1)*, *Bulan Depan (M2–M3)*, hingga status *Done*.
 - **🖥️ Mode TV / Kiosk Layar Penuh**:
   - Didesain khusus untuk layar TV 42" atau proyektor ruang rapat cabang operasional.
@@ -104,7 +104,7 @@ Dalam industri alat berat (pertambangan, perkebunan sawit, kehutanan, dan konstr
 ### 3. Perencanaan Servis & Optimasi Rute Lapangan (`/plans`)
 - **3 Mode Tampilan Fleksibel**:
   - **By Timeline**: Urutan jadwal jatuh tempo kronologis lengkap dengan status *Overdue*, *Planned*, dan *Done*.
-  - **By Area (Koridor Logistik)**: Mengelompokkan unit berdasarkan zona rute (misal Koridor Jalintim, Sekayu, Muara Enim). Dilengkapi fitur *Batch Assign Mechanic* dan kalkulator biaya perjalanan dinas per rute.
+  - **By Area (Koridor Logistik)**: Mengelompokkan unit berdasarkan zona rute (misal Koridor Jalintim, Sekayu, Muara Enim). Dilengkapi fitur *Batch Assign Mechanic*.
   - **Interactive Calendar**: Kalender bulanan visual dengan penanda status servis untuk koordinasi jadwal teknisi harian.
 - **Tracking Eksekusi Lapangan**: Pencatatan nomor Work Order (WO), tanggal aktual servis, jam kerja (HM) unit saat servis, serta catatan teknisi.
 - **Collapsible Filter Drawer**: 8 dropdown filter (Customer, Model, SN, Job, Area, Readiness, Mekanik, Periode) dapat diciutkan di HP untuk menghemat ruang layar.
@@ -228,7 +228,7 @@ File hasil kompilasi yang teroptimasi akan berada di folder `/dist` dan siap di-
 
 ```
       [ Service Manager ]
-              │ Memantau Service Rate, Biaya Perjalanan, dan KPI di Dashboard / TV Kiosk
+              │ Memantau Service Rate dan KPI di Dashboard / TV Kiosk
               ▼
       [ Service Planner ]
               │ Mengatur jadwal di Plans (Timeline / Area), memastikan rute efisien

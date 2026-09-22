@@ -3129,11 +3129,11 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
               : seedFresh().serviceMatrix
 
             db = {
-                          ...json.aggregatedDb,
-                          serviceMatrix: currentMatrix,
-                        }
-                        purgeDeletedFromDb(db)
-                        suBranchSummaries = json.branchSummaries || []
+              ...json.aggregatedDb,
+              serviceMatrix: currentMatrix,
+            }
+            purgeDeletedFromDb(db)
+            suBranchSummaries = json.branchSummaries || []
             syncPlansWithUnitsAndCustomers(db)
 
             if (true) {
@@ -5394,29 +5394,29 @@ export function clearOrphanCustomers(branchCode?: string): number {
     return 0
   }
   const normBranch = branchCode ? normalizeBranchCode(branchCode) : undefined
-    const isBranchSpecific = normBranch && normBranch !== 'HO'
-    const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
-    const activePlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
+  const isBranchSpecific = normBranch && normBranch !== 'HO'
+  const activeUnitCustIds = new Set(db.units.map((u) => u.customerId).filter(Boolean))
+  const activePlanCustNames = new Set(db.servicePlans.map((p) => (p.customerName || '').trim().toLowerCase()))
 
-    const prevCount = db.customers.length
-    const removedIds = db.customers.filter((c) => {
-      // JIKA INPUT MANUAL: 100% DILINDUNGI, HANYA BISA DIHAPUS MANUAL OLEH USER!
-      if (c.isManual) return false
-      // Pertahankan customer yang memiliki unit atau memiliki plan
-      if (activeUnitCustIds.has(c.id) || activePlanCustNames.has(c.name.trim().toLowerCase())) return false
-      // Jika branch-spesifik, hanya hapus customer milik cabang ini
-      if (isBranchSpecific) {
-        const b = c.branch ? normalizeBranchCode(c.branch) : undefined
-        if (b && b !== normBranch) return false
-      }
-      return true
-    }).map((c) => c.id)
-    if (removedIds.length > 0) {
-      markDeletedIds(removedIds)
-      forceNextSave = true
+  const prevCount = db.customers.length
+  const removedIds = db.customers.filter((c) => {
+    // JIKA INPUT MANUAL: 100% DILINDUNGI, HANYA BISA DIHAPUS MANUAL OLEH USER!
+    if (c.isManual) return false
+    // Pertahankan customer yang memiliki unit atau memiliki plan
+    if (activeUnitCustIds.has(c.id) || activePlanCustNames.has(c.name.trim().toLowerCase())) return false
+    // Jika branch-spesifik, hanya hapus customer milik cabang ini
+    if (isBranchSpecific) {
+      const b = c.branch ? normalizeBranchCode(c.branch) : undefined
+      if (b && b !== normBranch) return false
     }
-    db.customers = db.customers.filter((c) => !removedIds.includes(c.id))
-    const removed = prevCount - db.customers.length
+    return true
+  }).map((c) => c.id)
+  if (removedIds.length > 0) {
+    markDeletedIds(removedIds)
+    forceNextSave = true
+  }
+  db.customers = db.customers.filter((c) => !removedIds.includes(c.id))
+  const removed = prevCount - db.customers.length
   if (removed > 0) {
     persist(true, { forceOverwrite: true })
     notify(`${removed} customer tanpa unit hasil import berhasil dibersihkan. (Customer input manual tetap aman)`)

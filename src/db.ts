@@ -12,7 +12,7 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime } from './pocketbase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime, ensurePocketBaseAuth } from './pocketbase'
 import { mergeBranchData } from './cloudMerge'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { idbGet, idbSet } from './utils/idbStorage'
@@ -29,6 +29,20 @@ function getAuthHeader(): Record<string, string> {
     if (pb?.authStore?.token) return { 'Authorization': `Bearer ${pb.authStore.token}` }
   } catch {}
   return {}
+}
+
+/**
+ * Header auth untuk endpoint server yang dilindungi JWT.
+ * Pastikan login cloud aktif SEBELUM request — tanpa ini endpoint balas 401
+ * dan app jatuh ke cache lokal yang bisa usang.
+ */
+async function authHeaderAsync(): Promise<Record<string, string>> {
+  const h = getAuthHeader()
+  if (h.Authorization) return h
+  try {
+    await ensurePocketBaseAuth()
+  } catch { /* offline: lanjut tanpa token */ }
+  return getAuthHeader()
 }
 
 /**
@@ -2715,7 +2729,7 @@ export function startNetworkSync(): () => void {
           if (event.type === 'db_updated') {
             const b = event.branch || ''
             if (!b || b === currentBranch || currentBranch === 'HO') {
-              const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+              const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
               if (loadRes.ok) {
                 const diskData = await loadRes.json()
                 if (diskData && Array.isArray(diskData.customers)) {
@@ -2757,7 +2771,7 @@ export function startNetworkSync(): () => void {
           const meta = await res.json()
           if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
             lastSyncTimestamp = meta.lastSaved
-            const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+            const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
             if (loadRes.ok) {
               const diskData = await loadRes.json()
               if (diskData && Array.isArray(diskData.customers)) {
@@ -2895,7 +2909,7 @@ export async function initDiskSync(): Promise<void> {
 
   if (isLocalServer) {
     try {
-      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`)
+      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
       if (res.ok) {
         const diskData = await res.json()
         if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
@@ -3416,7 +3430,7 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
   // 3. Fallback A: Cek apakah ada file disk khusus cabang tersebut
   if (!loadedBranchDb && typeof window !== 'undefined') {
     try {
-      const diskRes = await fetch(`/api/load-db?branch=${encodeURIComponent(code)}`)
+      const diskRes = await fetch(`/api/load-db?branch=${encodeURIComponent(code)}`, { headers: await authHeaderAsync() })
       if (diskRes.ok) {
         const diskJson = await diskRes.json()
         if (diskJson && Array.isArray(diskJson.units)) {
@@ -6143,7 +6157,7 @@ export interface BackupStatusResponse {
 /** Status backup berkala (cron) + ringkasan data tersimpan + daftar karantina. */
 export async function fetchBackupStatus(): Promise<BackupStatusResponse | null> {
   try {
-    const res = await fetch('/api/backup-status')
+    const res = await fetch('/api/backup-status', { headers: await authHeaderAsync() })
     const ct = res.headers.get('content-type') || ''
     if (res.ok && ct.includes('application/json')) {
       return await res.json()
@@ -6174,7 +6188,7 @@ export async function fetchBackupList(): Promise<BackupListResponse> {
 
   // 2. Jika di localhost, fetch ke server lokal
   try {
-    const res = await fetch('/api/backups/list')
+    const res = await fetch('/api/backups/list', { headers: await authHeaderAsync() })
     const contentType = res.headers.get('content-type') || ''
     if (res.ok && contentType.includes('application/json')) {
       return await res.json()

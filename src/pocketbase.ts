@@ -72,6 +72,7 @@ export interface BranchRecord {
 
 export async function fetchBranchRecords(): Promise<BranchRecord[]> {
   try {
+    await ensurePocketBaseAuth()
     const records = await pb.collection('branches').getFullList<BranchRecord>({
       sort: 'code',
     })
@@ -255,6 +256,7 @@ export async function loadBranchDbFromPocketBase(branchCode: string): Promise<an
   if (!branchCode) return null
   const bCode = branchCode.toUpperCase()
   try {
+    await ensurePocketBaseAuth()
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`)
     if (rec && rec.data) {
       const result = typeof rec.data === 'string' ? JSON.parse(rec.data) : rec.data
@@ -414,6 +416,7 @@ export async function getBranchRemoteMeta(
 ): Promise<{ updatedAt: string | null; totalPlans: number | null; totalUnits: number | null } | null> {
   if (!branchCode) return null
   try {
+    await ensurePocketBaseAuth()
     const bCode = branchCode.toUpperCase()
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${bCode}"`, {
       fields: 'updated_at,updated,total_plans,total_units',
@@ -431,6 +434,7 @@ export async function getBranchRemoteMeta(
 
 export async function loadAllBranchDatabasesFromPocketBase(): Promise<any[]> {
   try {
+    await ensurePocketBaseAuth()
     const records = await pb.collection('branch_databases').getFullList({
       fields: 'branch_code,data,total_units,total_plans,last_sync,updated_at',
     })
@@ -446,6 +450,7 @@ export async function loadAllBranchDatabasesFromPocketBase(): Promise<any[]> {
 
 export async function loadAllBranchMetaFromPocketBase(): Promise<Array<{ branch_code: string; updated_at: string; total_units: number; total_plans: number }>> {
   try {
+    await ensurePocketBaseAuth()
     const records = await pb.collection('branch_databases').getFullList({
       fields: 'branch_code,updated_at,updated,total_units,total_plans',
     })

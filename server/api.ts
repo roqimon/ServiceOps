@@ -194,7 +194,10 @@ function pruneDirectory(dir: string, maxFiles: number) {
 }
 
 const SHRINK_MIN_COUNT = 25
-const SHRINK_RATIO = 0.5
+// 20% (bukan 50%): penurunan 45% (2.620 -> 1.455 plan) pernah LOLOS gerbang ini
+// dan menghapus riwayat servis. Penurunan wajar dari edit/import manual jauh di bawah 20%;
+// pemulihan yang sah tetap bisa lewat `?force=true`.
+const SHRINK_RATIO = 0.2
 
 function countRows(d: any) {
   return {
@@ -311,11 +314,17 @@ export async function registerApiRoutes(app: FastifyInstance) {
     const pbUrl = process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb'
     try {
       const credPath = path.join(projectRoot, '.pb_app_cred')
-      let cred = { identity: 'app@serviceops.local', password: 'c2uIBUDZGNmn7pkMXE94ZChI' }
-      if (fs.existsSync(credPath)) {
-        try {
-          cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
-        } catch {}
+      if (!fs.existsSync(credPath)) {
+        return reply.status(503).send({ ok: false, error: 'Kredensial cloud belum dikonfigurasi di server.', code: 'PB_CRED_MISSING' })
+      }
+      let cred: { identity: string; password: string }
+      try {
+        cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+      } catch {
+        return reply.status(503).send({ ok: false, error: 'Kredensial cloud tidak dapat dibaca.', code: 'PB_CRED_INVALID' })
+      }
+      if (!cred?.identity || !cred?.password) {
+        return reply.status(503).send({ ok: false, error: 'Kredensial cloud tidak lengkap.', code: 'PB_CRED_INVALID' })
       }
 
       const res = await fetch(`${pbUrl}/api/collections/users/auth-with-password`, {
@@ -381,6 +390,8 @@ export async function registerApiRoutes(app: FastifyInstance) {
 
   // 2. Audit Logs
   app.get('/api/audit-logs', async (req: FastifyRequest<{ Querystring: { branch?: string; entity?: string; entityId?: string; limit?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const q = req.query
     const limit = q.limit ? parseInt(q.limit, 10) : 100
     const logs = getAuditLogs({ branch: q.branch, entity: q.entity, entityId: q.entityId, limit })
@@ -389,6 +400,8 @@ export async function registerApiRoutes(app: FastifyInstance) {
 
   // 3. WhatsApp Outbox Status
   app.get('/api/wa/outbox', async (req: FastifyRequest<{ Querystring: { branch?: string; status?: string; limit?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const q = req.query
     const limit = Math.min(q.limit ? parseInt(q.limit, 10) : 50, 200)
     const conditions: string[] = []
@@ -448,6 +461,8 @@ export async function registerApiRoutes(app: FastifyInstance) {
 
   // 5. WhatsApp Bot Controls
   app.get('/api/wa/bot-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const b = req.query.branch || 'PLB'
     return getWaBotStatus(b)
   })
@@ -468,23 +483,31 @@ export async function registerApiRoutes(app: FastifyInstance) {
     return disconnectWa(b)
   })
 
-  app.get('/api/wa/saved-sessions', async () => {
+  app.get('/api/wa/saved-sessions', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     return { ok: true, branches: getBranchesWithSavedSessions() }
   })
 
-  app.get('/api/wa/history', async (req: FastifyRequest<{ Querystring: { branch?: string } }>) => {
+  app.get('/api/wa/history', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const b = req.query.branch || 'PLB'
     return { ok: true, history: getWaBotHistory(b) }
   })
 
-  app.post('/api/wa/clear-history', async (req: FastifyRequest<{ Body: { branchCode?: string } }>) => {
+  app.post('/api/wa/clear-history', async (req: FastifyRequest<{ Body: { branchCode?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const b = req.body?.branchCode || 'PLB'
     clearWaBotHistory(b)
     return { ok: true }
   })
 
   // 6. WhatsApp Alert Settings & Sync
-  app.get('/api/wa/alert-settings', async (req: FastifyRequest<{ Querystring: { branch?: string } }>) => {
+  app.get('/api/wa/alert-settings', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const b = req.query.branch || 'PLB'
     return { ok: true, settings: getAlertSettings(b) }
   })
@@ -525,7 +548,11 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   // 7. WhatsApp Fonnte Service
-  app.get('/api/wa/fonnte/config', async () => ({ ok: true, config: getFonnteConfig() }))
+  app.get('/api/wa/fonnte/config', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+    return { ok: true, config: getFonnteConfig() }
+  })
   app.post('/api/wa/fonnte/config', async (req: FastifyRequest<{ Body: any }>) => {
     saveFonnteConfig(req.body)
     return { ok: true, config: getFonnteConfig() }
@@ -591,6 +618,9 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/load-db', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    // Auth check: tanpa token JWT valid, data tidak dikirim
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const branchParam = req.query.branch || (req.headers['x-branch-code'] as string) || ''
     const { dbFile, bakFile, code: targetBranch } = getDbPaths(branchParam)
 
@@ -704,7 +734,9 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   // 10. Backups Management
-  app.get('/api/backups', async () => {
+  app.get('/api/backups', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     const readFolder = (dir: string, type: 'daily' | 'intraday') => {
       if (!fs.existsSync(dir)) return []
       return fs
@@ -728,7 +760,9 @@ export async function registerApiRoutes(app: FastifyInstance) {
     return { ok: true, daily, intraday, totalDaily: daily.length, totalIntraday: intraday.length }
   })
 
-  app.get('/api/backup-status', async () => {
+  app.get('/api/backup-status', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     let lastRun: any = null
     try {
       const statusFile = path.join(backupsDir, 'backup_status.json')

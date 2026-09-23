@@ -11,7 +11,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "seed": "tsx scripts/build-seed.ts",
-    "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts && tsx checks/check-rental-rolling.ts && tsx checks/check-clear-resurrection.ts && tsx checks/check-stock-alias.ts",
+    "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts && tsx checks/check-rental-rolling.ts && tsx checks/check-rental-upload-guard.ts && tsx checks/check-clear-resurrection.ts && tsx checks/check-stock-alias.ts",
     "start": "tsx server/index.ts",
     "preview": "tsx server/index.ts"
   },

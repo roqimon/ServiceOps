@@ -259,6 +259,8 @@ export interface RentalImportResult {
   customer: Customer
   branch: string
   totalRows: number
+  /** Isikan bila file/baris tidak berhasil dibaca — hasilnya KOSONG dan TIDAK boleh ditulis. */
+  warning?: string
 }
 
 /**
@@ -360,10 +362,24 @@ export function parseRentalWorksheet(
   }
 
   // Jika file bukan sheet 'PLAN PS Rental 2026' atau tidak ada baris yang lolos filter,
-  // dan targetnya PLB, fallback ke data baku 13 unit Palembang
-  const rowsToUse = rawRows.length > 0 ? rawRows : (normTarget === 'PLB' ? PALEMBANG_RENTAL_RAW_DATA : [])
+  // JANGAN diam-diam fallback ke data baku 13 unit Palembang — upload file kosong/salah
+  // tidak boleh menimpa rencana servis yang sudah ada (risiko: plan bulan ini ke-reset
+  // ke tanggal baseline September yang di-hardcode). Laporkan warning, hasil kosong.
+  if (rawRows.length === 0) {
+    return {
+      units: [],
+      plans: [],
+      parts: [],
+      customer: RENTAL_CUSTOMER,
+      branch: normTarget || targetBranch,
+      totalRows: 0,
+      warning:
+        'Tidak ada baris rental yang terbaca dari file. Periksa sheet/format (harus berisi kolom S/N, dan kolom Cabang sesuai cabang aktif). ' +
+        'Import dibatalkan, data existing tidak diubah.',
+    }
+  }
 
-  return buildRentalEntities(rowsToUse, normTarget || 'PLB')
+  return buildRentalEntities(rawRows, normTarget || 'PLB')
 }
 
 /**

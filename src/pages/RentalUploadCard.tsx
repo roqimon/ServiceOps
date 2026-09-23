@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react'
 import * as XLSX from 'xlsx'
 import { useApp } from '../useApp'
 import { quickSyncRentalPalembang, importRentalExcelData } from '../db'
-import { parseRentalWorksheet, buildRentalEntities, PALEMBANG_RENTAL_RAW_DATA, type RentalImportResult } from '../rentalImport'
+import { parseRentalWorksheet, type RentalImportResult } from '../rentalImport'
 import { normalizeBranchCode } from '../rules'
 import { notify } from '../notify'
 import { useAuth } from '../auth'
@@ -18,6 +18,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
   const { canEdit } = useAuth()
   const [isProcessing, setIsProcessing] = useState(false)
   const [previewResult, setPreviewResult] = useState<RentalImportResult | null>(null)
+  const [pendingWorkbook, setPendingWorkbook] = useState<XLSX.WorkBook | null>(null)
   const [selectedBranch, setSelectedBranch] = useState<string>(() => normalizeBranchCode(currentBranch) || 'PLB')
   const [isDragging, setIsDragging] = useState(false)
 
@@ -77,7 +78,11 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
 
       const branchToUse = selectedBranch || normalizeBranchCode(currentBranch) || 'PLB'
       const parsed = parseRentalWorksheet(targetWs, branchToUse)
+      setPendingWorkbook(wb)
       setPreviewResult(parsed)
+      if (parsed.warning) {
+        notify(parsed.warning, 'err')
+      }
     } catch (err: any) {
       notify(`Gagal membaca file rental: ${err?.message || err}`, 'err')
     } finally {
@@ -91,16 +96,25 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
       return
     }
     if (!previewResult) return
+    if (previewResult.warning || !Array.isArray(previewResult.units) || previewResult.units.length === 0) {
+      notify(previewResult.warning || 'Tidak ada unit rental terbaca dari file. Import dibatalkan, data existing tidak diubah.', 'err')
+      return
+    }
+    // Terapkan ke DB pakai workbook asli (bukan dummy). Kalau wb asli tidak tersimpan, re-parse ulang dari preview.
+    const wbToUse = pendingWorkbook ?? { Sheets: {}, SheetNames: [] }
     try {
       setIsProcessing(true)
-      // Terapkan ke DB
-      const stats = importRentalExcelData({ Sheets: { Rental: {} }, SheetNames: ['Rental'] }, previewResult.branch)
-      // atau langsung apply
+      const stats = importRentalExcelData(wbToUse, previewResult.branch)
+      if (stats.warning || !Array.isArray(stats.units) || stats.units.length === 0) {
+        notify(stats.warning || 'Import dibatalkan karena tidak ada unit terbaca.', 'err')
+        return
+      }
       notify(
-        `✅ Berhasil mengimpor ${previewResult.units.length} Unit Rental Fleet, ${previewResult.plans.length} Plan Servis, dan ${previewResult.parts.length} Kebutuhan Part Fisik!`,
+        `✅ Berhasil mengimpor ${stats.units.length} Unit Rental Fleet, ${stats.plans.length} Plan Servis, dan ${stats.parts.length} Kebutuhan Part Fisik!`,
         'ok'
       )
       setPreviewResult(null)
+      setPendingWorkbook(null)
     } catch (err: any) {
       notify(`Gagal menerapkan data rental: ${err?.message || err}`, 'err')
     } finally {

@@ -6510,6 +6510,13 @@ export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Rent
     targetWs = workbook.Sheets[workbook.SheetNames[0]]
   }
   const result = parseRentalWorksheet(targetWs, targetBranch)
+  // Jaring pengaman: file tidak terbaca (sheet/format salah/kosong) — JANGAN timpa data existing.
+  if (result.warning || (Array.isArray(result.units) && result.units.length === 0)) {
+    return {
+      ...result,
+      warning: result.warning || 'Tidak ada unit rental terbaca dari file. Import dibatalkan, data existing tidak diubah.',
+    }
+  }
   applyRentalData(db, result)
   if (db.stockPplb && Object.keys(db.stockPplb).length > 0) {
     reallocatePplbStockToAllPlans(db)

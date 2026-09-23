@@ -67,8 +67,6 @@ async function requireDbMutationAuth(req: FastifyRequest, reply: FastifyReply): 
   return user
 }
 
-const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
-
 interface SseClient {
   id: string
   branch?: string

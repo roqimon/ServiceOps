@@ -343,7 +343,7 @@ export function parseRentalWorksheet(
     const partPnRaw = String(colIdx.partPn1 >= 0 ? row[colIdx.partPn1] : row[15] || '').trim()
     const hmRaw = colIdx.hm >= 0 ? Number(row[colIdx.hm]) || 0 : Number(row[27]) || 0
 
-    const planDate1 = parseExcelDate(dateRaw) || '2026-09-26'
+    const planDate1 = parseExcelDate(dateRaw) || todayISO()
 
     rawRows.push({
       kodeUnit,

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import {
@@ -29,6 +30,44 @@ import { enqueueWaOutbox } from './waOutbox.js'
 import { recordAuditLog, getAuditLogs } from './audit.js'
 import { sysDb } from './db.js'
 import { getSystemMetrics, setSseClientsCount } from './metrics.js'
+
+const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
+
+/** Verifikasi JWT token PocketBase: kembalikan user identity jika valid, null tidak.
+ *  Token via header `Authorization: Bearer <token>`. Minimal parse payload + cek expiry.
+ */
+async function verifyAuthToken(token: string): Promise<{ identity: string } | null> {
+  if (!token || !token.startsWith('Bearer ')) return null
+  const jwt = token.slice(7).trim()
+  if (!jwt) return null
+  try {
+    const payloadB64 = jwt.split('.')[1]
+    if (!payloadB64) return null
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'))
+    // Expired?
+    if (payload.exp && payload.exp * 1000 < Date.now()) return null
+    // Harus dari PB users auth collection
+    if (payload.collectionId !== '_pb_users_auth_') return null
+    return { identity: payload.email || payload.id || 'unknown' }
+  } catch { return null }
+}
+
+/** Middleware save-db: periksa Authorization header JWT. Tolak 401 bila tidak valid. */
+async function requireDbMutationAuth(req: FastifyRequest, reply: FastifyReply): Promise<{ identity: string } | null> {
+  const auth = req.headers.authorization as string | undefined
+  const user = await verifyAuthToken(auth || '')
+  if (!user) {
+    reply.status(401).send({
+      ok: false,
+      error: 'Unauthorized: Token akses tidak valid atau kedaluwarsa. Silakan login ulang.',
+      code: 'AUTH_REQUIRED',
+    })
+    return null
+  }
+  return user
+}
+
+const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
 
 interface SseClient {
   id: string
@@ -573,6 +612,10 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   app.post('/api/save-db', async (req: FastifyRequest<{ Querystring: { branch?: string; force?: string } }>, reply) => {
+    // Auth check wajib: tanpa token JWT valid, simpan ditolak
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+
     const branchParam = req.query.branch || (req.headers['x-branch-code'] as string) || ''
     const { dbFile, bakFile, tmpFile, code: targetBranch } = getDbPaths(branchParam)
 

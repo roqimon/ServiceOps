@@ -22,6 +22,14 @@ export { reallocatePplbStockToAllPlans } from './partsCalc'
 import { isEditAllowed } from './utils/authCheck'
 export { isEditAllowed } from './utils/authCheck'
 import { useEffect } from 'react'
+import { pb } from './pocketbase'
+
+function getAuthHeader(): Record<string, string> {
+  try {
+    if (pb?.authStore?.token) return { 'Authorization': `Bearer ${pb.authStore.token}` }
+  } catch {}
+  return {}
+}
 
 /**
  * Interval standar (bulan) antar tahap servis berantai untuk unit NON-RENTAL:
@@ -2386,6 +2394,7 @@ export function scheduleDiskSync(
             headers: {
               'Content-Type': 'application/json',
               'x-branch-code': currentBranch,
+              ...getAuthHeader(),
               ...(sendForce ? { 'x-force-save': 'true' } : {}),
             },
             body: JSON.stringify(currentDb),
@@ -2532,7 +2541,7 @@ if (typeof window !== 'undefined') {
         } else {
           fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+            headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
             body: payload,
             keepalive: true,
           })
@@ -2619,7 +2628,7 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
     try {
       fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+        headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
         body: JSON.stringify(db),
       }).catch(() => {})
     } catch { /* non-fatal */ }
@@ -3010,7 +3019,7 @@ export async function initDiskSync(): Promise<void> {
                 try {
                   fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch },
+                    headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
                     body: JSON.stringify(db),
                   }).catch(() => {})
                 } catch { /* non-fatal */ }

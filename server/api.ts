@@ -33,23 +33,88 @@ import { getSystemMetrics, setSseClientsCount } from './metrics.js'
 
 const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
 
-/** Verifikasi JWT token PocketBase: kembalikan user identity jika valid, null tidak.
- *  Token via header `Authorization: Bearer <token>`. Minimal parse payload + cek expiry.
+/** Rate limiter percobaan login per IP (anti brute-force PIN cabang). */
+const loginAttempts = new Map<string, number>()
+
+let pbSuTokenCache: { token: string; expires: number } | null = null
+
+/**
+ * Ambil token superuser PocketBase untuk operasi tulis server-side.
+ * Kredensial dibaca dari file di luar git (.pb_su_cred, chmod 600) — TIDAK PERNAH di-bundle.
+ * Token di-cache 20 menit supaya tidak login berulang tiap request.
  */
+async function getPbSuperuserToken(): Promise<string | null> {
+  if (pbSuTokenCache && pbSuTokenCache.expires > Date.now()) return pbSuTokenCache.token
+  try {
+    const credPath = path.join(projectRoot, '.pb_su_cred')
+    if (!fs.existsSync(credPath)) {
+      console.error('[pb-su] file .pb_su_cred tidak ada — penulisan cloud dinonaktifkan.')
+      return null
+    }
+    const cred = JSON.parse(fs.readFileSync(credPath, 'utf8')) as { identity?: string; password?: string }
+    if (!cred?.identity || !cred?.password) {
+      console.error('[pb-su] .pb_su_cred tidak lengkap.')
+      return null
+    }
+    const res = await fetch(`${PB_URL}/api/collections/_superusers/auth-with-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identity: cred.identity, password: cred.password }),
+    })
+    if (!res.ok) {
+      console.error('[pb-su] login superuser gagal:', res.status)
+      return null
+    }
+    const data = (await res.json()) as any
+    if (!data?.token) return null
+    pbSuTokenCache = { token: data.token, expires: Date.now() + 20 * 60 * 1000 }
+    return data.token
+  } catch (err) {
+    console.error('[pb-su] error:', err)
+    return null
+  }
+}
+
+/**
+ * Verifikasi JWT token PocketBase secara OTORITATIF ke PB.
+ *
+ * JANGAN pernah mem-parse payload JWT lokal lalu mempercayainya: signature tidak
+ * diverifikasi, sehingga token buatan sendiri (header.payload.<garbage>) lolos dan
+ * membuka seluruh endpoint data. Satu-satunya sumber kebenaran adalah PB sendiri.
+ * Hasil di-cache singkat (5 menit) agar tidak menambah latensi per request.
+ */
+const authCache = new Map<string, { identity: string; expires: number }>()
+const AUTH_CACHE_TTL_MS = 5 * 60 * 1000
+
 async function verifyAuthToken(token: string): Promise<{ identity: string } | null> {
   if (!token || !token.startsWith('Bearer ')) return null
   const jwt = token.slice(7).trim()
   if (!jwt) return null
+
+  const cached = authCache.get(jwt)
+  if (cached && cached.expires > Date.now()) return { identity: cached.identity }
+
   try {
-    const payloadB64 = jwt.split('.')[1]
-    if (!payloadB64) return null
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'))
-    // Expired?
-    if (payload.exp && payload.exp * 1000 < Date.now()) return null
-    // Harus dari PB users auth collection
-    if (payload.collectionId !== '_pb_users_auth_') return null
-    return { identity: payload.email || payload.id || 'unknown' }
-  } catch { return null }
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 8000)
+    const res = await fetch(`${PB_URL}/api/collections/users/auth-refresh`, {
+      method: 'POST',
+      headers: { Authorization: jwt },
+      signal: ctrl.signal,
+    })
+    clearTimeout(timer)
+    if (!res.ok) {
+      authCache.delete(jwt)
+      return null
+    }
+    const data = (await res.json()) as any
+    const identity = data?.record?.email || data?.record?.id || 'unknown'
+    authCache.set(jwt, { identity, expires: Date.now() + AUTH_CACHE_TTL_MS })
+    return { identity }
+  } catch (err) {
+    console.error('[auth] verifikasi token ke PB gagal:', err)
+    return null
+  }
 }
 
 /** Middleware save-db: periksa Authorization header JWT. Tolak 401 bila tidak valid. */
@@ -310,7 +375,29 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   // 1b. Secure Cloud Auth Token Exchange (JWT Token, TIDAK PERNAH membocorkan password)
-  app.post('/api/auth/token', async (req, reply) => {
+  // Cache PB token server-side agar setiap client tidak perlu login ulang
+let cachedPbToken: { token: string; record: any } | null = null
+let cachedPbTokenTime = 0
+const PB_TOKEN_TTL = 30 * 60 * 1000 // 30 menit
+// Rate limiter: max 1 token request per 5 detik per IP
+const tokenRateLimit = new Map<string, number>()
+
+app.post('/api/auth/token', async (req, reply) => {
+    // Rate limit per IP — endpoint ini menerbitkan kredensial cloud, jangan sampai
+    // bisa dipanggil berulang tanpa batas.
+    const ip = ((req.headers['x-forwarded-for'] as string) || '').split(',')[0].trim() || req.ip || 'unknown'
+    const lastHit = tokenRateLimit.get(ip) || 0
+    if (Date.now() - lastHit < 5000) {
+      return reply.status(429).send({ ok: false, error: 'Terlalu banyak permintaan. Tunggu 5 detik.', code: 'RATE_LIMITED' })
+    }
+    tokenRateLimit.set(ip, Date.now())
+    if (tokenRateLimit.size > 5000) tokenRateLimit.clear()
+
+    // Pakai cache bila masih segar: mengurangi beban login PB & mencegah token storm
+    if (cachedPbToken?.token && Date.now() - cachedPbTokenTime < PB_TOKEN_TTL) {
+      return reply.send({ ok: true, token: cachedPbToken.token, record: cachedPbToken.record, cached: true })
+    }
+
     const pbUrl = process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb'
     try {
       const credPath = path.join(projectRoot, '.pb_app_cred')
@@ -335,9 +422,166 @@ export async function registerApiRoutes(app: FastifyInstance) {
 
       if (res.ok) {
         const data = (await res.json()) as any
+        cachedPbToken = { token: data.token, record: data.record }
+        cachedPbTokenTime = Date.now()
         return reply.send({ ok: true, token: data.token, record: data.record })
       }
       return reply.status(401).send({ ok: false, error: 'Autentikasi cloud ditolak' })
+    } catch (err: any) {
+      return reply.status(500).send({ ok: false, error: String(err?.message || err) })
+    }
+  })
+
+  // 1b-2. Proxy TULIS ke PocketBase (superuser).
+  // KENAPA: rules PB untuk `branch_databases`/`branches` sekarang menolak tulis dari token app.
+  // Satu-satunya jalur tulis yang sah adalah lewat server ini, supaya safety gate + audit +
+  // otorisasi cabang TIDAK BISA dilewati dengan menembak PB langsung.
+  app.post('/api/pb-write', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+
+    const body = req.body as any
+    const collection = String(body?.collection || '')
+    const op = String(body?.op || '')
+    const recordId = body?.recordId ? String(body.recordId) : ''
+    const data = body?.data
+
+    const ALLOWED: Record<string, string[]> = {
+      branch_databases: ['create', 'update', 'delete'],
+      branches: ['create', 'update', 'delete'],
+    }
+    if (!ALLOWED[collection] || !ALLOWED[collection].includes(op)) {
+      return reply.status(400).send({ ok: false, error: 'Operasi tidak diizinkan.', code: 'PB_OP_INVALID' })
+    }
+    if (op !== 'create' && !recordId) {
+      return reply.status(400).send({ ok: false, error: 'recordId wajib untuk update/delete.', code: 'PB_ID_REQUIRED' })
+    }
+
+    // Otorisasi cabang: user non-super hanya boleh menyentuh cabangnya sendiri.
+    const callerBranch = ((req.headers['x-branch-code'] as string) || '').trim().toUpperCase()
+    const callerUser = ((req.headers['x-user-name'] as string) || '').trim().toLowerCase()
+    const isSuper = callerUser === 'roqimon' || callerBranch === 'HO'
+    if (collection === 'branch_databases' && callerBranch && !isSuper) {
+      const target = String(data?.branch_code || '').toUpperCase()
+      if (target && target !== callerBranch) {
+        return reply.status(403).send({
+          ok: false,
+          error: `Otorisasi Ditolak: sesi ${callerBranch} tidak boleh mengubah data cabang ${target}.`,
+          code: 'CROSS_BRANCH_FORBIDDEN',
+        })
+      }
+    }
+
+    try {
+      const su = await getPbSuperuserToken()
+      if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
+
+      const base = `${PB_URL}/api/collections/${encodeURIComponent(collection)}/records`
+      const url = op === 'create' ? base : `${base}/${encodeURIComponent(recordId)}`
+      const method = op === 'create' ? 'POST' : op === 'update' ? 'PATCH' : 'DELETE'
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: su },
+        body: op === 'delete' ? undefined : JSON.stringify(data ?? {}),
+      })
+      const text = await res.text()
+      let payload: any = null
+      try { payload = text ? JSON.parse(text) : null } catch { payload = text }
+
+      if (!res.ok) {
+        console.error(`[pb-write] ${collection}.${op} gagal ${res.status}: ${text.slice(0, 300)}`)
+        return reply.status(res.status).send({ ok: false, error: payload?.message || 'Penulisan cloud gagal.', code: 'PB_WRITE_FAILED', detail: payload })
+      }
+
+      // Audit + realtime: perubahan cloud selalu tercatat, siapa pun jalurnya.
+      if (collection === 'branch_databases') {
+        const branchForEvent = String(data?.branch_code || callerBranch || 'HO').toUpperCase()
+        broadcastRealtimeEvent({
+          type: 'db_updated',
+          branch: branchForEvent,
+          payload: { via: 'pb-write', op, timestamp: new Date().toISOString() },
+          correlationId: (req as any).correlationId,
+        })
+        recordAuditLog({
+          branch: branchForEvent,
+          entity: collection,
+          entity_id: recordId || payload?.id || '-',
+          action: op === 'create' ? 'create' : op === 'update' ? 'update' : 'delete',
+          user: authed.identity,
+          before: null,
+          after: op === 'delete' ? null : data,
+          correlationId: (req as any).correlationId,
+        })
+      }
+
+      return reply.send({ ok: true, op, collection, record: payload })
+    } catch (err: any) {
+      console.error('[pb-write] error:', err)
+      return reply.status(500).send({ ok: false, error: String(err?.message || err), code: 'PB_WRITE_ERROR' })
+    }
+  })
+
+  // 1b-3. Proxy baca daftar cabang TANPA field PIN.
+  // PIN tidak boleh lagi dikirim ke browser: cukup server yang tahu untuk verifikasi login.
+  app.get('/api/branches', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+    try {
+      const su = await getPbSuperuserToken()
+      if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
+      const res = await fetch(`${PB_URL}/api/collections/branches/records?perPage=200&sort=code&fields=id,code,name,region`, {
+        headers: { Authorization: su },
+      })
+      if (!res.ok) return reply.status(res.status).send({ ok: false, error: 'Gagal memuat cabang dari cloud.' })
+      const data = (await res.json()) as any
+      return reply.send({ ok: true, items: (data?.items || []).map((r: any) => ({ id: r.id, code: r.code, name: r.name, region: r.region })) })
+    } catch (err: any) {
+      return reply.status(500).send({ ok: false, error: String(err?.message || err) })
+    }
+  })
+
+  // 1b-4. Verifikasi PIN cabang DI SERVER.
+  // Sebelumnya browser membandingkan PIN-nya sendiri (dan PIN itu dibaca dari cloud),
+  // sehingga siapa pun bisa membaca semua PIN lewat API publik.
+  app.post('/api/verify-branch-credentials', async (req, reply) => {
+    const ip = ((req.headers['x-forwarded-for'] as string) || '').split(',')[0].trim() || req.ip || 'unknown'
+    const lastHit = loginAttempts.get(ip) || 0
+    if (Date.now() - lastHit < 300) {
+      return reply.status(429).send({ ok: false, error: 'Terlalu banyak percobaan. Tunggu sebentar.', code: 'RATE_LIMITED' })
+    }
+    loginAttempts.set(ip, Date.now())
+    if (loginAttempts.size > 5000) loginAttempts.clear()
+
+    const username = String((req.body as any)?.username || '').trim()
+    const password = String((req.body as any)?.password || '').trim()
+    if (!username || !password) {
+      return reply.status(400).send({ ok: false, error: 'Username dan password wajib diisi.' })
+    }
+
+    const SUPER_USER = 'roqimon'
+    if (username.toLowerCase() === SUPER_USER) {
+      const expected = process.env.SUPERUSER_PIN || ''
+      if (!expected) {
+        return reply.status(503).send({ ok: false, error: 'PIN superuser belum dikonfigurasi di server.', code: 'SUPERUSER_PIN_MISSING' })
+      }
+      if (password !== expected) return reply.status(401).send({ ok: false, error: 'Password salah.' })
+      return reply.send({ ok: true, branchCode: 'HO', isSuperUser: true, username: SUPER_USER })
+    }
+
+    const targetCode = username.toUpperCase()
+    try {
+      const su = await getPbSuperuserToken()
+      if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
+      const res = await fetch(
+        `${PB_URL}/api/collections/branches/records?perPage=1&filter=${encodeURIComponent(`code="${targetCode}"`)}`,
+        { headers: { Authorization: su } }
+      )
+      const data = (await res.json()) as any
+      const rec = data?.items?.[0]
+      if (!rec) return reply.status(401).send({ ok: false, error: 'Username atau kode cabang tidak valid.' })
+      if (password !== rec.pin) return reply.status(401).send({ ok: false, error: 'Password cabang salah.' })
+      return reply.send({ ok: true, branchCode: targetCode, isSuperUser: false, username: targetCode })
     } catch (err: any) {
       return reply.status(500).send({ ok: false, error: String(err?.message || err) })
     }
@@ -604,7 +848,9 @@ export async function registerApiRoutes(app: FastifyInstance) {
     return { ok: true, lastSaved, hostIp: getLocalIp() }
   })
 
-  app.get('/api/db-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>) => {
+  app.get('/api/db-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    // Status DB membocorkan ukuran & waktu update per cabang — batasi ke user terautentikasi.
+    if (!(await requireDbMutationAuth(req, reply))) return
     const b = req.query.branch || 'PLB'
     const { dbFile } = getDbPaths(b)
     const exists = fs.existsSync(dbFile)

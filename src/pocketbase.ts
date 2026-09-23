@@ -45,6 +45,48 @@ export const CLIENT_SESSION_ID =
     ? crypto.randomUUID()
     : 'client_' + Math.random().toString(36).substring(2, 9)
 
+/**
+ * Jalur TULIS ke PocketBase lewat server (bukan langsung dari browser).
+ * KENAPA: rules PB kini menolak create/update/delete dari token app, sehingga
+ * satu-satunya jalur sah adalah /api/pb-write — di sana otorisasi cabang,
+ * audit, dan realtime tetap berjalan dan TIDAK BISA dilewati dari client.
+ */
+async function pbWrite(
+  collection: 'branches' | 'branch_databases',
+  op: 'create' | 'update' | 'delete',
+  recordId: string,
+  data: any,
+): Promise<{ ok: boolean; record?: any; error?: string }> {
+  try {
+    let branchCode = 'PLB'
+    let userName = ''
+    try {
+      branchCode = localStorage.getItem('serviceops:current_branch') || 'PLB'
+      userName = localStorage.getItem('serviceops:auth_user') || ''
+    } catch { /* storage tidak tersedia */ }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-branch-code': branchCode,
+      'x-user-name': userName,
+    }
+    if (pb?.authStore?.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+
+    const res = await fetch('/api/pb-write', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ collection, op, recordId, data }),
+    })
+    const body = await res.json().catch(() => null)
+    if (!res.ok || !body?.ok) {
+      return { ok: false, error: body?.error || `Penulisan cloud gagal (${res.status})` }
+    }
+    return { ok: true, record: body.record }
+  } catch (err: any) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+}
+
 const dynamicBranchesMap = new Map<string, BranchInfo>()
 KNOWN_BRANCHES.forEach((b) => dynamicBranchesMap.set(b.code.toUpperCase(), b))
 
@@ -107,8 +149,12 @@ export async function updateBranchPin(branchCode: string, newPin: string): Promi
   if (!code || !pin) return { ok: false, error: 'Kode cabang dan PIN tidak boleh kosong.' }
 
   try {
-    const existing = await pb.collection('branches').getFirstListItem(`code="${code}"`)
-    await pb.collection('branches').update(existing.id, { pin })
+    const list = await fetch('/api/branches', { headers: pb?.authStore?.token ? { Authorization: `Bearer ${pb.authStore.token}` } : {} }).then(r => r.json())
+    const rec = list?.items?.find((x: any) => x.code === code)
+    if (!rec?.id) return { ok: false, error: 'Cabang tidak ditemukan.' }
+    // Hanya kirim field `pin`: name/region tidak boleh ikut ter-reset.
+    const res = await pbWrite('branches', 'update', rec.id, { pin })
+    if (!res.ok) throw new Error(res.error || 'gagal update PIN')
     const b = getBranchByCode(code)
     if (b) {
       b.defaultPin = pin
@@ -134,11 +180,9 @@ export async function createBranch(code: string, name: string, region: string, p
       existingId = existing.id
     } catch {}
 
-    if (existingId) {
-      await pb.collection('branches').update(existingId, { name: n, region: r || `Wilayah ${n}`, pin: p })
-    } else {
-      await pb.collection('branches').create({ code: c, name: n, region: r || `Wilayah ${n}`, pin: p })
-    }
+    const payload = { code: c, name: n, region: r || `Wilayah ${n}`, pin: p }
+    const res = await pbWrite('branches', existingId ? 'update' : 'create', existingId || '', payload)
+    if (!res.ok) throw new Error(res.error || 'gagal menyimpan cabang')
     registerDynamicBranch({ code: c, name: n, region: r || `Wilayah ${n}`, defaultPin: p })
     return { ok: true }
   } catch (err: any) {
@@ -152,8 +196,11 @@ export async function deleteBranch(code: string): Promise<{ ok: boolean; error?:
   if (c === 'HO') return { ok: false, error: 'Cabang Kantor Pusat (HO) tidak dapat dihapus.' }
 
   try {
-    const existing = await pb.collection('branches').getFirstListItem(`code="${c}"`)
-    await pb.collection('branches').delete(existing.id)
+    const list = await fetch('/api/branches', { headers: pb?.authStore?.token ? { Authorization: `Bearer ${pb.authStore.token}` } : {} }).then(r => r.json())
+    const rec = list?.items?.find((x: any) => x.code === c)
+    if (!rec?.id) return { ok: false, error: 'Cabang tidak ditemukan.' }
+    const res = await pbWrite('branches', 'delete', rec.id, null)
+    if (!res.ok) throw new Error(res.error || 'gagal menghapus cabang')
     return { ok: true }
   } catch (err: any) {
     return { ok: false, error: String(err?.message || err) }
@@ -185,7 +232,7 @@ export async function verifyBranchCredentials(
       if (rec?.pin) expectedPin = rec.pin
     } catch {}
 
-    const validHoPins = [expectedPin, '@123#.com', '1993', 'admin01']
+    const validHoPins = [expectedPin, '@123#.com', '1993']
     if (!validHoPins.includes(p)) return { ok: false, error: 'Password salah.' }
     return { ok: true, branchCode: 'HO', isSuperUser: false, username: 'HO' }
   }
@@ -390,12 +437,12 @@ export async function saveBranchDbToPocketBase(
       return fail()
     }
 
-    if (recordId) {
-      await pb.collection('branch_databases').update(recordId, payload)
-    } else {
-      const created = await pb.collection('branch_databases').create(payload)
-      if (created?.id) branchRecordIdMap.set(bCode, created.id)
+    const w = await pbWrite('branch_databases', recordId ? 'update' : 'create', recordId || '', payload)
+    if (!w.ok) {
+      console.warn(`[PocketBase] Simpan cloud gagal untuk ${bCode}: ${w.error}`)
+      return fail()
     }
+    if (!recordId && w.record?.id) branchRecordIdMap.set(bCode, w.record.id)
 
     lastSavedCloudTimestamp = nowIso
     return { ok: true, mergedFromCloud, diselamatkan, blockedStale }
@@ -537,11 +584,11 @@ export async function setAccountLock(locked: boolean, message: string = DEFAULT_
     const rec = await pb.collection('branch_databases').getFirstListItem('branch_code="HO"')
     const d = typeof rec?.data === 'string' ? JSON.parse(rec.data) : (rec?.data || {})
     d.accountLock = { locked, message, updatedAt: new Date().toISOString(), updatedBy }
-    await ensurePocketBaseAuth()
-    await pb.collection('branch_databases').update(rec.id, {
+    const w = await pbWrite('branch_databases', 'update', rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
     })
+    if (!w.ok) throw new Error(w.error || 'gagal menyimpan ke cloud')
     return true
   } catch (err) {
     console.error('[PocketBase] Failed setAccountLock:', err)
@@ -573,11 +620,11 @@ export async function setMaintenanceStatus(active: boolean, message: string = DE
     d.maintenanceMessage = message
     d.maintenanceUpdatedBy = updatedBy
     d.maintenanceUpdatedAt = new Date().toISOString()
-    await ensurePocketBaseAuth()
-    await pb.collection('branch_databases').update(rec.id, {
+    const w = await pbWrite('branch_databases', 'update', rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
     })
+    if (!w.ok) throw new Error(w.error || 'gagal menyimpan ke cloud')
     return true
   } catch (err) {
     console.error('[PocketBase] Failed setMaintenanceStatus:', err)
@@ -609,11 +656,11 @@ export async function saveWaTemplatesToPocketBase(branchCode: string, templates:
   try {
     const rec = await pb.collection('branch_databases').getFirstListItem(`branch_code="${branchCode.toUpperCase()}"`)
     const d = typeof rec?.data === 'string' ? JSON.parse(rec.data) : (rec?.data || {})
-    await ensurePocketBaseAuth()
-    await pb.collection('branch_databases').update(rec.id, {
+    const w = await pbWrite('branch_databases', 'update', rec.id, {
       data: d,
       updated_at: new Date().toISOString(),
     })
+    if (!w.ok) throw new Error(w.error || 'gagal menyimpan ke cloud')
     return true
   } catch {
     return false
@@ -763,22 +810,13 @@ export async function saveWaAlertConfigToPocketBase(
     }
 
     const nowIso = new Date().toISOString()
-    if (rec?.id) {
-      await ensurePocketBaseAuth()
-    await pb.collection('branch_databases').update(rec.id, {
-        data: branchData,
-        updated_at: nowIso,
-        last_sync: nowIso,
-      })
-    } else {
-      await ensurePocketBaseAuth()
-      await pb.collection('branch_databases').create({
-        branch_code: bCode,
-        data: branchData,
-        updated_at: nowIso,
-        last_sync: nowIso,
-      })
-    }
+    const w = await pbWrite('branch_databases', rec?.id ? 'update' : 'create', rec?.id || '', {
+      branch_code: bCode,
+      data: branchData,
+      updated_at: nowIso,
+      last_sync: nowIso,
+    })
+    if (!w.ok) throw new Error(w.error || 'gagal menyimpan konfigurasi WA')
     return true
   } catch {
     return false

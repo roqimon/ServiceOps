@@ -200,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = (pin: string): { ok: boolean; error?: string } => {
     const validPin = (db.editorPin || '1993').trim()
     const p = pin.trim()
-    if (p === validPin || p === '@123#.com' || p === 'admin01') {
+    if (p === validPin || p === '@123#.com') {
       safeSetItem(AUTH_KEY, 'editor')
       setCanEdit(true)
       return { ok: true }

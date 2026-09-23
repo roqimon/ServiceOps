@@ -510,6 +510,23 @@ export function buildRentalEntities(
   }
 }
 
+/** Plan rental yang TIDAK boleh dihapus/ditimpa saat re-import: fakta historis yang sudah
+ *  berkomitmen (selesai, punya WO / execution / part dipesan) atau dibuat manual. */
+function isProtectedRentalPlan(
+  p: ServicePlan,
+  execPlanIds: Set<string>,
+  committedPartPlanIds: Set<string>,
+): boolean {
+  return (
+    p.status === 'done' ||
+    execPlanIds.has(p.id) ||
+    committedPartPlanIds.has(p.id) ||
+    Boolean(p.workOrderNo) ||
+    p.importedFrom === 'manual' ||
+    Boolean(p.mechanicIds && p.mechanicIds.length > 0)
+  )
+}
+
 /**
  * Terapkan hasil import rental ke dalam database in-memory secara idempotent
  */
@@ -547,22 +564,66 @@ export function applyRentalData(
     }
   }
 
-  // 3. Bersihkan plan lama milik unit-unit rental ini dan ganti dengan 3 plan window baru
+  // 3. Bersihkan plan lama milik unit-unit rental ini dan ganti dengan 3 plan window baru.
+  //    JANGAN sentuh plan terlindungi (status done / ada WO / eksekusi / part dipesan / manual):
+  //    fakta historis yang sudah dikerjakan TIDAK boleh ditimpa ulang oleh re-import.
+  //    Plan import yang id-nya bentrok dengan plan terlindungi di-remap ke id baru supaya
+  //    eksekusi & part lama tetap menunjuk ke plan historis yang benar.
   if (!Array.isArray(targetDb.servicePlans)) targetDb.servicePlans = []
-  const oldPlanIds = new Set(
-    targetDb.servicePlans
-      .filter((p) => p.serial && importedSerials.has(p.serial.trim().toUpperCase()))
-      .map((p) => p.id)
+  const execPlanIds = new Set(
+    (targetDb.serviceExecutions || []).filter((e) => e.servicePlanId).map((e) => e.servicePlanId!),
   )
-  targetDb.servicePlans = targetDb.servicePlans.filter((p) => !oldPlanIds.has(p.id))
-  targetDb.servicePlans.push(...imported.plans)
+  const committedPartPlanIds = new Set(
+    targetDb.partRequirements
+      .filter((pr) => pr.servicePlanId && (pr.status === 'ordered' || pr.status === 'received'))
+      .map((pr) => pr.servicePlanId!),
+  )
+  const existingSerialPlans = targetDb.servicePlans.filter(
+    (p) => p.serial && importedSerials.has(p.serial.trim().toUpperCase()),
+  )
+  const oldPlanIds = new Set(existingSerialPlans.map((p) => p.id))
+  const protectedPlanIds = new Set(
+    existingSerialPlans.filter((p) => isProtectedRentalPlan(p, execPlanIds, committedPartPlanIds)).map((p) => p.id),
+  )
 
-  // 4. Bersihkan part lama milik unit-unit rental ini dan ganti dengan rincian fisik baru
+  // Remap id plan import yang bentrok dengan plan terlindungi -> id baru (acak, tidak deterministic)
+  const idRemap = new Map<string, string>()
+  const finalImportedPlans = imported.plans.map((p) => {
+    if (protectedPlanIds.has(p.id)) {
+      const newIdStr = newId()
+      idRemap.set(p.id, newIdStr)
+      return { ...p, id: newIdStr }
+    }
+    return p
+  })
+
+  // Pertahankan plan terlindungi, sisakan plan lama NON-terlindungi (akan diganti window baru)
+  const keptProtectedPlans = targetDb.servicePlans.filter((p) => protectedPlanIds.has(p.id))
+  const newSerialPlans = [...keptProtectedPlans, ...finalImportedPlans]
+  targetDb.servicePlans = [
+    ...targetDb.servicePlans.filter((p) => !oldPlanIds.has(p.id)),
+    ...newSerialPlans,
+  ]
+
+  // 4. Bersihkan part lama milik plan rental yang benar-benar diganti (bukan yang terlindungi),
+  //    lalu tambahkan rincian fisik baru. Eksekusi/WO/part lama tetap menunjuk ke plan historis.
   if (!Array.isArray(targetDb.partRequirements)) targetDb.partRequirements = []
-  targetDb.partRequirements = targetDb.partRequirements.filter(
-    (pr) => !oldPlanIds.has(pr.servicePlanId)
+  const partsForProtected = targetDb.partRequirements.filter(
+    (pr) => pr.servicePlanId && protectedPlanIds.has(pr.servicePlanId),
   )
-  targetDb.partRequirements.push(...imported.parts)
+  const finalImportedParts = imported.parts.map((pr) => {
+    if (pr.servicePlanId && idRemap.has(pr.servicePlanId)) {
+      return { ...pr, servicePlanId: idRemap.get(pr.servicePlanId)! }
+    }
+    return pr
+  })
+  targetDb.partRequirements = [
+    ...targetDb.partRequirements.filter(
+      (pr) => !pr.servicePlanId || (!oldPlanIds.has(pr.servicePlanId) && !idRemap.has(pr.servicePlanId)),
+    ),
+    ...partsForProtected,
+    ...finalImportedParts,
+  ]
 
   return {
     unitsAdded,

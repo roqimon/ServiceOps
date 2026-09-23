@@ -384,7 +384,9 @@ export async function registerApiRoutes(app: FastifyInstance) {
   })
 
   // 1d. Production System Metrics & Diagnostics
-  app.get('/api/metrics', async () => {
+  app.get('/api/metrics', async (req, reply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
     return getSystemMetrics()
   })
 

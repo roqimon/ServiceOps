@@ -37,9 +37,23 @@ export async function createServer() {
     bodyLimit: 50 * 1024 * 1024, // Dukung 50MB payload untuk sinkronisasi database
   })
 
-  // 1. CORS
+  // 1. CORS — whitelist origin yang dikenal
+  const ALLOWED_ORIGINS = [
+    'https://bpservice.biz.id',
+    'http://bpservice.biz.id',
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+  ]
   await app.register(cors, {
-    origin: true,
+    origin: (origin, cb) => {
+      // Allow requests with no origin (server-to-server, curl, etc.)
+      if (!origin) return cb(null, true)
+      if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true)
+      console.warn(`[CORS] Blocked origin: ${origin}`)
+      return cb(null, false)
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [

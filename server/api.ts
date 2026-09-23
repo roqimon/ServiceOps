@@ -550,7 +550,11 @@ export async function registerApiRoutes(app: FastifyInstance) {
   // 8. Cron WA Alert
   app.all('/api/cron/wa-alert', async (req: FastifyRequest<{ Querystring: { force?: string } }>, reply) => {
     const secret = req.headers['x-cron-secret'] || (req.query as any)?.secret
-    const envSecret = process.env.CRON_SECRET || 'serviceops-cron-secret-2026'
+    const envSecret = process.env.CRON_SECRET
+    if (!envSecret) {
+      console.error('[cron] CRON_SECRET tidak diatur di environment — endpoint wa-alert dinonaktifkan.')
+      return reply.status(503).send({ ok: false, error: 'Cron secret belum dikonfigurasi di server.', code: 'CRON_SECRET_MISSING' })
+    }
     
     // Wajib membawa secret yang valid
     if (secret !== envSecret) {

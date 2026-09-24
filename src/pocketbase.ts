@@ -40,6 +40,21 @@ pb.autoCancellation(false)
 
 export const isPocketBaseConfigured = true
 
+/** Sesi superuser server-side (token opaque, BUKAN PIN). Disimpan di sessionStorage. */
+const SUPER_SESSION_KEY = 'serviceops:super_session'
+
+export function setSuperSession(token: string): void {
+  try { sessionStorage.setItem(SUPER_SESSION_KEY, token) } catch { /* storage off */ }
+}
+
+export function getSuperSession(): string {
+  try { return sessionStorage.getItem(SUPER_SESSION_KEY) || '' } catch { return '' }
+}
+
+export function clearSuperSession(): void {
+  try { sessionStorage.removeItem(SUPER_SESSION_KEY) } catch { /* storage off */ }
+}
+
 export const CLIENT_SESSION_ID =
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -105,29 +120,46 @@ export function getBranchByCode(code: string): BranchInfo | undefined {
 }
 
 export interface BranchRecord {
+  id?: string
   code: string
   name: string
   region: string
-  pin: string
+  /** Hanya terisi bila pemanggil membawa sesi superuser yang sah. */
+  pin?: string
   created_at?: string
 }
 
 export async function fetchBranchRecords(): Promise<BranchRecord[]> {
   try {
     await ensurePocketBaseAuth()
-    const records = await pb.collection('branches').getFullList<BranchRecord>({
-      sort: 'code',
-    })
-    if (records && records.length > 0) {
-      records.forEach((rec) => {
-        registerDynamicBranch({
-          code: rec.code,
-          name: rec.name,
-          region: rec.region,
-          defaultPin: rec.pin,
+    // Baca via server, bukan langsung ke PB: collection `branches` sudah tidak bisa
+    // dibaca dari browser, dan PIN hanya dikirim bila sesi superuser masih sah.
+    const headers: Record<string, string> = {}
+    if (pb?.authStore?.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const ss = getSuperSession()
+    if (ss) headers['x-super-session'] = ss
+
+    const res = await fetch('/api/branches', { headers, cache: 'no-store' })
+    if (res.ok) {
+      const data = await res.json()
+      const items: BranchRecord[] = (data?.items || []).map((r: any) => ({
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        region: r.region,
+        pin: r.pin || '',
+      }))
+      if (items.length > 0) {
+        items.forEach((rec) => {
+          registerDynamicBranch({
+            code: rec.code,
+            name: rec.name,
+            region: rec.region,
+            defaultPin: rec.pin || undefined,
+          })
         })
-      })
-      return records
+        return items
+      }
     }
   } catch (err) {
     console.warn('[PocketBase] Menggunakan fallback KNOWN_BRANCHES:', err)
@@ -136,7 +168,7 @@ export async function fetchBranchRecords(): Promise<BranchRecord[]> {
     code: b.code,
     name: b.name,
     region: b.region,
-    pin: b.defaultPin || '1993',
+    pin: b.defaultPin || '',
   }))
 }
 
@@ -176,8 +208,16 @@ export async function createBranch(code: string, name: string, region: string, p
   try {
     let existingId: string | null = null
     try {
-      const existing = await pb.collection('branches').getFirstListItem(`code="${c}"`)
-      existingId = existing.id
+      const hdrs: Record<string, string> = {}
+      if (pb?.authStore?.token) hdrs.Authorization = `Bearer ${pb.authStore.token}`
+      const ss = getSuperSession()
+      if (ss) hdrs['x-super-session'] = ss
+      const listRes = await fetch('/api/branches', { headers: hdrs, cache: 'no-store' })
+      if (listRes.ok) {
+        const listData = await listRes.json()
+        const found = (listData?.items || []).find((x: any) => x.code === c)
+        if (found?.id) existingId = found.id
+      }
     } catch {}
 
     const payload = { code: c, name: n, region: r || `Wilayah ${n}`, pin: p }
@@ -217,45 +257,31 @@ export async function verifyBranchCredentials(
   if (!u) return { ok: false, error: 'Silakan masukkan username atau kode cabang.' }
   if (!p) return { ok: false, error: 'Silakan masukkan password.' }
 
-  const isSuperUser = u.toLowerCase() === 'roqimon'
-  const isHO = u.toUpperCase() === 'HO'
-
-  if (isSuperUser) {
-    if (p !== '@123#.com') return { ok: false, error: 'Password salah.' }
-    return { ok: true, branchCode: 'HO', isSuperUser: true, username: 'roqimon' }
-  }
-
-  if (isHO) {
-    let expectedPin = '@123#.com'
-    try {
-      const rec = await pb.collection('branches').getFirstListItem('code="HO"')
-      if (rec?.pin) expectedPin = rec.pin
-    } catch {}
-
-    const validHoPins = [expectedPin, '@123#.com', '1993']
-    if (!validHoPins.includes(p)) return { ok: false, error: 'Password salah.' }
-    return { ok: true, branchCode: 'HO', isSuperUser: false, username: 'HO' }
-  }
-
-  const targetCode = u.toUpperCase()
-  let branch = getBranchByCode(targetCode)
-  let expectedPin = branch?.defaultPin || '1993'
-
+  // Verifikasi dilakukan SERVER: browser tidak lagi pernah melihat PIN cabang,
+  // dan tidak ada PIN yang tertanam di bundle (dulu ada backdoor '@123#.com').
   try {
-    const rec = await pb.collection('branches').getFirstListItem(`code="${targetCode}"`)
-    if (rec?.pin) {
-      expectedPin = rec.pin
-      if (!branch) {
-        branch = { code: rec.code, name: rec.name, region: rec.region, defaultPin: rec.pin }
-        registerDynamicBranch(branch)
-      }
+    const res = await fetch('/api/verify-branch-credentials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Password salah.' }
     }
-  } catch {}
-
-  if (!branch) return { ok: false, error: 'Username atau kode cabang tidak valid.' }
-  if (p !== expectedPin) return { ok: false, error: 'Password cabang salah.' }
-
-  return { ok: true, branchCode: targetCode, isSuperUser: false, username: targetCode }
+    if (data.superSession) setSuperSession(String(data.superSession))
+    if (data.isSuperUser) {
+      return { ok: true, branchCode: 'HO', isSuperUser: true, username: 'roqimon' }
+    }
+    return {
+      ok: true,
+      branchCode: String(data.branchCode || u.toUpperCase()),
+      isSuperUser: false,
+      username: String(data.username || u.toUpperCase()),
+    }
+  } catch (err: any) {
+    return { ok: false, error: 'Tidak dapat menghubungi server: ' + String(err?.message || err) }
+  }
 }
 
 

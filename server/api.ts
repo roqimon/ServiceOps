@@ -27,7 +27,7 @@ import {
   sendFonnteMessage,
 } from './waFonnteService.js'
 import { enqueueWaOutbox } from './waOutbox.js'
-import { recordAuditLog, getAuditLogs } from './audit.js'
+import { recordAuditLog, recordRecordDiffs, getAuditLogs } from './audit.js'
 import { sysDb } from './db.js'
 import { getSystemMetrics, setSseClientsCount } from './metrics.js'
 
@@ -35,6 +35,35 @@ const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').rep
 
 /** Rate limiter percobaan login per IP (anti brute-force PIN cabang). */
 const loginAttempts = new Map<string, number>()
+
+/**
+ * Sesi superuser server-side.
+ * KENAPA: PIN cabang TIDAK BOLEH lagi sampai ke browser. Server yang memverifikasi,
+ * lalu menerbitkan token sesi singkat yang hanya berlaku untuk endpoint istimewa
+ * (lihat daftar cabang + PIN). Token tidak pernah berisi PIN itu sendiri.
+ */
+const superSessions = new Map<string, number>()
+const SU_SESSION_TTL_MS = 8 * 60 * 60 * 1000
+
+function issueSuperSession(): string {
+  const token = crypto.randomBytes(24).toString('hex')
+  superSessions.set(token, Date.now() + SU_SESSION_TTL_MS)
+  if (superSessions.size > 200) {
+    const now = Date.now()
+    for (const [k, exp] of superSessions) if (exp < now) superSessions.delete(k)
+  }
+  return token
+}
+
+function isSuperSessionValid(token: string | undefined): boolean {
+  if (!token) return false
+  const exp = superSessions.get(token)
+  if (!exp || exp < Date.now()) {
+    superSessions.delete(token)
+    return false
+  }
+  return true
+}
 
 let pbSuTokenCache: { token: string; expires: number } | null = null
 
@@ -213,6 +242,55 @@ function getLocalTimeCode(d = new Date()): string {
   const mins = String(d.getMinutes()).padStart(2, '0')
   const secs = String(d.getSeconds()).padStart(2, '0')
   return `${hours}-${mins}-${secs}`
+}
+
+/**
+ * Ringkasan jumlah record per koleksi — dipakai sebagai isi audit level-database.
+ * Menggantikan snapshot penuh supaya baris audit tetap kecil.
+ */
+function countCollections(db: any): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (!db || typeof db !== 'object') return out
+  for (const key of [
+    'customers',
+    'units',
+    'servicePlans',
+    'partRequirements',
+    'pendingParts',
+    'materials',
+    'mechanics',
+    'serviceMatrix',
+    'serviceExecutions',
+  ]) {
+    const v = (db as any)[key]
+    if (Array.isArray(v)) out[key] = v.length
+  }
+  return out
+}
+
+function getDbVersion(branch: string): number {
+  try {
+    const row = sysDb.prepare('SELECT version FROM db_versions WHERE branch = ?').get(branch.toUpperCase()) as any
+    return row?.version ?? 0
+  } catch {
+    return 0
+  }
+}
+
+function bumpDbVersion(branch: string): number {
+  const b = branch.toUpperCase()
+  const next = getDbVersion(b) + 1
+  try {
+    sysDb
+      .prepare(
+        `INSERT INTO db_versions (branch, version, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(branch) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at`
+      )
+      .run(b, next, Date.now())
+  } catch (err) {
+    console.error('[db-version] gagal menyimpan versi:', err)
+  }
+  return next
 }
 
 function getDbPaths(branchCode?: string) {
@@ -522,20 +600,29 @@ app.post('/api/auth/token', async (req, reply) => {
     }
   })
 
-  // 1b-3. Proxy baca daftar cabang TANPA field PIN.
-  // PIN tidak boleh lagi dikirim ke browser: cukup server yang tahu untuk verifikasi login.
+  // 1b-3. Proxy baca daftar cabang.
+  // PIN hanya disertakan bila pemanggil membawa sesi superuser yang sah (diterbitkan
+  // oleh /api/verify-branch-credentials setelah PIN superuser diverifikasi). Tanpa itu,
+  // daftar cabang tetap bisa dibaca TANPA field pin sama sekali.
   app.get('/api/branches', async (req, reply) => {
     const authed = await requireDbMutationAuth(req, reply)
     if (!authed) return
+    const wantPins = isSuperSessionValid((req.headers['x-super-session'] as string) || '')
     try {
       const su = await getPbSuperuserToken()
       if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
-      const res = await fetch(`${PB_URL}/api/collections/branches/records?perPage=200&sort=code&fields=id,code,name,region`, {
+      const fields = wantPins ? 'id,code,name,region,pin' : 'id,code,name,region'
+      const res = await fetch(`${PB_URL}/api/collections/branches/records?perPage=200&sort=code&fields=${fields}`, {
         headers: { Authorization: su },
       })
       if (!res.ok) return reply.status(res.status).send({ ok: false, error: 'Gagal memuat cabang dari cloud.' })
       const data = (await res.json()) as any
-      return reply.send({ ok: true, items: (data?.items || []).map((r: any) => ({ id: r.id, code: r.code, name: r.name, region: r.region })) })
+      const items = (data?.items || []).map((r: any) =>
+        wantPins
+          ? { id: r.id, code: r.code, name: r.name, region: r.region, pin: r.pin }
+          : { id: r.id, code: r.code, name: r.name, region: r.region }
+      )
+      return reply.send({ ok: true, items })
     } catch (err: any) {
       return reply.status(500).send({ ok: false, error: String(err?.message || err) })
     }
@@ -566,7 +653,7 @@ app.post('/api/auth/token', async (req, reply) => {
         return reply.status(503).send({ ok: false, error: 'PIN superuser belum dikonfigurasi di server.', code: 'SUPERUSER_PIN_MISSING' })
       }
       if (password !== expected) return reply.status(401).send({ ok: false, error: 'Password salah.' })
-      return reply.send({ ok: true, branchCode: 'HO', isSuperUser: true, username: SUPER_USER })
+      return reply.send({ ok: true, branchCode: 'HO', isSuperUser: true, username: SUPER_USER, superSession: issueSuperSession() })
     }
 
     const targetCode = username.toUpperCase()
@@ -844,8 +931,9 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   // 9. Database & Disk APIs
-  app.get('/api/db-meta', async () => {
-    return { ok: true, lastSaved, hostIp: getLocalIp() }
+  app.get('/api/db-meta', async (req: FastifyRequest<{ Querystring: { branch?: string } }>) => {
+    const b = (req.query.branch || 'HO').toUpperCase()
+    return { ok: true, lastSaved, hostIp: getLocalIp(), branch: b, dbVersion: getDbVersion(b) }
   })
 
   app.get('/api/db-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
@@ -918,6 +1006,24 @@ app.post('/api/auth/token', async (req, reply) => {
     }
 
     const forceSave = req.query.force === 'true' || req.headers['x-force-save'] === 'true'
+
+    // Optimistic lock: bila client menyertakan versi yang dilihatnya dan versi server
+    // sudah lebih baru, berarti ada user lain menyimpan lebih dulu. Tolak supaya
+    // perubahan mereka tidak hilang diam-diam (lost update).
+    const clientVersionRaw = req.headers['x-db-version'] as string | undefined
+    const clientVersion = clientVersionRaw != null && clientVersionRaw !== '' ? Number(clientVersionRaw) : null
+    const serverVersion = getDbVersion(targetBranch || 'HO')
+    if (!forceSave && clientVersion != null && Number.isFinite(clientVersion) && clientVersion < serverVersion) {
+      return reply.status(409).send({
+        ok: false,
+        conflict: true,
+        reason: `Data cabang ${targetBranch || 'HO'} sudah diubah user lain (versi server ${serverVersion}, versi Anda ${clientVersion}). Muat ulang halaman lalu ulangi perubahan.`,
+        code: 'STALE_WRITE',
+        serverVersion,
+        clientVersion,
+      })
+    }
+
     let existingData: any = null
     try {
       if (fs.existsSync(dbFile)) {
@@ -949,7 +1055,13 @@ app.post('/api/auth/token', async (req, reply) => {
 
     performAutoBackup(parsed, targetBranch)
 
-    // Audit log
+    // Audit log level-database.
+    // KENAPA hanya RINGKASAN, bukan snapshot penuh: sebelumnya `before`/`after`
+    // diisi seluruh isi DB, sehingga satu baris audit bisa mencapai ~5 MB
+    // (13,5 MB untuk 15 baris). Itu membuat tab Riwayat Perubahan menggantung
+    // saat detail dibuka, dan menambah beban SQLite pada setiap save.
+    // Snapshot lengkap sudah tersedia di arsip backup — audit cukup mencatat
+    // jumlah record supaya perubahan besar tetap terlihat.
     const user = (req.headers['x-user-name'] as string) || 'operator'
     const correlationId = (req as any).correlationId
     recordAuditLog({
@@ -958,10 +1070,28 @@ app.post('/api/auth/token', async (req, reply) => {
       entity_id: targetBranch || 'HO',
       action: 'update',
       user,
-      before: existingData,
-      after: parsed,
+      before: countCollections(existingData),
+      after: countCollections(parsed),
       correlationId,
     })
+
+    // Audit per-record: menjawab "siapa mengubah plan/unit X" — bukan hanya "database berubah".
+    if (existingData) {
+      try {
+        for (const coll of ['servicePlans', 'units', 'customers', 'mechanics', 'partRequirements', 'serviceExecutions'] as const) {
+          recordRecordDiffs(
+            targetBranch || 'HO',
+            coll,
+            existingData?.[coll],
+            parsed?.[coll],
+            user,
+            correlationId,
+          )
+        }
+      } catch (err) {
+        console.error('[audit] gagal mencatat diff per-record:', err)
+      }
+    }
 
     // Sinyal Realtime: Broadcast pembaruan ke seluruh browser/device terhubung
     broadcastRealtimeEvent({
@@ -971,14 +1101,108 @@ app.post('/api/auth/token', async (req, reply) => {
       correlationId,
     })
 
+    const newVersion = bumpDbVersion(targetBranch || 'HO')
+
     return {
       ok: true,
       timestamp: new Date().toISOString(),
       lastSaved,
       branch: targetBranch,
       counts: check.incoming,
+      dbVersion: newVersion,
       correlationId,
     }
+  })
+
+  // 2b. Save saat tab ditutup (beacon).
+  // KENAPA: navigator.sendBeacon() TIDAK BISA mengirim header Authorization, sehingga
+  // flushOnExit selalu kena 401 dan perubahan terakhir hilang saat user menutup browser.
+  // Endpoint ini menerima token di dalam body (satu-satunya cara beacon bisa autentik),
+  // lalu menjalankan alur simpan yang sama persis — termasuk safety gate.
+  app.post('/api/save-db-beacon', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
+    const body = req.body as any
+    const bearer = String(body?.__auth || '')
+    const user = await verifyAuthToken(bearer)
+    if (!user) {
+      return reply.status(401).send({ ok: false, error: 'Unauthorized.', code: 'AUTH_REQUIRED' })
+    }
+
+    const branchParam = req.query.branch || String(body?.__branch || '')
+    const { dbFile, bakFile, tmpFile, code: targetBranch } = getDbPaths(branchParam)
+
+    const callerBranch = String(body?.__branch || '').trim().toUpperCase()
+    const isSuper = callerBranch === 'HO'
+    if (callerBranch && !isSuper && targetBranch && targetBranch !== 'HO' && callerBranch !== targetBranch) {
+      return reply.status(403).send({ ok: false, error: 'Otorisasi ditolak.', code: 'CROSS_BRANCH_FORBIDDEN' })
+    }
+
+    // Payload sebenarnya ada di __payload (dikirim sebagai string agar hemat memori beacon).
+    let parsed: any = body?.__payload
+    if (typeof parsed === 'string') {
+      try { parsed = JSON.parse(parsed) } catch { parsed = null }
+    }
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
+      return reply.status(400).send({ ok: false, error: 'Invalid database payload' })
+    }
+
+    let existingData: any = null
+    try {
+      if (fs.existsSync(dbFile)) existingData = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+    } catch { /* file lama rusak */ }
+
+    const check = safetyCheck(existingData, parsed, false)
+    if (!check.allow) {
+      const qname = quarantinePayload(targetBranch, parsed, check.reason, check)
+      console.error(`[safety-gate] BEACON DITOLAK (${targetBranch || 'HO'}): ${check.reason} -> karantina: ${qname}`)
+      return reply.status(409).send({ ok: false, blocked: true, reason: check.reason, quarantine: qname })
+    }
+
+    fs.writeFileSync(tmpFile, JSON.stringify(parsed, null, 2), 'utf8')
+    if (fs.existsSync(dbFile)) {
+      try { fs.copyFileSync(dbFile, bakFile) } catch {}
+    }
+    fs.renameSync(tmpFile, dbFile)
+    lastSaved = Date.now()
+    const newVersion = bumpDbVersion(targetBranch || 'HO')
+    performAutoBackup(parsed, targetBranch)
+
+    const auditUser = String(body?.__user || '').trim() || (req.headers['x-user-name'] as string) || 'operator'
+    recordAuditLog({
+      branch: targetBranch || 'HO',
+      entity: 'database',
+      entity_id: targetBranch || 'HO',
+      action: 'update',
+      user: auditUser,
+      before: countCollections(existingData),
+      after: countCollections(parsed),
+      correlationId: (req as any).correlationId,
+    })
+
+    if (existingData) {
+      try {
+        for (const coll of ['servicePlans', 'units', 'customers', 'mechanics', 'partRequirements', 'serviceExecutions'] as const) {
+          recordRecordDiffs(
+            targetBranch || 'HO',
+            coll,
+            existingData?.[coll],
+            parsed?.[coll],
+            auditUser,
+            (req as any).correlationId,
+          )
+        }
+      } catch (err) {
+        console.error('[audit] gagal mencatat diff per-record (beacon):', err)
+      }
+    }
+
+    broadcastRealtimeEvent({
+      type: 'db_updated',
+      branch: targetBranch,
+      payload: { counts: check.incoming, via: 'beacon', timestamp: new Date().toISOString() },
+      correlationId: (req as any).correlationId,
+    })
+
+    return { ok: true, branch: targetBranch, lastSaved, dbVersion: newVersion }
   })
 
   // 10. Backups Management
@@ -1034,6 +1258,48 @@ app.post('/api/auth/token', async (req, reply) => {
       }
     } catch {}
 
-    return { ok: true, lastRun, branches }
+    // Ringkasan arsip terjadwal: jumlah file yang tersimpan per jenis retensi.
+    // KENAPA: UI (tab Backup & Database) menampilkan "Arsip: N jam · N hari · ...",
+    // tetapi endpoint ini sebelumnya tidak pernah mengirim field `scheduled`,
+    // sehingga membuka tab Backup langsung melempar TypeError dan halaman
+    // menampilkan "Terjadi Kendala Tampilan".
+    const countFiles = (dir: string): number => {
+      let n = 0
+      try {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) n += countFiles(path.join(dir, entry.name))
+          else n += 1
+        }
+      } catch { /* folder belum ada */ }
+      return n
+    }
+
+    const scheduled = {
+      hourly: countFiles(path.join(scheduledDir, 'hourly')),
+      daily: countFiles(path.join(scheduledDir, 'daily')),
+      weekly: countFiles(path.join(scheduledDir, 'weekly')),
+      pocketbase: countFiles(path.join(scheduledDir, 'pocketbase')),
+    }
+
+    const readEntries = (dir: string) => {
+      const out: Array<{ name: string; size: number; mtime: string; summary?: any }> = []
+      try {
+        for (const f of fs.readdirSync(dir)) {
+          if (!/\.(json|json\.gz|gz)$/i.test(f)) continue
+          const full = path.join(dir, f)
+          try {
+            const stat = fs.statSync(full)
+            if (!stat.isFile()) continue
+            out.push({ name: f, size: stat.size, mtime: stat.mtime.toISOString() })
+          } catch { /* file hilang di tengah pembacaan */ }
+        }
+      } catch { /* folder belum ada */ }
+      return out.sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 50)
+    }
+
+    const baselines = readEntries(dailyBaselineDir)
+    const quarantine = readEntries(quarantineDir)
+
+    return { ok: true, lastRun, scheduled, baselines, quarantine, branches }
   })
 }

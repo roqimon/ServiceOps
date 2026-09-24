@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useTransition, useCallback } from 'react'
 import { useApp } from './useApp'
-import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus, getAccountLock, setAccountLock, syncBroadcastChannel } from './supabase'
+import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus, getAccountLock, setAccountLock, syncBroadcastChannel, clearSuperSession } from './supabase'
 import { setServerLock, clearServerLock } from './security/licenseLock'
 import { switchBranchDatabase } from './db'
 import { safeGetItem, safeSetItem } from './utils/storage'
+import { hasPocketBaseSession } from './utils/authCheck'
 
 interface AuthContextType {
   canEdit: boolean
@@ -66,6 +67,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = safeGetItem(AUTH_KEY, '')
     if (token === 'viewer') return false
     if (token === 'editor') return true
+    // Sesi PocketBase masih sah -> user sudah login walau penanda 'editor' hilang.
+    if (hasPocketBaseSession()) return true
     if (isHost) return true
     return false
   })
@@ -150,6 +153,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCanEdit(true)
       return
     }
+    // Sesi PocketBase masih sah -> pulihkan status editor (penanda lokal hilang).
+    if (hasPocketBaseSession()) {
+      setCanEdit(true)
+      return
+    }
     if (isHost) {
       setCanEdit(true)
       return
@@ -210,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     clearServerLock()
+    clearSuperSession()
     safeSetItem(AUTH_KEY, 'viewer')
     safeSetItem(USER_KEY, '')
     setCurrentUser('')

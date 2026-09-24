@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { registerApiRoutes } from './api.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
+import { cleanupIdempotencyKeys } from './db.js'
 import { recordRequestMetric } from './metrics.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -104,10 +105,16 @@ export async function createServer() {
     const method = req.method.toUpperCase()
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return
 
-    const key = req.headers['x-idempotency-key'] as string
+    // Kunci bisa datang dari header (fetch biasa) atau dari body (sendBeacon,
+    // yang secara desain tidak bisa mengirim header kustom).
+    let key = req.headers['x-idempotency-key'] as string
+    if (!key && req.body && typeof req.body === 'object') {
+      const b = req.body as any
+      if (typeof b.__idempotencyKey === 'string') key = b.__idempotencyKey
+    }
     if (!key) return
 
-    const branch = (req.headers['x-branch-code'] as string) || 'HO'
+    const branch = (req.headers['x-branch-code'] as string) || (req.body as any)?.__branch || 'HO'
     const result = checkOrClaimIdempotency(key, branch, `${method} ${req.url}`)
 
     if (result.status === 'hit' && result.response) {
@@ -129,13 +136,23 @@ export async function createServer() {
     ;(req as any).idempotencyKey = key
   })
 
-  // Simpan respon idempotency jika mutasi berhasil
+  // Simpan respon idempotency jika mutasi BERHASIL.
+  // KENAPA hanya 2xx: kunci idempotency diturunkan dari ISI payload, jadi bila
+  // respons gagal (409 safety gate / 403 / 500) ikut di-cache, retry yang sah
+  // dengan payload sama akan selamanya dibalas kegagalan yang sudah basi.
+  // Yang perlu dijamin idempoten hanyalah operasi yang benar-benar tereksekusi.
   app.addHook('onSend', async (req, reply, payload) => {
     const key = (req as any).idempotencyKey
-    if (key && reply.statusCode >= 200 && reply.statusCode < 500) {
+    if (!key) return
+    if (reply.statusCode >= 200 && reply.statusCode < 300) {
       try {
         const bodyToCache = typeof payload === 'string' ? payload : JSON.stringify(payload)
         completeIdempotency(key, reply.statusCode, bodyToCache)
+      } catch {}
+    } else {
+      // Lepaskan klaim supaya request berikutnya boleh mencoba lagi.
+      try {
+        releaseIdempotency(key)
       } catch {}
     }
   })
@@ -172,6 +189,16 @@ export async function start() {
 
   // Mulai Background Outbox Worker
   startWaOutboxWorker(4000)
+
+  // Bersihkan idempotency key basi secara berkala (tabel tumbuh tiap save).
+  cleanupIdempotencyKeys()
+  const idemCleanupTimer = setInterval(() => {
+    try {
+      const removed = cleanupIdempotencyKeys()
+      if (removed > 0) console.info(`[idempotency] ${removed} key basi dibersihkan`)
+    } catch {}
+  }, 60 * 60 * 1000)
+  idemCleanupTimer.unref?.()
 
   const address = await app.listen({ port: PORT, host: HOST })
   console.info(`[ServiceOps Server] 🚀 Siap melayani pada ${address} (Port: ${PORT})`)

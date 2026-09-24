@@ -85,6 +85,12 @@ CREATE TABLE IF NOT EXISTS wa_history_records (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wa_history_dedup ON wa_history_records(recipient_phone, text_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS db_versions (
+  branch TEXT PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
 `)
 
 // Tambah kolom jika migrasi dari database lama (sebelum index dibuat)
@@ -101,6 +107,26 @@ try {
 try {
   sysDb.exec('CREATE INDEX IF NOT EXISTS idx_outbox_provider_id ON wa_outbox(provider_msg_id);')
 } catch {}
+
+/**
+ * Bersihkan idempotency key yang sudah kedaluwarsa.
+ * KENAPA: tabel ini tumbuh tanpa batas (setiap payload save menghasilkan key baru),
+ * dan baris 'completed' yang lama tidak pernah dibutuhkan lagi karena kunci
+ * diturunkan dari hash payload — payload identik setelah berhari-hari tetap aman
+ * diproses ulang (versi DB sudah berubah, optimistic lock yang menjaga).
+ * Dipanggil berkala dari interval di server; aman dipanggil berulang.
+ */
+export function cleanupIdempotencyKeys(maxAgeMs = 24 * 60 * 60 * 1000): number {
+  const cutoff = Date.now() - maxAgeMs
+  try {
+    const res = sysDb
+      .prepare('DELETE FROM idempotency_keys WHERE created_at < ?')
+      .run(cutoff)
+    return res.changes
+  } catch {
+    return 0
+  }
+}
 
 /**
  * Helper untuk menjalankan operasi tulis dengan proteksi busy retry

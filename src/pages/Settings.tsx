@@ -19,6 +19,7 @@ import {
   createManualCheckpoint,
   restoreFromServerBackup,
   type BackupEntry,
+  authHeadersForApi,
 } from '../db'
 import { Modal } from '../ui/Modal'
 import { LoginModal } from '../ui/LoginModal'
@@ -65,7 +66,97 @@ import {
   type WATokenData,
 } from '../waTemplates'
 
-type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback'
+type SettingsTab = 'backup' | 'whatsapp' | 'security' | 'wifi' | 'theme' | 'feedback' | 'audit'
+
+/**
+ * Daftar tunggal seluruh tab yang sah.
+ * KENAPA konstanta: sebelumnya daftar ini disalin manual di tiga tempat
+ * (init state, effect tabParam, handleSelectTab) dan tab baru mudah terlupa
+ * di salah satunya — akibatnya deep-link ?tab=... diam-diam jatuh ke tab lain.
+ */
+const ALL_TABS: SettingsTab[] = ['backup', 'whatsapp', 'security', 'wifi', 'theme', 'feedback', 'audit']
+
+/** Tab yang hanya boleh diakses user login (Mode Editor). */
+const SENSITIVE_TABS: SettingsTab[] = ['whatsapp', 'backup', 'security', 'audit']
+
+/**
+ * Format waktu audit (epoch ms) ke bentuk lokal yang mudah dibaca.
+ * Mengembalikan '-' bila nilai tidak valid, supaya tabel tidak menampilkan
+ * "Invalid Date" ke pengguna.
+ */
+function formatAuditTime(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return '-'
+  try {
+    return new Date(ts).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  } catch {
+    return '-'
+  }
+}
+
+/**
+ * Rapikan isi diff audit agar bisa dibaca manusia.
+ * Bentuk dari server: objek { nama_field: { old, new } } — untuk create hanya
+ * `new`, untuk delete hanya `old`. Menerima string JSON juga demi kompatibilitas.
+ * SELALU mengembalikan string: React melempar error #31 bila objek di-render.
+ */
+function formatAuditDiff(raw: Record<string, any> | string | null): string {
+  if (raw === null || raw === undefined) return '(tidak ada detail)'
+  let parsed: any = raw
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return '(tidak ada detail)'
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return raw
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object') return String(parsed)
+  const fields = parsed?.fields ?? parsed?.changes ?? parsed
+  if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+    const lines: string[] = []
+    for (const [key, val] of Object.entries(fields as Record<string, any>)) {
+      if (val && typeof val === 'object' && ('old' in val || 'new' in val || 'from' in val || 'to' in val)) {
+        const from = 'old' in val ? val.old : val.from
+        const to = 'new' in val ? val.new : val.to
+        if (from === undefined) lines.push(`${key}: ${JSON.stringify(to)}`)
+        else if (to === undefined) lines.push(`${key}: ${JSON.stringify(from)} (dihapus)`)
+        else lines.push(`${key}: ${JSON.stringify(from)} → ${JSON.stringify(to)}`)
+      } else {
+        lines.push(`${key}: ${JSON.stringify(val)}`)
+      }
+    }
+    if (lines.length > 0) return lines.join('\n')
+  }
+  try {
+    return JSON.stringify(parsed, null, 2)
+  } catch {
+    return '(detail tidak dapat ditampilkan)'
+  }
+}
+
+/** Satu baris jejak audit dari /api/audit-logs. */
+interface AuditLogRow {
+  id: string
+  branch: string
+  entity: string
+  entity_id: string
+  action: string
+  user: string
+  /**
+   * Server sudah mengembalikan diff sebagai OBJEK (bukan string JSON).
+   * Tipe union dipertahankan supaya data lama/format lain tidak bikin crash.
+   */
+  diff: Record<string, any> | string | null
+  correlation_id?: string | null
+  created_at: number
+}
 
 export interface WaBotStatusResponse {
   status: 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -222,6 +313,16 @@ function IconPalette({ size = 18, className }: { size?: number; className?: stri
   )
 }
 
+function IconClockHistory({ size = 18, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 3v6h6" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  )
+}
+
 function IconZap({ size = 16, className }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
@@ -329,13 +430,13 @@ export default function Settings() {
   const tabParam = searchParams.get('tab') as SettingsTab | null
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (tabParam) {
-      if (!canEdit && (tabParam === 'whatsapp' || tabParam === 'backup' || tabParam === 'security')) {
+      if (!canEdit && SENSITIVE_TABS.includes(tabParam)) {
         return 'wifi'
       }
       if (tabParam === 'security' && !isSuperAdmin) {
         return canEdit ? 'whatsapp' : 'wifi'
       }
-      if (['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
+      if (ALL_TABS.includes(tabParam)) {
         return tabParam
       }
     }
@@ -344,7 +445,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (tabParam) {
-      if (!canEdit && (tabParam === 'whatsapp' || tabParam === 'backup' || tabParam === 'security')) {
+      if (!canEdit && SENSITIVE_TABS.includes(tabParam)) {
         setActiveTab('wifi')
         return
       }
@@ -352,14 +453,14 @@ export default function Settings() {
         setActiveTab(canEdit ? 'whatsapp' : 'wifi')
         return
       }
-      if (['whatsapp', 'wifi', 'theme', 'feedback', 'security', 'backup'].includes(tabParam)) {
+      if (ALL_TABS.includes(tabParam)) {
         setActiveTab(tabParam)
       }
     }
   }, [tabParam, canEdit, isSuperAdmin])
 
   const handleSelectTab = (tab: SettingsTab) => {
-    if (!canEdit && (tab === 'whatsapp' || tab === 'backup' || tab === 'security')) {
+    if (!canEdit && SENSITIVE_TABS.includes(tab)) {
       return
     }
     if (tab === 'security' && !isSuperAdmin) {
@@ -2162,6 +2263,10 @@ export default function Settings() {
   // Branch & Access Rights Management State (Khusus Super User roqimon/HO)
   const [branchRecords, setBranchRecords] = useState<BranchRecord[]>([])
   const [loadingBranches, setLoadingBranches] = useState(false)
+  // Riwayat Perubahan (audit trail)
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([])
+  const [loadingAudit, setLoadingAudit] = useState(false)
+  const [auditEntity, setAuditEntity] = useState('')
   const [branchSearch, setBranchSearch] = useState('')
   const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({})
   const [editPinModal, setEditPinModal] = useState<{ branch: BranchRecord; newPin: string } | null>(null)
@@ -2190,6 +2295,30 @@ export default function Settings() {
     }
   }, [activeTab, isSuperAdmin])
 
+  // Riwayat Perubahan: muat saat tab dibuka, dan muat ulang saat cabang berganti.
+  useEffect(() => {
+    if (activeTab !== 'audit' || !canEdit) return
+    let cancelled = false
+    ;(async () => {
+      setLoadingAudit(true)
+      try {
+        const headers = await authHeadersForApi()
+        const params = new URLSearchParams({ limit: '200' })
+        if (auditEntity) params.set('entity', auditEntity)
+        if (currentBranch) params.set('branch', currentBranch)
+        const res = await fetch(`/api/audit-logs?${params.toString()}`, { headers })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        if (!cancelled) setAuditLogs(Array.isArray(data?.logs) ? data.logs : [])
+      } catch {
+        if (!cancelled) setAuditLogs([])
+      } finally {
+        if (!cancelled) setLoadingAudit(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [activeTab, canEdit, auditEntity, currentBranch])
+
   // Redirect non-SU jika membuka tab security
   useEffect(() => {
     if (!isSuperAdmin && activeTab === 'security') {
@@ -2200,7 +2329,7 @@ export default function Settings() {
 
   // Guard utama: Sembunyikan & alihkan tab sensitif jika user belum login
   useEffect(() => {
-    if (!canEdit && (activeTab === 'whatsapp' || activeTab === 'backup' || activeTab === 'security')) {
+    if (!canEdit && SENSITIVE_TABS.includes(activeTab)) {
       setActiveTab('wifi')
       setSearchParams({ tab: 'wifi' })
     }
@@ -2300,6 +2429,11 @@ export default function Settings() {
     // Sub menu Backup & Database hanya untuk user login
     if (canEdit) {
       base.push({ id: 'backup', title: 'Backup & Database', desc: 'Snapshot & arsip data', icon: IconShield })
+    }
+
+    // Riwayat Perubahan (audit trail) — hanya untuk user login
+    if (canEdit) {
+      base.push({ id: 'audit', title: 'Riwayat Perubahan', desc: 'Jejak audit plan, unit & part', icon: IconClockHistory })
     }
 
     return base
@@ -2691,8 +2825,8 @@ export default function Settings() {
                         : 'Backup terjadwal belum pernah jalan'}
                     </span>
                     <span style={{ color: 'var(--muted)' }}>
-                      Arsip: {backupStatus.scheduled.hourly} jam · {backupStatus.scheduled.daily} hari ·{' '}
-                      {backupStatus.scheduled.weekly} minggu · {backupStatus.scheduled.pocketbase} PocketBase
+                      Arsip: {backupStatus.scheduled?.hourly ?? 0} jam · {backupStatus.scheduled?.daily ?? 0} hari ·{' '}
+                      {backupStatus.scheduled?.weekly ?? 0} minggu · {backupStatus.scheduled?.pocketbase ?? 0} PocketBase
                     </span>
                     {(() => {
                       const cur = backupStatus.branches.find(
@@ -5235,7 +5369,7 @@ export default function Settings() {
                                       color: isHO ? 'var(--accent)' : 'var(--text)',
                                     }}
                                   >
-                                    {isRevealed ? b.pin : '••••••'}
+                                    {isRevealed ? (b.pin || '—') : '••••••'}
                                   </span>
 
                                   <button
@@ -5258,7 +5392,7 @@ export default function Settings() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      copyText(b.pin, `PIN ${b.code} berhasil disalin ke clipboard!`)
+                                      copyText(b.pin || '', `PIN ${b.code} berhasil disalin ke clipboard!`)
                                     }}
                                     title="Salin PIN"
                                     style={{
@@ -5291,7 +5425,7 @@ export default function Settings() {
                                   <button
                                     type="button"
                                     className="btn ghost small"
-                                    onClick={() => setEditPinModal({ branch: b, newPin: b.pin })}
+                                    onClick={() => setEditPinModal({ branch: b, newPin: b.pin || '' })}
                                     style={{ fontSize: 11.5, padding: '3px 8px' }}
                                     title="Ubah PIN Sandi Cabang"
                                   >
@@ -5855,6 +5989,164 @@ export default function Settings() {
                     </div>
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TAB: RIWAYAT PERUBAHAN (AUDIT TRAIL) */}
+          {/* ========================================================================= */}
+          {canEdit && activeTab === 'audit' && (
+            <div style={{ maxWidth: 1100, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: 22 }}>🕓</span>
+                    <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
+                      Riwayat Perubahan
+                    </h2>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+                    Jejak siapa mengubah plan, unit, customer, mekanik, atau part — beserta waktu dan nilai sebelum/sesudah.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <select
+                    value={auditEntity}
+                    onChange={(e) => setAuditEntity(e.target.value)}
+                    style={{
+                      fontSize: 12.5,
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border)',
+                      background: 'var(--panel-2)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    <option value="">Semua jenis data</option>
+                    <option value="servicePlan">Plan Servis</option>
+                    <option value="unit">Unit</option>
+                    <option value="customer">Customer</option>
+                    <option value="mechanic">Mekanik</option>
+                    <option value="partRequirement">Kebutuhan Part</option>
+                    <option value="serviceExecution">Eksekusi Servis</option>
+                    <option value="database">Snapshot Database</option>
+                  </select>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 750,
+                      padding: '3px 9px',
+                      borderRadius: 99,
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--accent-border)',
+                    }}
+                  >
+                    {loadingAudit ? 'Memuat…' : `${auditLogs.length} entri`}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'var(--panel)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  padding: auditLogs.length === 0 ? '28px 20px' : '8px 4px',
+                  boxShadow: 'var(--shadow-sm)',
+                  overflowX: 'auto',
+                }}
+              >
+                {loadingAudit ? (
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
+                    Memuat riwayat perubahan…
+                  </p>
+                ) : auditLogs.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
+                    Belum ada perubahan tercatat untuk filter ini.
+                  </p>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', color: 'var(--muted)' }}>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>Waktu</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>Aksi</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>Jenis</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>ID Record</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>Oleh</th>
+                        <th style={{ padding: '8px 10px', fontWeight: 700 }}>Perubahan</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditLogs.map((row) => (
+                        <tr key={row.id} style={{ borderTop: '1px solid var(--border)' }}>
+                          <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: 'var(--muted)' }}>
+                            {formatAuditTime(row.created_at)}
+                          </td>
+                          <td style={{ padding: '8px 10px' }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 750,
+                                padding: '2px 7px',
+                                borderRadius: 6,
+                                background:
+                                  row.action === 'delete'
+                                    ? 'var(--danger-soft, rgba(239,68,68,0.12))'
+                                    : row.action === 'create'
+                                      ? 'var(--accent-soft)'
+                                      : 'var(--panel-2)',
+                                color:
+                                  row.action === 'delete'
+                                    ? 'var(--danger, #ef4444)'
+                                    : row.action === 'create'
+                                      ? 'var(--accent)'
+                                      : 'var(--text)',
+                                border: '1px solid var(--border)',
+                              }}
+                            >
+                              {row.action === 'create' ? 'Buat' : row.action === 'delete' ? 'Hapus' : 'Ubah'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '8px 10px' }}>{row.entity}</td>
+                          <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: 11.5 }}>{row.entity_id}</td>
+                          <td style={{ padding: '8px 10px' }}>{row.user}</td>
+                          <td style={{ padding: '8px 10px', maxWidth: 420 }}>
+                            <details>
+                              <summary style={{ cursor: 'pointer', color: 'var(--accent)' }}>Lihat detail</summary>
+                              <pre
+                                style={{
+                                  margin: '6px 0 0',
+                                  fontSize: 11,
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-word',
+                                  color: 'var(--muted)',
+                                  maxHeight: 240,
+                                  overflow: 'auto',
+                                }}
+                              >
+                                {formatAuditDiff(row.diff)}
+                              </pre>
+                            </details>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           )}

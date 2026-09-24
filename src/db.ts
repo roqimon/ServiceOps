@@ -46,6 +46,29 @@ async function authHeaderAsync(): Promise<Record<string, string>> {
 }
 
 /**
+ * Header auth untuk komponen UI yang memanggil endpoint server terproteksi
+ * (audit trail, backups, metrics). Diekspor agar tidak ada lagi pemanggil yang
+ * lupa menyertakan token lalu salah menafsirkan 401 sebagai "tidak ada data".
+ */
+export async function authHeadersForApi(): Promise<Record<string, string>> {
+  return authHeaderAsync()
+}
+
+/**
+ * Header identitas user untuk audit trail.
+ * KENAPA: server mencatat `req.headers['x-user-name'] || 'operator'`, tetapi client
+ * tidak pernah mengirimnya — sehingga seluruh jejak audit tampak berasal dari
+ * "operator" dan pertanyaan "siapa mengubah data ini" tidak bisa dijawab.
+ */
+function getUserHeader(): Record<string, string> {
+  try {
+    const user = safeGetItem('serviceops:auth_user', '').trim()
+    if (user) return { 'x-user-name': user }
+  } catch { /* storage tidak tersedia */ }
+  return {}
+}
+
+/**
  * Interval standar (bulan) antar tahap servis berantai untuk unit NON-RENTAL:
  * - FGC = Delivery (0 bulan dari delivery)
  * - PS1 = +1 bulan dari pekerjaan sebelumnya (FGC)
@@ -2274,6 +2297,24 @@ export const isLocalServer = typeof window !== 'undefined' && (
 let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
 let lastLocalMutationAt = 0
 let lastCloudPersistedMutationAt = 0
+/** Versi disk (server) yang terakhir dilihat device ini — untuk optimistic lock. */
+let diskVersion: number | null = null
+/** Versi server yang sudah pernah kita retry setelah konflik — cegah loop tanpa batas. */
+let staleRetriedVersion: number | null = null
+
+/**
+ * Hash isi payload (FNV-1a 32-bit, sinkron & murah) untuk kunci idempotency.
+ * KENAPA bukan UUID acak: kunci harus STABIL untuk state yang sama, sehingga retry
+ * atau double-submit akibat jaringan lambat dibalas respon cache, bukan ditulis ulang.
+ */
+function contentHash(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0
+  }
+  return h.toString(36) + '-' + s.length.toString(36)
+}
 
 /**
  * Daftar ID record yang telah dihapus (tombstone) — DURABLE, disimpan di localStorage
@@ -2403,21 +2444,33 @@ export function scheduleDiskSync(
       if (isLocalServer && !seedFallbackBelumAdaAksi) {
         try {
           const sendForce = forceNextSave
+          const payloadStr = JSON.stringify(currentDb)
           const res = await fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}${sendForce ? '&force=true' : ''}`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'x-branch-code': currentBranch,
+              // Idempotency: kunci diturunkan dari ISI payload + VERSI disk.
+              // KENAPA versi ikut: bila hanya hash payload, perubahan X -> Y -> X
+              // akan dibalas HIT (dianggap duplikat X yang lama) padahal data saat
+              // ini Y dan X justru harus ditulis. Menyertakan versi membuat kunci
+              // berbeda setiap kali basis data berubah, sementara retry dari save
+              // yang gagal (versi tidak naik) tetap memakai kunci sama.
+              'x-idempotency-key': `save-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payloadStr)}`,
+              // Optimistic lock: versi disk yang terakhir dilihat device ini.
+              ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
               ...getAuthHeader(),
+              ...getUserHeader(),
               ...(sendForce ? { 'x-force-save': 'true' } : {}),
             },
-            body: JSON.stringify(currentDb),
+            body: payloadStr,
           })
           if (res.ok) {
             forceNextSave = false
             if (saveBlocked) { saveBlocked = null; notifyListeners() }
             try {
               const meta = await res.json()
+              if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
               if (meta?.lastSaved) {
                 lastSyncTimestamp = meta.lastSaved
               } else {
@@ -2427,26 +2480,56 @@ export function scheduleDiskSync(
               lastSyncTimestamp = Date.now()
             }
           } else if (res.status === 409) {
-            // Gerbang keselamatan server menolak: data yang ada lebih lengkap.
-            try {
-              const body = await res.json()
-              saveBlocked = {
-                reason: body?.reason || 'Penyimpanan ditolak oleh gerbang keselamatan.',
-                quarantine: body?.quarantine || '',
-                at: Date.now(),
-                branch: currentBranch,
-                existing: body?.existing,
-                incoming: body?.incoming,
+            let body: any = null
+            try { body = await res.json() } catch { /* body kosong */ }
+
+            // Konflik versi (bukan safety gate): user lain menyimpan lebih dulu.
+            // Selamatkan perubahan mereka dengan merge, lalu coba sekali lagi.
+            if (body?.code === 'STALE_WRITE') {
+              if (typeof body.serverVersion === 'number') diskVersion = body.serverVersion
+              if (staleRetriedVersion !== body.serverVersion) {
+                staleRetriedVersion = body.serverVersion ?? null
+                try {
+                  const fresh = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, {
+                    headers: await authHeaderAsync(),
+                  })
+                  if (fresh.ok) {
+                    const freshData = await fresh.json()
+                    const merged = mergeBranchData(freshData, db, sessionDeletedIds, sessionMutatedIds)
+                    if (merged?.merged) {
+                      db = normalizeLoadedBranchDb(merged.merged)
+                      purgeDeletedFromDb(db)
+                      persist()
+                    }
+                  }
+                } catch { /* merge gagal -> laporkan konflik saja */ }
+                scheduleDiskSync(db)
+                return
               }
-            } catch {
+              notify(
+                'Data cabang ini baru saja diubah pengguna lain. Halaman dimuat ulang agar perubahan terbaru terlihat.',
+                'err',
+              )
               saveBlocked = {
-                reason: 'Penyimpanan ditolak oleh gerbang keselamatan.',
+                reason: body.reason || 'Data sudah diubah pengguna lain. Muat ulang halaman.',
                 quarantine: '',
                 at: Date.now(),
                 branch: currentBranch,
                 existing: null,
                 incoming: null,
               }
+              notifyListeners()
+              return
+            }
+
+            // Gerbang keselamatan server menolak: data yang ada lebih lengkap.
+            saveBlocked = {
+              reason: body?.reason || 'Penyimpanan ditolak oleh gerbang keselamatan.',
+              quarantine: body?.quarantine || '',
+              at: Date.now(),
+              branch: currentBranch,
+              existing: body?.existing,
+              incoming: body?.incoming,
             }
             notifyListeners()
           }
@@ -2542,27 +2625,65 @@ export function scheduleDiskSync(
 // Pastikan antrian sinkronisasi disk segera ditulis sebelum tab ditutup/di-refresh
 if (typeof window !== 'undefined') {
   const flushOnExit = () => {
-    if (!isLocalServer) return
-    if (diskSyncTimer) {
+      if (!isLocalServer) return
+      if (!diskSyncTimer) return
       clearTimeout(diskSyncTimer)
       diskSyncTimer = null
       const currentBranch = safeStorage.getItem('serviceops:current_branch') || 'PLB'
+      const payload = JSON.stringify(db)
+      // Idempotency + optimistic lock juga berlaku di jalur beacon, supaya
+      // flush saat tab ditutup tidak menulis dua kali (beforeunload + pagehide
+      // sama-sama memanggil fungsi ini) dan tidak menimpa versi yang lebih baru.
+      const idemKey = `save-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payload)}`
+      const authHeaders = getAuthHeader()
+
       try {
-        const payload = JSON.stringify(db)
+        // sendBeacon tidak bisa mengirim header Authorization, jadi token dikirim di body
+        // dan server memakai /api/save-db-beacon. Fallback fetch(keepalive) untuk browser lama.
         if (navigator.sendBeacon) {
-          const blob = new Blob([payload], { type: 'application/json' })
-          navigator.sendBeacon(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, blob)
+          const envelope = JSON.stringify({
+            __auth: authHeaders.Authorization || '',
+            __branch: currentBranch,
+            __payload: payload,
+            __idempotencyKey: idemKey,
+            __dbVersion: diskVersion,
+            __user: safeGetItem('serviceops:auth_user', ''),
+          })
+          const blob = new Blob([envelope], { type: 'application/json' })
+          const ok = navigator.sendBeacon(`/api/save-db-beacon?branch=${encodeURIComponent(currentBranch)}`, blob)
+          if (!ok) throw new Error('beacon ditolak')
         } else {
           fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-branch-code': currentBranch,
+              'x-idempotency-key': idemKey,
+              ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
+              ...authHeaders,
+            },
             body: payload,
             keepalive: true,
           })
         }
-      } catch { /* ignore */ }
+      } catch {
+        // Beacon gagal (mis. header belum siap) -> jalur terakhir: fetch keepalive.
+        try {
+          fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-branch-code': currentBranch,
+              'x-idempotency-key': idemKey,
+              ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
+              ...authHeaders,
+            },
+            body: payload,
+            keepalive: true,
+          })
+        } catch { /* ignore */ }
+      }
     }
-  }
 
   window.addEventListener('beforeunload', flushOnExit)
   window.addEventListener('pagehide', flushOnExit)
@@ -2640,10 +2761,27 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   // Jika di server lokal, perbarui juga file disk fisik (data/db_CABANG.json)
   if (isLocalServer) {
     try {
+      // Optimistic lock + idempotency: jalur ini menerapkan data dari device lain,
+      // jadi wajib memakai versi terkini dan kunci idempoten yang sama polanya.
+      const payloadStr = JSON.stringify(db)
       fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
-        body: JSON.stringify(db),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-branch-code': currentBranch,
+          'x-idempotency-key': `apply-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payloadStr)}`,
+          ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
+          ...getAuthHeader(),
+          ...getUserHeader(),
+        },
+        body: payloadStr,
+      }).then(async (res) => {
+        if (res.ok) {
+          try {
+            const meta = await res.json()
+            if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
+          } catch { /* respons tanpa body */ }
+        }
       }).catch(() => {})
     } catch { /* non-fatal */ }
   }
@@ -2892,6 +3030,18 @@ export async function initDiskSync(): Promise<void> {
 
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
 
+  // Optimistic lock: catat versi disk saat ini supaya save pertama tahu basis yang dipakai.
+  try {
+    const metaRes = await fetch(`/api/db-meta?branch=${encodeURIComponent(currentBranch)}`, {
+      headers: await authHeaderAsync(),
+      cache: 'no-store',
+    })
+    if (metaRes.ok) {
+      const meta = await metaRes.json()
+      if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
+    }
+  } catch { /* non-fatal: tanpa versi, server tidak akan menolak save */ }
+
   if (currentBranch === 'HO') {
     try {
       if (suBranchSummaries.length === 0) {
@@ -3031,10 +3181,25 @@ export async function initDiskSync(): Promise<void> {
               // Jika server lokal, perbarui file disk agar sinkron dengan cloud
               if (isLocalServer) {
                 try {
+                  const payloadStr = JSON.stringify(db)
                   fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-branch-code': currentBranch, ...getAuthHeader() },
-                    body: JSON.stringify(db),
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'x-branch-code': currentBranch,
+                      'x-idempotency-key': `cloud-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payloadStr)}`,
+                      ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
+                      ...getAuthHeader(),
+                      ...getUserHeader(),
+                    },
+                    body: payloadStr,
+                  }).then(async (res) => {
+                    if (res.ok) {
+                      try {
+                        const meta = await res.json()
+                        if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
+                      } catch { /* respons tanpa body */ }
+                    }
                   }).catch(() => {})
                 } catch { /* non-fatal */ }
               }

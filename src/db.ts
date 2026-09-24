@@ -3209,8 +3209,8 @@ export async function initDiskSync(): Promise<void> {
             const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
             const localTime = db?.updatedAt || ''
 
-            // Gunakan data cloud jika belum ada data lokal, atau cloud sama/lebih baru, atau di lingkungan non-local (Vercel/Web)
-            if (!localTime || !cloudTime || cloudTime >= localTime || !isLocalServer) {
+            // Gunakan data cloud jika belum ada data lokal atau data cloud lebih baru
+            if (!localTime || !cloudTime || cloudTime >= localTime) {
               db = normalizeLoadedBranchDb(remoteData)
               purgeDeletedFromDb(db)
               // Data dari cloud = data asli, bukan seed contoh -> izinkan sinkronisasi disk lagi.
@@ -3236,6 +3236,26 @@ export async function initDiskSync(): Promise<void> {
               listeners.forEach((l) => {
                 try { l() } catch { /* ignore */ }
               })
+            } else {
+              // PENTING: Data lokal di perangkat ini LEBIH BARU daripada cloud
+              // (ada editan user yang baru disimpan ke localStorage dan belum sempat ter-push ke cloud).
+              // JANGAN DITIMPA! Lakukan merge agar editan lokal tidak hilang, lalu push balik ke cloud.
+              console.warn(
+                `[Supabase Sync Startup] Data lokal (${localTime}) lebih baru dari cloud (${cloudTime}). Mempertahankan editan lokal dan menyinkronkan ke cloud.`
+              )
+              const r = mergeBranchData(remoteData, db, sessionDeletedIds, sessionMutatedIds)
+              db = normalizeLoadedBranchDb(r.merged)
+              purgeDeletedFromDb(db)
+              loadedFromSeedFallback = false
+              try {
+                const serialized = JSON.stringify(db)
+                safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+              } catch { /* non-fatal */ }
+              scheduleDiskSync(db, true)
+              listeners.forEach((l) => {
+                try { l() } catch { /* ignore */ }
+              })
+            }
 
               // Jika server lokal, perbarui file disk agar sinkron dengan cloud
               if (isLocalServer) {
@@ -3266,8 +3286,7 @@ export async function initDiskSync(): Promise<void> {
             }
           }
         }
-      }
-    } catch (err) {
+      } catch (err) {
       console.warn('[Supabase Sync Startup]', err)
     }
   }

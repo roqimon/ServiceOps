@@ -309,6 +309,7 @@ export function broadcastRealtimeEvent(event: {
     try {
       if (!client.branch || client.branch === 'HO' || !event.branch || client.branch === event.branch) {
         client.raw.write(str)
+        if (typeof client.raw.flush === 'function') client.raw.flush()
       }
     } catch {
       sseClients.delete(client)
@@ -731,6 +732,7 @@ app.post('/api/auth/token', async (req, reply) => {
             }
             fs.renameSync(tmpFile, dbFile)
             bumpDbVersion(branchForEvent)
+            lastSaved = Date.now()
           } catch (diskErr) {
             console.error(`[pb-write] gagal sinkronisasi ke disk (${branchForEvent}):`, diskErr)
           }
@@ -997,6 +999,7 @@ app.post('/api/auth/token', async (req, reply) => {
 
   // 1c. Realtime Multi-User Server-Sent Events (SSE)
   app.get('/api/realtime/events', async (req, reply) => {
+    reply.hijack()
     const branch = (((req.query as any)?.branch as string) || '').trim().toUpperCase()
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -1005,10 +1008,13 @@ app.post('/api/auth/token', async (req, reply) => {
       'Access-Control-Allow-Origin': '*',
       'X-Accel-Buffering': 'no',
     })
+    reply.raw.flushHeaders?.()
+    try { (reply.raw.socket as any)?.setNoDelay?.(true) } catch {}
 
     reply.raw.write(
-      `data: ${JSON.stringify({ type: 'connected', branch: branch || 'all', timestamp: new Date().toISOString() })}\n\n`
+      `retry: 1000\n\ndata: ${JSON.stringify({ type: 'connected', branch: branch || 'all', timestamp: new Date().toISOString() })}\n\n`
     )
+    if (typeof (reply.raw as any).flush === 'function') (reply.raw as any).flush()
 
     const client: SseClient = {
       id: 'sse_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
@@ -1021,12 +1027,13 @@ app.post('/api/auth/token', async (req, reply) => {
     const heartbeatTimer = setInterval(() => {
       try {
         client.raw.write(`:heartbeat ${Date.now()}\n\n`)
+        if (typeof client.raw.flush === 'function') client.raw.flush()
       } catch {
         clearInterval(heartbeatTimer)
         sseClients.delete(client)
         setSseClientsCount(sseClients.size)
       }
-    }, 25000)
+    }, 15000)
 
     req.raw.on('close', () => {
       clearInterval(heartbeatTimer)
@@ -1284,6 +1291,8 @@ app.post('/api/auth/token', async (req, reply) => {
     if (fs.existsSync(dbFile)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+        reply.header('x-db-version', String(getDbVersion(targetBranch || 'HO')))
+        reply.header('x-last-saved', String(lastSaved))
         return reply.type('application/json').send(stripSecretsFromDb(parsed))
       } catch (err) {
         console.error('[disk-storage] db file rusak, mencoba memulihkan dari .bak:', err)
@@ -1292,6 +1301,8 @@ app.post('/api/auth/token', async (req, reply) => {
     if (fs.existsSync(bakFile)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(bakFile, 'utf8'))
+        reply.header('x-db-version', String(getDbVersion(targetBranch || 'HO')))
+        reply.header('x-last-saved', String(lastSaved))
         return reply.type('application/json').send(stripSecretsFromDb(parsed))
       } catch { /* non-fatal */ }
     }

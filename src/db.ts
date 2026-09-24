@@ -2768,6 +2768,8 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
 
   if (remoteData._cloudUpdatedAt) {
     lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
+  } else if (remoteData.updatedAt) {
+    lastKnownCloudUpdatedAt = remoteData.updatedAt
   }
 
   // Jika di server lokal, perbarui juga file disk fisik (data/db_CABANG.json)
@@ -2808,10 +2810,7 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
 
 export async function pullBranchFromCloud(branchCode?: string, force = false): Promise<boolean> {
   if (isPullingFromCloud || typeof window === 'undefined') return false
-  if (diskSyncTimer !== null) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
-  const pendingMutation = lastLocalMutationAt > lastCloudPersistedMutationAt
-  const pendingAgeMs = Date.now() - lastLocalMutationAt
-  if (pendingMutation && pendingAgeMs < 60000) return false
+  if (diskSyncTimer !== null && !force) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
 
   const currentBranch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).trim().toUpperCase()
   if (currentBranch === 'HO') {
@@ -2819,31 +2818,62 @@ export async function pullBranchFromCloud(branchCode?: string, force = false): P
     return ok
   }
 
-  // HEMAT EGRESS: Cek meta cloud (~30 byte) sebelum mengunduh blob utuh (3-5 MB).
-  // FIX: timestamp saja TIDAK cukup — device bisa punya cache dengan updatedAt SAMA
-  // tapi isi BERBEDA (kasus nyata: laptop 119 plan vs server 1290). Karena itu jumlah
-  // record cloud juga dibandingkan; jika berbeda, data WAJIB diunduh.
+  // HEMAT EGRESS / DETEKSI CEPAT: Cek meta server sebelum mengunduh blob utuh bila bukan forced event.
   if (!force) {
     try {
-      const meta = await getBranchRemoteMeta(currentBranch)
-      const remoteUpdatedAt = meta?.updatedAt || null
-      const localTime = lastKnownCloudUpdatedAt || (db as any)?._cloudUpdatedAt
-      const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
-      const contentDiverged =
-        meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
-      if (contentDiverged) {
-        console.warn(
-          `[Sync] Jumlah plan berbeda — lokal ${localPlans} vs cloud ${meta?.totalPlans}. ` +
-          `Mengunduh data cloud untuk menyelaraskan.`,
-        )
-      } else if (remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
-        return false // Data lokal sudah mutakhir dan isinya sama, hemat kuota
+      const metaRes = await fetch(`/api/db-meta?branch=${encodeURIComponent(currentBranch)}`, {
+        headers: await authHeaderAsync(),
+        cache: 'no-store',
+      })
+      if (metaRes.ok) {
+        const meta = await metaRes.json()
+        const remoteVersion = meta?.dbVersion
+        const remoteLastSaved = meta?.lastSaved
+        if (
+          remoteVersion != null &&
+          diskVersion != null &&
+          remoteVersion <= diskVersion &&
+          (!remoteLastSaved || (lastSyncTimestamp && remoteLastSaved <= lastSyncTimestamp))
+        ) {
+          return false
+        }
+      } else {
+        const meta = await getBranchRemoteMeta(currentBranch)
+        const remoteUpdatedAt = meta?.updatedAt || null
+        const localTime = lastKnownCloudUpdatedAt || (db as any)?._cloudUpdatedAt
+        const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
+        const contentDiverged =
+          meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
+        if (!contentDiverged && remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
+          return false
+        }
       }
     } catch {}
   }
 
   isPullingFromCloud = true
   try {
+    // 1. Coba jalur cepat server fisik (/api/load-db) — terkompresi gzip oleh Nginx, respon instan < 300ms
+    try {
+      const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, {
+        headers: await authHeaderAsync(),
+        cache: 'no-store',
+      })
+      if (loadRes.ok) {
+        const diskData = await loadRes.json()
+        if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
+          const vHeader = loadRes.headers.get('x-db-version')
+          if (vHeader) diskVersion = Number(vHeader)
+          const sHeader = loadRes.headers.get('x-last-saved')
+          if (sHeader) lastSyncTimestamp = Number(sHeader)
+          return applyRemoteBranchData(currentBranch, diskData)
+        }
+      }
+    } catch {
+      // Fallback ke PocketBase SDK jika jalur /api/load-db tidak merespon
+    }
+
+    // 2. Fallback PocketBase SDK langsung
     const remoteData = await loadBranchDbFromSupabase(currentBranch)
     return applyRemoteBranchData(currentBranch, remoteData)
   } catch (err) {
@@ -2883,6 +2913,13 @@ export function startNetworkSync(): () => void {
       // dan tetap menerima notifikasi tanpa reconnect saat user berpindah cabang
       sseSource = new EventSource('/api/realtime/events')
 
+      sseSource.onopen = () => {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer)
+          reconnectTimer = null
+        }
+      }
+
       sseSource.onmessage = async (e) => {
         try {
           const event = JSON.parse(e.data)
@@ -2903,44 +2940,21 @@ export function startNetworkSync(): () => void {
                 await loadAggregatedBranchesForSU()
               }
             } else if (!b || b === currentBranch) {
-              if (isLocalServer) {
-                const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
-                if (loadRes.ok) {
-                  const diskData = await loadRes.json()
-                  if (diskData && Array.isArray(diskData.customers)) {
-                    db = normalizeLoadedBranchDb(diskData)
-                    purgeDeletedFromDb(db)
-                    if (currentBranch !== 'HO') {
-                      sanitizeBranchDatabase(db, currentBranch)
-                    }
-                    syncPlansWithUnitsAndCustomers(db)
-                    try {
-                      const serialized = JSON.stringify(db)
-                      safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-                    } catch { /* non-fatal */ }
-
-                    listeners.forEach((l) => {
-                      try { l() } catch { /* ignore */ }
-                    })
-                  }
-                }
-              } else {
-                // Di cloud / VPS, langsung tarik versi termutakhir secara instan (< 1 detik)
-                await pullBranchFromCloud(currentBranch, true)
-              }
+              // Di SEMUA mode (lokal/cloud), langsung sinkronkan database secara instan (< 1 detik)
+              await pullBranchFromCloud(currentBranch, true)
             }
           }
         } catch { /* skip corrupted event */ }
       }
 
       sseSource.onerror = () => {
-        if (sseSource?.readyState === EventSource.CLOSED) {
-          if (!reconnectTimer) {
-            reconnectTimer = setTimeout(() => {
-              reconnectTimer = null
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null
+            if (!sseSource || sseSource.readyState !== EventSource.OPEN) {
               connectRealtimeSSE()
-            }, 3000)
-          }
+            }
+          }, 1000)
         }
       }
     } catch { /* offline fallback */ }

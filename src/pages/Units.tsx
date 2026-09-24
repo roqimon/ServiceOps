@@ -14,6 +14,8 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { PlanServiceModal } from './PlansModal'
+import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
+import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 
 type UnitSortField =
   | 'no'
@@ -191,8 +193,10 @@ export default function Units() {
   const { canEdit, currentBranch, isSuperAdmin } = useAuth()
   const today = todayISO()
 
-  // Search Query
-  const [search, setSearch] = useState('')
+  // Multi-Tag Search Filter
+  const [searchChips, setSearchChips] = useState<string[]>([])
+  const [searchPending, setSearchPending] = useState<string>('')
+  const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
 
   // Status Filter State
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -464,24 +468,33 @@ export default function Units() {
       list = list.filter((item) => !item.endWarranty || item.endWarranty < today)
     }
 
-    // Search Query Filter
-    if (search.trim()) {
-      const q = search.toLowerCase()
+    // Multi-Tag Search Query Filter (Semua ID, nomor, status, garansi, model, dsb.)
+    if (filterTokens.length > 0) {
       list = list.filter((item) => {
         const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
         const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'not warranty tidak warranty non-warranty habis'
-        return (
-          item.custName.toLowerCase().includes(q) ||
-          item.custCode.toLowerCase().includes(q) ||
-          (item.unit.model || '').toLowerCase().includes(q) ||
-          cleanModel(item.unit.model || '').toLowerCase().includes(q) ||
-          (item.unit.serial || '').toLowerCase().includes(q) ||
-          item.location.toLowerCase().includes(q) ||
-          (item.unit.deliveryDate || '').toLowerCase().includes(q) ||
-          (item.startWarranty || '').toLowerCase().includes(q) ||
-          (item.endWarranty || '').toLowerCase().includes(q) ||
-          warrantyKeyword.includes(q)
+        const statusInfo = getUnitStatusInfo(item.unit.status)
+        const searchable = buildSearchableText(
+          item.unit.id,
+          item.unit.customerId,
+          item.custName,
+          item.custCode,
+          item.unit.model,
+          cleanModel(item.unit.model || ''),
+          item.unit.serial,
+          item.location,
+          item.unit.areaZone,
+          item.unit.status,
+          statusInfo.label,
+          item.unit.deliveryDate,
+          item.startWarranty,
+          item.endWarranty,
+          item.unit.serviceBasis,
+          item.unit.branch,
+          item.unit.notes,
+          warrantyKeyword
         )
+        return matchesFilterTokens(searchable, filterTokens)
       })
     }
 
@@ -552,12 +565,12 @@ export default function Units() {
     })
 
     return list
-  }, [db.units, customersById, plansByUnitKey, search, statusFilter, sortField, sortDir, currentBranch, isSuperAdmin])
+  }, [db.units, customersById, plansByUnitKey, filterTokens, statusFilter, sortField, sortDir, currentBranch, isSuperAdmin])
 
   // Reset page when search or filters change
   useEffect(() => {
     setPage(1)
-  }, [search, statusFilter, pageSize])
+  }, [filterTokens, statusFilter, pageSize])
 
   // Total pages calculation
   const totalPages = useMemo(() => {
@@ -2946,49 +2959,14 @@ export default function Units() {
           flexShrink: 0,
         }}
       >
-        {/* Search Input */}
-        <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
-          <input
-            type="text"
-            className="input small"
-            style={{ width: '100%', paddingLeft: 28 }}
-            placeholder="Cari Customer, Model, SN, Lokasi..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <span
-            style={{
-              position: 'absolute',
-              left: 8,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--muted)',
-              fontSize: 13,
-            }}
-          >
-            🔍
-          </span>
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              style={{
-                position: 'absolute',
-                right: 8,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--muted)',
-                fontSize: 12,
-              }}
-              title="Hapus pencarian"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        {/* Search Input (Expandable Multi-Tag) */}
+        <ExpandableSearchFilter
+          chips={searchChips}
+          onChipsChange={setSearchChips}
+          pendingText={searchPending}
+          onPendingTextChange={setSearchPending}
+          placeholder='Filter: "SWP or WBS, active, PC200"...'
+        />
 
         {/* Mobile Action Buttons: Add Unit, Copy TSV & Export */}
         {isMobile && (

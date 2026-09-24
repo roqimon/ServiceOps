@@ -12,6 +12,8 @@ import { IconCalPlus, IconCopy, IconCheckCircle } from '../ui/Icons'
 import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
+import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
+import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
@@ -438,6 +440,16 @@ export default function Plans() {
     }
     return []
   })
+  // Multi-Tag Quick Search Filter (Koma = AND, "or" = OR)
+  const [searchChips, setSearchChips] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const q = new URLSearchParams(window.location.search).get('q') || new URLSearchParams(window.location.search).get('search')
+      return q ? q.split(',').map((s) => s.trim()).filter(Boolean) : []
+    }
+    return []
+  })
+  const [searchPending, setSearchPending] = useState<string>('')
+  const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
 
   useEffect(() => {
     const mechParam = searchParams.get('mechanic')
@@ -870,6 +882,54 @@ export default function Plans() {
         const matchMech = validMechIds.some((id) => mechanicFilter.includes(id))
         return matchUnassigned || matchMech
       })
+      .filter((p) => {
+        if (filterTokens.length === 0) return true
+        const u = resolvePlanUnit(db, p)
+        const c = resolvePlanCustomer(db, p)
+        const cid = c?.id || u?.customerId || ''
+        const cName = c?.name || (u?.customerId ? customerName(db, u.customerId) : '') || p.customerName || ''
+        const cCode = c?.code || ''
+        const pMechIds = getPlanMechanicIds(p)
+        const pMechs = pMechIds
+          .map((id) => {
+            const m = db.mechanics.find((x) => x.id === id)
+            return m ? `${m.id} ${m.name}` : id
+          })
+          .join(' ')
+        const isUrgent = urgentPlanIds.has(p.id)
+        const z = getAreaZoneOfPlan(db, p)
+        const cz = cleanZoneName(z)
+        const d = effDate(db, p, today)
+        const st = statusOf(p, today, db).label
+
+        const searchable = buildSearchableText(
+          p.id,
+          p.unitId,
+          cid,
+          cCode,
+          cName,
+          u?.id,
+          u?.model,
+          p.unitModel,
+          cleanModel(u?.model || p.unitModel || ''),
+          u?.serial,
+          p.serial,
+          p.job,
+          p.serviceType,
+          p.status,
+          st,
+          p.partStatus,
+          pMechs,
+          d,
+          z,
+          cz,
+          p.location,
+          p.branch,
+          p.notes,
+          isUrgent ? 'urgent mendesak' : ''
+        )
+        return matchesFilterTokens(searchable, filterTokens)
+      })
       .sort((a, b) => {
         let cmp = 0
         const uA = resolvePlanUnit(db, a)
@@ -949,12 +1009,12 @@ export default function Plans() {
           return effDate(db, a, today).localeCompare(effDate(db, b, today))
         }
       })
-  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter, urgentPlanIds])
+  }, [db.servicePlans, db.units, db.customers, db.mechanics, today, filterTokens, periodFilter, jobFilter, unitFilter, snFilter, customerFilter, readinessFilter, areaFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, refSettings, currentBranch, isSuperAdmin, yearFilter, quarterFilter, monthFilter, planIdsFilter, urgentPlanIds])
 
   // Reset page to 1 whenever filters or sorting changes
   useEffect(() => {
       setPage(1)
-    }, [periodFilter, customerFilter, unitFilter, snFilter, jobFilter, areaFilter, readinessFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, yearFilter, quarterFilter, monthFilter, planIdsFilter])
+    }, [filterTokens, periodFilter, customerFilter, unitFilter, snFilter, jobFilter, areaFilter, readinessFilter, mechanicFilter, statusFilter, scheduledFilter, sortBy, sortDir, yearFilter, quarterFilter, monthFilter, planIdsFilter])
 
   const paginatedPlans = useMemo(() => {
     if (pageSize === 'all') return plans
@@ -1708,9 +1768,13 @@ export default function Plans() {
     (quarterFilter ? 1 : 0) +
     (monthFilter ? 1 : 0) +
     planIdsFilter.length +
-    (scheduledFilter ? 1 : 0)
+    (scheduledFilter ? 1 : 0) +
+    searchChips.length +
+    (searchPending.trim() ? 1 : 0)
 
   const resetFilters = () => {
+    setSearchChips([])
+    setSearchPending('')
     setPeriodFilter([])
     setCustomerFilter([])
     setUnitFilter([])
@@ -2186,6 +2250,13 @@ export default function Plans() {
                       </button>
                     </div>
                   )}
+                  <ExpandableSearchFilter
+                    chips={searchChips}
+                    onChipsChange={setSearchChips}
+                    pendingText={searchPending}
+                    onPendingTextChange={setSearchPending}
+                    placeholder='Filter: "SWP or WBS, PS3, plan"...'
+                  />
                   <PeriodFilterPicker
                     label="📅 Periode"
                     placeholder="📅 Periode"

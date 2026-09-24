@@ -145,24 +145,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isSuperUser, refreshAccountLock])
 
   useEffect(() => {
-    const token = safeGetItem(AUTH_KEY, '')
-    if (token === 'viewer') {
-      setCanEdit(false)
-      return
-    }
-    if (token === 'editor') {
-      setCanEdit(true)
-      return
-    }
-    // Sesi PocketBase masih sah -> pulihkan status editor (penanda lokal hilang).
-    if (hasPocketBaseSession()) {
-      setCanEdit(true)
-      return
-    }
     if (isHost) {
       setCanEdit(true)
       return
     }
+
+    const token = safeGetItem(AUTH_KEY, '')
+    const bs = getBranchSession()
+
+    if (token === 'viewer') {
+      setCanEdit(false)
+      return
+    }
+
+    // Bila penanda 'editor' ada DAN sesi cabang server-side sah
+    if (token === 'editor' && bs) {
+      setCanEdit(true)
+      return
+    }
+
+    // Bila penanda 'editor' ada tapi sesi cabang server-side kosong (sesi usang sebelum migrasi):
+    // bersihkan ke 'viewer' agar UI tidak salah menilai hak akses dan memicu silent 401 saat simpan
+    if (token === 'editor' && !bs) {
+      safeSetItem(AUTH_KEY, 'viewer')
+      setCanEdit(false)
+      return
+    }
+
+    if (hasPocketBaseSession()) {
+      setCanEdit(true)
+      return
+    }
+
     setCanEdit(false)
   }, [isHost])
 

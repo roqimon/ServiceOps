@@ -21,6 +21,8 @@ import { getPlansWithCalculatedParts, type PlanWithParts, matchPeriodFilter } fr
 import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
+import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
+import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
@@ -561,11 +563,18 @@ export default function Parts() {
     }
     return ['bp'] // Default tampilan: By BP (tanggung jawab internal)
   })
-  const [searchQuery, setSearchQuery] = useState<string>(() => {
+  const [searchChips, setSearchChips] = useState<string[]>(() => {
     const q = searchParams.get('search') || searchParams.get('q')
-    if (q !== null) return q
-    return savedFilters.searchQuery ?? ''
+    if (q !== null) return q ? q.split(',').map((s) => s.trim()).filter(Boolean) : []
+    return savedFilters.searchQuery ? savedFilters.searchQuery.split(',').map((s) => s.trim()).filter(Boolean) : []
   })
+  const [searchPending, setSearchPending] = useState<string>('')
+  const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
+  const searchQuery = useMemo(() => {
+    const parts = [...searchChips]
+    if (searchPending.trim()) parts.push(searchPending.trim())
+    return parts.join(', ')
+  }, [searchChips, searchPending])
   const [monthFilter, setMonthFilter] = useState<string>(() => {
     const m = searchParams.get('month')
     if (m !== null) return m
@@ -651,7 +660,8 @@ export default function Parts() {
     }
     const q = searchParams.get('search') || searchParams.get('q')
     if (q !== null) {
-      setSearchQuery(q)
+      setSearchChips(q ? q.split(',').map((s) => s.trim()).filter(Boolean) : [])
+      setSearchPending('')
     }
     const mth = searchParams.get('month')
     if (mth !== null) {
@@ -716,7 +726,12 @@ export default function Parts() {
       setReadinessFilter(loaded.readinessFilter ?? [])
       setStatusFilter(loaded.statusFilter ?? [])
       setSupportFilter(loaded.supportFilter ?? ['bp'])
-      setSearchQuery(loaded.searchQuery ?? '')
+      if (loaded.searchQuery) {
+        setSearchChips(loaded.searchQuery.split(',').map((s) => s.trim()).filter(Boolean))
+      } else {
+        setSearchChips([])
+      }
+      setSearchPending('')
       setMonthFilter(loaded.monthFilter ?? '')
       setYearFilter(loaded.yearFilter ?? '')
       if (loaded.viewMode) setViewMode(loaded.viewMode)
@@ -876,20 +891,41 @@ export default function Parts() {
       if (monthFilter && !item.effectiveDate.startsWith(monthFilter)) return false
       if (!monthFilter && yearFilter && !item.effectiveDate.startsWith(yearFilter)) return false
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim()
-        const matchCust = (item.customerDisplayName || '').toLowerCase().includes(q)
-        const matchModel = (item.unit?.model || item.plan.unitModel || '').toLowerCase().includes(q)
-        const matchSerial = (item.unit?.serial || item.plan.serial || '').toLowerCase().includes(q)
-        const matchParts = item.parts.some(
-          (pt) => (pt.material || '').toLowerCase().includes(q) || (pt.description || '').toLowerCase().includes(q)
+      if (filterTokens.length > 0) {
+        const allPartsText = item.parts
+          .map((pt) => `${pt.material || ''} ${pt.description || ''} ${pt.remarks || ''} ${pt.support || ''}`)
+          .join(' ')
+        const searchable = buildSearchableText(
+          item.plan.id,
+          item.plan.unitId,
+          item.customer?.id,
+          item.unit?.customerId,
+          item.customerDisplayName,
+          item.customer?.code,
+          item.customer?.name,
+          item.unit?.id,
+          item.unit?.model,
+          item.plan.unitModel,
+          cleanModel(item.unit?.model || item.plan.unitModel || ''),
+          item.unit?.serial,
+          item.plan.serial,
+          item.plan.job,
+          item.plan.serviceType,
+          item.plan.status,
+          item.plan.partStatus,
+          item.readinessKey,
+          item.effectiveDate,
+          item.plan.branch,
+          item.plan.location,
+          item.plan.notes,
+          allPartsText
         )
-        if (!matchCust && !matchModel && !matchSerial && !matchParts) return false
+        if (!matchesFilterTokens(searchable, filterTokens)) return false
       }
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, searchQuery, monthFilter, yearFilter, urgentPlanIds, getEffectiveReadiness])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, filterTokens, monthFilter, yearFilter, urgentPlanIds, getEffectiveReadiness])
 
   const filteredPlans = useMemo(() => {
     const base = plansExcluding('none')
@@ -1511,6 +1547,8 @@ export default function Parts() {
   ].filter(Boolean).length
 
   const resetAllFilters = () => {
+    setSearchChips([])
+    setSearchPending('')
     setPeriodFilter([])
     setCustomerFilter([])
     setUnitModelFilter([])
@@ -1518,7 +1556,6 @@ export default function Parts() {
     setServiceJobFilter([])
     setReadinessFilter([])
     setSupportFilter(['bp'])
-    setSearchQuery('')
     setStatusFilter([])
     setMonthFilter('')
     setYearFilter('')
@@ -2226,46 +2263,14 @@ export default function Parts() {
         {isMobile ? (
           <div style={{ marginBottom: '12px' }}>
             <div className="mobile-filter-bar" style={{ gap: 6 }}>
-              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
-                <input
-                  type="text"
-                  placeholder="Cari PN, Deskripsi..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '4px 22px 4px 10px',
-                    fontSize: '11.5px',
-                    borderRadius: '8px',
-                    border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
-                    background: searchQuery ? 'var(--accent-soft)' : 'var(--panel)',
-                    color: 'var(--text)',
-                    height: '34px',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    style={{
-                      position: 'absolute',
-                      right: '6px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      fontSize: '11px',
-                      padding: '2px',
-                    }}
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
+              <ExpandableSearchFilter
+                chips={searchChips}
+                onChipsChange={setSearchChips}
+                pendingText={searchPending}
+                onPendingTextChange={setSearchPending}
+                placeholder='Filter: "SWP or WBS, PS1, 14000"...'
+                style={{ flex: 1, minWidth: 0 }}
+              />
 
               <button
                 type="button"
@@ -2381,48 +2386,14 @@ export default function Parts() {
                 flexWrap: 'wrap',
               }}
             >
-              {/* Quick Text Search Bar */}
-              <div style={{ position: 'relative', flex: '1 1 120px', minWidth: '100px' }}>
-                <input
-                  type="text"
-                  placeholder="Cari PN, Cust, Unit..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '4px 8px',
-                    fontSize: '11.5px',
-                    borderRadius: '6px',
-                    border: searchQuery ? '1px solid var(--accent)' : '1px solid var(--border)',
-                    background: searchQuery ? 'var(--accent-soft)' : 'var(--bg-soft)',
-                    color: 'var(--text)',
-                    height: '29px',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    style={{
-                      position: 'absolute',
-                      right: '6px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      fontSize: '11px',
-                      padding: '2px',
-                    }}
-                    title="Hapus pencarian"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
+              {/* Quick Text Search Bar (Expandable Multi-Tag) */}
+              <ExpandableSearchFilter
+                chips={searchChips}
+                onChipsChange={setSearchChips}
+                pendingText={searchPending}
+                onPendingTextChange={setSearchPending}
+                placeholder='Filter: "SWP or WBS, PS1, 14000"...'
+              />
 
               {/* Filter: 📅 Periode */}
               <PeriodFilterPicker

@@ -2632,10 +2632,9 @@ export function scheduleDiskSync(
   }
 }
 
-// Pastikan antrian sinkronisasi disk segera ditulis sebelum tab ditutup/di-refresh
+// Pastikan antrian sinkronisasi segera ditulis sebelum tab ditutup/di-refresh
 if (typeof window !== 'undefined') {
   const flushOnExit = () => {
-      if (!isLocalServer) return
       if (!diskSyncTimer) return
       clearTimeout(diskSyncTimer)
       diskSyncTimer = null

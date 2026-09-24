@@ -68,13 +68,14 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const handlePinSubmit = (e?: React.FormEvent) => {
+  const handlePinSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (!pin) {
       setPinError('Silakan masukkan PIN')
       return
     }
-    const res = login(pin)
+    setPinError('')
+    const res = await login(pin)
     if (res.ok) {
       notify('Berhasil masuk sebagai Editor!')
       setPin('')

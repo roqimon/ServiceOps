@@ -22,7 +22,7 @@ export { reallocatePplbStockToAllPlans } from './partsCalc'
 import { isEditAllowed } from './utils/authCheck'
 export { isEditAllowed } from './utils/authCheck'
 import { useEffect } from 'react'
-import { pb } from './pocketbase'
+import { pb, getBranchSession } from './pocketbase'
 
 function getAuthHeader(): Record<string, string> {
   try {
@@ -66,6 +66,17 @@ function getUserHeader(): Record<string, string> {
     if (user) return { 'x-user-name': user }
   } catch { /* storage tidak tersedia */ }
   return {}
+}
+
+/**
+ * Header sesi cabang — WAJIB ada di setiap jalur TULIS.
+ * KENAPA: server hanya mengizinkan penulisan bila sesi cabang sah (terbit setelah
+ * PIN diverifikasi). Token PocketBase saja tidak cukup karena bisa didapat siapa pun
+ * dari endpoint bootstrap publik.
+ */
+function getBranchSessionHeader(): Record<string, string> {
+  const bs = getBranchSession()
+  return bs ? { 'x-branch-session': bs } : {}
 }
 
 /**
@@ -1939,12 +1950,10 @@ function load(): DB {
         safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
       } catch { /* non-fatal */ }
     }
-    // Migrasi: pastikan PIN editor default adalah 1993
-    if (!loadedDb.editorPin || loadedDb.editorPin === '1234') {
-      loadedDb.editorPin = '1993'
-      try {
-        safeStorage.setItem(KEY, JSON.stringify({ db: loadedDb, crc: fnv1a(JSON.stringify(loadedDb)) }))
-      } catch { /* non-fatal */ }
+    // PIN tidak lagi dipakai untuk otorisasi (server yang memverifikasi lewat
+    // branch_secrets), jadi tidak ada PIN default yang ditanam di bundle.
+    if (!loadedDb.editorPin) {
+      loadedDb.editorPin = ''
     }
     // Pastikan struktur atribut dasar data mekanik yang ada tetap lengkap tanpa menimpa data yang telah diubah/dihapus pengguna
     if (loadedDb.mechanics && Array.isArray(loadedDb.mechanics)) {
@@ -2461,6 +2470,7 @@ export function scheduleDiskSync(
               ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
               ...getAuthHeader(),
               ...getUserHeader(),
+              ...getBranchSessionHeader(),
               ...(sendForce ? { 'x-force-save': 'true' } : {}),
             },
             body: payloadStr,
@@ -2648,6 +2658,7 @@ if (typeof window !== 'undefined') {
             __idempotencyKey: idemKey,
             __dbVersion: diskVersion,
             __user: safeGetItem('serviceops:auth_user', ''),
+            __branchSession: getBranchSession(),
           })
           const blob = new Blob([envelope], { type: 'application/json' })
           const ok = navigator.sendBeacon(`/api/save-db-beacon?branch=${encodeURIComponent(currentBranch)}`, blob)
@@ -2661,6 +2672,7 @@ if (typeof window !== 'undefined') {
               'x-idempotency-key': idemKey,
               ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
               ...authHeaders,
+              ...getBranchSessionHeader(),
             },
             body: payload,
             keepalive: true,
@@ -2677,6 +2689,7 @@ if (typeof window !== 'undefined') {
               'x-idempotency-key': idemKey,
               ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
               ...authHeaders,
+              ...getBranchSessionHeader(),
             },
             body: payload,
             keepalive: true,
@@ -2773,6 +2786,7 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
           ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
           ...getAuthHeader(),
           ...getUserHeader(),
+          ...getBranchSessionHeader(),
         },
         body: payloadStr,
       }).then(async (res) => {
@@ -3191,6 +3205,7 @@ export async function initDiskSync(): Promise<void> {
                       ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
                       ...getAuthHeader(),
                       ...getUserHeader(),
+                      ...getBranchSessionHeader(),
                     },
                     body: payloadStr,
                   }).then(async (res) => {
@@ -3512,7 +3527,9 @@ export async function loadAggregatedBranchesForSU(): Promise<boolean> {
           version: 1,
           seededAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
-          editorPin: '@123#.com',
+          // PIN tidak lagi ditanam di bundle: login diverifikasi server terhadap
+          // branch_secrets. Field ini hanya penanda lokal yang tidak dipakai.
+          editorPin: '',
           customers: combinedCustomers,
           units: combinedUnits,
           servicePlans: combinedPlans,
@@ -6101,17 +6118,54 @@ export function importDBJson(json: string): { ok: boolean; error?: string } {
 }
 
 export function getEditorPin(): string {
-  return db.editorPin || '1993'
+  return db.editorPin || ''
 }
 
-export function setEditorPin(newPin: string): void {
+/**
+ * Ganti PIN editor.
+ *
+ * KENAPA async & lewat server: PIN yang hanya disimpan di db lokal tidak pernah
+ * sampai ke server, sehingga login cabang (yang diverifikasi server) tetap memakai
+ * PIN lama — user merasa sudah ganti PIN padahal tidak berpengaruh. Sekarang PIN
+ * ditulis ke cloud (branch_secrets + branches) dan ke disk cabang sekaligus.
+ */
+export async function setEditorPin(newPin: string): Promise<{ ok: boolean; error?: string }> {
   if (!isEditAllowed()) {
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah PIN.', 'err')
-    return
+    return { ok: false, error: 'Mode Lihat (Read-Only).' }
   }
-  db.editorPin = newPin.trim() || '1993'
+  const pin = newPin.trim()
+  if (!pin) return { ok: false, error: 'PIN tidak boleh kosong.' }
+
+  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (pb?.authStore?.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const bs = getBranchSession()
+    if (bs) headers['x-branch-session'] = bs
+
+    const res = await fetch('/api/branch-pin', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ branch: currentBranch, pin }),
+    })
+    const body = await res.json().catch(() => null)
+    if (!res.ok || !body?.ok) {
+      const msg = body?.error || `Gagal menyimpan PIN (${res.status})`
+      notify(msg, 'err')
+      return { ok: false, error: msg }
+    }
+  } catch (err: any) {
+    const msg = String(err?.message || err)
+    notify(`Gagal menyimpan PIN: ${msg}`, 'err')
+    return { ok: false, error: msg }
+  }
+
+  // Salinan lokal untuk tampilan; sumber kebenaran tetap di server.
+  db.editorPin = pin
   persist()
   notify('PIN Editor berhasil diperbarui!')
+  return { ok: true }
 }
 
 // ---------------------------------------------------------------- Execution & Costing Helpers
@@ -6389,7 +6443,10 @@ export async function createManualCheckpoint(): Promise<{ ok: boolean; message?:
 
   // 2. Jika di localhost, coba simpan via server lokal
   try {
-    const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST' })
+    const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, {
+      method: 'POST',
+      headers: { ...getBranchSessionHeader() },
+    })
     const contentType = res.headers.get('content-type') || ''
     if (res.ok && contentType.includes('application/json')) {
       const data = await res.json()

@@ -2199,7 +2199,7 @@ export default function Settings() {
   }
 
   // Update PIN Editor (PIN default 1993, tanpa membocorkan PIN lama)
-  const handleSavePin = (e: React.FormEvent) => {
+  const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newPinInput.trim() || newPinInput.length < 4) {
       notify('PIN baru minimal harus 4 digit angka', 'err')
@@ -2209,20 +2209,23 @@ export default function Settings() {
       notify('Konfirmasi PIN baru tidak cocok', 'err')
       return
     }
-    setEditorPin(newPinInput.trim())
+    // Server yang menyimpan; notifikasi sukses hanya bila benar-benar tersimpan.
+    const res = await setEditorPin(newPinInput.trim())
+    if (!res.ok) return
     setNewPinInput('')
     setConfirmPinInput('')
     notify('✓ PIN Editor berhasil diperbarui dengan aman!')
   }
 
   // Login PIN
-  const handlePinLogin = (e?: React.FormEvent) => {
+  const handlePinLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (!pinEntry) {
       setPinError('Silakan masukkan PIN')
       return
     }
-    const res = login(pinEntry)
+    setPinError('')
+    const res = await login(pinEntry)
     if (res.ok) {
       notify('Berhasil masuk sebagai Editor!')
       setPinEntry('')

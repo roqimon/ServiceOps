@@ -7,23 +7,22 @@ export interface BranchInfo {
   code: string
   name: string
   region: string
-  defaultPin?: string
 }
 
 export const KNOWN_BRANCHES: BranchInfo[] = [
-  { code: 'HO', name: 'Kantor Pusat', region: 'Monitoring Seluruh Cabang (Head Office)', defaultPin: '@123#.com' },
-  { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan', defaultPin: '1993' },
-  { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten', defaultPin: '1993' },
-  { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur', defaultPin: '1993' },
-  { code: 'BLP', name: 'Cabang Balikpapan', region: 'Kalimantan Timur', defaultPin: '1993' },
-  { code: 'PKB', name: 'Cabang Pekanbaru', region: 'Riau & Sumatera Bagian Tengah', defaultPin: '1993' },
-  { code: 'BJM', name: 'Cabang Banjarmasin', region: 'Kalimantan Selatan', defaultPin: '1993' },
-  { code: 'SMD', name: 'Cabang Samarinda', region: 'Kalimantan Timur', defaultPin: '1993' },
-  { code: 'TBT', name: 'Cabang Tebing Tinggi', region: 'Sumatera Utara', defaultPin: '1993' },
-  { code: 'SDP', name: 'Cabang Sidrap', region: 'Sulawesi Selatan', defaultPin: '1993' },
-  { code: 'SPT', name: 'Cabang Sampit', region: 'Kalimantan Tengah', defaultPin: '1993' },
-  { code: 'SMG', name: 'Cabang Semarang', region: 'Jawa Tengah', defaultPin: '1993' },
-  { code: 'FRP', name: 'Site Project Freeport', region: 'Papua', defaultPin: '1993' },
+  { code: 'HO', name: 'Kantor Pusat', region: 'Monitoring Seluruh Cabang (Head Office)' },
+  { code: 'PLB', name: 'Cabang Palembang', region: 'Sumatera Bagian Selatan' },
+  { code: 'JKT', name: 'Cabang Jakarta', region: 'DKI Jakarta & Banten' },
+  { code: 'SBY', name: 'Cabang Surabaya', region: 'Jawa Timur' },
+  { code: 'BLP', name: 'Cabang Balikpapan', region: 'Kalimantan Timur' },
+  { code: 'PKB', name: 'Cabang Pekanbaru', region: 'Riau & Sumatera Bagian Tengah' },
+  { code: 'BJM', name: 'Cabang Banjarmasin', region: 'Kalimantan Selatan' },
+  { code: 'SMD', name: 'Cabang Samarinda', region: 'Kalimantan Timur' },
+  { code: 'TBT', name: 'Cabang Tebing Tinggi', region: 'Sumatera Utara' },
+  { code: 'SDP', name: 'Cabang Sidrap', region: 'Sulawesi Selatan' },
+  { code: 'SPT', name: 'Cabang Sampit', region: 'Kalimantan Tengah' },
+  { code: 'SMG', name: 'Cabang Semarang', region: 'Jawa Tengah' },
+  { code: 'FRP', name: 'Site Project Freeport', region: 'Papua' },
 ]
 
 export function getPocketBaseUrl(): string {
@@ -45,6 +44,28 @@ const SUPER_SESSION_KEY = 'serviceops:super_session'
 
 export function setSuperSession(token: string): void {
   try { sessionStorage.setItem(SUPER_SESSION_KEY, token) } catch { /* storage off */ }
+}
+
+/**
+ * Sesi CABANG — kredensial yang membuka jalur tulis data.
+ *
+ * KENAPA terpisah dari token PocketBase: token PB bisa diperoleh siapa pun dari
+ * /api/auth/token tanpa kredensial, jadi token itu TIDAK BOLEH menjadi dasar izin
+ * menulis. Sesi ini hanya terbit setelah server memverifikasi PIN cabang, dan
+ * cabangnya melekat di server sehingga tidak bisa dipalsukan dari browser.
+ */
+const BRANCH_SESSION_KEY = 'serviceops:branch_session'
+
+export function setBranchSession(token: string): void {
+  try { sessionStorage.setItem(BRANCH_SESSION_KEY, token) } catch { /* storage off */ }
+}
+
+export function getBranchSession(): string {
+  try { return sessionStorage.getItem(BRANCH_SESSION_KEY) || '' } catch { return '' }
+}
+
+export function clearBranchSession(): void {
+  try { sessionStorage.removeItem(BRANCH_SESSION_KEY) } catch { /* storage off */ }
 }
 
 export function getSuperSession(): string {
@@ -86,6 +107,8 @@ async function pbWrite(
       'x-user-name': userName,
     }
     if (pb?.authStore?.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const bs = getBranchSession()
+    if (bs) headers['x-branch-session'] = bs
 
     const res = await fetch('/api/pb-write', {
       method: 'POST',
@@ -155,7 +178,6 @@ export async function fetchBranchRecords(): Promise<BranchRecord[]> {
             code: rec.code,
             name: rec.name,
             region: rec.region,
-            defaultPin: rec.pin || undefined,
           })
         })
         return items
@@ -164,11 +186,11 @@ export async function fetchBranchRecords(): Promise<BranchRecord[]> {
   } catch (err) {
     console.warn('[PocketBase] Menggunakan fallback KNOWN_BRANCHES:', err)
   }
+  // Fallback tanpa PIN sama sekali: PIN tidak boleh tertanam di bundle publik.
   return KNOWN_BRANCHES.map((b) => ({
     code: b.code,
     name: b.name,
     region: b.region,
-    pin: b.defaultPin || '',
   }))
 }
 
@@ -181,17 +203,21 @@ export async function updateBranchPin(branchCode: string, newPin: string): Promi
   if (!code || !pin) return { ok: false, error: 'Kode cabang dan PIN tidak boleh kosong.' }
 
   try {
-    const list = await fetch('/api/branches', { headers: pb?.authStore?.token ? { Authorization: `Bearer ${pb.authStore.token}` } : {} }).then(r => r.json())
-    const rec = list?.items?.find((x: any) => x.code === code)
-    if (!rec?.id) return { ok: false, error: 'Cabang tidak ditemukan.' }
-    // Hanya kirim field `pin`: name/region tidak boleh ikut ter-reset.
-    const res = await pbWrite('branches', 'update', rec.id, { pin })
-    if (!res.ok) throw new Error(res.error || 'gagal update PIN')
-    const b = getBranchByCode(code)
-    if (b) {
-      b.defaultPin = pin
-      registerDynamicBranch(b)
-    }
+    // Lewat server: PIN harus disamakan di SEMUA sumber (branch_secrets, branches.pin,
+    // dan data/db_<CABANG>.json). Kalau hanya satu yang diubah, PIN lama tetap sah.
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (pb?.authStore?.token) headers.Authorization = `Bearer ${pb.authStore.token}`
+    const bs = getBranchSession()
+    if (bs) headers['x-branch-session'] = bs
+
+    const res = await fetch('/api/branch-pin', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ branch: code, pin }),
+    })
+    const body = await res.json().catch(() => null)
+    if (!res.ok || !body?.ok) throw new Error(body?.error || `gagal update PIN (${res.status})`)
+
     return { ok: true }
   } catch (err: any) {
     return { ok: false, error: String(err?.message || err) }
@@ -223,7 +249,7 @@ export async function createBranch(code: string, name: string, region: string, p
     const payload = { code: c, name: n, region: r || `Wilayah ${n}`, pin: p }
     const res = await pbWrite('branches', existingId ? 'update' : 'create', existingId || '', payload)
     if (!res.ok) throw new Error(res.error || 'gagal menyimpan cabang')
-    registerDynamicBranch({ code: c, name: n, region: r || `Wilayah ${n}`, defaultPin: p })
+    registerDynamicBranch({ code: c, name: n, region: r || `Wilayah ${n}` })
     return { ok: true }
   } catch (err: any) {
     return { ok: false, error: String(err?.message || err) }
@@ -270,6 +296,7 @@ export async function verifyBranchCredentials(
       return { ok: false, error: data?.error || 'Password salah.' }
     }
     if (data.superSession) setSuperSession(String(data.superSession))
+    if (data.branchSession) setBranchSession(String(data.branchSession))
     if (data.isSuperUser) {
       return { ok: true, branchCode: 'HO', isSuperUser: true, username: 'roqimon' }
     }

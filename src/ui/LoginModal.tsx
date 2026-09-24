@@ -12,14 +12,15 @@ export function LoginModal({ onClose }: Props) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (!pin) {
       setError('Silakan masukkan PIN')
       return
     }
 
-    const res = login(pin)
+    setError('')
+    const res = await login(pin)
     if (res.ok) {
       notify('Berhasil masuk sebagai Editor!')
       onClose()

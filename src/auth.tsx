@@ -3,6 +3,7 @@ import { useApp } from './useApp'
 import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus, getAccountLock, setAccountLock, syncBroadcastChannel, clearSuperSession } from './supabase'
 import { setServerLock, clearServerLock } from './security/licenseLock'
 import { switchBranchDatabase } from './db'
+import { clearBranchSession } from './pocketbase'
 import { safeGetItem, safeSetItem } from './utils/storage'
 import { hasPocketBaseSession } from './utils/authCheck'
 
@@ -19,7 +20,7 @@ interface AuthContextType {
   refreshMaintenanceStatus: () => Promise<void>
   setMaintenance: (active: boolean, message?: string) => Promise<boolean>
   setAccountLock: (locked: boolean, message?: string) => Promise<boolean>
-  login: (pin: string) => { ok: boolean; error?: string }
+  login: (pin: string) => Promise<{ ok: boolean; error?: string }>
   logout: () => void
   switchBranch: (branchCode: string, pin?: string) => Promise<{ ok: boolean; error?: string }>
   switchBranchWithCredentials: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>
@@ -39,7 +40,7 @@ const AuthContext = createContext<AuthContextType>({
   refreshMaintenanceStatus: async () => {},
   setMaintenance: async () => false,
   setAccountLock: async () => false,
-  login: () => ({ ok: false }),
+  login: async () => ({ ok: false }),
   logout: () => {},
   switchBranch: async () => ({ ok: false }),
   switchBranchWithCredentials: async () => ({ ok: false }),
@@ -205,20 +206,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return ok
   }
 
-  const login = (pin: string): { ok: boolean; error?: string } => {
-    const validPin = (db.editorPin || '1993').trim()
-    const p = pin.trim()
-    if (p === validPin || p === '@123#.com') {
-      safeSetItem(AUTH_KEY, 'editor')
-      setCanEdit(true)
-      return { ok: true }
+  /**
+   * Login PIN — diverifikasi SERVER, bukan dibandingkan di browser.
+   *
+   * KENAPA: PIN di db.editorPin ikut terkirim ke browser lewat load-db, sehingga
+   * siapa pun bisa membacanya dan membandingkan sendiri; penanda 'editor' di
+   * localStorage juga bisa disetel manual. Sekarang server yang memverifikasi PIN
+   * cabang dan menerbitkan sesi cabang — kredensial itulah yang membuka jalur tulis.
+   */
+  const login = async (pin: string): Promise<{ ok: boolean; error?: string }> => {
+    const p = (pin || '').trim()
+    if (!p) return { ok: false, error: 'Silakan masukkan PIN.' }
+
+    const code = (currentBranch || 'PLB').trim().toUpperCase()
+    const check = await verifyBranchCredentials(code, p)
+    if (!check.ok) {
+      return { ok: false, error: check.error || 'PIN tidak valid. Silakan coba lagi.' }
     }
-    return { ok: false, error: 'Password tidak valid. Silakan coba lagi.' }
+
+    safeSetItem(AUTH_KEY, 'editor')
+    setCanEdit(true)
+    return { ok: true }
   }
 
   const logout = () => {
     clearServerLock()
     clearSuperSession()
+    clearBranchSession()
     safeSetItem(AUTH_KEY, 'viewer')
     safeSetItem(USER_KEY, '')
     setCurrentUser('')

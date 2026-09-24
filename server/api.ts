@@ -65,6 +65,54 @@ function isSuperSessionValid(token: string | undefined): boolean {
   return true
 }
 
+/**
+ * Sesi CABANG server-side. Ini gerbang otorisasi sebenarnya untuk data cabang.
+ *
+ * KENAPA bukan token PocketBase: `/api/auth/token` adalah endpoint bootstrap publik
+ * (client memanggilnya tanpa kredensial) yang mengembalikan token akun app cloud.
+ * Selama gerbang tulis memakai "token ini sah di PB", token bootstrap itu ikut lolos
+ * sehingga siapa pun yang tahu URL-nya bisa MEMBACA dan MENULIS seluruh data cabang.
+ * Token PB membuktikan "aplikasi ini terdaftar", bukan "user ini berhak atas cabang X".
+ *
+ * Sesi ini hanya diterbitkan /api/verify-branch-credentials setelah PIN cabang atau
+ * PIN superuser diverifikasi terhadap PIN yang hidup di cloud (branch_secrets),
+ * dan PIN-nya sendiri tidak pernah ikut ke browser.
+ */
+interface BranchSession {
+  identity: string
+  branchCode: string
+  isSuperUser: boolean
+  expires: number
+}
+const branchSessions = new Map<string, BranchSession>()
+const BRANCH_SESSION_TTL_MS = 12 * 60 * 60 * 1000
+
+function issueBranchSession(identity: string, branchCode: string, isSuperUser: boolean): string {
+  const token = crypto.randomBytes(24).toString('hex')
+  branchSessions.set(token, {
+    identity,
+    branchCode,
+    isSuperUser,
+    expires: Date.now() + BRANCH_SESSION_TTL_MS,
+  })
+  if (branchSessions.size > 500) {
+    const now = Date.now()
+    for (const [k, s] of branchSessions) if (s.expires < now) branchSessions.delete(k)
+  }
+  return token
+}
+
+function readBranchSession(token: string | undefined): BranchSession | null {
+  if (!token) return null
+  const s = branchSessions.get(token)
+  if (!s) return null
+  if (s.expires < Date.now()) {
+    branchSessions.delete(token)
+    return null
+  }
+  return s
+}
+
 let pbSuTokenCache: { token: string; expires: number } | null = null
 
 /**
@@ -146,8 +194,32 @@ async function verifyAuthToken(token: string): Promise<{ identity: string } | nu
   }
 }
 
-/** Middleware save-db: periksa Authorization header JWT. Tolak 401 bila tidak valid. */
-async function requireDbMutationAuth(req: FastifyRequest, reply: FastifyReply): Promise<{ identity: string } | null> {
+/** Identitas pemanggil beserta hak cabangnya. */
+interface CallerIdentity {
+  identity: string
+  branchCode: string
+  isSuperUser: boolean
+  /** true = berasal dari sesi cabang hasil login, bukan token bootstrap cloud. */
+  viaSession: boolean
+}
+
+/**
+ * Otorisasi BACA.
+ * Menerima sesi cabang (hasil login PIN) ATAU token PocketBase, supaya mode
+ * Peninjau tanpa PIN tetap bisa memuat data. Token PB hanya membuktikan aplikasi
+ * terdaftar di cloud, jadi TIDAK dipakai untuk gerbang tulis (lihat requireWriteAuth).
+ */
+async function requireDbMutationAuth(req: FastifyRequest, reply: FastifyReply): Promise<CallerIdentity | null> {
+  const session = readBranchSession((req.headers['x-branch-session'] as string) || '')
+  if (session) {
+    return {
+      identity: session.identity,
+      branchCode: session.branchCode,
+      isSuperUser: session.isSuperUser,
+      viaSession: true,
+    }
+  }
+
   const auth = req.headers.authorization as string | undefined
   const user = await verifyAuthToken(auth || '')
   if (!user) {
@@ -158,7 +230,39 @@ async function requireDbMutationAuth(req: FastifyRequest, reply: FastifyReply): 
     })
     return null
   }
-  return user
+  const headerBranch = ((req.headers['x-branch-code'] as string) || '').trim().toUpperCase()
+  return {
+    identity: user.identity,
+    branchCode: headerBranch,
+    isSuperUser: headerBranch === 'HO',
+    viaSession: false,
+  }
+}
+
+/**
+ * Otorisasi TULIS — WAJIB sesi cabang hasil verifikasi PIN di server.
+ *
+ * KENAPA: token PocketBase dari `/api/auth/token` bisa didapat siapa pun tanpa
+ * kredensial (endpoint bootstrap publik). Kalau gerbang tulis menerimanya, seluruh
+ * data cabang bisa ditimpa dari internet. Sesi cabang hanya terbit setelah PIN
+ * diverifikasi, dan cabangnya melekat di server — bukan dari header yang bisa dipalsukan.
+ */
+async function requireWriteAuth(req: FastifyRequest, reply: FastifyReply): Promise<CallerIdentity | null> {
+  const session = readBranchSession((req.headers['x-branch-session'] as string) || '')
+  if (!session) {
+    reply.status(401).send({
+      ok: false,
+      error: 'Unauthorized: Sesi cabang tidak valid atau kedaluwarsa. Silakan login ulang.',
+      code: 'BRANCH_SESSION_REQUIRED',
+    })
+    return null
+  }
+  return {
+    identity: session.identity,
+    branchCode: session.branchCode,
+    isSuperUser: session.isSuperUser,
+    viaSession: true,
+  }
 }
 
 interface SseClient {
@@ -300,6 +404,21 @@ function getDbPaths(branchCode?: string) {
   const bBakFile = path.join(dataDir, `db${suffix}.json.bak`)
   const bTmpFile = path.join(dataDir, `db${suffix}.json.tmp`)
   return { dbFile: bDbFile, bakFile: bBakFile, tmpFile: bTmpFile, suffix, code }
+}
+
+/**
+ * Buang field rahasia dari payload DB sebelum dikirim ke browser.
+ *
+ * KENAPA: `editorPin` ikut tersimpan di db_<CABANG>.json dan selama ini terkirim
+ * utuh lewat /api/load-db. Artinya PIN editor bisa dibaca siapa pun yang membuka
+ * DevTools — membandingkan PIN di browser (cara lama) tidak pernah benar-benar aman.
+ * PIN sekarang hidup di branch_secrets dan hanya diverifikasi di server.
+ */
+function stripSecretsFromDb(payload: any): any {
+  if (!payload || typeof payload !== 'object') return payload
+  const clone = { ...payload }
+  delete clone.editorPin
+  return clone
 }
 
 function extractSummary(data: any) {
@@ -471,6 +590,10 @@ app.post('/api/auth/token', async (req, reply) => {
     tokenRateLimit.set(ip, Date.now())
     if (tokenRateLimit.size > 5000) tokenRateLimit.clear()
 
+    // Endpoint ini adalah bootstrap publik (client memanggilnya TANPA kredensial),
+    // jadi token yang diterbitkan TIDAK BOLEH menjadi dasar otorisasi data cabang.
+    // Yang menjaga data sekarang adalah sesi cabang (requireWriteAuth); token ini
+    // hanya dipakai klien PocketBase untuk membaca koleksi publik non-sensitif.
     // Pakai cache bila masih segar: mengurangi beban login PB & mencegah token storm
     if (cachedPbToken?.token && Date.now() - cachedPbTokenTime < PB_TOKEN_TTL) {
       return reply.send({ ok: true, token: cachedPbToken.token, record: cachedPbToken.record, cached: true })
@@ -515,7 +638,7 @@ app.post('/api/auth/token', async (req, reply) => {
   // Satu-satunya jalur tulis yang sah adalah lewat server ini, supaya safety gate + audit +
   // otorisasi cabang TIDAK BISA dilewati dengan menembak PB langsung.
   app.post('/api/pb-write', async (req, reply) => {
-    const authed = await requireDbMutationAuth(req, reply)
+    const authed = await requireWriteAuth(req, reply)
     if (!authed) return
 
     const body = req.body as any
@@ -536,9 +659,9 @@ app.post('/api/auth/token', async (req, reply) => {
     }
 
     // Otorisasi cabang: user non-super hanya boleh menyentuh cabangnya sendiri.
-    const callerBranch = ((req.headers['x-branch-code'] as string) || '').trim().toUpperCase()
-    const callerUser = ((req.headers['x-user-name'] as string) || '').trim().toLowerCase()
-    const isSuper = callerUser === 'roqimon' || callerBranch === 'HO'
+    // Cabang diambil dari sesi server — header x-branch-code tidak lagi dipercaya.
+    const callerBranch = authed.branchCode
+    const isSuper = authed.isSuperUser
     if (collection === 'branch_databases' && callerBranch && !isSuper) {
       const target = String(data?.branch_code || '').toUpperCase()
       if (target && target !== callerBranch) {
@@ -653,13 +776,22 @@ app.post('/api/auth/token', async (req, reply) => {
         return reply.status(503).send({ ok: false, error: 'PIN superuser belum dikonfigurasi di server.', code: 'SUPERUSER_PIN_MISSING' })
       }
       if (password !== expected) return reply.status(401).send({ ok: false, error: 'Password salah.' })
-      return reply.send({ ok: true, branchCode: 'HO', isSuperUser: true, username: SUPER_USER, superSession: issueSuperSession() })
+      return reply.send({
+        ok: true,
+        branchCode: 'HO',
+        isSuperUser: true,
+        username: SUPER_USER,
+        superSession: issueSuperSession(),
+        branchSession: issueBranchSession(SUPER_USER, 'HO', true),
+      })
     }
 
     const targetCode = username.toUpperCase()
     try {
       const su = await getPbSuperuserToken()
       if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
+
+      // Cabang harus benar-benar terdaftar.
       const res = await fetch(
         `${PB_URL}/api/collections/branches/records?perPage=1&filter=${encodeURIComponent(`code="${targetCode}"`)}`,
         { headers: { Authorization: su } }
@@ -667,8 +799,153 @@ app.post('/api/auth/token', async (req, reply) => {
       const data = (await res.json()) as any
       const rec = data?.items?.[0]
       if (!rec) return reply.status(401).send({ ok: false, error: 'Username atau kode cabang tidak valid.' })
-      if (password !== rec.pin) return reply.status(401).send({ ok: false, error: 'Password cabang salah.' })
-      return reply.send({ ok: true, branchCode: targetCode, isSuperUser: false, username: targetCode })
+
+      // Kumpulkan SEMUA kandidat PIN yang sah, dari sumber yang berbeda-beda:
+      //  1. branch_secrets.editor_pin — jalur baru (PIN diganti dari UI)
+      //  2. branches.pin             — jalur lama
+      //  3. data/db_<CABANG>.json    — PIN yang dulu di-set lewat setEditorPin lokal
+      // Tiga sumber ini sempat berbeda (mis. PLB: branches=1993, disk=11991199).
+      // Mengunci ke satu sumber saja akan mengunci user di luar aplikasinya, jadi
+      // semuanya diterima; PIN lama dimatikan saat user mengganti PIN (lihat
+      // /api/branch-pin yang menulis semua sumber sekaligus).
+      const candidates = new Set<string>()
+      if (rec.pin) candidates.add(String(rec.pin))
+      try {
+        const sres = await fetch(
+          `${PB_URL}/api/collections/branch_secrets/records?perPage=1&filter=${encodeURIComponent(`branch_code="${targetCode}"`)}`,
+          { headers: { Authorization: su } }
+        )
+        if (sres.ok) {
+          const sdata = (await sres.json()) as any
+          const secret = String(sdata?.items?.[0]?.editor_pin || '')
+          if (secret) candidates.add(secret)
+        }
+      } catch { /* lanjut dengan kandidat lain */ }
+      try {
+        const { dbFile } = getDbPaths(targetCode)
+        if (fs.existsSync(dbFile)) {
+          const local = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+          const diskPin = String(local?.editorPin || '')
+          if (diskPin) candidates.add(diskPin)
+        }
+      } catch { /* disk tak terbaca: lewati */ }
+
+      if (candidates.size === 0) {
+        return reply.status(503).send({ ok: false, error: 'PIN cabang belum dikonfigurasi.', code: 'BRANCH_PIN_MISSING' })
+      }
+      if (!candidates.has(password)) return reply.status(401).send({ ok: false, error: 'Password cabang salah.' })
+
+      // Terbitkan sesi cabang: satu-satunya kredensial yang membuka jalur tulis.
+      // HO dihitung setara superuser — perilaku lama: sesi 'HO' boleh menulis ke
+      // semua cabang (HO = agregasi kantor pusat).
+      return reply.send({
+        ok: true,
+        branchCode: targetCode,
+        isSuperUser: targetCode === 'HO',
+        username: targetCode,
+        branchSession: issueBranchSession(targetCode, targetCode, targetCode === 'HO'),
+      })
+    } catch (err: any) {
+      return reply.status(500).send({ ok: false, error: String(err?.message || err) })
+    }
+  })
+
+  // 1b-5. Ganti PIN cabang — DITULIS KE SERVER, bukan ke payload DB.
+  // KENAPA: PIN di db.editorPin ikut terkirim ke setiap browser lewat /api/load-db,
+  // sehingga PIN sebenarnya bukan rahasia. Sekarang PIN hidup di cloud
+  // (branch_secrets.editor_pin) dan hanya server yang bisa membacanya.
+  app.post('/api/branch-pin', async (req, reply) => {
+    const authed = await requireWriteAuth(req, reply)
+    if (!authed) return
+
+    const newPin = String((req.body as any)?.pin || '').trim()
+    if (!newPin || newPin.length < 4) {
+      return reply.status(400).send({ ok: false, error: 'PIN baru minimal 4 karakter.' })
+    }
+
+    // Hanya boleh mengganti PIN cabang sendiri, kecuali superuser.
+    const targetCode = (String((req.body as any)?.branch || authed.branchCode || '')).trim().toUpperCase()
+    if (!targetCode) return reply.status(400).send({ ok: false, error: 'Cabang tidak diketahui.' })
+    if (!authed.isSuperUser && targetCode !== authed.branchCode) {
+      return reply.status(403).send({ ok: false, error: 'Tidak boleh mengubah PIN cabang lain.', code: 'CROSS_BRANCH_FORBIDDEN' })
+    }
+
+    try {
+      const su = await getPbSuperuserToken()
+      if (!su) return reply.status(503).send({ ok: false, error: 'Kredensial admin cloud tidak tersedia.', code: 'PB_SU_MISSING' })
+
+      // Cari record branch_secrets milik cabang ini.
+      const lres = await fetch(
+        `${PB_URL}/api/collections/branch_secrets/records?perPage=1&filter=${encodeURIComponent(`branch_code="${targetCode}"`)}`,
+        { headers: { Authorization: su } }
+      )
+      const ldata = (await lres.json()) as any
+      const existing = ldata?.items?.[0]
+
+      // Record cabang di koleksi `branches` juga menyimpan pin (jalur lama) —
+      // diambil agar bisa disamakan saat PIN diganti.
+      let branchRecId = ''
+      try {
+        const bres = await fetch(
+          `${PB_URL}/api/collections/branches/records?perPage=1&filter=${encodeURIComponent(`code="${targetCode}"`)}`,
+          { headers: { Authorization: su } }
+        )
+        if (bres.ok) {
+          const bdata = (await bres.json()) as any
+          branchRecId = String(bdata?.items?.[0]?.id || '')
+        }
+      } catch { /* branches tak terbaca: lewati sinkronisasi */ }
+
+      const url = existing
+        ? `${PB_URL}/api/collections/branch_secrets/records/${encodeURIComponent(existing.id)}`
+        : `${PB_URL}/api/collections/branch_secrets/records`
+      const wres = await fetch(url, {
+        method: existing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: su },
+        body: JSON.stringify({ branch_code: targetCode, editor_pin: newPin }),
+      })
+      if (!wres.ok) {
+        const t = await wres.text()
+        return reply.status(wres.status).send({ ok: false, error: 'Gagal menyimpan PIN ke cloud.', detail: t.slice(0, 200) })
+      }
+
+      // PIN lama harus BENAR-BENAR mati. Verifikasi menerima tiga sumber PIN, jadi
+      // kalau hanya branch_secrets yang diperbarui, PIN lama di branches.pin dan di
+      // data/db_<CABANG>.json tetap sah. Samakan ketiganya di sini.
+      try {
+        if (branchRecId) {
+          await fetch(`${PB_URL}/api/collections/branches/records/${encodeURIComponent(branchRecId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: su },
+            body: JSON.stringify({ pin: newPin }),
+          })
+        }
+      } catch (err) {
+        console.error('[branch-pin] gagal menyamakan branches.pin:', err)
+      }
+      try {
+        const { dbFile } = getDbPaths(targetCode)
+        if (fs.existsSync(dbFile)) {
+          const local = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+          local.editorPin = newPin
+          fs.writeFileSync(dbFile, JSON.stringify(local, null, 2), 'utf8')
+        }
+      } catch (err) {
+        console.error('[branch-pin] gagal menyamakan PIN di disk:', err)
+      }
+
+      recordAuditLog({
+        branch: targetCode,
+        entity: 'branch_secret',
+        entity_id: targetCode,
+        action: existing ? 'update' : 'create',
+        user: authed.identity,
+        before: null,
+        after: { pinChanged: true },
+        correlationId: (req as any).correlationId,
+      })
+
+      return reply.send({ ok: true, branch: targetCode })
     } catch (err: any) {
       return reply.status(500).send({ ok: false, error: String(err?.message || err) })
     }
@@ -962,35 +1239,35 @@ app.post('/api/auth/token', async (req, reply) => {
 
     if (fs.existsSync(dbFile)) {
       try {
-        const content = fs.readFileSync(dbFile, 'utf8')
-        JSON.parse(content)
-        return reply.type('application/json').send(content)
+        const parsed = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+        return reply.type('application/json').send(stripSecretsFromDb(parsed))
       } catch (err) {
         console.error('[disk-storage] db file rusak, mencoba memulihkan dari .bak:', err)
       }
     }
     if (fs.existsSync(bakFile)) {
       try {
-        const content = fs.readFileSync(bakFile, 'utf8')
-        JSON.parse(content)
-        return reply.type('application/json').send(content)
+        const parsed = JSON.parse(fs.readFileSync(bakFile, 'utf8'))
+        return reply.type('application/json').send(stripSecretsFromDb(parsed))
       } catch { /* non-fatal */ }
     }
     return reply.status(404).send({ ok: false, message: `Branch ${targetBranch || 'default'} file not found on disk` })
   })
 
   app.post('/api/save-db', async (req: FastifyRequest<{ Querystring: { branch?: string; force?: string } }>, reply) => {
-    // Auth check wajib: tanpa token JWT valid, simpan ditolak
-    const authed = await requireDbMutationAuth(req, reply)
+    // Auth check wajib: tanpa SESI CABANG yang sah, simpan ditolak. Token cloud biasa
+    // tidak cukup — token itu bisa didapat siapa pun dari endpoint bootstrap publik.
+    const authed = await requireWriteAuth(req, reply)
     if (!authed) return
 
     const branchParam = req.query.branch || (req.headers['x-branch-code'] as string) || ''
     const { dbFile, bakFile, tmpFile, code: targetBranch } = getDbPaths(branchParam)
 
-    // Proteksi Keamanan: Otorisasi isolasi antar-cabang
-    const callerBranch = ((req.headers['x-branch-code'] as string) || '').trim().toUpperCase()
-    const callerUser = ((req.headers['x-user-name'] as string) || '').trim().toLowerCase()
-    const isSuper = callerUser === 'roqimon' || callerBranch === 'HO'
+    // Proteksi Keamanan: Otorisasi isolasi antar-cabang.
+    // Sumber kebenaran adalah SESI CABANG di server, bukan header x-branch-code yang
+    // bisa diketik siapa saja dari luar.
+    const callerBranch = authed.branchCode
+    const isSuper = authed.isSuperUser
     if (callerBranch && !isSuper && targetBranch && targetBranch !== 'HO' && callerBranch !== targetBranch) {
       return reply.status(403).send({
         ok: false,
@@ -1062,7 +1339,8 @@ app.post('/api/auth/token', async (req, reply) => {
     // saat detail dibuka, dan menambah beban SQLite pada setiap save.
     // Snapshot lengkap sudah tersedia di arsip backup — audit cukup mencatat
     // jumlah record supaya perubahan besar tetap terlihat.
-    const user = (req.headers['x-user-name'] as string) || 'operator'
+    // Identitas dari SESI server (bukan header yang bisa dipalsukan).
+    const user = String(authed.identity || '').trim() || (req.headers['x-user-name'] as string) || 'operator'
     const correlationId = (req as any).correlationId
     recordAuditLog({
       branch: targetBranch || 'HO',
@@ -1121,17 +1399,19 @@ app.post('/api/auth/token', async (req, reply) => {
   // lalu menjalankan alur simpan yang sama persis — termasuk safety gate.
   app.post('/api/save-db-beacon', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
     const body = req.body as any
-    const bearer = String(body?.__auth || '')
-    const user = await verifyAuthToken(bearer)
-    if (!user) {
-      return reply.status(401).send({ ok: false, error: 'Unauthorized.', code: 'AUTH_REQUIRED' })
+    // sendBeacon tidak bisa mengirim header, jadi sesi cabang dikirim di body.
+    const session = readBranchSession(String(body?.__branchSession || ''))
+    if (!session) {
+      return reply.status(401).send({ ok: false, error: 'Unauthorized: sesi cabang tidak sah.', code: 'BRANCH_SESSION_REQUIRED' })
     }
 
     const branchParam = req.query.branch || String(body?.__branch || '')
     const { dbFile, bakFile, tmpFile, code: targetBranch } = getDbPaths(branchParam)
 
-    const callerBranch = String(body?.__branch || '').trim().toUpperCase()
-    const isSuper = callerBranch === 'HO'
+    // Cabang pemanggil diambil dari SESI (server-side), bukan dari header/body yang
+    // bisa dipalsukan. Ini yang mencegah sesi cabang A menulis ke database cabang B.
+    const callerBranch = session.branchCode
+    const isSuper = session.isSuperUser
     if (callerBranch && !isSuper && targetBranch && targetBranch !== 'HO' && callerBranch !== targetBranch) {
       return reply.status(403).send({ ok: false, error: 'Otorisasi ditolak.', code: 'CROSS_BRANCH_FORBIDDEN' })
     }
@@ -1166,7 +1446,8 @@ app.post('/api/auth/token', async (req, reply) => {
     const newVersion = bumpDbVersion(targetBranch || 'HO')
     performAutoBackup(parsed, targetBranch)
 
-    const auditUser = String(body?.__user || '').trim() || (req.headers['x-user-name'] as string) || 'operator'
+    // Identitas diambil dari SESI server; field body hanya cadangan tampilan.
+    const auditUser = String(session.identity || '').trim() || String(body?.__user || '').trim() || 'operator'
     recordAuditLog({
       branch: targetBranch || 'HO',
       entity: 'database',

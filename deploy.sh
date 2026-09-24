@@ -27,6 +27,7 @@ else
 fi
 
 echo "==> 1. Mengambil update terbaru dari GitHub..."
+[ -f /home/ubuntu/.ssh/id_ed25519 ] && export GIT_SSH_COMMAND="ssh -i /home/ubuntu/.ssh/id_ed25519 -o StrictHostKeyChecking=no"
 git fetch origin main
 
 echo "==> 2. Menyelaraskan repository dengan origin/main (TANPA menimpa data/)..."

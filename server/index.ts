@@ -66,6 +66,10 @@ export async function createServer() {
       'X-Force-Save',
       'X-User-Name',
       'X-Cron-Secret',
+      'X-Branch-Session',
+      'X-Super-Session',
+      'X-Db-Version',
+      'X-Client-Session-Id',
     ],
     exposedHeaders: ['X-Correlation-ID', 'X-Cache'],
   })

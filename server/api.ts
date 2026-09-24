@@ -698,10 +698,33 @@ app.post('/api/auth/token', async (req, reply) => {
       // Audit + realtime: perubahan cloud selalu tercatat, siapa pun jalurnya.
       if (collection === 'branch_databases') {
         const branchForEvent = String(data?.branch_code || callerBranch || 'HO').toUpperCase()
+        const clientSessionId = (req.headers['x-client-session-id'] as string) || data?.data?._lastSenderId || ''
+
+        // Sinkronkan salinan fisik di data/db_<branch>.json agar endpoint /api/load-db & backup selalu mutakhir
+        if (data?.data && Array.isArray(data.data.customers)) {
+          try {
+            const { dbFile, bakFile, tmpFile } = getDbPaths(branchForEvent)
+            fs.writeFileSync(tmpFile, JSON.stringify(data.data, null, 2), 'utf8')
+            if (fs.existsSync(dbFile)) {
+              try { fs.copyFileSync(dbFile, bakFile) } catch {}
+            }
+            fs.renameSync(tmpFile, dbFile)
+            bumpDbVersion(branchForEvent)
+          } catch (diskErr) {
+            console.error(`[pb-write] gagal sinkronisasi ke disk (${branchForEvent}):`, diskErr)
+          }
+        }
+
         broadcastRealtimeEvent({
           type: 'db_updated',
           branch: branchForEvent,
-          payload: { via: 'pb-write', op, timestamp: new Date().toISOString() },
+          payload: {
+            via: 'pb-write',
+            op,
+            timestamp: new Date().toISOString(),
+            updatedAt: payload?.updated_at || payload?.updated || new Date().toISOString(),
+            senderId: clientSessionId,
+          },
           correlationId: (req as any).correlationId,
         })
         recordAuditLog({
@@ -1372,10 +1395,11 @@ app.post('/api/auth/token', async (req, reply) => {
     }
 
     // Sinyal Realtime: Broadcast pembaruan ke seluruh browser/device terhubung
+    const saveClientSessionId = (req.headers['x-client-session-id'] as string) || (parsed?._lastSenderId as string) || ''
     broadcastRealtimeEvent({
       type: 'db_updated',
       branch: targetBranch,
-      payload: { counts: check.incoming, timestamp: new Date().toISOString() },
+      payload: { counts: check.incoming, timestamp: new Date().toISOString(), senderId: saveClientSessionId },
       correlationId,
     })
 

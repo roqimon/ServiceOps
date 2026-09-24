@@ -2868,53 +2868,90 @@ export function startNetworkSync(): () => void {
   let unsubPocketBase: (() => void) | null = null
 
   // 1. Realtime Multi-User Engine via Server-Sent Events (SSE)
+  // Berjalan di SEMUA lingkungan: lokal (WiFi LAN) maupun cloud VPS (bpservice.biz.id)
   let sseSource: EventSource | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+
   const connectRealtimeSSE = () => {
     if (typeof EventSource === 'undefined') return
     try {
-      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-      sseSource = new EventSource(`/api/realtime/events?branch=${encodeURIComponent(currentBranch)}`)
+      if (sseSource) {
+        try { sseSource.close() } catch {}
+        sseSource = null
+      }
+
+      // Hubungkan tanpa filter spesifik agar mendengarkan event untuk cabang aktif
+      // dan tetap menerima notifikasi tanpa reconnect saat user berpindah cabang
+      sseSource = new EventSource('/api/realtime/events')
 
       sseSource.onmessage = async (e) => {
         try {
           const event = JSON.parse(e.data)
           if (event.type === 'db_updated') {
-            const b = event.branch || ''
-            if (!b || b === currentBranch || currentBranch === 'HO') {
-              const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
-              if (loadRes.ok) {
-                const diskData = await loadRes.json()
-                if (diskData && Array.isArray(diskData.customers)) {
-                  db = {
-                    ...diskData,
-                    serviceExecutions: diskData.serviceExecutions || [],
-                    pendingParts: diskData.pendingParts || [],
-                  }
-                  purgeDeletedFromDb(db)
-                  if (currentBranch !== 'HO') {
-                    sanitizeBranchDatabase(db, currentBranch)
-                  }
-                  syncPlansWithUnitsAndCustomers(db)
-                  try {
-                    const serialized = JSON.stringify(db)
-                    safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-                  } catch { /* non-fatal */ }
+            // Hindari refleksi/echo dari mutasi yang dilakukan oleh sesi ini sendiri
+            const senderId = event.payload?.senderId || ''
+            if (senderId && senderId === CLIENT_SESSION_ID) {
+              return
+            }
 
-                  listeners.forEach((l) => {
-                    try { l() } catch { /* ignore */ }
-                  })
+            const b = (event.branch || '').toUpperCase()
+            const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
+
+            if (currentBranch === 'HO') {
+              if (b && b !== 'HO') {
+                await updateSingleBranchForSU(b)
+              } else {
+                await loadAggregatedBranchesForSU()
+              }
+            } else if (!b || b === currentBranch) {
+              if (isLocalServer) {
+                const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
+                if (loadRes.ok) {
+                  const diskData = await loadRes.json()
+                  if (diskData && Array.isArray(diskData.customers)) {
+                    db = normalizeLoadedBranchDb(diskData)
+                    purgeDeletedFromDb(db)
+                    if (currentBranch !== 'HO') {
+                      sanitizeBranchDatabase(db, currentBranch)
+                    }
+                    syncPlansWithUnitsAndCustomers(db)
+                    try {
+                      const serialized = JSON.stringify(db)
+                      safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                    } catch { /* non-fatal */ }
+
+                    listeners.forEach((l) => {
+                      try { l() } catch { /* ignore */ }
+                    })
+                  }
                 }
+              } else {
+                // Di cloud / VPS, langsung tarik versi termutakhir secara instan (< 1 detik)
+                await pullBranchFromCloud(currentBranch, true)
               }
             }
           }
         } catch { /* skip corrupted event */ }
       }
+
+      sseSource.onerror = () => {
+        if (sseSource?.readyState === EventSource.CLOSED) {
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null
+              connectRealtimeSSE()
+            }, 3000)
+          }
+        }
+      }
     } catch { /* offline fallback */ }
   }
 
+  // Aktifkan SSE di semua lingkungan
+  connectRealtimeSSE()
+
   if (isLocalServer) {
-    connectRealtimeSSE()
-    // Idle fallback: Cek tiap 60 detik (bukan 3.5s) untuk menghemat 94% trafik jaringan
+    // Idle fallback lokal: Cek tiap 60 detik untuk menghemat trafik jaringan
     localInterval = setInterval(async () => {
       try {
         const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
@@ -2927,30 +2964,26 @@ export function startNetworkSync(): () => void {
             if (loadRes.ok) {
               const diskData = await loadRes.json()
               if (diskData && Array.isArray(diskData.customers)) {
-                              db = {
-                                ...diskData,
-                                serviceExecutions: diskData.serviceExecutions || [],
-                                pendingParts: diskData.pendingParts || [],
-                              }
-                              purgeDeletedFromDb(db)
-                              if (currentBranch !== 'HO') {
-                                sanitizeBranchDatabase(db, currentBranch)
-                              }
-                              syncPlansWithUnitsAndCustomers(db)
-                              try {
-                                const serialized = JSON.stringify(db)
-                                safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-                              } catch { /* non-fatal */ }
+                db = normalizeLoadedBranchDb(diskData)
+                purgeDeletedFromDb(db)
+                if (currentBranch !== 'HO') {
+                  sanitizeBranchDatabase(db, currentBranch)
+                }
+                syncPlansWithUnitsAndCustomers(db)
+                try {
+                  const serialized = JSON.stringify(db)
+                  safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+                } catch { /* non-fatal */ }
 
-                              listeners.forEach((l) => {
-                                try { l() } catch { /* ignore */ }
-                              })
-                            }
-                          }
-                        }
-                      }
-                    } catch { /* offline */ }
-                  }, 60000)
+                listeners.forEach((l) => {
+                  try { l() } catch { /* ignore */ }
+                })
+              }
+            }
+          }
+        }
+      } catch { /* offline */ }
+    }, 60000)
   }
 
   // 2. PocketBase Realtime (SSE) sinkronisasi instan (< 1 detik) lintas HP & Laptop
@@ -2972,8 +3005,7 @@ export function startNetworkSync(): () => void {
 
   // 3. Cloud polling fallback (WAJIB): SSE bisa terlewat — tab tidur, WiFi putus,
   //    proxy menutup stream, atau HP menyimpan tepat saat laptop sedang reconnect.
-  //    Tanpa ini laptop bisa menampilkan data usang tanpa batas sampai di-refresh.
-  //    Cek meta ringan (~30 byte) tiap 15 detik; unduh blob hanya kalau isi berbeda.
+  //    Cek meta ringan (~40 byte) tiap 3 detik saat tab aktif (memastikan target <= 3 detik selalu tercapai).
   if (!isLocalServer) {
     let isPolling = false
     cloudInterval = setInterval(async () => {
@@ -2982,7 +3014,9 @@ export function startNetworkSync(): () => void {
       isPolling = true
       try {
         const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-        if (currentBranch !== 'HO') {
+        if (currentBranch === 'HO') {
+          await loadAggregatedBranchesForSU()
+        } else {
           await pullBranchFromCloud(currentBranch)
         }
       } catch {
@@ -2990,14 +3024,21 @@ export function startNetworkSync(): () => void {
       } finally {
         isPolling = false
       }
-    }, 15000)
+    }, 3000)
   }
 
   // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
   const onVisibility = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-      pullBranchFromCloud(currentBranch).catch(() => {})
+      if (currentBranch === 'HO') {
+        loadAggregatedBranchesForSU().catch(() => {})
+      } else {
+        pullBranchFromCloud(currentBranch).catch(() => {})
+      }
+      if (!sseSource || sseSource.readyState === EventSource.CLOSED) {
+        connectRealtimeSSE()
+      }
     }
   }
   document.addEventListener('visibilitychange', onVisibility)
@@ -3006,6 +3047,11 @@ export function startNetworkSync(): () => void {
     if (localInterval) clearInterval(localInterval)
     if (cloudInterval) clearInterval(cloudInterval)
     if (unsubPocketBase) unsubPocketBase()
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    if (sseSource) {
+      try { sseSource.close() } catch {}
+      sseSource = null
+    }
     document.removeEventListener('visibilitychange', onVisibility)
   }
 }

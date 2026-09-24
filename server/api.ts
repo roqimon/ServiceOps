@@ -28,7 +28,13 @@ import {
 } from './waFonnteService.js'
 import { enqueueWaOutbox } from './waOutbox.js'
 import { recordAuditLog, recordRecordDiffs, getAuditLogs } from './audit.js'
-import { sysDb } from './db.js'
+import {
+  sysDb,
+  saveBranchSessionDb,
+  getBranchSessionDb,
+  deleteBranchSessionDb,
+  cleanupExpiredBranchSessionsDb,
+} from './db.js'
 import { getSystemMetrics, setSseClientsCount } from './metrics.js'
 
 const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
@@ -89,25 +95,39 @@ const BRANCH_SESSION_TTL_MS = 12 * 60 * 60 * 1000
 
 function issueBranchSession(identity: string, branchCode: string, isSuperUser: boolean): string {
   const token = crypto.randomBytes(24).toString('hex')
+  const expires = Date.now() + BRANCH_SESSION_TTL_MS
   branchSessions.set(token, {
     identity,
     branchCode,
     isSuperUser,
-    expires: Date.now() + BRANCH_SESSION_TTL_MS,
+    expires,
   })
+  saveBranchSessionDb(token, identity, branchCode, isSuperUser, expires)
+
   if (branchSessions.size > 500) {
     const now = Date.now()
     for (const [k, s] of branchSessions) if (s.expires < now) branchSessions.delete(k)
+    cleanupExpiredBranchSessionsDb()
   }
   return token
 }
 
 function readBranchSession(token: string | undefined): BranchSession | null {
   if (!token) return null
-  const s = branchSessions.get(token)
+  const now = Date.now()
+  let s = branchSessions.get(token)
+  if (!s) {
+    // Jika tidak ada di memory cache (misalnya server baru di-restart), cari di SQLite
+    const fromDb = getBranchSessionDb(token)
+    if (fromDb) {
+      s = fromDb
+      branchSessions.set(token, s)
+    }
+  }
   if (!s) return null
-  if (s.expires < Date.now()) {
+  if (s.expires < now) {
     branchSessions.delete(token)
+    deleteBranchSessionDb(token)
     return null
   }
   return s
@@ -580,8 +600,18 @@ const PB_TOKEN_TTL = 30 * 60 * 1000 // 30 menit
 const tokenRateLimit = new Map<string, number>()
 
 app.post('/api/auth/token', async (req, reply) => {
-    // Rate limit per IP — endpoint ini menerbitkan kredensial cloud, jangan sampai
-    // bisa dipanggil berulang tanpa batas.
+    // Endpoint ini adalah bootstrap publik (client memanggilnya TANPA kredensial),
+    // jadi token yang diterbitkan TIDAK BOLEH menjadi dasar otorisasi data cabang.
+    // Yang menjaga data sekarang adalah sesi cabang (requireWriteAuth); token ini
+    // hanya dipakai klien PocketBase untuk membaca koleksi publik non-sensitif.
+    //
+    // PENTING: Cek cache terlebih dahulu! Bila token masih segar, sajikan langsung
+    // tanpa memicu rate limit IP (mencegah tab browser / multi-device 429 saat startup).
+    if (cachedPbToken?.token && Date.now() - cachedPbTokenTime < PB_TOKEN_TTL) {
+      return reply.send({ ok: true, token: cachedPbToken.token, record: cachedPbToken.record, cached: true })
+    }
+
+    // Rate limit per IP — hanya berlaku saat cache miss (harus login ulang ke PocketBase)
     const ip = ((req.headers['x-forwarded-for'] as string) || '').split(',')[0].trim() || req.ip || 'unknown'
     const lastHit = tokenRateLimit.get(ip) || 0
     if (Date.now() - lastHit < 5000) {
@@ -589,15 +619,6 @@ app.post('/api/auth/token', async (req, reply) => {
     }
     tokenRateLimit.set(ip, Date.now())
     if (tokenRateLimit.size > 5000) tokenRateLimit.clear()
-
-    // Endpoint ini adalah bootstrap publik (client memanggilnya TANPA kredensial),
-    // jadi token yang diterbitkan TIDAK BOLEH menjadi dasar otorisasi data cabang.
-    // Yang menjaga data sekarang adalah sesi cabang (requireWriteAuth); token ini
-    // hanya dipakai klien PocketBase untuk membaca koleksi publik non-sensitif.
-    // Pakai cache bila masih segar: mengurangi beban login PB & mencegah token storm
-    if (cachedPbToken?.token && Date.now() - cachedPbTokenTime < PB_TOKEN_TTL) {
-      return reply.send({ ok: true, token: cachedPbToken.token, record: cachedPbToken.record, cached: true })
-    }
 
     const pbUrl = process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb'
     try {

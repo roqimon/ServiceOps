@@ -3,7 +3,7 @@ import { useApp } from './useApp'
 import { getBranchByCode, verifyBranchCredentials, getMaintenanceStatus, setMaintenanceStatus, getAccountLock, setAccountLock, syncBroadcastChannel, clearSuperSession } from './supabase'
 import { setServerLock, clearServerLock } from './security/licenseLock'
 import { switchBranchDatabase } from './db'
-import { clearBranchSession } from './pocketbase'
+import { clearBranchSession, getBranchSession } from './pocketbase'
 import { safeGetItem, safeSetItem } from './utils/storage'
 import { hasPocketBaseSession } from './utils/authCheck'
 
@@ -165,6 +165,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setCanEdit(false)
   }, [isHost])
+
+  // Tangani event sesi kedaluwarsa dari API tulis cloud
+  useEffect(() => {
+    const onSessionExpired = (e: any) => {
+      safeSetItem(AUTH_KEY, 'viewer')
+      setCanEdit(false)
+      clearBranchSession()
+      const msg = e?.detail?.error || 'Sesi login cabang telah kedaluwarsa. Silakan masukkan PIN kembali.'
+      console.warn('[Auth] Session expired:', msg)
+      if (typeof window !== 'undefined' && (window as any).Swal) {
+        (window as any).Swal.fire({
+          icon: 'warning',
+          title: 'Sesi Kedaluwarsa',
+          text: msg,
+          confirmButtonColor: '#0284c7',
+        })
+      }
+    }
+    window.addEventListener('serviceops:session-expired', onSessionExpired)
+    return () => window.removeEventListener('serviceops:session-expired', onSessionExpired)
+  }, [])
 
   // Deteksi URL parameter (?cabang=SDP atau ?branch=SDP) untuk link langsung per cabang
   useEffect(() => {

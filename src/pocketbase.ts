@@ -39,16 +39,20 @@ pb.autoCancellation(false)
 
 export const isPocketBaseConfigured = true
 
-/** Sesi superuser server-side (token opaque, BUKAN PIN). Disimpan di sessionStorage. */
+/** Sesi superuser server-side (token opaque, BUKAN PIN). Disimpan ganda di sessionStorage + localStorage. */
 const SUPER_SESSION_KEY = 'serviceops:super_session'
 
 export function setSuperSession(token: string): void {
-  try { sessionStorage.setItem(SUPER_SESSION_KEY, token) } catch { /* storage off */ }
+  try {
+    sessionStorage.setItem(SUPER_SESSION_KEY, token)
+    localStorage.setItem(SUPER_SESSION_KEY, token)
+  } catch { /* storage off */ }
 }
 
 /**
  * Sesi CABANG — kredensial yang membuka jalur tulis data.
  *
+ * Disimpan di sessionStorage + localStorage agar bertahan saat browser HP me-refresh atau berganti tab.
  * KENAPA terpisah dari token PocketBase: token PB bisa diperoleh siapa pun dari
  * /api/auth/token tanpa kredensial, jadi token itu TIDAK BOLEH menjadi dasar izin
  * menulis. Sesi ini hanya terbit setelah server memverifikasi PIN cabang, dan
@@ -57,23 +61,36 @@ export function setSuperSession(token: string): void {
 const BRANCH_SESSION_KEY = 'serviceops:branch_session'
 
 export function setBranchSession(token: string): void {
-  try { sessionStorage.setItem(BRANCH_SESSION_KEY, token) } catch { /* storage off */ }
+  try {
+    sessionStorage.setItem(BRANCH_SESSION_KEY, token)
+    localStorage.setItem(BRANCH_SESSION_KEY, token)
+  } catch { /* storage off */ }
 }
 
 export function getBranchSession(): string {
-  try { return sessionStorage.getItem(BRANCH_SESSION_KEY) || '' } catch { return '' }
+  try {
+    return sessionStorage.getItem(BRANCH_SESSION_KEY) || localStorage.getItem(BRANCH_SESSION_KEY) || ''
+  } catch { return '' }
 }
 
 export function clearBranchSession(): void {
-  try { sessionStorage.removeItem(BRANCH_SESSION_KEY) } catch { /* storage off */ }
+  try {
+    sessionStorage.removeItem(BRANCH_SESSION_KEY)
+    localStorage.removeItem(BRANCH_SESSION_KEY)
+  } catch { /* storage off */ }
 }
 
 export function getSuperSession(): string {
-  try { return sessionStorage.getItem(SUPER_SESSION_KEY) || '' } catch { return '' }
+  try {
+    return sessionStorage.getItem(SUPER_SESSION_KEY) || localStorage.getItem(SUPER_SESSION_KEY) || ''
+  } catch { return '' }
 }
 
 export function clearSuperSession(): void {
-  try { sessionStorage.removeItem(SUPER_SESSION_KEY) } catch { /* storage off */ }
+  try {
+    sessionStorage.removeItem(SUPER_SESSION_KEY)
+    localStorage.removeItem(SUPER_SESSION_KEY)
+  } catch { /* storage off */ }
 }
 
 export const CLIENT_SESSION_ID =
@@ -118,6 +135,16 @@ async function pbWrite(
     })
     const body = await res.json().catch(() => null)
     if (!res.ok || !body?.ok) {
+      if (res.status === 401 || body?.code === 'BRANCH_SESSION_REQUIRED') {
+        clearBranchSession()
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('serviceops:session-expired', {
+              detail: { error: body?.error || 'Sesi login cabang telah kedaluwarsa. Silakan masukkan PIN kembali.' },
+            })
+          )
+        }
+      }
       return { ok: false, error: body?.error || `Penulisan cloud gagal (${res.status})` }
     }
     return { ok: true, record: body.record }

@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS db_versions (
   version INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS branch_sessions (
+  token TEXT PRIMARY KEY,
+  identity TEXT NOT NULL,
+  branch_code TEXT NOT NULL,
+  is_super_user INTEGER NOT NULL,
+  expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_branch_sessions_expires ON branch_sessions(expires);
 `)
 
 // Tambah kolom jika migrasi dari database lama (sebelum index dibuat)
@@ -145,5 +154,78 @@ export function withBusyRetry<T>(operation: () => T, maxRetries = 5, backoffMs =
       }
       throw err
     }
+  }
+}
+
+/**
+ * Simpan sesi otentikasi cabang ke SQLite agar bertahan melintasi restart PM2.
+ */
+export function saveBranchSessionDb(
+  token: string,
+  identity: string,
+  branchCode: string,
+  isSuperUser: boolean,
+  expires: number
+): void {
+  try {
+    sysDb.prepare(`
+      INSERT INTO branch_sessions (token, identity, branch_code, is_super_user, expires)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(token) DO UPDATE SET
+        identity = excluded.identity,
+        branch_code = excluded.branch_code,
+        is_super_user = excluded.is_super_user,
+        expires = excluded.expires
+    `).run(token, identity, branchCode, isSuperUser ? 1 : 0, expires)
+  } catch (err) {
+    console.error('[db] Gagal menyimpan branch session:', err)
+  }
+}
+
+/**
+ * Baca sesi cabang dari SQLite.
+ */
+export function getBranchSessionDb(token: string): {
+  identity: string
+  branchCode: string
+  isSuperUser: boolean
+  expires: number
+} | null {
+  try {
+    const row = sysDb.prepare(`
+      SELECT identity, branch_code, is_super_user, expires
+      FROM branch_sessions
+      WHERE token = ?
+    `).get(token) as any
+    if (!row) return null
+    return {
+      identity: row.identity,
+      branchCode: row.branch_code,
+      isSuperUser: Boolean(row.is_super_user),
+      expires: Number(row.expires),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Hapus sesi cabang dari SQLite (logout / expired).
+ */
+export function deleteBranchSessionDb(token: string): void {
+  try {
+    sysDb.prepare('DELETE FROM branch_sessions WHERE token = ?').run(token)
+  } catch {}
+}
+
+/**
+ * Bersihkan sesi cabang yang sudah kedaluwarsa dari SQLite.
+ */
+export function cleanupExpiredBranchSessionsDb(): number {
+  try {
+    const res = sysDb.prepare('DELETE FROM branch_sessions WHERE expires < ?').run(Date.now())
+    return res.changes
+  } catch {
+    return 0
   }
 }

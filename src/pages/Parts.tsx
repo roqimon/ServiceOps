@@ -2137,6 +2137,15 @@ export default function Parts() {
               <span>{showDashboard ? (isMobile ? '📊' : '📊 Sembunyikan Diagram') : (isMobile ? '📈' : '📈 Tampilkan Diagram')}</span>
             </button>
 
+            {/* Search Filter di Header Paling Atas */}
+            <ExpandableSearchFilter
+              chips={searchChips}
+              onChipsChange={setSearchChips}
+              pendingText={searchPending}
+              onPendingTextChange={setSearchPending}
+              placeholder='Filter: "SWP or WBS, PS1, 14000"...'
+            />
+
             {/* Tombol Upload File Excel Stok SAP (PPLB) */}
             {canEdit && (
               <>
@@ -2263,20 +2272,11 @@ export default function Parts() {
         {isMobile ? (
           <div style={{ marginBottom: '12px' }}>
             <div className="mobile-filter-bar" style={{ gap: 6 }}>
-              <ExpandableSearchFilter
-                chips={searchChips}
-                onChipsChange={setSearchChips}
-                pendingText={searchPending}
-                onPendingTextChange={setSearchPending}
-                placeholder='Filter: "SWP or WBS, PS1, 14000"...'
-                style={{ flex: 1, minWidth: 0 }}
-              />
-
               <button
                 type="button"
                 className={`mobile-filter-toggle ${mobileFilterOpen || activeFiltersCount > 0 ? 'active' : ''}`}
                 onClick={() => setMobileFilterOpen((o) => !o)}
-                style={{ height: '34px' }}
+                style={{ height: '34px', width: '100%' }}
               >
                 <span>🌪️ Filter</span>
                 {activeFiltersCount > 0 && (
@@ -2386,15 +2386,6 @@ export default function Parts() {
                 flexWrap: 'wrap',
               }}
             >
-              {/* Quick Text Search Bar (Expandable Multi-Tag) */}
-              <ExpandableSearchFilter
-                chips={searchChips}
-                onChipsChange={setSearchChips}
-                pendingText={searchPending}
-                onPendingTextChange={setSearchPending}
-                placeholder='Filter: "SWP or WBS, PS1, 14000"...'
-              />
-
               {/* Filter: 📅 Periode */}
               <PeriodFilterPicker
                 label="📅 Periode"

@@ -14,7 +14,7 @@ import {
   type WarrantyReminderItem,
 } from '../reminders'
 import { fmt, todayISO, addDays, diffDays } from '../dates'
-import { newId, upsert } from '../db'
+import { newId, upsert, scheduleDiskSync } from '../db'
 import { notify, copyText } from '../export'
 import { Modal } from './Modal'
 import { Badge } from './Badge'
@@ -240,6 +240,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         status: 'done',
         updatedAt: new Date().toISOString(),
       })
+      scheduleDiskSync(db, true)
       notify(`Pekerjaan ${item.plan.job} berhasil ditandai selesai!`, 'ok')
     }
   }

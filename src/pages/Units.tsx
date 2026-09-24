@@ -2870,78 +2870,83 @@ export default function Units() {
         textTransform: 'uppercase',
       }}
     >
-      {/* Clean Single-Row Page Header (Desktop Only) */}
-      {!isMobile && (
-        <div
-          className="page-header desktop-only"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 8,
-            flexWrap: 'wrap',
-            gap: 8,
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                background: 'var(--accent-soft, rgba(37, 99, 235, 0.12))',
-                color: 'var(--accent, #2563eb)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <IconTruck size={20} />
-            </div>
-            <div>
-              <h1 className="page-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
-                Data Unit
-              </h1>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Total Unit: {db.units.length} Unit
-              </div>
-            </div>
+      {/* Clean Single-Row Page Header with Search at the very top */}
+      <div
+        className="page-header"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 8,
+          flexWrap: 'wrap',
+          gap: 8,
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              background: 'var(--accent-soft, rgba(37, 99, 235, 0.12))',
+              color: 'var(--accent, #2563eb)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <IconTruck size={20} />
           </div>
-
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {canEdit && (
-              <button
-                type="button"
-                className="btn primary small desktop-only"
-                onClick={handleStartNew}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <span>＋</span> Tambah Unit
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn ghost small desktop-only"
-              onClick={handleCopyTsv}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              title="Salin tabel (TSV) untuk dipaste langsung ke Microsoft Excel"
-            >
-              <span>📋</span> Salin Tabel (TSV)
-            </button>
-            <button
-              type="button"
-              className="btn ghost small desktop-only"
-              onClick={handleExportExcel}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              title="Download file Excel .xlsx"
-            >
-              <span>📥</span> Export Excel
-            </button>
+          <div>
+            <h1 className="page-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
+              Data Unit
+            </h1>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+              Total Unit: {db.units.length} Unit
+            </div>
           </div>
         </div>
-      )}
+
+        {/* Action Buttons & Search Filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <ExpandableSearchFilter
+            chips={searchChips}
+            onChipsChange={setSearchChips}
+            pendingText={searchPending}
+            onPendingTextChange={setSearchPending}
+            placeholder='Filter: "SWP or WBS, active, PC200"...'
+          />
+          {canEdit && (
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={handleStartNew}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <span>＋</span> {isMobile ? 'Unit' : 'Tambah Unit'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn ghost small desktop-only"
+            onClick={handleCopyTsv}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            title="Salin tabel (TSV) untuk dipaste langsung ke Microsoft Excel"
+          >
+            <span>📋</span> Salin Tabel (TSV)
+          </button>
+          <button
+            type="button"
+            className="btn ghost small desktop-only"
+            onClick={handleExportExcel}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            title="Download file Excel .xlsx"
+          >
+            <span>📥</span> Export Excel
+          </button>
+        </div>
+      </div>
 
       {/* Clean Compact Filter, Legend & Pagination Controls */}
       <div
@@ -2959,14 +2964,6 @@ export default function Units() {
           flexShrink: 0,
         }}
       >
-        {/* Search Input (Expandable Multi-Tag) */}
-        <ExpandableSearchFilter
-          chips={searchChips}
-          onChipsChange={setSearchChips}
-          pendingText={searchPending}
-          onPendingTextChange={setSearchPending}
-          placeholder='Filter: "SWP or WBS, active, PC200"...'
-        />
 
         {/* Mobile Action Buttons: Add Unit, Copy TSV & Export */}
         {isMobile && (

@@ -2162,6 +2162,13 @@ export default function Plans() {
               </button>
             </div>
           )}
+          <ExpandableSearchFilter
+            chips={searchChips}
+            onChipsChange={setSearchChips}
+            pendingText={searchPending}
+            onPendingTextChange={setSearchPending}
+            placeholder='Filter: "SWP or WBS, PS3, plan"...'
+          />
           <button
             type="button"
             className="btn ghost"
@@ -2250,13 +2257,6 @@ export default function Plans() {
                       </button>
                     </div>
                   )}
-                  <ExpandableSearchFilter
-                    chips={searchChips}
-                    onChipsChange={setSearchChips}
-                    pendingText={searchPending}
-                    onPendingTextChange={setSearchPending}
-                    placeholder='Filter: "SWP or WBS, PS3, plan"...'
-                  />
                   <PeriodFilterPicker
                     label="📅 Periode"
                     placeholder="📅 Periode"

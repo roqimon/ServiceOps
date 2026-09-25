@@ -31,8 +31,9 @@ echo "==> 1. Mengambil update terbaru dari GitHub..."
 git fetch origin main
 
 echo "==> 2. Menyelaraskan repository dengan origin/main (TANPA menimpa data/)..."
-git checkout origin/main -- . ':(exclude)data' 2>/dev/null || git reset --hard origin/main
 git reset -q origin/main -- . ':(exclude)data' 2>/dev/null || true
+git checkout -q origin/main -- . ':(exclude)data' 2>/dev/null || true
+git reset origin/main 2>/dev/null || true
 git clean -fdq -- ':(exclude)data' ':(exclude)*.pb_app_cred' ':(exclude)*.pb_su_cred' 2>/dev/null || true
 
 echo "==> 3. Menginstall dependencies..."

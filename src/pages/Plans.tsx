@@ -16,7 +16,7 @@ import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
 import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms, type FilterableItem } from '../utils/multiTagFilter'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
-import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
+import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { useRefSettings, setRefSettings, resetRefSettings, type RefSettings } from '../refSettings'
 import { notify, copyText } from '../export'
 import {
@@ -907,8 +907,10 @@ export default function Plans() {
         const pBucketLabel = BUCKET_LABEL[pBucket] || ''
         const isUnderWarranty = Boolean(u?.warrantyEndDate && u.warrantyEndDate >= today)
         const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'not warranty non-warranty habis'
-        const partsText = (db.partRequirements || [])
-          .filter((pr) => pr.servicePlanId === p.id)
+        const planParts = (db.partRequirements || []).filter((pr) => pr.servicePlanId === p.id)
+        const hasBpPlan = planParts.length === 0 || planParts.some((pr) => isBpOrPrincipalSupport(pr.support))
+        const hasCustPlan = planParts.some((pr) => isCustomerSupport(pr.support))
+        const partsText = planParts
           .map((pr) => `${pr.material || ''} ${pr.description || ''} ${pr.note || ''} ${pr.support || ''} ${pr.uom || ''}`)
           .join(' ')
 
@@ -960,7 +962,7 @@ export default function Plans() {
           u?.warrantyStartDate,
           u?.warrantyEndDate,
           warrantyKeyword,
-          isUrgent ? 'urgent mendesak prioritas' : '',
+          isUrgent ? 'urgent mendesak prioritas prior' : '',
           partsText
         )
 
@@ -983,6 +985,10 @@ export default function Plans() {
           areaZone: z || cz || p.areaZone || u?.areaZone,
           mechanics: pMechs,
           isWarranty: isUnderWarranty,
+          hasBpSupport: hasBpPlan,
+          hasCustSupport: hasCustPlan,
+          isPrior: isUrgent,
+          isUrgent: isUrgent,
           fullText: searchable,
         }
 
@@ -1604,6 +1610,7 @@ export default function Plans() {
     const counts: Record<string, number> = {
       all: base.length,
       urgent: 0,
+      prior: 0,
       overdue: 0,
       w1: 0,
       w2: 0,
@@ -1616,9 +1623,12 @@ export default function Plans() {
       done: 0,
     }
     for (const p of base) {
-          if (p.status === 'done') counts.done++
-          if (urgentPlanIds.has(p.id) && p.status !== 'done') counts.urgent++
-          const b = bucketOf(p, today, db)
+      if (p.status === 'done') counts.done++
+      if (urgentPlanIds.has(p.id) && p.status !== 'done') {
+        counts.urgent++
+        counts.prior++
+      }
+      const b = bucketOf(p, today, db)
       if (b === 'overdue') counts.overdue++
       else if (b === 'w1' || b === 'thisWeek' || b === 'beli') counts.w1++
       else if (b === 'w2') counts.w2++
@@ -1630,8 +1640,8 @@ export default function Plans() {
     }
     // M1 = Bulan ini = jumlah dari W1 sampai W4
     counts.m1 = counts.w1 + counts.w2 + counts.w3 + counts.w4
-        return counts
-      }, [plansExcluding, today, db])
+    return counts
+  }, [plansExcluding, today, db, urgentPlanIds])
 
   // Opsi Periode — format ringkas sederhana sesuai urutan: Semua, Overdue, W1, W2, W3, W4, M1, M2, M3, Done
   const periodOptions: Option[] = useMemo(() => {
@@ -1639,7 +1649,7 @@ export default function Plans() {
     const orderedBuckets: { key: string; label: string }[] = [
       { key: 'done', label: 'Done' },
       { key: 'overdue', label: 'Overdue' },
-      { key: 'urgent', label: 'Urgent' },
+      { key: 'urgent', label: 'Prior' },
       { key: 'w1', label: 'W1 (Minggu 1)' },
       { key: 'w2', label: 'W2 (Minggu 2)' },
       { key: 'w3', label: 'W3 (Minggu 3)' },

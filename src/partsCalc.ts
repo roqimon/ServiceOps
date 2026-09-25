@@ -59,8 +59,8 @@ export function matchPeriodFilter(d: string, filterValues: string[], today: stri
     return true
   }
 
-  // 3b. Jika filter 'urgent' dipilih, cek apakah plan ID ada di set urgent
-  if (filterValues.includes('urgent') && planId && urgentPlanIds?.has(planId)) return true
+  // 3b. Jika filter 'prior' / 'urgent' dipilih, cek apakah plan ID ada di set alert prioritas
+  if ((filterValues.includes('prior') || filterValues.includes('urgent')) && planId && urgentPlanIds?.has(planId)) return true
 
   // 4. Untuk plan aktif (BUKAN 'done'), evaluasi kecocokan dengan filterValues (selain 'done')
   const b = periodBucketOf(d, today, status)

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { parseQueryString } from '../utils/multiTagFilter'
+import { parseQueryString, parseFlexibleDateString } from '../utils/multiTagFilter'
 import { KNOWN_CUSTOMER_CODES, KNOWN_CUSTOMER_ALIASES, getCustomerCode, getCustomerShortName } from '../customerColors'
 import { cleanModel } from '../rules'
 import type { Customer, DB, ServicePlan, Unit, Mechanic } from '../types'
@@ -8,11 +8,14 @@ export interface SearchSuggestion {
   value: string
   label: string
   sublabel?: string
-  category?: 'customer' | 'model' | 'location' | 'month' | 'year' | 'job' | 'status' | 'readiness' | 'mechanic' | 'unit' | 'general'
+  category?: 'customer' | 'model' | 'location' | 'month' | 'year' | 'date' | 'job' | 'status' | 'readiness' | 'support' | 'priority' | 'mechanic' | 'unit' | 'general'
   keywords?: string[]
 }
 
 export const CATEGORY_META: Record<string, { icon: string; label: string; color: string }> = {
+  date: { icon: '📆', label: 'Tanggal', color: '#0284c7' },
+  priority: { icon: '⚡', label: 'Prioritas', color: '#e11d48' },
+  support: { icon: '🤝', label: 'Support', color: '#0891b2' },
   month: { icon: '📅', label: 'Bulan', color: '#8b5cf6' },
   year: { icon: '🗓️', label: 'Tahun', color: '#0ea5e9' },
   customer: { icon: '🏢', label: 'Pelanggan', color: '#2563eb' },
@@ -270,10 +273,17 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     }
   }
 
-  // 13. Warranty & Support
-  addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'general' })
-  addSuggestion({ value: 'not warranty', label: 'Not Warranty', sublabel: 'Unit Lewat Garansi', category: 'general' })
-  addSuggestion({ value: 'bp', label: 'By BP', sublabel: 'Dukungan Internal BP', category: 'general' })
+  // 13. Prioritas & Alert (Prior)
+  addSuggestion({ value: 'Prior', label: 'Prior', sublabel: 'Pusat Alert / Prioritas (Overdue + H-7 + H-30 + Warranty)', category: 'priority', keywords: ['prior', 'urgent', 'mendesak', 'prioritas', 'alert'] })
+
+  // 14. Dukungan Part (Support)
+  addSuggestion({ value: 'bp', label: 'By BP', sublabel: 'Dukungan Internal BP / Principal', category: 'support', keywords: ['bp', 'bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by bp', 'by principal'] })
+  addSuggestion({ value: 'principal', label: 'By Principal', sublabel: 'Disediakan Principal (Bina Pertiwi)', category: 'support', keywords: ['principal', 'pricipal', 'prinsipal', 'by principal', 'bp', 'bina pertiwi'] })
+  addSuggestion({ value: 'customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan / Customer', category: 'support', keywords: ['customer', 'pelanggan', 'by customer'] })
+
+  // 15. Warranty
+  addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'general', keywords: ['garansi'] })
+  addSuggestion({ value: 'not warranty', label: 'Not Warranty', sublabel: 'Unit Lewat Garansi', category: 'general', keywords: ['tidak garansi', 'habis garansi'] })
 
   return suggestions
 }
@@ -288,6 +298,17 @@ export function findMatchingDefinedSuggestion(
 ): SearchSuggestion | null {
   const q = rawText.trim().toLowerCase()
   if (!q) return null
+
+  // -1. Cek jika tanggal fleksibel (misal: 1-1-26, 1/1/26, 1/1/2026, 25-09-2026, 09/2026)
+  const parsedDate = parseFlexibleDateString(rawText)
+  if (parsedDate) {
+    return {
+      value: parsedDate.display,
+      label: parsedDate.display,
+      sublabel: `Filter Tanggal (${parsedDate.display})`,
+      category: 'date',
+    }
+  }
 
   // 0. Cek jika 4 digit tahun (2000 - 2099)
   if (/^\d{4}$/.test(q)) {
@@ -348,6 +369,10 @@ export function validateAndResolveQuery(
 ): string | null {
   const trimmed = rawText.trim()
   if (!trimmed) return null
+
+  // Cek jika tanggal fleksibel langsung
+  const parsedDate = parseFlexibleDateString(trimmed)
+  if (parsedDate) return parsedDate.display
 
   // Cek apakah langsung cocok dengan salah satu suggestion (misal preset "PS2 or PS3", "planned or overdue")
   const directMatch = findMatchingDefinedSuggestion(trimmed, suggestions)
@@ -420,7 +445,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
     const q = pendingText.trim().toLowerCase()
     if (!q) {
       // Default rekomendasi saat input masih kosong: tampilkan beragam kategori populer
-      const defaultCategories = ['job', 'status', 'readiness', 'month', 'year', 'customer', 'model', 'location']
+      const defaultCategories = ['priority', 'support', 'job', 'status', 'readiness', 'month', 'year', 'customer', 'model', 'location']
       const picked: SearchSuggestion[] = []
       for (const cat of defaultCategories) {
         const items = allSuggestions.filter((s) => s.category === cat && !chips.some((c) => c.toLowerCase() === s.value.toLowerCase()))

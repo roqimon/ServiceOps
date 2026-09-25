@@ -573,6 +573,38 @@ export function getMatrixPartsForPlan(
 }
 
 /**
+ * Memeriksa apakah support part ditanggung oleh Bina Pertiwi / Principal (termasuk sinonim principal, pricipal, prinsipal, bp, dll).
+ * Aturan: By Principal = By Bina Pertiwi (tanggung jawab internal).
+ */
+export function isBpOrPrincipalSupport(support?: string | null): boolean {
+  if (!support) return true
+  const s = support.toLowerCase()
+  return (
+    !s.includes('customer') ||
+    s.includes('bina pertiwi') ||
+    s.includes('bp') ||
+    s.includes('principal') ||
+    s.includes('pricipal') ||
+    s.includes('prinsipal')
+  )
+}
+
+/**
+ * Memeriksa apakah support part murni disediakan oleh Customer / Pelanggan (bukan BP / Principal).
+ */
+export function isCustomerSupport(support?: string | null): boolean {
+  if (!support) return false
+  const s = support.toLowerCase()
+  return (
+    s.includes('customer') &&
+    !s.includes('bina pertiwi') &&
+    !s.includes('principal') &&
+    !s.includes('pricipal') &&
+    !s.includes('prinsipal')
+  )
+}
+
+/**
  * Menentukan status part: '(Free)' atau '(Disediakan user)' berdasarkan support matrix, jenis pekerjaan (job), dan deskripsi part.
  */
 export function getPartSupportTag(support?: string, job?: string, description?: string): string {
@@ -586,6 +618,8 @@ export function getPartSupportTag(support?: string, job?: string, description?: 
     s.includes('free') ||
     s.includes('bina pertiwi') ||
     s.includes('principal') ||
+    s.includes('pricipal') ||
+    s.includes('prinsipal') ||
     s.includes('komatsu') ||
     s.includes('kirloskar')
   ) {

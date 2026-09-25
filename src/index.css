@@ -2159,12 +2159,15 @@ table.data td.link:hover { text-decoration: underline; }
   color: #ffffff;
 }
 
-.date-picker-preset-pill.pill-urgent {
+.date-picker-preset-pill.pill-urgent,
+.date-picker-preset-pill.pill-prior {
   color: var(--warn, #f59e0b);
   border-color: rgba(245, 158, 11, 0.3);
 }
 .date-picker-preset-pill.pill-urgent:hover,
-.date-picker-preset-pill.pill-urgent.active {
+.date-picker-preset-pill.pill-urgent.active,
+.date-picker-preset-pill.pill-prior:hover,
+.date-picker-preset-pill.pill-prior.active {
   background: var(--warn, #f59e0b);
   border-color: var(--warn, #f59e0b);
   color: #ffffff;

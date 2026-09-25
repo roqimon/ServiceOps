@@ -137,7 +137,7 @@ export function PeriodFilterPicker({
   const PRESETS: { key: string; label: string; sub: string; isOverdue?: boolean; isDone?: boolean; isUrgent?: boolean }[] = [
     { key: 'done', label: '✅ Done', sub: 'Servis selesai', isDone: true },
     { key: 'overdue', label: '🔴 Overdue', sub: 'Lewat jadwal', isOverdue: true },
-    { key: 'urgent', label: '⚠️ Urgent', sub: 'Prioritas alert', isUrgent: true },
+    { key: 'prior', label: '⚡ Prior', sub: 'Prioritas alert', isUrgent: true },
     { key: 'w1', label: 'W1', sub: 'Minggu ini' },
     { key: 'w2', label: 'W2', sub: 'Minggu 2' },
     { key: 'w3', label: 'W3', sub: 'Minggu 3' },
@@ -151,6 +151,7 @@ export function PeriodFilterPicker({
   const isPresetActive = (key: string) => {
     if (activeRangeStr) return false
     if (key === 'all') return value.length === 0 || value.includes('all')
+    if (key === 'prior' || key === 'urgent') return value.includes('prior') || value.includes('urgent')
     if (key === 'w1') return value.includes('w1') || value.includes('thisWeek') || value.includes('beli')
     return value.includes(key)
   }
@@ -181,7 +182,8 @@ export function PeriodFilterPicker({
       .filter((v) => v !== 'all' && !v.startsWith('range:') && !v.includes('..'))
       .map(normalizeWeekKey)
 
-    const isActive = cleanCurrent.includes(key)
+    const isUrgentKey = key === 'prior' || key === 'urgent'
+    const isActive = isUrgentKey ? cleanCurrent.includes('prior') || cleanCurrent.includes('urgent') : cleanCurrent.includes(key)
 
     let next: string[]
 
@@ -202,6 +204,8 @@ export function PeriodFilterPicker({
     } else if (MONTH_KEYS.includes(key)) {
       // M2-M4: bebas multi-pilih.
       next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
+    } else if (isUrgentKey) {
+      next = isActive ? cleanCurrent.filter((v) => v !== 'prior' && v !== 'urgent') : [...cleanCurrent.filter((v) => v !== 'urgent'), 'prior']
     } else {
       // Done / Overdue: bebas dikombinasikan.
       next = isActive ? cleanCurrent.filter((v) => v !== key) : [...cleanCurrent, key]
@@ -286,7 +290,8 @@ export function PeriodFilterPicker({
     m3: 'M3',
     nextmonth: 'M+',
     done: 'Done',
-    urgent: 'Urgent',
+    prior: 'Prior',
+    urgent: 'Prior',
   }
 
   // Format trigger label (supports single preset with count, multi-choice combination, and range)
@@ -305,13 +310,13 @@ export function PeriodFilterPicker({
 
     const hasOverdue = cleanVals.includes('overdue')
     const hasDone = cleanVals.includes('done')
-    const hasUrgent = cleanVals.includes('urgent')
-    const prefix = hasOverdue ? '🔴 ' : hasUrgent ? '⚠️ ' : hasDone ? '✅ ' : '📅 '
+    const hasUrgent = cleanVals.includes('prior') || cleanVals.includes('urgent')
+    const prefix = hasOverdue ? '🔴 ' : hasUrgent ? '⚡ ' : hasDone ? '✅ ' : '📅 '
 
     if (cleanVals.length === 1) {
       const v = cleanVals[0]
       const name = PRESET_DISPLAY_NAMES[v] || v
-      const cnt = v === 'w1' ? (counts.w1 ?? counts.thisWeek) : counts[v]
+      const cnt = v === 'prior' || v === 'urgent' ? (counts.prior ?? counts.urgent) : (v === 'w1' ? (counts.w1 ?? counts.thisWeek) : counts[v])
       return cnt !== undefined ? `${prefix}${name} (${cnt})` : `${prefix}${name}`
     }
 
@@ -514,12 +519,12 @@ export function PeriodFilterPicker({
                 <div style={{ display: 'flex', gap: 5 }}>
                   {PRESETS.filter((p) => p.isDone || p.isOverdue || p.isUrgent).map((p) => {
                     const active = isPresetActive(p.key)
-                    const cnt = p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key]
+                    const cnt = p.key === 'prior' || p.key === 'urgent' ? (counts.prior ?? counts.urgent) : (p.key === 'w1' ? counts.w1 ?? counts.thisWeek : counts[p.key])
                     return (
                       <button
                         key={p.key}
                         type="button"
-                        className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${p.isDone ? 'pill-done' : ''} ${p.isUrgent ? 'pill-urgent' : ''} ${active ? 'active' : ''}`}
+                        className={`date-picker-preset-pill ${p.isOverdue ? 'pill-overdue' : ''} ${p.isDone ? 'pill-done' : ''} ${p.isUrgent ? 'pill-urgent pill-prior' : ''} ${active ? 'active' : ''}`}
                         onClick={() => handleTogglePreset(p.key)}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
                         title={`${p.label} · ${p.sub}`}

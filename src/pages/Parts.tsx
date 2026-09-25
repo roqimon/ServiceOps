@@ -2,7 +2,7 @@ import { useMemo, useState, useRef, useEffect, Fragment, useCallback } from 'rea
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } from '../types'
-import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, cleanZoneName, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
+import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, cleanZoneName, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
 import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem, getStockPplb } from '../db'
@@ -822,11 +822,8 @@ export default function Parts() {
       return 'by-customer'
     }
 
-    // Cek part yang ditanggung Bina Pertiwi
-    const bpParts = item.parts.filter((p) => {
-      const s = (p.support || '').toLowerCase()
-      return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
-    })
+    // Cek part yang ditanggung Bina Pertiwi / Principal
+    const bpParts = item.parts.filter((p) => isBpOrPrincipalSupport(p.support))
 
     if (bpParts.length === 0) {
       return item.parts.length === 0 ? 'ready' : 'by-customer'
@@ -877,13 +874,10 @@ export default function Parts() {
         const isBp = supportFilter.includes('bp')
         const isCust = supportFilter.includes('customer')
         if (isBp && !isCust) {
-          const hasBp = item.parts.length === 0 || item.parts.some((p) => {
-            const s = (p.support || '').toLowerCase()
-            return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
-          })
+          const hasBp = item.parts.length === 0 || item.parts.some((p) => isBpOrPrincipalSupport(p.support))
           if (!hasBp) return false
         } else if (isCust && !isBp) {
-          const hasCust = item.parts.some((p) => (p.support || '').toLowerCase().includes('customer'))
+          const hasCust = item.parts.some((p) => isCustomerSupport(p.support))
           if (!hasCust) return false
         }
       }
@@ -958,6 +952,9 @@ export default function Parts() {
           allPartsText
         )
 
+        const hasBpPlan = item.parts.length === 0 || item.parts.some((p) => isBpOrPrincipalSupport(p.support))
+        const hasCustPlan = item.parts.some((p) => isCustomerSupport(p.support))
+
         const itemTarget: FilterableItem = {
           id: item.plan.id,
           date: item.effectiveDate,
@@ -965,6 +962,10 @@ export default function Parts() {
           month: item.effectiveDate ? parseInt(item.effectiveDate.slice(5, 7), 10) : null,
           status: item.statusKey,
           readiness: item.readinessKey,
+          hasBpSupport: hasBpPlan,
+          hasCustSupport: hasCustPlan,
+          isPrior: isUrgent,
+          isUrgent: isUrgent,
           job: item.plan.job,
           customerId: item.customer?.id || item.unit?.customerId,
           customerCodes: [item.customer?.code].filter(Boolean) as string[],
@@ -997,12 +998,11 @@ export default function Parts() {
         let filteredParts = item.parts
         if (supportFilter.length > 0 && !(isBp && isCust)) {
           filteredParts = item.parts.filter((pt) => {
-            const s = (pt.support || '').toLowerCase()
             if (isBp && !isCust) {
-              return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+              return isBpOrPrincipalSupport(pt.support)
             }
             if (isCust && !isBp) {
-              return s.includes('customer')
+              return isCustomerSupport(pt.support)
             }
             return true
           })
@@ -1038,12 +1038,11 @@ export default function Parts() {
         let filteredParts = item.parts
         if (supportFilter.length > 0 && !(isBp && isCust)) {
           filteredParts = item.parts.filter((pt) => {
-            const s = (pt.support || '').toLowerCase()
             if (isBp && !isCust) {
-              return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
+              return isBpOrPrincipalSupport(pt.support)
             }
             if (isCust && !isBp) {
-              return s.includes('customer')
+              return isCustomerSupport(pt.support)
             }
             return true
           })
@@ -1095,10 +1094,14 @@ export default function Parts() {
       m4: 0,
       done: 0,
       urgent: 0,
+      prior: 0,
     }
     for (const p of base) {
       if (p.plan.status === 'done') counts.done++
-      if (urgentPlanIds.has(p.plan.id)) counts.urgent++
+      if (urgentPlanIds.has(p.plan.id)) {
+        counts.urgent++
+        counts.prior++
+      }
       const b = p.periodBucket === 'beli' ? 'w1' : p.periodBucket
       if (b === 'overdue') counts.overdue++
       else if (b === 'w1' || b === 'thisWeek') counts.w1++
@@ -1249,16 +1252,13 @@ export default function Parts() {
     let bpCount = 0
     let custCount = 0
     for (const p of plans) {
-      const hasBp = p.parts.length === 0 || p.parts.some((pt) => {
-        const s = (pt.support || '').toLowerCase()
-        return !s.includes('customer') || s.includes('bina pertiwi') || s.includes('bp')
-      })
+      const hasBp = p.parts.length === 0 || p.parts.some((pt) => isBpOrPrincipalSupport(pt.support))
       if (hasBp) bpCount++
-      const hasCust = p.parts.some((pt) => (pt.support || '').toLowerCase().includes('customer'))
+      const hasCust = p.parts.some((pt) => isCustomerSupport(pt.support))
       if (hasCust) custCount++
     }
     return [
-      { value: 'bp', label: '🛡️ Support By BP', sublabel: `${bpCount} plan`, keywords: 'bina pertiwi bp' },
+      { value: 'bp', label: '🛡️ Support By BP / Principal', sublabel: `${bpCount} plan`, keywords: 'bina pertiwi bp principal pricipal prinsipal' },
       { value: 'customer', label: '🤝 By Customer', sublabel: `${custCount} plan`, keywords: 'customer cust' },
     ]
   }, [plansExcluding])
@@ -1372,12 +1372,8 @@ export default function Parts() {
 
       for (const item of targetPlans) {
         const { plan, parts } = item
-        // Filter part: Part yang bersumber dari Bina Pertiwi (bukan By Customer)
-        const relevantParts = parts.filter((pt) => {
-          const sup = (pt.support || '').toLowerCase()
-          if (sup.includes('customer')) return false
-          return true
-        })
+        // Filter part: Part yang bersumber dari Bina Pertiwi / Principal (bukan By Customer)
+        const relevantParts = parts.filter((pt) => isBpOrPrincipalSupport(pt.support))
 
         const stKey = standardJobKey(plan.serviceType || plan.job)
         const isStandardPeriodic = ['FGC', 'PS1', 'PS2', 'PS3'].includes(stKey)
@@ -1938,7 +1934,7 @@ export default function Parts() {
       if (p.plan.status === 'done' || p.plan.partStatus === 'by-customer') continue
 
       for (const pt of p.parts) {
-        if (!pt.material || (pt.support || '').toLowerCase().includes('customer')) continue
+        if (!pt.material || isCustomerSupport(pt.support)) continue
         const mat = pt.material.trim().toUpperCase()
         const qty = pt.qty || 1
         const desc = pt.description || ''

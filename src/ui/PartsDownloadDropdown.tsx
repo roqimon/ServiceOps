@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { downloadXlsx, downloadXlsxMerged } from '../export'
 import { fmt } from '../dates'
-import { cleanModel } from '../rules'
+import { cleanModel, isCustomerSupport } from '../rules'
 import { aggregatePartsByMaterial, readinessLabel, type PlanWithParts } from './PartsCopyDropdown'
 import { IconDownload } from './Icons'
 
@@ -76,7 +76,7 @@ export function PartsDownloadDropdown({
         return [[c, u, s, j, d, '—', 'Belum ada spare part terpetakan', 0, 'PC', '—', '—', rStatus]]
       }
       return it.parts.map((p) => {
-        const isPartCust = (p.support || '').toLowerCase().includes('customer') && !(p.support || '').toLowerCase().includes('bina pertiwi')
+        const isPartCust = isCustomerSupport(p.support)
         const rowReadiness = isPartCust ? 'By Customer' : rStatus
         return [
           c,

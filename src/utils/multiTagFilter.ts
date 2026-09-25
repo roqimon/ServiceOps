@@ -8,10 +8,13 @@ import { getCustomerAliases, KNOWN_CUSTOMER_ALIASES, KNOWN_CUSTOMER_CODES } from
 import type { Customer } from '../types'
 
 export type FilterTokenCategory =
+  | 'date'
   | 'year'
   | 'month'
   | 'status'
   | 'readiness'
+  | 'support'
+  | 'priority'
   | 'job'
   | 'customer'
   | 'model'
@@ -24,10 +27,14 @@ export type FilterTokenCategory =
 export interface FilterAtom {
   raw: string
   category: FilterTokenCategory
+  dateValue?: string // YYYY-MM-DD or YYYY-MM
   year?: string
   month?: number // 1..12
+  day?: number // 1..31
   status?: string // 'overdue' | 'planned' | 'in-progress' | 'done' | 'active' | 'breakdown' | 'standby' | 'maintenance'
   readiness?: string // 'ready' | 'partial' | 'not-ready' | 'by-customer'
+  supportValue?: 'bp' | 'customer'
+  isPrior?: boolean
   job?: string
   customerValues?: string[]
   model?: string
@@ -44,6 +51,7 @@ export interface FilterToken {
   subTokens: string[]
   atoms: FilterAtom[]
   category?: FilterTokenCategory
+  dateValue?: string
   year?: string
   month?: number // 1..12
   status?: string
@@ -75,6 +83,11 @@ export interface FilterableItem {
   areaZone?: string | null
   mechanics?: string[] | string
   isWarranty?: boolean | null
+  support?: string | null
+  hasBpSupport?: boolean
+  hasCustSupport?: boolean
+  isPrior?: boolean
+  isUrgent?: boolean
   fullText: string
 }
 
@@ -160,6 +173,102 @@ export function matchCustomerTokenValues(text: string, customers: Customer[] = [
   return null
 }
 
+export interface ParsedFlexibleDate {
+  dateISO: string // 'YYYY-MM-DD' or 'YYYY-MM'
+  year: string
+  month: number
+  day?: number
+  display: string
+  isMonthYearOnly?: boolean
+}
+
+/**
+ * Mem-parse string tanggal dalam berbagai format fleksibel:
+ * - 1-1-26, 1/1/26, 1.1.26
+ * - 1-1-2026, 1/1/2026, 01/01/2026, 25-09-2026
+ * - 2026-01-01, 2026/1/1
+ * - 1 Jan 2026, 25 September 2026
+ * - 09/2026, 9-26 (Bulan-Tahun)
+ */
+export function parseFlexibleDateString(input: string): ParsedFlexibleDate | null {
+  if (!input) return null
+  const s = input.trim()
+
+  // 1. D-M-YYYY atau D/M/YYYY atau D.M.YYYY (e.g. 1-1-2026, 01/01/2026, 25.09.2026)
+  const dmy4 = /^(\d{1,2})[-\/\.](\d{1,2})[-\/\.](\d{4})$/.exec(s)
+  if (dmy4) {
+    const day = parseInt(dmy4[1], 10)
+    const month = parseInt(dmy4[2], 10)
+    const year = parseInt(dmy4[3], 10)
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2000 && year <= 2099) {
+      const dd = String(day).padStart(2, '0')
+      const mm = String(month).padStart(2, '0')
+      const yyyy = String(year)
+      return { dateISO: `${yyyy}-${mm}-${dd}`, year: yyyy, month, day, display: `${dd}/${mm}/${yyyy}` }
+    }
+  }
+
+  // 2. D-M-YY atau D/M/YY atau D.M.YY (e.g. 1-1-26, 1/1/26, 25/9/26)
+  const dmy2 = /^(\d{1,2})[-\/\.](\d{1,2})[-\/\.](\d{2})$/.exec(s)
+  if (dmy2) {
+    const day = parseInt(dmy2[1], 10)
+    const month = parseInt(dmy2[2], 10)
+    const y2 = parseInt(dmy2[3], 10)
+    const year = 2000 + y2
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2000 && year <= 2099) {
+      const dd = String(day).padStart(2, '0')
+      const mm = String(month).padStart(2, '0')
+      const yyyy = String(year)
+      return { dateISO: `${yyyy}-${mm}-${dd}`, year: yyyy, month, day, display: `${dd}/${mm}/${yyyy}` }
+    }
+  }
+
+  // 3. YYYY-M-D atau YYYY/M/D atau YYYY.M.D (e.g. 2026-01-01, 2026/1/1)
+  const ymd = /^(\d{4})[-\/\.](\d{1,2})[-\/\.](\d{1,2})$/.exec(s)
+  if (ymd) {
+    const year = parseInt(ymd[1], 10)
+    const month = parseInt(ymd[2], 10)
+    const day = parseInt(ymd[3], 10)
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 2000 && year <= 2099) {
+      const dd = String(day).padStart(2, '0')
+      const mm = String(month).padStart(2, '0')
+      const yyyy = String(year)
+      return { dateISO: `${yyyy}-${mm}-${dd}`, year: yyyy, month, day, display: `${dd}/${mm}/${yyyy}` }
+    }
+  }
+
+  // 4. Tanggal dengan nama bulan: '1 Jan 2026', '1 Januari 2026', '25 Sep 26'
+  const named = /^(\d{1,2})\s+([a-zA-Z]+)\s+(\d{2,4})$/.exec(s)
+  if (named) {
+    const day = parseInt(named[1], 10)
+    const mStr = named[2].toLowerCase()
+    const mNum = MONTH_TO_NUMBER[mStr]
+    let year = parseInt(named[3], 10)
+    if (year < 100) year += 2000
+    if (mNum && day >= 1 && day <= 31 && year >= 2000 && year <= 2099) {
+      const dd = String(day).padStart(2, '0')
+      const mm = String(mNum).padStart(2, '0')
+      const yyyy = String(year)
+      return { dateISO: `${yyyy}-${mm}-${dd}`, year: yyyy, month: mNum, day, display: `${dd}/${mm}/${yyyy}` }
+    }
+  }
+
+  // 5. Bulan-Tahun tanpa hari: e.g. '09/2026', '9-2026', '09-26', '9/26'
+  const myNum = /^(\d{1,2})[-\/\.](\d{2,4})$/.exec(s)
+  if (myNum) {
+    const month = parseInt(myNum[1], 10)
+    let year = parseInt(myNum[2], 10)
+    if (year < 100) year += 2000
+    if (month >= 1 && month <= 12 && year >= 2000 && year <= 2099) {
+      const mm = String(month).padStart(2, '0')
+      const yyyy = String(year)
+      return { dateISO: `${yyyy}-${mm}`, year: yyyy, month, isMonthYearOnly: true, display: `${mm}/${yyyy}` }
+    }
+  }
+
+  return null
+}
+
 /**
  * Mengklasifikasikan 1 atom (kata tunggal dalam OR atau clause tunggal)
  */
@@ -167,7 +276,20 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
   const trimmed = cleanQuote(rawAtom).trim()
   const lower = trimmed.toLowerCase()
 
-  // 1. Tahun (4 digit rentang 2000 - 2099)
+  // 1. Tanggal Manual (D-M-YY, D/M/YYYY, 1 Jan 2026, 09/2026, dll.)
+  const parsedDate = parseFlexibleDateString(trimmed)
+  if (parsedDate) {
+    return {
+      raw: trimmed,
+      category: 'date',
+      dateValue: parsedDate.dateISO,
+      year: parsedDate.year,
+      month: parsedDate.month,
+      day: parsedDate.day,
+    }
+  }
+
+  // 2. Tahun (4 digit rentang 2000 - 2099)
   if (/^\d{4}$/.test(trimmed)) {
     const yNum = parseInt(trimmed, 10)
     if (yNum >= 2000 && yNum <= 2099) {
@@ -175,12 +297,30 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     }
   }
 
-  // 2. Bulan (Nama bulan Indonesia / Inggris / singkatan)
+  // 3. Bulan (Nama bulan Indonesia / Inggris / singkatan)
   if (MONTH_TO_NUMBER[lower] !== undefined) {
     return { raw: trimmed, category: 'month', month: MONTH_TO_NUMBER[lower] }
   }
 
-  // 3. Status Rencana & Status Unit
+  // 4. Prioritas / Pusat Alert (Prior, Urgent, Mendesak, Prioritas)
+  if (['prior', 'urgent', 'mendesak', 'prioritas', 'alert'].includes(lower)) {
+    return { raw: trimmed, category: 'priority', isPrior: true }
+  }
+
+  // 5. Dukungan Part (Support: By BP / Principal vs By Customer)
+  // Aturan: By Principal = By Bina Pertiwi (Internal)
+  if (
+    ['bp', 'bina pertiwi', 'by bp', 'by bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by principal', 'by pricipal', 'by prinsipal'].includes(lower)
+  ) {
+    return { raw: trimmed, category: 'support', supportValue: 'bp' }
+  }
+  if (
+    ['customer', 'by customer', 'pelanggan', 'by pelanggan', 'cust', 'by cust'].includes(lower)
+  ) {
+    return { raw: trimmed, category: 'support', supportValue: 'customer' }
+  }
+
+  // 6. Status Rencana & Status Unit
   const normStatus = lower.replace(/\s+/g, '-')
   if (['overdue', 'terlambat', 'telat', 'lewat', 'jatuh-tempo'].includes(normStatus)) {
     return { raw: trimmed, category: 'status', status: 'overdue' }
@@ -207,7 +347,7 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'status', status: 'maintenance' }
   }
 
-  // 4. Kesiapan Part (Readiness)
+  // 7. Kesiapan Part (Readiness)
   if (['ready', 'siap', 'lengkap'].includes(normStatus)) {
     return { raw: trimmed, category: 'readiness', readiness: 'ready' }
   }
@@ -380,6 +520,25 @@ export function parseFilterTokens(chips: string[] = [], pendingText: string = ''
  */
 export function matchAtomAgainstItem(item: FilterableItem, atom: FilterAtom): boolean {
   switch (atom.category) {
+    case 'date': {
+      if (!item.date) return false
+      return item.date.startsWith(atom.dateValue!)
+    }
+
+    case 'priority': {
+      return Boolean(item.isPrior || item.isUrgent)
+    }
+
+    case 'support': {
+      if (atom.supportValue === 'bp') {
+        return Boolean(item.hasBpSupport)
+      }
+      if (atom.supportValue === 'customer') {
+        return Boolean(item.hasCustSupport)
+      }
+      return false
+    }
+
     case 'year': {
       if (item.year) return item.year === atom.year
       if (item.date) return item.date.startsWith(atom.year!)

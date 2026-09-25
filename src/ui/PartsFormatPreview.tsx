@@ -6,7 +6,7 @@ import { upsert, updatePlansPartStatus } from '../db'
 import { copyTsv, copyText, notify } from '../export'
 import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
-import { cleanModel } from '../rules'
+import { cleanModel, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
 import { fmt } from '../dates'
 import { PaginationBar } from './PaginationBar'
@@ -89,8 +89,8 @@ function aggregatePartsByMaterial(
       }
     })
     .sort((a, b) => {
-      const aBp = (a.support || '').toLowerCase().includes('bina pertiwi')
-      const bBp = (b.support || '').toLowerCase().includes('bina pertiwi')
+      const aBp = isBpOrPrincipalSupport(a.support)
+      const bBp = isBpOrPrincipalSupport(b.support)
       if (aBp && !bBp) return -1
       if (!aBp && bBp) return 1
       return b.totalQty - a.totalQty || a.material.localeCompare(b.material)
@@ -274,10 +274,10 @@ export function PartsFormatPreview({
         const aStr = ((a.support || '') + ' ' + (a.supports ? a.supports.join(' ') : '')).toLowerCase()
         const bStr = ((b.support || '') + ' ' + (b.supports ? b.supports.join(' ') : '')).toLowerCase()
 
-        const aHasBp = aStr.includes('bina pertiwi')
-        const bHasBp = bStr.includes('bina pertiwi')
-        const aHasCust = aStr.includes('customer')
-        const bHasCust = bStr.includes('customer')
+        const aHasBp = isBpOrPrincipalSupport(aStr)
+        const bHasBp = isBpOrPrincipalSupport(bStr)
+        const aHasCust = isCustomerSupport(aStr)
+        const bHasCust = isCustomerSupport(bStr)
 
         if (supportSortTarget === 'bp') {
           // Priority rank: 0 = Ada Bina Pertiwi, 1 = Ada Customer, 2 = Lainnya / kosong
@@ -758,7 +758,7 @@ export function PartsFormatPreview({
         const fallback = matrixGlobalMap.get(p.material.trim().toUpperCase())
         const sup = p.support || fallback?.support || '—'
         const rem = p.remarks || fallback?.remarks || '—'
-        const isPartCust = sup.toLowerCase().includes('customer') && !sup.toLowerCase().includes('bina pertiwi')
+        const isPartCust = isCustomerSupport(sup)
         const rowReadiness = isPartCust ? 'By Customer' : readiness
         rows.push([
           customer,
@@ -1106,7 +1106,7 @@ export function PartsFormatPreview({
                     <td style={pnTdStyle}>
                       {it.supports.length > 0 ? (
                         it.supports.map((s, idx) => {
-                          const isBp = s.toLowerCase().includes('bina pertiwi')
+                          const isBp = isBpOrPrincipalSupport(s)
                           return (
                             <span key={idx}>
                               {idx > 0 && <span style={{ color: 'var(--muted)' }}>, </span>}
@@ -1670,7 +1670,7 @@ export function PartsFormatPreview({
                   const fallback = matrixGlobalMap.get(p.material.trim().toUpperCase())
                   const sup = p.support || fallback?.support || '—'
                   const rem = p.remarks || fallback?.remarks || '—'
-                  const isBp = sup.toLowerCase().includes('bina pertiwi')
+                  const isBp = isBpOrPrincipalSupport(sup)
 
                   return (
                     <tr

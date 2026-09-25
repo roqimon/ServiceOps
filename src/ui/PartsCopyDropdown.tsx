@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { copyTsv, copyText } from '../export'
 import { fmt } from '../dates'
-import { cleanModel } from '../rules'
+import { cleanModel, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import type { PartStatus } from '../types'
 import type { PlanWithParts } from '../partsCalc'
 export type { PlanWithParts }
@@ -76,12 +76,10 @@ export function aggregatePartsByMaterial(plans: PlanWithParts[]): AggregatedPart
       units: item.units,
     }))
     .sort((a, b) => {
-      const aStr = (a.support || '').toLowerCase()
-      const bStr = (b.support || '').toLowerCase()
-      const aHasBp = aStr.includes('bina pertiwi')
-      const bHasBp = bStr.includes('bina pertiwi')
-      const aHasCust = aStr.includes('customer')
-      const bHasCust = bStr.includes('customer')
+      const aHasBp = isBpOrPrincipalSupport(a.support)
+      const bHasBp = isBpOrPrincipalSupport(b.support)
+      const aHasCust = isCustomerSupport(a.support)
+      const bHasCust = isCustomerSupport(b.support)
       const rankA = aHasBp ? 0 : aHasCust ? 1 : 2
       const rankB = bHasBp ? 0 : bHasCust ? 1 : 2
       let cmp = rankA - rankB
@@ -206,7 +204,7 @@ export function PartsCopyDropdown({
         return [[c, u, s, j, d, '—', 'Belum ada spare part terpetakan', '0', 'PC', '—', '—', r]]
       }
       return it.parts.map((p) => {
-        const isPartCust = (p.support || '').toLowerCase().includes('customer') && !(p.support || '').toLowerCase().includes('bina pertiwi')
+        const isPartCust = isCustomerSupport(p.support)
         const rowReadiness = isPartCust ? 'By Customer' : r
         return [
           c,

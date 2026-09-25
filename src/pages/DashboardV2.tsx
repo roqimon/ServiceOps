@@ -1146,7 +1146,7 @@ export default function DashboardV2() {
               <div className="kpi-body">
                 <div className="kpi-label">Terlambat</div>
                               <div className="kpi-value">{kpiData.overdue}</div>
-                              <div className="kpi-sub">Plan urgent {kpiData.total > 0 ? Math.round((kpiData.overdue / kpiData.total) * 100) : 0}%</div>
+                              <div className="kpi-sub">Plan Prior {kpiData.total > 0 ? Math.round((kpiData.overdue / kpiData.total) * 100) : 0}%</div>
               </div>
             </div>
 

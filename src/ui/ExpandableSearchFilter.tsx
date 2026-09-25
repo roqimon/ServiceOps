@@ -122,7 +122,7 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
   addSuggestion({ value: 'ready', label: 'Ready', sublabel: 'Spare Part Siap Lengkap', category: 'readiness', keywords: ['siap', 'lengkap'] })
   addSuggestion({ value: 'partial', label: 'Partial', sublabel: 'Spare Part Sebagian', category: 'readiness', keywords: ['sebagian'] })
   addSuggestion({ value: 'not-ready', label: 'Not Ready', sublabel: 'Spare Part Belum Siap', category: 'readiness', keywords: ['belum siap', 'kosong', 'indent'] })
-  addSuggestion({ value: 'by-customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan', category: 'readiness', keywords: ['customer', 'pelanggan'] })
+  addSuggestion({ value: 'by-customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan / Customer', category: 'readiness', keywords: ['by customer', 'by-customer', 'customer', 'pelanggan', 'cust', 'by cust'] })
 
   // 6. Model Unit
   for (const u of units) {
@@ -279,7 +279,6 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
   // 14. Dukungan Part (Support)
   addSuggestion({ value: 'bp', label: 'By BP', sublabel: 'Dukungan Internal BP / Principal', category: 'support', keywords: ['bp', 'bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by bp', 'by principal'] })
   addSuggestion({ value: 'principal', label: 'By Principal', sublabel: 'Disediakan Principal (Bina Pertiwi)', category: 'support', keywords: ['principal', 'pricipal', 'prinsipal', 'by principal', 'bp', 'bina pertiwi'] })
-  addSuggestion({ value: 'customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan / Customer', category: 'support', keywords: ['customer', 'pelanggan', 'by customer'] })
 
   // 15. Warranty
   addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'general', keywords: ['garansi'] })

@@ -307,17 +307,12 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'priority', isPrior: true }
   }
 
-  // 5. Dukungan Part (Support: By BP / Principal vs By Customer)
+  // 5. Dukungan Part (Support: By BP / Principal)
   // Aturan: By Principal = By Bina Pertiwi (Internal)
   if (
     ['bp', 'bina pertiwi', 'by bp', 'by bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by principal', 'by pricipal', 'by prinsipal'].includes(lower)
   ) {
     return { raw: trimmed, category: 'support', supportValue: 'bp' }
-  }
-  if (
-    ['customer', 'by customer', 'pelanggan', 'by pelanggan', 'cust', 'by cust'].includes(lower)
-  ) {
-    return { raw: trimmed, category: 'support', supportValue: 'customer' }
   }
 
   // 6. Status Rencana & Status Unit
@@ -357,7 +352,10 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
   if (['not-ready', 'belum-siap', 'kosong', 'indent'].includes(normStatus) || lower === 'not ready' || lower === 'belum siap') {
     return { raw: trimmed, category: 'readiness', readiness: 'not-ready' }
   }
-  if (['by-customer', 'customer', 'pelanggan'].includes(normStatus) || lower === 'by customer') {
+  if (
+    ['by-customer', 'by customer', 'customer', 'pelanggan', 'cust', 'by cust'].includes(normStatus) ||
+    ['by-customer', 'by customer', 'customer', 'pelanggan', 'cust', 'by cust'].includes(lower)
+  ) {
     return { raw: trimmed, category: 'readiness', readiness: 'by-customer' }
   }
 
@@ -533,7 +531,7 @@ export function matchAtomAgainstItem(item: FilterableItem, atom: FilterAtom): bo
       if (atom.supportValue === 'bp') {
         return Boolean(item.hasBpSupport)
       }
-      if (atom.supportValue === 'customer') {
+      if (atom.supportValue === 'customer' || atom.supportValue === 'by-customer') {
         return Boolean(item.hasCustSupport)
       }
       return false
@@ -562,9 +560,13 @@ export function matchAtomAgainstItem(item: FilterableItem, atom: FilterAtom): bo
     }
 
     case 'readiness': {
+      const atomReadiness = atom.readiness!.toLowerCase().replace(/\s+/g, '-')
+      if (atomReadiness === 'by-customer') {
+        const itemReadiness = (item.readiness || '').toLowerCase().replace(/\s+/g, '-')
+        return itemReadiness === 'by-customer' || Boolean(item.hasCustSupport)
+      }
       if (!item.readiness) return false
       const itemReadiness = item.readiness.toLowerCase().replace(/\s+/g, '-')
-      const atomReadiness = atom.readiness!.toLowerCase().replace(/\s+/g, '-')
       return itemReadiness === atomReadiness
     }
 

@@ -872,7 +872,7 @@ export default function Parts() {
 
       if (exclude !== 'support' && supportFilter.length > 0) {
         const isBp = supportFilter.includes('bp')
-        const isCust = supportFilter.includes('customer')
+        const isCust = supportFilter.includes('by-customer') || supportFilter.includes('customer')
         if (isBp && !isCust) {
           const hasBp = item.parts.length === 0 || item.parts.some((p) => isBpOrPrincipalSupport(p.support))
           if (!hasBp) return false
@@ -991,7 +991,7 @@ export default function Parts() {
   const filteredPlans = useMemo(() => {
     const base = plansExcluding('none')
     const isBp = supportFilter.includes('bp')
-    const isCust = supportFilter.includes('customer')
+    const isCust = supportFilter.includes('by-customer') || supportFilter.includes('customer')
 
     return base
       .map((item) => {
@@ -1031,7 +1031,7 @@ export default function Parts() {
   const plansForDashboard = useMemo(() => {
     const base = plansExcluding('readiness')
     const isBp = supportFilter.includes('bp')
-    const isCust = supportFilter.includes('customer')
+    const isCust = supportFilter.includes('by-customer') || supportFilter.includes('customer')
 
     return base
       .map((item) => {
@@ -1259,7 +1259,7 @@ export default function Parts() {
     }
     return [
       { value: 'bp', label: '🛡️ Support By BP / Principal', sublabel: `${bpCount} plan`, keywords: 'bina pertiwi bp principal pricipal prinsipal' },
-      { value: 'customer', label: '🤝 By Customer', sublabel: `${custCount} plan`, keywords: 'customer cust' },
+      { value: 'by-customer', label: '🤝 By Customer', sublabel: `${custCount} plan`, keywords: 'by customer customer cust' },
     ]
   }, [plansExcluding])
 
@@ -1279,8 +1279,10 @@ export default function Parts() {
 
   const activeSupportLabel = useMemo(() => {
     if (supportFilter.length === 0) return 'Semua Support'
-    if (supportFilter.includes('bp') && !supportFilter.includes('customer')) return 'Support By BP Saja'
-    if (supportFilter.includes('customer') && !supportFilter.includes('bp')) return 'By Customer Saja'
+    const isBp = supportFilter.includes('bp')
+    const isCust = supportFilter.includes('by-customer') || supportFilter.includes('customer')
+    if (isBp && !isCust) return 'Support By BP Saja'
+    if (isCust && !isBp) return 'By Customer Saja'
     return 'BP & Customer'
   }, [supportFilter])
 

@@ -955,11 +955,14 @@ export default function Parts() {
         const hasBpPlan = item.parts.length === 0 || item.parts.some((p) => isBpOrPrincipalSupport(p.support))
         const hasCustPlan = item.parts.some((p) => isCustomerSupport(p.support))
 
+        const mNum = item.effectiveDate ? parseInt(item.effectiveDate.slice(5, 7), 10) : null
         const itemTarget: FilterableItem = {
           id: item.plan.id,
           date: item.effectiveDate,
           year: item.effectiveDate ? item.effectiveDate.slice(0, 4) : null,
-          month: item.effectiveDate ? parseInt(item.effectiveDate.slice(5, 7), 10) : null,
+          month: mNum,
+          quarter: mNum ? (`Q${Math.ceil(mNum / 3)}` as 'Q1' | 'Q2' | 'Q3' | 'Q4') : null,
+          periodBucket: item.periodBucket,
           status: item.statusKey,
           readiness: item.readinessKey,
           hasBpSupport: hasBpPlan,
@@ -967,6 +970,7 @@ export default function Parts() {
           isPrior: isUrgent,
           isUrgent: isUrgent,
           job: item.plan.job,
+          basis: item.plan.basis,
           customerId: item.customer?.id || item.unit?.customerId,
           customerCodes: [item.customer?.code].filter(Boolean) as string[],
           customerName: item.customer?.name || item.customerDisplayName,
@@ -1095,9 +1099,11 @@ export default function Parts() {
       done: 0,
       urgent: 0,
       prior: 0,
+      'in-progress': 0,
     }
     for (const p of base) {
       if (p.plan.status === 'done') counts.done++
+      if (p.plan.status === 'in-progress') counts['in-progress']++
       if (urgentPlanIds.has(p.plan.id)) {
         counts.urgent++
         counts.prior++

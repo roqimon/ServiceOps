@@ -9,15 +9,20 @@ import type { Customer } from '../types'
 
 export type FilterTokenCategory =
   | 'date'
+  | 'date-range'
   | 'year'
   | 'month'
+  | 'quarter'
+  | 'period'
   | 'status'
   | 'readiness'
   | 'support'
   | 'priority'
   | 'job'
+  | 'basis'
   | 'customer'
   | 'model'
+  | 'productFamily'
   | 'location'
   | 'mechanic'
   | 'unit'
@@ -28,17 +33,23 @@ export interface FilterAtom {
   raw: string
   category: FilterTokenCategory
   dateValue?: string // YYYY-MM-DD or YYYY-MM
+  startDate?: string // YYYY-MM-DD (untuk rentang tanggal)
+  endDate?: string // YYYY-MM-DD (untuk rentang tanggal)
   year?: string
   month?: number // 1..12
   day?: number // 1..31
-  status?: string // 'overdue' | 'planned' | 'in-progress' | 'done' | 'active' | 'breakdown' | 'standby' | 'maintenance'
+  quarterValue?: 'Q1' | 'Q2' | 'Q3' | 'Q4'
+  periodBucket?: string // 'w1' | 'w2' | 'w3' | 'w4' | 'm1' | 'm2' | 'm3' | 'm4' | 'overdue' | 'done' | 'nextmonth'
+  status?: string // 'overdue' | 'planned' | 'in-progress' | 'done' | 'pending' | 'canceled' | 'active' | 'breakdown' | 'standby' | 'maintenance'
   readiness?: string // 'ready' | 'partial' | 'not-ready' | 'by-customer'
   supportValue?: 'bp' | 'customer'
   isPrior?: boolean
   job?: string
+  basisValue?: 'hm' | 'calendar' | 'manual'
   customerValues?: string[]
   model?: string
   cleanModel?: string
+  productFamily?: string
   location?: string
   mechanic?: string
   serial?: string
@@ -52,6 +63,8 @@ export interface FilterToken {
   atoms: FilterAtom[]
   category?: FilterTokenCategory
   dateValue?: string
+  startDate?: string
+  endDate?: string
   year?: string
   month?: number // 1..12
   status?: string
@@ -69,9 +82,12 @@ export interface FilterableItem {
   date?: string | null
   year?: string | null
   month?: number | null
+  quarter?: string | null
+  periodBucket?: string | null
   status?: string | null
   readiness?: string | null
   job?: string | null
+  basis?: string | null
   customerId?: string | null
   customerCodes?: string[]
   customerName?: string | null
@@ -269,6 +285,104 @@ export function parseFlexibleDateString(input: string): ParsedFlexibleDate | nul
   return null
 }
 
+export interface ParsedFlexibleDateRange {
+  startDate: string // 'YYYY-MM-DD'
+  endDate: string // 'YYYY-MM-DD'
+  display: string
+  raw: string
+}
+
+/**
+ * Mem-parse rentang tanggal dari string input, misalnya:
+ * - 1-1-26 - 31-12-26, 1-1-2026 - 31-12-2026
+ * - 01/01/2026 - 31/12/2026, 1/1/26 - 31/12/26
+ * - 1-1-26 s/d 31-12-26, 1-1-26 to 31-12-26, 1-1-26 sampai 31-12-26, 1-1-26 ~ 31-12-26
+ * - 2026-01-01 - 2026-12-31, 2026-01-01..2026-12-31
+ * - 1-1-26-31-12-26, 1/1/26-31/12/26
+ */
+export function parseFlexibleDateRangeString(input: string): ParsedFlexibleDateRange | null {
+  if (!input) return null
+  const s = input.trim()
+
+  const cleaned = s.replace(/^range:/i, '').trim()
+
+  let part1: string | null = null
+  let part2: string | null = null
+
+  // 1. Separator kata kunci atau dua titik: '..', 's/d', 's.d', 'to', 'sampai', '~'
+  const keywordMatch = /^(.*?)\s*(?:\.\.|(?:\s+|^)(?:s\/d|s\.d|to|sampai)(?:\s+|$)|~)\s*(.*?)$/i.exec(cleaned)
+  if (keywordMatch && keywordMatch[1] && keywordMatch[2]) {
+    part1 = keywordMatch[1].trim()
+    part2 = keywordMatch[2].trim()
+  }
+
+  // 2. Separator dash/en-dash/em-dash dengan spasi: ' - ', ' – ', ' — '
+  if (!part1) {
+    const spaceDashMatch = /^(.*?)\s+[-–—]\s+(.*?)$/.exec(cleaned)
+    if (spaceDashMatch && spaceDashMatch[1] && spaceDashMatch[2]) {
+      part1 = spaceDashMatch[1].trim()
+      part2 = spaceDashMatch[2].trim()
+    }
+  }
+
+  // 3. Tanggal slash atau titik yang dipisahkan dash: '1/1/26-31/12/26' atau '1.1.26-31.12.26'
+  if (!part1) {
+    const slashDashMatch = /^(\d{1,2}[\/\.]\d{1,2}[\/\.]\d{2,4})\s*[-–—]\s*(\d{1,2}[\/\.]\d{1,2}[\/\.]\d{2,4})$/.exec(cleaned)
+    if (slashDashMatch) {
+      part1 = slashDashMatch[1].trim()
+      part2 = slashDashMatch[2].trim()
+    }
+  }
+
+  // 4. Tanggal dash dipisahkan dash tanpa spasi: '1-1-26-31-12-26' atau '1-1-2026-31-12-2026'
+  if (!part1) {
+    const dashDashMatch = /^(\d{1,2}-\d{1,2}-\d{2,4})[-–—](\d{1,2}-\d{1,2}-\d{2,4})$/.exec(cleaned)
+    if (dashDashMatch) {
+      part1 = dashDashMatch[1].trim()
+      part2 = dashDashMatch[2].trim()
+    }
+  }
+
+  // 5. Tanggal ISO dipisahkan dash: '2026-01-01-2026-12-31'
+  if (!part1) {
+    const isoIsoMatch = /^(\d{4}-\d{2}-\d{2})\s*[-–—]\s*(\d{4}-\d{2}-\d{2})$/.exec(cleaned)
+    if (isoIsoMatch) {
+      part1 = isoIsoMatch[1].trim()
+      part2 = isoIsoMatch[2].trim()
+    }
+  }
+
+  if (!part1 || !part2) return null
+
+  const d1 = parseFlexibleDateString(part1)
+  const d2 = parseFlexibleDateString(part2)
+  if (!d1 || !d2) return null
+
+  const iso1 = d1.dateISO.length === 7 ? `${d1.dateISO}-01` : d1.dateISO
+  let iso2 = d2.dateISO
+  if (d2.isMonthYearOnly && d2.year && d2.month) {
+    const lastDay = new Date(parseInt(d2.year, 10), d2.month, 0).getDate()
+    iso2 = `${d2.year}-${String(d2.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+  } else if (iso2.length === 7) {
+    iso2 = `${iso2}-01`
+  }
+
+  let startDate = iso1
+  let endDate = iso2
+  if (startDate > endDate) {
+    const tmp = startDate
+    startDate = endDate
+    endDate = tmp
+  }
+
+  return {
+    startDate,
+    endDate,
+    display: `${d1.display} - ${d2.display}`,
+    raw: s,
+  }
+}
+
 /**
  * Mengklasifikasikan 1 atom (kata tunggal dalam OR atau clause tunggal)
  */
@@ -276,7 +390,18 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
   const trimmed = cleanQuote(rawAtom).trim()
   const lower = trimmed.toLowerCase()
 
-  // 1. Tanggal Manual (D-M-YY, D/M/YYYY, 1 Jan 2026, 09/2026, dll.)
+  // 0. Rentang Tanggal Manual (e.g. 1-1-26 - 31-12-26, 1-1-2026 - 31-12-2026, 1/1/26 s/d 31/12/26, 2026-01-01..2026-12-31)
+  const parsedRange = parseFlexibleDateRangeString(trimmed)
+  if (parsedRange) {
+    return {
+      raw: trimmed,
+      category: 'date-range',
+      startDate: parsedRange.startDate,
+      endDate: parsedRange.endDate,
+    }
+  }
+
+  // 1. Tanggal Manual Tunggal (D-M-YY, D/M/YYYY, 1 Jan 2026, 09/2026, dll.)
   const parsedDate = parseFlexibleDateString(trimmed)
   if (parsedDate) {
     return {
@@ -297,17 +422,43 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     }
   }
 
-  // 3. Bulan (Nama bulan Indonesia / Inggris / singkatan)
+  // 3. Kuartal (Q1 - Q4, Kuartal 1 - 4, Triwulan 1 - 4, K1 - K4)
+  const qMatch = /^(?:q|kuartal\s*|triwulan\s*|k)([1-4])$/i.exec(trimmed)
+  if (qMatch) {
+    const qNum = qMatch[1]
+    return { raw: trimmed, category: 'quarter', quarterValue: `Q${qNum}` as 'Q1' | 'Q2' | 'Q3' | 'Q4' }
+  }
+
+  // 4. Bulan (Nama bulan Indonesia / Inggris / singkatan)
   if (MONTH_TO_NUMBER[lower] !== undefined) {
     return { raw: trimmed, category: 'month', month: MONTH_TO_NUMBER[lower] }
   }
 
-  // 4. Prioritas / Pusat Alert (Prior, Urgent, Mendesak, Prioritas)
-  if (['prior', 'urgent', 'mendesak', 'prioritas', 'alert'].includes(lower)) {
+  // 5. Bucket Periode Mingguan & Bulanan (W1-W4, M1-M4, Minggu 1-4, Pekan 1-4, Bulan 1-4, Minggu Ini, Bulan Depan)
+  const wMatch = /^(?:w|minggu\s*|pekan\s*)([1-4])$/i.exec(trimmed)
+  if (wMatch) {
+    return { raw: trimmed, category: 'period', periodBucket: `w${wMatch[1]}` }
+  }
+  if (['this-week', 'this week', 'minggu ini', 'pekan ini', 'minggu-ini'].includes(lower)) {
+    return { raw: trimmed, category: 'period', periodBucket: 'w1' }
+  }
+  const mMatch = /^(?:m|bulan\s*)([1-4])$/i.exec(trimmed)
+  if (mMatch) {
+    return { raw: trimmed, category: 'period', periodBucket: `m${mMatch[1]}` }
+  }
+  if (['this-month', 'this month', 'bulan ini', 'bulan-ini'].includes(lower)) {
+    return { raw: trimmed, category: 'period', periodBucket: 'm1' }
+  }
+  if (['next-month', 'next month', 'bulan depan', 'bulan-depan'].includes(lower)) {
+    return { raw: trimmed, category: 'period', periodBucket: 'm2' }
+  }
+
+  // 6. Prioritas / Pusat Alert (Prior, Urgent, Mendesak, Prioritas, H-7, H-30)
+  if (['prior', 'urgent', 'mendesak', 'prioritas', 'alert', 'darurat', 'h-7', 'h7', 'h - 7', 'h-30', 'h30', 'h - 30'].includes(lower)) {
     return { raw: trimmed, category: 'priority', isPrior: true }
   }
 
-  // 5. Dukungan Part (Support: By BP / Principal)
+  // 7. Dukungan Part (Support: By BP / Principal)
   // Aturan: By Principal = By Bina Pertiwi (Internal)
   if (
     ['bp', 'bina pertiwi', 'by bp', 'by bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by principal', 'by pricipal', 'by prinsipal'].includes(lower)
@@ -315,19 +466,41 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'support', supportValue: 'bp' }
   }
 
-  // 6. Status Rencana & Status Unit
+  // 8. Basis Penjadwalan (Basis HM, Basis Kalender, Basis Manual)
+  if (['basis-hm', 'basis hm', 'hm', 'hour-meter', 'hour meter', 'hourmeter'].includes(lower)) {
+    return { raw: trimmed, category: 'basis', basisValue: 'hm' }
+  }
+  if (['basis-kalender', 'basis kalender', 'kalender', 'calendar', 'basis calendar'].includes(lower)) {
+    return { raw: trimmed, category: 'basis', basisValue: 'calendar' }
+  }
+  if (['basis-manual', 'basis manual', 'manual'].includes(lower)) {
+    return { raw: trimmed, category: 'basis', basisValue: 'manual' }
+  }
+
+  // 9. Status Rencana & Status Unit
   const normStatus = lower.replace(/\s+/g, '-')
-  if (['overdue', 'terlambat', 'telat', 'lewat', 'jatuh-tempo'].includes(normStatus)) {
+  if (['overdue', 'terlambat', 'telat', 'lewat', 'jatuh-tempo', 'lewat-tempo'].includes(normStatus)) {
     return { raw: trimmed, category: 'status', status: 'overdue' }
   }
-  if (['planned', 'plan', 'terjadwal', 'rencana'].includes(normStatus)) {
+  if (['planned', 'plan', 'terjadwal', 'rencana', 'agenda'].includes(normStatus)) {
     return { raw: trimmed, category: 'status', status: 'planned' }
   }
-  if (['in-progress', 'berjalan', 'proses', 'berlangsung'].includes(normStatus) || lower === 'in progress') {
+  if (
+    ['in-progress', 'inprogress', 'progress', 'berjalan', 'sedang-berjalan', 'proses', 'on-progress', 'berlangsung', 'sedang-servis', 'servis-berjalan', 'dikerjakan', 'sedang-dikerjakan'].includes(normStatus) ||
+    lower === 'in progress' ||
+    lower === 'sedang berjalan' ||
+    lower === 'sedang servis'
+  ) {
     return { raw: trimmed, category: 'status', status: 'in-progress' }
   }
-  if (['done', 'selesai', 'tuntas'].includes(normStatus)) {
+  if (['done', 'selesai', 'tuntas', 'komplit'].includes(normStatus)) {
     return { raw: trimmed, category: 'status', status: 'done' }
+  }
+  if (['pending', 'tertunda', 'tunda', 'hold', 'menunggu'].includes(normStatus)) {
+    return { raw: trimmed, category: 'status', status: 'pending' }
+  }
+  if (['canceled', 'cancelled', 'batal', 'dibatalkan'].includes(normStatus)) {
+    return { raw: trimmed, category: 'status', status: 'canceled' }
   }
   if (['active', 'aktif', 'operasi'].includes(normStatus)) {
     return { raw: trimmed, category: 'status', status: 'active' }
@@ -342,7 +515,30 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'status', status: 'maintenance' }
   }
 
-  // 7. Kesiapan Part (Readiness)
+  // 10. Kategori / Product Family Unit
+  if (['forklift', 'komatsu forklift', 'komatsu-forklift'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Komatsu Forklift' }
+  }
+  if (['kubota', 'traktor', 'tractor', 'harvester', 'combine harvester'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Kubota' }
+  }
+  if (['komatsu-genset', 'komatsu genset', 'genset komatsu', 'genset'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Komatsu Genset' }
+  }
+  if (['kirloskar', 'kirloskar-genset', 'kirloskar genset', 'genset kirloskar'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Kirloskar Genset' }
+  }
+  if (['towerlamp', 'light tower', 'tower lamp', 'lampu sorot'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Towerlamp' }
+  }
+  if (['transporter', 'atex', 'atex transporter', 'crawler transporter'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'ATEX Transporter' }
+  }
+  if (['rental', 'rental fleet', 'armada rental'].includes(normStatus)) {
+    return { raw: trimmed, category: 'productFamily', productFamily: 'Rental Fleet' }
+  }
+
+  // 11. Kesiapan Part (Readiness)
   if (['ready', 'siap', 'lengkap'].includes(normStatus)) {
     return { raw: trimmed, category: 'readiness', readiness: 'ready' }
   }
@@ -359,7 +555,7 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'readiness', readiness: 'by-customer' }
   }
 
-  // 5. Garansi (Warranty)
+  // 12. Garansi (Warranty)
   if (['warranty', 'garansi'].includes(normStatus)) {
     return { raw: trimmed, category: 'warranty', warranty: true }
   }
@@ -367,18 +563,18 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     return { raw: trimmed, category: 'warranty', warranty: false }
   }
 
-  // 6. Pekerjaan Servis (Job)
+  // 13. Pekerjaan Servis (Job)
   if (isKnownJobString(trimmed)) {
     return { raw: trimmed, category: 'job', job: standardJobKey(trimmed) }
   }
 
-  // 7. Pelanggan & Singkatan
+  // 14. Pelanggan & Singkatan
   const custMatches = matchCustomerTokenValues(trimmed, customers)
   if (custMatches && custMatches.length > 0) {
     return { raw: trimmed, category: 'customer', customerValues: custMatches }
   }
 
-  // 8. Model Unit
+  // 15. Model Unit
   if (isLikelyModelString(trimmed)) {
     return {
       raw: trimmed,
@@ -388,12 +584,12 @@ export function classifyAtom(rawAtom: string, customers: Customer[] = []): Filte
     }
   }
 
-  // 9. Lokasi & Area Zone
+  // 16. Lokasi & Area Zone
   if (KNOWN_LOCATIONS_SET.has(lower)) {
     return { raw: trimmed, category: 'location', location: trimmed }
   }
 
-  // 10. Fallback / General Free-text
+  // 17. Fallback / General Free-text
   return { raw: trimmed, category: 'general', generalKeyword: lower }
 }
 
@@ -421,6 +617,8 @@ export function classifyFilterToken(
   const category: FilterTokenCategory = isUniform ? firstCat : 'general'
 
   const subTokens = atoms.map((a) => a.raw.toLowerCase())
+  const dateRanges = atoms.filter((a) => a.category === 'date-range')
+  const dateValues = atoms.filter((a) => a.category === 'date').map((a) => a.dateValue!).filter(Boolean)
   const years = atoms.filter((a) => a.category === 'year').map((a) => a.year!).filter(Boolean)
   const months = atoms.filter((a) => a.category === 'month').map((a) => a.month!).filter(Boolean)
   const statuses = atoms.filter((a) => a.category === 'status').map((a) => a.status!).filter(Boolean)
@@ -437,6 +635,9 @@ export function classifyFilterToken(
     subTokens,
     atoms,
     category,
+    dateValue: dateValues[0],
+    startDate: dateRanges[0]?.startDate,
+    endDate: dateRanges[0]?.endDate,
     year: years[0],
     month: months[0],
     status: statuses[0],
@@ -518,9 +719,56 @@ export function parseFilterTokens(chips: string[] = [], pendingText: string = ''
  */
 export function matchAtomAgainstItem(item: FilterableItem, atom: FilterAtom): boolean {
   switch (atom.category) {
+    case 'date-range': {
+      if (!item.date) return false
+      const d = item.date.slice(0, 10)
+      if (atom.startDate && d < atom.startDate) return false
+      if (atom.endDate && d > atom.endDate) return false
+      return true
+    }
+
     case 'date': {
       if (!item.date) return false
       return item.date.startsWith(atom.dateValue!)
+    }
+
+    case 'quarter': {
+      if (!atom.quarterValue) return false
+      if (item.quarter) return item.quarter.toUpperCase() === atom.quarterValue.toUpperCase()
+      const m = item.month ?? (item.date ? parseInt(item.date.slice(5, 7), 10) : null)
+      if (m === null || isNaN(m)) return false
+      const q = `Q${Math.ceil(m / 3)}`
+      return q === atom.quarterValue
+    }
+
+    case 'period': {
+      if (!atom.periodBucket) return false
+      const targetBucket = atom.periodBucket.toLowerCase()
+      if (item.periodBucket) {
+        const itemBucket = item.periodBucket.toLowerCase()
+        if (targetBucket === 'm1') {
+          return ['w1', 'w2', 'w3', 'w4', 'm1', 'thisweek', 'beli'].includes(itemBucket)
+        }
+        if (targetBucket === 'w1') {
+          return ['w1', 'thisweek', 'beli'].includes(itemBucket)
+        }
+        return itemBucket === targetBucket
+      }
+      return false
+    }
+
+    case 'basis': {
+      if (!item.basis) return false
+      const b = item.basis.toLowerCase()
+      if (atom.basisValue === 'hm') return b === 'hm' || b.includes('hour')
+      if (atom.basisValue === 'calendar') return b === 'calendar' || b.includes('kalender')
+      if (atom.basisValue === 'manual') return b === 'manual'
+      return false
+    }
+
+    case 'productFamily': {
+      if (!item.productFamily) return false
+      return item.productFamily.toLowerCase().includes(atom.productFamily!.toLowerCase())
     }
 
     case 'priority': {

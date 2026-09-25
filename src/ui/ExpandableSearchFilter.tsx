@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { parseQueryString, parseFlexibleDateString } from '../utils/multiTagFilter'
+import { parseQueryString, parseFlexibleDateString, parseFlexibleDateRangeString } from '../utils/multiTagFilter'
 import { KNOWN_CUSTOMER_CODES, KNOWN_CUSTOMER_ALIASES, getCustomerCode, getCustomerShortName } from '../customerColors'
 import { cleanModel } from '../rules'
 import type { Customer, DB, ServicePlan, Unit, Mechanic } from '../types'
@@ -8,22 +8,28 @@ export interface SearchSuggestion {
   value: string
   label: string
   sublabel?: string
-  category?: 'customer' | 'model' | 'location' | 'month' | 'year' | 'date' | 'job' | 'status' | 'readiness' | 'support' | 'priority' | 'mechanic' | 'unit' | 'general'
+  category?: 'customer' | 'model' | 'location' | 'month' | 'year' | 'date' | 'date-range' | 'quarter' | 'period' | 'job' | 'basis' | 'status' | 'readiness' | 'support' | 'priority' | 'warranty' | 'mechanic' | 'unit' | 'productFamily' | 'general'
   keywords?: string[]
 }
 
 export const CATEGORY_META: Record<string, { icon: string; label: string; color: string }> = {
-  date: { icon: '📆', label: 'Tanggal', color: '#0284c7' },
+  date: { icon: '📅', label: 'Tanggal', color: '#0284c7' },
+  'date-range': { icon: '📅', label: 'Rentang Tgl', color: '#0284c7' },
+  quarter: { icon: '📊', label: 'Kuartal', color: '#06b6d4' },
+  period: { icon: '⏳', label: 'Periode', color: '#6366f1' },
   priority: { icon: '⚡', label: 'Prioritas', color: '#e11d48' },
   support: { icon: '🤝', label: 'Support', color: '#0891b2' },
+  basis: { icon: '⚙️', label: 'Basis Jadwal', color: '#8b5cf6' },
   month: { icon: '📅', label: 'Bulan', color: '#8b5cf6' },
   year: { icon: '🗓️', label: 'Tahun', color: '#0ea5e9' },
   customer: { icon: '🏢', label: 'Pelanggan', color: '#2563eb' },
   model: { icon: '🚜', label: 'Model', color: '#d97706' },
+  productFamily: { icon: '🚜', label: 'Kategori Unit', color: '#f59e0b' },
   location: { icon: '📍', label: 'Lokasi', color: '#059669' },
   job: { icon: '🔧', label: 'Pekerjaan', color: '#db2777' },
   status: { icon: '⏳', label: 'Status', color: '#4f46e5' },
   readiness: { icon: '📦', label: 'Part Ready', color: '#0d9488' },
+  warranty: { icon: '🛡️', label: 'Garansi', color: '#10b981' },
   mechanic: { icon: '👷', label: 'Mekanik', color: '#ea580c' },
   unit: { icon: '🔢', label: 'Serial SN', color: '#64748b' },
   general: { icon: '🏷️', label: 'Filter', color: '#6b7280' },
@@ -64,6 +70,20 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     { value: 'Desember', label: 'Desember', sublabel: 'Bulan Servis (12 · Des)', category: 'month', keywords: ['des', 'dec', 'desember', 'december', '12'] },
   ]
   for (const m of MONTHS_LIST) addSuggestion(m)
+
+  // 1b. Kuartal (Q1 - Q4)
+  addSuggestion({ value: 'Q1', label: 'Q1', sublabel: 'Kuartal 1 (Januari - Maret)', category: 'quarter', keywords: ['q1', 'kuartal 1', 'triwulan 1', 'k1'] })
+  addSuggestion({ value: 'Q2', label: 'Q2', sublabel: 'Kuartal 2 (April - Juni)', category: 'quarter', keywords: ['q2', 'kuartal 2', 'triwulan 2', 'k2'] })
+  addSuggestion({ value: 'Q3', label: 'Q3', sublabel: 'Kuartal 3 (Juli - September)', category: 'quarter', keywords: ['q3', 'kuartal 3', 'triwulan 3', 'k3'] })
+  addSuggestion({ value: 'Q4', label: 'Q4', sublabel: 'Kuartal 4 (Oktober - Desember)', category: 'quarter', keywords: ['q4', 'kuartal 4', 'triwulan 4', 'k4'] })
+
+  // 1c. Bucket Periode Mingguan & Bulanan
+  addSuggestion({ value: 'W1', label: 'W1', sublabel: 'Minggu ke-1 / Minggu Ini', category: 'period', keywords: ['w1', 'minggu 1', 'minggu ini', 'this week'] })
+  addSuggestion({ value: 'W2', label: 'W2', sublabel: 'Minggu ke-2', category: 'period', keywords: ['w2', 'minggu 2'] })
+  addSuggestion({ value: 'W3', label: 'W3', sublabel: 'Minggu ke-3', category: 'period', keywords: ['w3', 'minggu 3'] })
+  addSuggestion({ value: 'W4', label: 'W4', sublabel: 'Minggu ke-4', category: 'period', keywords: ['w4', 'minggu 4'] })
+  addSuggestion({ value: 'M1', label: 'M1', sublabel: 'Bulan Berjalan (Semua W1-W4)', category: 'period', keywords: ['m1', 'bulan ini', 'this month'] })
+  addSuggestion({ value: 'M2', label: 'M2', sublabel: 'Bulan Depan', category: 'period', keywords: ['m2', 'bulan depan', 'next month'] })
 
   // 2. Tahun (Tahun dari database + sekitarnya)
   const currentYear = new Date().getFullYear()
@@ -107,12 +127,19 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     }
   }
 
+  // 3b. Basis Penjadwalan
+  addSuggestion({ value: 'Basis HM', label: 'Basis HM', sublabel: 'Penjadwalan Berdasarkan Hour Meter', category: 'basis', keywords: ['basis hm', 'hm', 'hour meter', 'hourmeter'] })
+  addSuggestion({ value: 'Basis Kalender', label: 'Basis Kalender', sublabel: 'Penjadwalan Berdasarkan Kalender Tanggal', category: 'basis', keywords: ['basis kalender', 'kalender', 'calendar'] })
+  addSuggestion({ value: 'Basis Manual', label: 'Basis Manual', sublabel: 'Penjadwalan Manual / Ad-hoc', category: 'basis', keywords: ['basis manual', 'manual'] })
+
   // 4. Status Servis & Status Unit
   addSuggestion({ value: 'planned or overdue', label: 'Planned or Overdue', sublabel: 'Jadwal Terencana atau Terlambat (Aktif)', category: 'status', keywords: ['planned', 'overdue', 'terjadwal', 'terlambat', 'or'] })
   addSuggestion({ value: 'planned', label: 'Planned', sublabel: 'Jadwal Terencana', category: 'status', keywords: ['terjadwal', 'plan', 'rencana'] })
-  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan', category: 'status', keywords: ['berjalan', 'progress', 'proses'] })
+  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan (Servis)', category: 'status', keywords: ['berjalan', 'progress', 'proses', 'inprogress', 'sedang berjalan', 'sedang servis'] })
   addSuggestion({ value: 'overdue', label: 'Overdue', sublabel: 'Terlambat / Lewat Jadwal', category: 'status', keywords: ['lewat', 'terlambat', 'telat', 'jatuh tempo'] })
   addSuggestion({ value: 'done', label: 'Done', sublabel: 'Pekerjaan Selesai', category: 'status', keywords: ['selesai', 'tuntas'] })
+  addSuggestion({ value: 'pending', label: 'Pending', sublabel: 'Servis Ditunda / Menunggu', category: 'status', keywords: ['tertunda', 'tunda', 'hold', 'menunggu'] })
+  addSuggestion({ value: 'canceled', label: 'Canceled', sublabel: 'Jadwal Servis Dibatalkan', category: 'status', keywords: ['batal', 'dibatalkan', 'cancelled'] })
   addSuggestion({ value: 'active', label: 'Active', sublabel: 'Unit Beroperasi / Aktif', category: 'status', keywords: ['aktif', 'jalan', 'operasi'] })
   addSuggestion({ value: 'breakdown', label: 'Breakdown', sublabel: 'Unit Rusak / BD', category: 'status', keywords: ['rusak', 'bd', 'mati'] })
   addSuggestion({ value: 'standby', label: 'Standby', sublabel: 'Unit Siaga / Cadangan', category: 'status', keywords: ['siaga', 'cadangan'] })
@@ -273,16 +300,18 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     }
   }
 
-  // 13. Prioritas & Alert (Prior)
+  // 13. Prioritas & Alert (Prior, H-7, H-30)
   addSuggestion({ value: 'Prior', label: 'Prior', sublabel: 'Pusat Alert / Prioritas (Overdue + H-7 + H-30 + Warranty)', category: 'priority', keywords: ['prior', 'urgent', 'mendesak', 'prioritas', 'alert'] })
+  addSuggestion({ value: 'H-7', label: 'H-7', sublabel: 'Alert Jatuh Tempo Mendekat (H-7)', category: 'priority', keywords: ['h-7', 'h7', 'h - 7'] })
+  addSuggestion({ value: 'H-30', label: 'H-30', sublabel: 'Alert Jatuh Tempo Bulan Ini (H-30)', category: 'priority', keywords: ['h-30', 'h30', 'h - 30'] })
 
   // 14. Dukungan Part (Support)
   addSuggestion({ value: 'bp', label: 'By BP', sublabel: 'Dukungan Internal BP / Principal', category: 'support', keywords: ['bp', 'bina pertiwi', 'principal', 'pricipal', 'prinsipal', 'by bp', 'by principal'] })
   addSuggestion({ value: 'principal', label: 'By Principal', sublabel: 'Disediakan Principal (Bina Pertiwi)', category: 'support', keywords: ['principal', 'pricipal', 'prinsipal', 'by principal', 'bp', 'bina pertiwi'] })
 
   // 15. Warranty
-  addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'general', keywords: ['garansi'] })
-  addSuggestion({ value: 'not warranty', label: 'Not Warranty', sublabel: 'Unit Lewat Garansi', category: 'general', keywords: ['tidak garansi', 'habis garansi'] })
+  addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'warranty', keywords: ['garansi'] })
+  addSuggestion({ value: 'not warranty', label: 'Not Warranty', sublabel: 'Unit Lewat Garansi', category: 'warranty', keywords: ['tidak garansi', 'habis garansi'] })
 
   return suggestions
 }
@@ -297,6 +326,17 @@ export function findMatchingDefinedSuggestion(
 ): SearchSuggestion | null {
   const q = rawText.trim().toLowerCase()
   if (!q) return null
+
+  // -2. Cek jika rentang tanggal fleksibel (misal: 1-1-26 - 31-12-26, 1-1-2026 - 31-12-2026, 1/1/26 s/d 31/12/26)
+  const parsedRange = parseFlexibleDateRangeString(rawText)
+  if (parsedRange) {
+    return {
+      value: parsedRange.display,
+      label: parsedRange.display,
+      sublabel: `Filter Rentang Tanggal (${parsedRange.display})`,
+      category: 'date-range',
+    }
+  }
 
   // -1. Cek jika tanggal fleksibel (misal: 1-1-26, 1/1/26, 1/1/2026, 25-09-2026, 09/2026)
   const parsedDate = parseFlexibleDateString(rawText)

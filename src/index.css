@@ -2173,6 +2173,17 @@ table.data td.link:hover { text-decoration: underline; }
   color: #ffffff;
 }
 
+.date-picker-preset-pill.pill-inprogress {
+  color: #8b5cf6;
+  border-color: rgba(139, 92, 246, 0.35);
+}
+.date-picker-preset-pill.pill-inprogress:hover,
+.date-picker-preset-pill.pill-inprogress.active {
+  background: #8b5cf6;
+  border-color: #8b5cf6;
+  color: #ffffff;
+}
+
 /* Range selection in calendar */
 .date-picker-cell.in-range {
   background: var(--accent-soft, rgba(59, 130, 246, 0.18));

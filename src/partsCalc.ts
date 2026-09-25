@@ -62,6 +62,15 @@ export function matchPeriodFilter(d: string, filterValues: string[], today: stri
   // 3b. Jika filter 'prior' / 'urgent' dipilih, cek apakah plan ID ada di set alert prioritas
   if ((filterValues.includes('prior') || filterValues.includes('urgent')) && planId && urgentPlanIds?.has(planId)) return true
 
+  // 3c. Jika filter 'in-progress' dipilih:
+  const isInProgress = status === 'in-progress'
+  const hasInProgressFilter = filterValues.includes('in-progress') || filterValues.includes('inprogress')
+  if (isInProgress && hasInProgressFilter) return true
+  const onlyInProgress = filterValues.every((f) => f === 'in-progress' || f === 'inprogress')
+  if (!isInProgress && onlyInProgress) return false
+  const onlyOtherStatuses = filterValues.every((f) => f === 'done' || f === 'overdue' || f === 'prior' || f === 'urgent')
+  if (isInProgress && onlyOtherStatuses && !hasInProgressFilter) return false
+
   // 4. Untuk plan aktif (BUKAN 'done'), evaluasi kecocokan dengan filterValues (selain 'done')
   const b = periodBucketOf(d, today, status)
   for (const f of filterValues) {

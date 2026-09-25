@@ -966,14 +966,18 @@ export default function Plans() {
           partsText
         )
 
+        const mNum = d ? parseInt(d.slice(5, 7), 10) : null
         const itemTarget: FilterableItem = {
           id: p.id,
           date: d,
           year: d ? d.slice(0, 4) : null,
-          month: d ? parseInt(d.slice(5, 7), 10) : null,
+          month: mNum,
+          quarter: mNum ? (`Q${Math.ceil(mNum / 3)}` as 'Q1' | 'Q2' | 'Q3' | 'Q4') : null,
+          periodBucket: pBucket,
           status: stObj.key,
           readiness: p.partStatus,
           job: p.job,
+          basis: p.basis,
           customerId: cid,
           customerCodes: [cCode].filter(Boolean) as string[],
           customerName: cName,
@@ -1611,6 +1615,7 @@ export default function Plans() {
       all: base.length,
       urgent: 0,
       prior: 0,
+      'in-progress': 0,
       overdue: 0,
       w1: 0,
       w2: 0,
@@ -1624,6 +1629,7 @@ export default function Plans() {
     }
     for (const p of base) {
       if (p.status === 'done') counts.done++
+      if (p.status === 'in-progress') counts['in-progress']++
       if (urgentPlanIds.has(p.id) && p.status !== 'done') {
         counts.urgent++
         counts.prior++
@@ -1648,6 +1654,7 @@ export default function Plans() {
     const base = plansExcluding('bucket')
     const orderedBuckets: { key: string; label: string }[] = [
       { key: 'done', label: 'Done' },
+      { key: 'in-progress', label: 'In Progress' },
       { key: 'overdue', label: 'Overdue' },
       { key: 'urgent', label: 'Prior' },
       { key: 'w1', label: 'W1 (Minggu 1)' },

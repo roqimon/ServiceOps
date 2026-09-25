@@ -1665,6 +1665,55 @@ app.post('/api/auth/token', async (req, reply) => {
       })
     }
 
+    // PENTING: Pertahankan rekam jejak dispatch WhatsApp yang sudah tercatat di server.
+    // Mencegah browser yang sedang terbuka menimpa jadwal & kuota yang sudah terkirim menjadi kosong kembali!
+    const effectiveBranch = targetBranch || 'HO'
+    const lockFilePath = path.join(DATA_DIR, `wa_alert_lock_${effectiveBranch}.json`)
+    let lockFileData: any = null
+    try {
+      if (fs.existsSync(lockFilePath)) {
+        lockFileData = JSON.parse(fs.readFileSync(lockFilePath, 'utf8'))
+      }
+    } catch {}
+
+    if (existingData?.waAlertConfig || lockFileData) {
+      if (!parsed.waAlertConfig) parsed.waAlertConfig = {}
+      const exCfg = existingData?.waAlertConfig || {}
+
+      // Pertahankan lastDispatchedSchedule jika jadwal kirim sama (tidak diubah user)
+      const sameSendTime = !parsed.waAlertConfig.dailySendTime || parsed.waAlertConfig.dailySendTime === exCfg.dailySendTime
+      const serverSchedule = exCfg.lastDispatchedSchedule || lockFileData?.lastDispatchedSchedule
+      if (serverSchedule && (sameSendTime || !parsed.waAlertConfig.lastDispatchedSchedule)) {
+        parsed.waAlertConfig.lastDispatchedSchedule = serverSchedule
+        parsed.waAlertConfig.lastDispatchedDate = exCfg.lastDispatchedDate || lockFileData?.lastDispatchedDate
+        parsed.waAlertConfig.lastDispatchedAt = exCfg.lastDispatchedAt || lockFileData?.lastDispatchedAt
+        parsed.waAlertConfig.lastDispatchedLog = exCfg.lastDispatchedLog || lockFileData?.lastDispatchedLog
+      }
+
+      // Merge dailyDispatchedCounts secara mendalam agar kuota harian yang sudah terkirim tidak ter-reset
+      const exCounts = exCfg.dailyDispatchedCounts || lockFileData?.dailyDispatchedCounts || {}
+      const incCounts = parsed.waAlertConfig.dailyDispatchedCounts || {}
+      const mergedDaily: Record<string, Record<string, number>> = { ...(incCounts || {}) }
+      for (const [date, catMap] of Object.entries(exCounts)) {
+        if (!mergedDaily[date]) {
+          mergedDaily[date] = { ...(catMap as any) }
+        } else {
+          mergedDaily[date] = { ...mergedDaily[date] }
+          for (const [cat, cnt] of Object.entries(catMap as any)) {
+            mergedDaily[date][cat] = Math.max(mergedDaily[date][cat] || 0, Number(cnt) || 0)
+          }
+        }
+      }
+      parsed.waAlertConfig.dailyDispatchedCounts = mergedDaily
+
+      // Merge waSentMap
+      parsed.waAlertConfig.waSentMap = {
+        ...(exCfg.waSentMap || {}),
+        ...(parsed.waAlertConfig.waSentMap || {}),
+      }
+      parsed.waAlertSettings = parsed.waAlertConfig
+    }
+
     // Tulis atomik
     fs.writeFileSync(tmpFile, JSON.stringify(parsed, null, 2), 'utf8')
     if (fs.existsSync(dbFile)) {

@@ -838,7 +838,28 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
         }
       } catch {}
 
-      if (!isForce && !isDryRun && cfg.lastDispatchedSchedule === scheduleKey) {
+      // Cek file lock independen di VPS disk (100% kebal dari overwrite browser)
+      try {
+        const lockFile = path.resolve(process.cwd(), 'data', `wa_alert_lock_${branchCode}.json`)
+        if (fs.existsSync(lockFile)) {
+          const rawLock = fs.readFileSync(lockFile, 'utf8')
+          const parsedLock = JSON.parse(rawLock)
+          if (parsedLock?.lastDispatchedSchedule) {
+            cfg.lastDispatchedSchedule = parsedLock.lastDispatchedSchedule
+            cfg.lastDispatchedAt = parsedLock.lastDispatchedAt || cfg.lastDispatchedAt
+            cfg.lastDispatchedDate = parsedLock.lastDispatchedDate || cfg.lastDispatchedDate
+          }
+          if (parsedLock?.dailyDispatchedCounts?.[todayYMD]) {
+            for (const [k, v] of Object.entries(parsedLock.dailyDispatchedCounts[todayYMD])) {
+              todayCounts[k] = Math.max(todayCounts[k] || 0, Number(v) || 0)
+            }
+          }
+        }
+      } catch {}
+
+      dailyDispatchedCounts[todayYMD] = { ...todayCounts }
+
+      if (!isForce && !isDryRun && (cfg.lastDispatchedSchedule === scheduleKey || cfg.lastDispatchedSchedule?.startsWith(`${todayYMD}_${targetSendTime}`))) {
         results.push({
           branch: branchCode,
           status: 'skipped',
@@ -1156,10 +1177,18 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
             cfg.lastDispatchedAt = new Date().toISOString()
             const localDataDir = path.resolve(process.cwd(), 'data')
             const branchFile = path.join(localDataDir, `db_${branchCode}.json`)
+            const lockFile = path.join(localDataDir, `wa_alert_lock_${branchCode}.json`)
             if (fs.existsSync(localDataDir)) {
               dbData.waAlertConfig = { ...cfg }
               dbData.waAlertSettings = { ...cfg }
               fs.writeFileSync(branchFile, JSON.stringify(dbData, null, 2), 'utf8')
+              fs.writeFileSync(lockFile, JSON.stringify({
+                branchCode,
+                lastDispatchedSchedule: scheduleKey,
+                lastDispatchedDate: todayYMD,
+                lastDispatchedAt: cfg.lastDispatchedAt,
+                dailyDispatchedCounts,
+              }, null, 2), 'utf8')
             }
           } catch {}
         }
@@ -1238,8 +1267,16 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
       try {
         const localDataDir = path.resolve(process.cwd(), 'data')
         const branchFile = path.join(localDataDir, `db_${branchCode}.json`)
+        const lockFile = path.join(localDataDir, `wa_alert_lock_${branchCode}.json`)
         if (fs.existsSync(localDataDir)) {
           fs.writeFileSync(branchFile, JSON.stringify(dbData, null, 2), 'utf8')
+          fs.writeFileSync(lockFile, JSON.stringify({
+            branchCode,
+            lastDispatchedSchedule: finalScheduleKey,
+            lastDispatchedDate: shouldLockSchedule ? todayYMD : (cfg.lastDispatchedDate || ''),
+            lastDispatchedAt: new Date().toISOString(),
+            dailyDispatchedCounts,
+          }, null, 2), 'utf8')
         }
       } catch {}
 

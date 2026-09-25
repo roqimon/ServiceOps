@@ -1668,7 +1668,7 @@ app.post('/api/auth/token', async (req, reply) => {
     // PENTING: Pertahankan rekam jejak dispatch WhatsApp yang sudah tercatat di server.
     // Mencegah browser yang sedang terbuka menimpa jadwal & kuota yang sudah terkirim menjadi kosong kembali!
     const effectiveBranch = targetBranch || 'HO'
-    const lockFilePath = path.join(DATA_DIR, `wa_alert_lock_${effectiveBranch}.json`)
+    const lockFilePath = path.join(dataDir, `wa_alert_lock_${effectiveBranch}.json`)
     let lockFileData: any = null
     try {
       if (fs.existsSync(lockFilePath)) {

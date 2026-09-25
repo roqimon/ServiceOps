@@ -32,7 +32,7 @@ import {
 } from '../db'
 import { normalizeAreaZone, cleanModel, cleanZoneName, detectActualSiteLocation, getCustomerBranch, normalizeBranchCode, HO_JAKARTA_REGEX, BRANCH_HUB_MAP, buildLocationSuggestions } from '../rules'
 import { Badge } from '../ui/Badge'
-import { Modal, Field } from '../ui'
+import { Modal, Field, MatrixUploadModal } from '../ui'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { UploadDataView } from './UploadDataView'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
@@ -139,6 +139,7 @@ export default function Master() {
   // Modals state for Mechanics & Matrix
   const [editMechanic, setEditMechanic] = useState<Mechanic | 'new' | null>(null)
   const [editMatrixRow, setEditMatrixRow] = useState<{ familyId?: string; defaultModel?: string; row?: MatrixRowItem } | null>(null)
+  const [showMatrixUploadModal, setShowMatrixUploadModal] = useState(false)
 
   // Collapsed model units in Service Matrix tab
   const [collapsedModels, setCollapsedModels] = useState<Set<string>>(new Set())
@@ -1419,6 +1420,15 @@ export default function Master() {
                       )}
                       {canEdit && tab === 'matrix' && (
                         <>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => setShowMatrixUploadModal(true)}
+                            title="Upload file Excel Service Matrix untuk pembaruan masal secara fleksibel"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            <span>📥</span> Upload Excel Matrix
+                          </button>
                           <button
                             type="button"
                             className="btn ghost small"
@@ -3433,6 +3443,14 @@ export default function Master() {
           defaultModel={editMatrixRow.defaultModel}
           row={editMatrixRow.row}
           onClose={() => setEditMatrixRow(null)}
+        />
+      )}
+
+      {/* Modal Upload Excel Service Matrix */}
+      {canEdit && showMatrixUploadModal && (
+        <MatrixUploadModal
+          onClose={() => setShowMatrixUploadModal(false)}
+          onSuccess={() => setShowMatrixUploadModal(false)}
         />
       )}
 

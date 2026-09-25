@@ -7108,3 +7108,119 @@ export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Rent
   persist()
   return result
 }
+
+/**
+ * Menyimpan data Service Matrix baru ke database (mode Ganti Semua),
+ * menjaga master data Rental Fleet tetap utuh, memperbarui master material,
+ * dan secara opsional menyelaraskan suku cadang ke plan servis terbuka.
+ */
+export function importServiceMatrixData(
+  newFamilies: ServiceMatrixEntry[],
+  autoSyncPlans: boolean = true
+): {
+  success: boolean
+  message: string
+  stats: {
+    totalFamilies: number
+    totalModels: number
+    totalParts: number
+    newMaterialsCount: number
+    syncedPlansCount: number
+  }
+} {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor Service Matrix. Silakan login sebagai Editor.', 'err')
+    return {
+      success: false,
+      message: 'Aksi ditolak: Mode Read-Only',
+      stats: {
+        totalFamilies: 0,
+        totalModels: 0,
+        totalParts: 0,
+        newMaterialsCount: 0,
+        syncedPlansCount: 0,
+      },
+    }
+  }
+
+  // Backup Rental Fleet jika ada sebelumnya agar tidak hilang
+  const existingRentalFleet = (db.serviceMatrix || []).find(
+    (m) => (m.productFamily || '').toLowerCase() === 'rental fleet' || m.id === 'sm_rental_fleet'
+  )
+
+  const finalFamilies: ServiceMatrixEntry[] = [...newFamilies]
+
+  // Jika di file Excel yang diunggah belum ada Rental Fleet, pertahankan Rental Fleet
+  const hasRentalInNew = finalFamilies.some(
+    (m) => (m.productFamily || '').toLowerCase() === 'rental fleet' || m.id === 'sm_rental_fleet'
+  )
+  if (!hasRentalInNew && existingRentalFleet) {
+    finalFamilies.push(existingRentalFleet)
+  }
+
+  // Terapkan ke db.serviceMatrix
+  db.serviceMatrix = finalFamilies
+
+  // Pastikan Rental Matrix dan id unik baris terpasang aman
+  ensureRentalMatrix(db)
+  for (const fam of db.serviceMatrix) {
+    ensureMatrixRowIds(fam)
+  }
+
+  // Update master data materials jika ada part number baru
+  if (!Array.isArray(db.materials)) {
+    db.materials = []
+  }
+  const existingMatMap = new Map(db.materials.map((m) => [m.code || m.material, m]))
+  let nextMatId = db.materials.length + 1
+  let newMaterialsCount = 0
+
+  for (const fam of db.serviceMatrix) {
+    for (const r of fam.rows || []) {
+      if (r.material && !existingMatMap.has(r.material)) {
+        const item = {
+          id: `mat_${nextMatId++}`,
+          code: r.material,
+          material: r.material,
+          description: r.description || r.material,
+        }
+        existingMatMap.set(r.material, item)
+        db.materials.push(item)
+        newMaterialsCount++
+      }
+    }
+  }
+
+  // Persist ke storage, disk, dan PocketBase
+  persist(true, { forceOverwrite: true })
+
+  // Sinkronisasi suku cadang plan servis terbuka (jika opsi dipilih)
+  let syncedPlansCount = 0
+  if (autoSyncPlans) {
+    try {
+      syncedPlansCount = syncAllOpenPlansWithMatrix()
+    } catch (e) {
+      console.warn('Auto sync plans error:', e)
+    }
+  }
+
+  const allModels = new Set<string>()
+  db.serviceMatrix.forEach((f) => f.rows?.forEach((r) => r.unitModel && allModels.add(r.unitModel)))
+  const totalParts = db.serviceMatrix.reduce((acc, f) => acc + (f.rows?.length || 0), 0)
+
+  const msg = `Berhasil memperbarui Service Matrix (${db.serviceMatrix.length} Family, ${allModels.size} Model Unit, ${totalParts} Baris Part).`
+  notify(msg)
+
+  return {
+    success: true,
+    message: msg,
+    stats: {
+      totalFamilies: db.serviceMatrix.length,
+      totalModels: allModels.size,
+      totalParts,
+      newMaterialsCount,
+      syncedPlansCount,
+    },
+  }
+}
+

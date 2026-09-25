@@ -2,7 +2,7 @@ import { useMemo, useState, useRef, useEffect, Fragment, useCallback } from 'rea
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } from '../types'
-import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
+import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, cleanZoneName, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
 import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem, getStockPplb } from '../db'
@@ -22,7 +22,7 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
@@ -565,8 +565,8 @@ export default function Parts() {
   })
   const [searchChips, setSearchChips] = useState<string[]>(() => {
     const q = searchParams.get('search') || searchParams.get('q')
-    if (q !== null) return q ? q.split(',').map((s) => s.trim()).filter(Boolean) : []
-    return savedFilters.searchQuery ? savedFilters.searchQuery.split(',').map((s) => s.trim()).filter(Boolean) : []
+    if (q !== null) return q ? parseQueryString(q).map((t) => t.raw) : []
+    return savedFilters.searchQuery ? parseQueryString(savedFilters.searchQuery).map((t) => t.raw) : []
   })
   const [searchPending, setSearchPending] = useState<string>('')
   const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
@@ -893,31 +893,72 @@ export default function Parts() {
 
       if (filterTokens.length > 0) {
         const allPartsText = item.parts
-          .map((pt) => `${pt.material || ''} ${pt.description || ''} ${pt.remarks || ''} ${pt.support || ''}`)
+          .map((pt) => `${pt.material || ''} ${pt.description || ''} ${pt.remarks || ''} ${pt.support || ''} ${pt.uom || ''} ${pt.qty ? pt.qty + ' ' + (pt.uom || 'pc') : ''}`)
           .join(' ')
+        const custAliases = getCustomerAliases(item.customer?.name || item.customerDisplayName || '')
+        const mechNames = (item.plan.mechanicIds || (item.plan.mechanicId ? [item.plan.mechanicId] : []))
+          .map((mid) => db.mechanics.find((m) => m.id === mid)?.name || mid)
+        const isUrgent = urgentPlanIds.has(item.plan.id)
+        const pBucketLabel = PERIOD_BUCKET_LABEL[item.periodBucket] || ''
+        const pStatusLabel = STATUS_LABEL[item.statusKey] || ''
+        const rBadge = readinessBadge(item.readinessKey)
+        const indoDate = formatIndoFullDate(item.effectiveDate)
+
         const searchable = buildSearchableText(
           item.plan.id,
           item.plan.unitId,
+          item.plan.workOrderNo,
           item.customer?.id,
           item.unit?.customerId,
           item.customerDisplayName,
           item.customer?.code,
           item.customer?.name,
+          custAliases,
+          item.customer?.contact,
+          item.customer?.phone,
           item.unit?.id,
           item.unit?.model,
           item.plan.unitModel,
           cleanModel(item.unit?.model || item.plan.unitModel || ''),
+          item.unit?.productFamily,
           item.unit?.serial,
           item.plan.serial,
           item.plan.job,
           item.plan.serviceType,
           item.plan.status,
+          pStatusLabel,
+          item.statusKey,
+          'terjadwal planned selesai done berjalan in-progress terlambat lewat overdue',
           item.plan.partStatus,
           item.readinessKey,
+          rBadge.label,
+          'siap ready partial sebagian belum not-ready customer pelanggan',
           item.effectiveDate,
+          indoDate,
+          item.periodBucket,
+          pBucketLabel,
           item.plan.branch,
+          item.unit?.branch,
+          item.customer?.branch,
           item.plan.location,
+          item.unit?.location,
+          item.customer?.location,
+          item.zone,
+          item.plan.areaZone,
+          item.unit?.areaZone,
+          cleanZoneName(item.zone),
+          item.plan.basis,
+          item.plan.basisLabel,
+          item.plan.currentHm,
+          item.unit?.hm,
+          item.unit?.hm ? `${item.unit.hm} hm` : '',
+          item.unit?.deliveryDate,
+          item.unit?.warrantyStartDate,
+          item.unit?.warrantyEndDate,
+          mechNames,
           item.plan.notes,
+          item.unit?.notes,
+          isUrgent ? 'urgent mendesak prioritas' : '',
           allPartsText
         )
         if (!matchesFilterTokens(searchable, filterTokens)) return false
@@ -925,7 +966,7 @@ export default function Parts() {
 
       return true
     })
-  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, filterTokens, monthFilter, yearFilter, urgentPlanIds, getEffectiveReadiness])
+  }, [plansWithCalculatedParts, periodFilter, customerFilter, unitModelFilter, jobFilter, serviceJobFilter, readinessFilter, statusFilter, supportFilter, filterTokens, monthFilter, yearFilter, urgentPlanIds, getEffectiveReadiness, db.mechanics])
 
   const filteredPlans = useMemo(() => {
     const base = plansExcluding('none')
@@ -2045,6 +2086,15 @@ export default function Parts() {
               marginLeft: isMobile ? undefined : 'auto',
             }}
           >
+            {/* Search Filter di Header Paling Atas (sebelum List per Cust) */}
+            <ExpandableSearchFilter
+              chips={searchChips}
+              onChipsChange={setSearchChips}
+              pendingText={searchPending}
+              onPendingTextChange={setSearchPending}
+              placeholder='Filter: "Swp, plan, PS2 or PS3"...'
+            />
+
             {/* 2-Way View Mode Switcher: List per Cust vs 📦 List per PN */}
             <div
               style={{
@@ -2136,15 +2186,6 @@ export default function Parts() {
             >
               <span>{showDashboard ? (isMobile ? '📊' : '📊 Sembunyikan Diagram') : (isMobile ? '📈' : '📈 Tampilkan Diagram')}</span>
             </button>
-
-            {/* Search Filter di Header Paling Atas */}
-            <ExpandableSearchFilter
-              chips={searchChips}
-              onChipsChange={setSearchChips}
-              pendingText={searchPending}
-              onPendingTextChange={setSearchPending}
-              placeholder='Filter: "SWP or WBS, PS1, 14000"...'
-            />
 
             {/* Tombol Upload File Excel Stok SAP (PPLB) */}
             {canEdit && (

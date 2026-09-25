@@ -5,7 +5,7 @@ import type { Unit, ServicePlan, Customer, PlanBasis } from '../types'
 import { upsert, upsertMany, remove, removeMany, newId, updateUnitsServiceBasis } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
 import { cleanModel, inferProductFamily, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP, buildLocationSuggestions, FAMILY_WORK_PROFILES, getFamilyWorkProfile, type FamilyWorkProfile } from '../rules'
-import { getCustomerCode, getCustomerTheme } from '../customerColors'
+import { getCustomerCode, getCustomerTheme, getCustomerAliases } from '../customerColors'
 import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { IconTruck } from '../ui/Icons'
@@ -15,7 +15,7 @@ import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { PlanServiceModal } from './PlansModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 
 type UnitSortField =
   | 'no'
@@ -194,7 +194,13 @@ export default function Units() {
   const today = todayISO()
 
   // Multi-Tag Search Filter
-  const [searchChips, setSearchChips] = useState<string[]>([])
+  const [searchChips, setSearchChips] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      const q = new URLSearchParams(window.location.search).get('q') || new URLSearchParams(window.location.search).get('search')
+      return q ? parseQueryString(q).map((t) => t.raw) : []
+    }
+    return []
+  })
   const [searchPending, setSearchPending] = useState<string>('')
   const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
 
@@ -474,25 +480,46 @@ export default function Units() {
         const isUnderWarranty = Boolean(item.endWarranty && item.endWarranty >= today)
         const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'not warranty tidak warranty non-warranty habis'
         const statusInfo = getUnitStatusInfo(item.unit.status)
+        const custAliases = getCustomerAliases(item.custName)
+        const plansText = item.plans
+          .map((p) => `${p.job} ${p.serviceType || ''} ${p.workOrderNo || ''} ${p.status || ''} ${p.notes || ''} ${p.plannedDate || ''}`)
+          .join(' ')
+        const cz = cleanZoneName(item.unit.areaZone || item.cust?.areaZone)
+        const locClean = cleanZoneName(item.location)
+
         const searchable = buildSearchableText(
           item.unit.id,
           item.unit.customerId,
           item.custName,
           item.custCode,
+          custAliases,
+          item.cust?.contact,
+          item.cust?.phone,
+          item.cust?.location,
+          item.cust?.branch,
           item.unit.model,
           cleanModel(item.unit.model || ''),
+          item.unit.productFamily,
           item.unit.serial,
+          item.unit.hm,
+          item.unit.hm ? `${item.unit.hm} hm` : '',
           item.location,
+          locClean,
           item.unit.areaZone,
+          cz,
           item.unit.status,
           statusInfo.label,
+          'active aktif jalan operasi breakdown rusak mati bd standby siaga maintenance perawatan',
           item.unit.deliveryDate,
           item.startWarranty,
           item.endWarranty,
           item.unit.serviceBasis,
+          item.unit.hoursPerDay ? `${item.unit.hoursPerDay} jam` : '',
+          item.unit.daysPerWeek ? `${item.unit.daysPerWeek} hari` : '',
           item.unit.branch,
           item.unit.notes,
-          warrantyKeyword
+          warrantyKeyword,
+          plansText
         )
         return matchesFilterTokens(searchable, filterTokens)
       })
@@ -2915,7 +2942,7 @@ export default function Units() {
             onChipsChange={setSearchChips}
             pendingText={searchPending}
             onPendingTextChange={setSearchPending}
-            placeholder='Filter: "SWP or WBS, active, PC200"...'
+            placeholder='Filter: "Swp, plan, PS2 or PS3"...'
           />
           {canEdit && (
             <button

@@ -13,7 +13,7 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
@@ -444,7 +444,7 @@ export default function Plans() {
   const [searchChips, setSearchChips] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       const q = new URLSearchParams(window.location.search).get('q') || new URLSearchParams(window.location.search).get('search')
-      return q ? q.split(',').map((s) => s.trim()).filter(Boolean) : []
+      return q ? parseQueryString(q).map((t) => t.raw) : []
     }
     return []
   })
@@ -889,6 +889,7 @@ export default function Plans() {
         const cid = c?.id || u?.customerId || ''
         const cName = c?.name || (u?.customerId ? customerName(db, u.customerId) : '') || p.customerName || ''
         const cCode = c?.code || ''
+        const custAliases = getCustomerAliases(cName)
         const pMechIds = getPlanMechanicIds(p)
         const pMechs = pMechIds
           .map((id) => {
@@ -901,32 +902,66 @@ export default function Plans() {
         const cz = cleanZoneName(z)
         const d = effDate(db, p, today)
         const st = statusOf(p, today, db).label
+        const pBucket = bucketOf(p, today, db)
+        const pBucketLabel = BUCKET_LABEL[pBucket] || ''
+        const isUnderWarranty = Boolean(u?.warrantyEndDate && u.warrantyEndDate >= today)
+        const warrantyKeyword = isUnderWarranty ? 'warranty garansi' : 'not warranty non-warranty habis'
+        const partsText = (db.partRequirements || [])
+          .filter((pr) => pr.servicePlanId === p.id)
+          .map((pr) => `${pr.material || ''} ${pr.description || ''} ${pr.note || ''} ${pr.support || ''} ${pr.uom || ''}`)
+          .join(' ')
 
         const searchable = buildSearchableText(
           p.id,
           p.unitId,
+          p.workOrderNo,
           cid,
           cCode,
           cName,
+          custAliases,
+          c?.contact,
+          c?.phone,
+          c?.location,
+          c?.branch,
           u?.id,
           u?.model,
           p.unitModel,
           cleanModel(u?.model || p.unitModel || ''),
+          u?.productFamily,
           u?.serial,
           p.serial,
+          u?.location,
+          u?.branch,
+          u?.areaZone,
           p.job,
           p.serviceType,
+          p.basis,
+          p.basisLabel,
+          p.currentHm,
+          u?.hm,
+          (p.currentHm || u?.hm) ? `${p.currentHm || u?.hm} hm` : '',
           p.status,
           st,
+          'terjadwal planned selesai done berjalan in-progress terlambat lewat overdue',
           p.partStatus,
+          'siap ready partial sebagian belum not-ready customer pelanggan',
           pMechs,
           d,
+          pBucket,
+          pBucketLabel,
           z,
           cz,
           p.location,
           p.branch,
           p.notes,
-          isUrgent ? 'urgent mendesak' : ''
+          p.overrideNote,
+          u?.notes,
+          u?.deliveryDate,
+          u?.warrantyStartDate,
+          u?.warrantyEndDate,
+          warrantyKeyword,
+          isUrgent ? 'urgent mendesak prioritas' : '',
+          partsText
         )
         return matchesFilterTokens(searchable, filterTokens)
       })
@@ -2167,7 +2202,7 @@ export default function Plans() {
             onChipsChange={setSearchChips}
             pendingText={searchPending}
             onPendingTextChange={setSearchPending}
-            placeholder='Filter: "SWP or WBS, PS3, plan"...'
+            placeholder='Filter: "Swp, plan, PS2 or PS3"...'
           />
           <button
             type="button"

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
+import { parseQueryString } from '../utils/multiTagFilter'
 
 export interface ExpandableSearchFilterProps {
   chips: string[]
@@ -17,7 +18,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
   onChipsChange,
   pendingText,
   onPendingTextChange,
-  placeholder = 'Ketik "SWP or WBS, planned, PS3"...',
+  placeholder = 'Ketik "Swp, plan, PS2 or PS3"...',
   defaultExpanded = false,
   className,
   style,
@@ -67,13 +68,9 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
 
   const commitPendingText = useCallback(
     (text: string) => {
-      const parts = text
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean)
-
-      if (parts.length > 0) {
-        onChipsChange([...chips, ...parts])
+      const parsed = parseQueryString(text)
+      if (parsed.length > 0) {
+        onChipsChange([...chips, ...parsed.map((t) => t.raw)])
       }
       onPendingTextChange('')
     },
@@ -104,14 +101,12 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData('text')
-    if (pasted.includes(',')) {
+    if (pasted.includes(',') || pasted.includes(' or ') || pasted.includes(' OR ') || pasted.includes(' ') || pasted.includes('|')) {
       e.preventDefault()
-      const parts = `${pendingText}${pasted}`
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean)
-      if (parts.length > 0) {
-        onChipsChange([...chips, ...parts])
+      const combined = `${pendingText} ${pasted}`.trim()
+      const parsed = parseQueryString(combined)
+      if (parsed.length > 0) {
+        onChipsChange([...chips, ...parsed.map((t) => t.raw)])
       }
       onPendingTextChange('')
     }
@@ -166,7 +161,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
           title={
             hasFilters
               ? `Filter Pencarian Aktif (${activeCount}): ${chips.join(', ')}. Klik untuk membuka.`
-              : 'Buka Search Bar Multi-Filter (Koma = AND, "or" = OR)'
+              : 'Buka Search Bar Multi-Filter (Koma / Spasi = AND, "or" = OR)'
           }
         >
           <svg

@@ -1,10 +1,11 @@
 /**
  * Utility untuk Multi-Tag Smart Filter
  * Mendukung:
- * 1. Pemisah koma (,) sebagai AND (semua token harus cocok, urutan bebas)
- * 2. Kata 'or' / 'OR' / '|' sebagai OR di dalam satu token (misal: "SWP or WBS")
- * 3. Pencocokan substring fleksibel (misal: "plan" cocok dengan "planned")
- * 4. Mendukung seluruh ID dan field data
+ * 1. Pemisah koma (,) atau spasi ( ) sebagai AND antar kriteria/kata
+ * 2. Kata 'or' / 'OR' / '|' sebagai OR di antara opsi pencarian (misal: "Swp, plan, PS2 or PS3")
+ * 3. Tanda kutip ("..." atau '...') untuk mempertahankan frasa yang mengandung spasi
+ * 4. Pencocokan substring fleksibel dan case-insensitive
+ * 5. Deep-flattening untuk array field dan ID
  */
 
 export interface FilterToken {
@@ -12,30 +13,128 @@ export interface FilterToken {
   subTokens: string[]
 }
 
+export type SearchableField =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | SearchableField[]
+
+function cleanQuote(str: string): string {
+  const trimmed = str.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
+
+function isOrOperator(word: string): boolean {
+  const w = word.trim().toLowerCase()
+  return w === 'or' || w === '|' || w === '||'
+}
+
+function splitWords(clause: string): string[] {
+  const words: string[] = []
+  const regex = /"([^"]+)"|'([^']+)'|(\S+)/g
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(clause)) !== null) {
+    const val = match[1] || match[2] || match[3]
+    if (val && val.trim()) {
+      words.push(val.trim())
+    }
+  }
+  return words
+}
+
+/**
+ * Mem-parse string query (baik dengan koma, spasi, atau 'or') menjadi FilterToken[]
+ */
+export function parseQueryString(input: string): FilterToken[] {
+  if (!input || !input.trim()) return []
+
+  // Split berdasarkan tanda koma di luar tanda kutip
+  const clauses: string[] = []
+  let current = ''
+  let inQuote: string | null = null
+
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i]
+    if ((c === '"' || c === "'") && (inQuote === null || inQuote === c)) {
+      inQuote = inQuote === null ? c : null
+      current += c
+    } else if (c === ',' && inQuote === null) {
+      if (current.trim()) clauses.push(current.trim())
+      current = ''
+    } else {
+      current += c
+    }
+  }
+  if (current.trim()) clauses.push(current.trim())
+
+  const tokens: FilterToken[] = []
+
+  for (const clause of clauses) {
+    const words = splitWords(clause)
+    let i = 0
+    while (i < words.length) {
+      const w = cleanQuote(words[i])
+      if (isOrOperator(w)) {
+        i++
+        continue
+      }
+
+      const currentGroup: string[] = [w]
+      while (i + 1 < words.length && isOrOperator(words[i + 1])) {
+        if (i + 2 < words.length && !isOrOperator(words[i + 2])) {
+          currentGroup.push(cleanQuote(words[i + 2]))
+          i += 2
+        } else {
+          i += 1
+          break
+        }
+      }
+
+      const expandedSubs: string[] = []
+      for (const item of currentGroup) {
+        const subs = item.split(/\s*\|\s*/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+        expandedSubs.push(...subs)
+      }
+
+      if (expandedSubs.length > 0) {
+        tokens.push({
+          raw: currentGroup.join(' or '),
+          subTokens: expandedSubs,
+        })
+      }
+      i++
+    }
+  }
+
+  return tokens
+}
+
 /**
  * Mem-parse daftar chips dan pending text input menjadi struktur FilterToken[]
  */
 export function parseFilterTokens(chips: string[] = [], pendingText: string = ''): FilterToken[] {
-  const combined = [...chips]
-  const pending = pendingText.trim()
-  if (pending) {
-    combined.push(pending)
+  const tokens: FilterToken[] = []
+
+  // Parse chips yang sudah di-commit
+  for (const chip of chips) {
+    if (!chip || !chip.trim()) continue
+    tokens.push(...parseQueryString(chip))
   }
 
-  return combined
-    .map((item) => {
-      const raw = item.trim()
-      if (!raw) return null
-      // Split berdasarkan kata 'or' / 'OR' atau tanda '|'
-      const subTokens = raw
-        .split(/\s+(?:or|OR)\s+|\s*\|\s*/i)
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean)
+  // Parse pending text yang sedang diketik
+  if (pendingText && pendingText.trim()) {
+    tokens.push(...parseQueryString(pendingText))
+  }
 
-      if (subTokens.length === 0) return null
-      return { raw, subTokens }
-    })
-    .filter((t): t is FilterToken => t !== null)
+  return tokens
 }
 
 /**
@@ -53,11 +152,25 @@ export function matchesFilterTokens(searchableText: string, tokens: FilterToken[
 }
 
 /**
- * Helper untuk menggabungkan berbagai ID, kode, dan field teks menjadi satu string pencarian
+ * Helper untuk menggabungkan berbagai ID, kode, dan field teks (termasuk array) menjadi satu string pencarian
  */
-export function buildSearchableText(...fields: (string | number | boolean | null | undefined)[]): string {
-  return fields
-    .filter((f) => f !== null && f !== undefined && f !== false && f !== '')
-    .join(' ')
-    .toLowerCase()
+export function buildSearchableText(...fields: SearchableField[]): string {
+  const parts: string[] = []
+
+  function collect(item: SearchableField) {
+    if (item === null || item === undefined || item === false || item === '') return
+    if (Array.isArray(item)) {
+      for (const sub of item) {
+        collect(sub)
+      }
+    } else {
+      parts.push(String(item))
+    }
+  }
+
+  for (const field of fields) {
+    collect(field)
+  }
+
+  return parts.join(' ').toLowerCase()
 }

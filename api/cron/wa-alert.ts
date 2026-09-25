@@ -612,6 +612,26 @@ async function sendFonnteMessage(
 }
 
 async function getPocketBaseAuthToken(pbUrl: string): Promise<string | null> {
+  // 1. Prioritaskan superuser (.pb_su_cred) agar memiliki hak tulis/PATCH ke branch_databases
+  try {
+    const suFile = path.resolve(process.cwd(), '.pb_su_cred')
+    if (fs.existsSync(suFile)) {
+      const parsed = JSON.parse(fs.readFileSync(suFile, 'utf8'))
+      if (parsed?.identity && parsed?.password) {
+        const authRes = await fetch(`${pbUrl}/api/collections/_superusers/auth-with-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identity: parsed.identity, password: parsed.password }),
+        })
+        if (authRes.ok) {
+          const authData = await authRes.json()
+          if (authData?.token) return authData.token
+        }
+      }
+    }
+  } catch {}
+
+  // 2. Fallback ke app credential (.pb_app_cred)
   try {
     const credFile = path.resolve(process.cwd(), '.pb_app_cred')
     let identity = process.env.PB_APP_IDENTITY || 'app@serviceops.local'
@@ -637,6 +657,8 @@ async function getPocketBaseAuthToken(pbUrl: string): Promise<string | null> {
   }
   return null
 }
+
+const activeBranchLocks = new Set<string>()
 
 export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?: boolean; filterBranch?: string } = {}): Promise<any> {
   const { isForce = false, isDryRun = false, filterBranch } = params
@@ -783,6 +805,38 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
       const scheduleKey = `${todayYMD}_${targetSendTime}`
       const dailyDispatchedCounts: Record<string, Record<string, number>> = cfg.dailyDispatchedCounts || {}
       const todayCounts: Record<string, number> = { ...(dailyDispatchedCounts[todayYMD] || {}) }
+
+      // Cek in-memory mutex: Jika cabang ini sedang aktif dispatch, jangan jalankan dobel!
+      if (activeBranchLocks.has(branchCode)) {
+        results.push({
+          branch: branchCode,
+          status: 'skipped',
+          reason: `Pengiriman alert untuk cabang ${branchCode} sedang diproses di background. Menghindari duplikasi pesan.`,
+        })
+        continue
+      }
+
+      // Merge status jadwal & kuota dari disk lokal VPS agar 100% konsisten meskipun cloud ada delay
+      try {
+        const localFile = path.resolve(process.cwd(), 'data', `db_${branchCode}.json`)
+        if (fs.existsSync(localFile)) {
+          const raw = fs.readFileSync(localFile, 'utf8')
+          const localParsed = JSON.parse(raw)
+          const localCfg = localParsed?.waAlertConfig || localParsed?.waAlertSettings
+          if (localCfg) {
+            if (localCfg.lastDispatchedSchedule) {
+              cfg.lastDispatchedSchedule = localCfg.lastDispatchedSchedule
+              cfg.lastDispatchedAt = localCfg.lastDispatchedAt || cfg.lastDispatchedAt
+              cfg.lastDispatchedDate = localCfg.lastDispatchedDate || cfg.lastDispatchedDate
+            }
+            if (localCfg.dailyDispatchedCounts?.[todayYMD]) {
+              for (const [k, v] of Object.entries(localCfg.dailyDispatchedCounts[todayYMD])) {
+                todayCounts[k] = Math.max(todayCounts[k] || 0, Number(v) || 0)
+              }
+            }
+          }
+        }
+      } catch {}
 
       if (!isForce && !isDryRun && cfg.lastDispatchedSchedule === scheduleKey) {
         results.push({
@@ -1083,17 +1137,35 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
         continue
       }
 
-      // E. Eksekusi Pengiriman ke Fonnte
-      const logs: any[] = []
-      let sentCount = 0
-      let failCount = 0
+      // E. Eksekusi Pengiriman ke WhatsApp Bot / Fonnte
+      activeBranchLocks.add(branchCode)
+      try {
+        const logs: any[] = []
+        let sentCount = 0
+        let failCount = 0
 
-      // Jeda antar pesan sesuai konfigurasi di UI Settings (default 5 detik, batas maksimal 20s agar aman dari timeout)
-      const configuredDelay = typeof cfg.dispatchDelaySecs === 'number' ? cfg.dispatchDelaySecs : 5
-      const delayMs = Math.min(Math.max(0, configuredDelay), 20) * 1000
+        // Jeda antar pesan sesuai konfigurasi di UI Settings (default 5 detik, batas maksimal 20s agar aman dari timeout)
+        const configuredDelay = typeof cfg.dispatchDelaySecs === 'number' ? cfg.dispatchDelaySecs : 5
+        const delayMs = Math.min(Math.max(0, configuredDelay), 20) * 1000
 
-      for (let i = 0; i < queue.length; i++) {
-        const item = queue[i]
+        // Pre-lock ke disk lokal segera untuk memblokir panggilan paralel detik ini juga
+        if (!isDryRun) {
+          try {
+            cfg.lastDispatchedSchedule = scheduleKey
+            cfg.lastDispatchedDate = todayYMD
+            cfg.lastDispatchedAt = new Date().toISOString()
+            const localDataDir = path.resolve(process.cwd(), 'data')
+            const branchFile = path.join(localDataDir, `db_${branchCode}.json`)
+            if (fs.existsSync(localDataDir)) {
+              dbData.waAlertConfig = { ...cfg }
+              dbData.waAlertSettings = { ...cfg }
+              fs.writeFileSync(branchFile, JSON.stringify(dbData, null, 2), 'utf8')
+            }
+          } catch {}
+        }
+
+        for (let i = 0; i < queue.length; i++) {
+          const item = queue[i]
         let sendRes: { ok: boolean; error?: string } = { ok: false }
         // Coba kirim via Baileys WhatsApp Bot VPS (100% GRATIS) terlebih dahulu!
         try {
@@ -1218,7 +1290,10 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
         failCount,
         logs,
       })
+    } finally {
+      activeBranchLocks.delete(branchCode)
     }
+  }
 
     return {
       ok: true,

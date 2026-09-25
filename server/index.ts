@@ -12,7 +12,6 @@ import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
 import { cleanupIdempotencyKeys } from './db.js'
 import { recordRequestMetric } from './metrics.js'
-import { executeWaAlertCron } from '../api/cron/wa-alert.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -203,30 +202,13 @@ export async function start() {
       if (removed > 0) console.info(`[idempotency] ${removed} key basi dibersihkan`)
     } catch {}
   }, 60 * 60 * 1000)
-  // Timer scheduler cron alert otomatis setiap menit (60 detik)
-  // Memeriksa jam kirim seluruh cabang (misal 08:19 WIB) secara 24/7 mandiri di VPS
-  const alertCronTimer = setInterval(async () => {
-    try {
-      const res = await executeWaAlertCron({ isForce: false })
-      if (res && Array.isArray(res.results)) {
-        for (const r of res.results) {
-          if (r.status === 'dispatched' && r.sentCount > 0) {
-            console.info(`[WA-ALERT-TIMER] 🚀 Cabang ${r.branch} berhasil dispatch ${r.sentCount} pesan via auto-scheduler!`)
-          }
-        }
-      }
-    } catch (err: any) {
-      console.warn('[WA-ALERT-TIMER] Error ticker:', err?.message || err)
-    }
-  }, 60 * 1000)
-  alertCronTimer.unref?.()
+  idemCleanupTimer.unref?.()
 
   const address = await app.listen({ port: PORT, host: HOST })
   console.info(`[ServiceOps Server] 🚀 Siap melayani pada ${address} (Port: ${PORT})`)
 
   const shutdown = async (signal: string) => {
     console.info(`[ServiceOps Server] Menerima ${signal}, memulai graceful shutdown...`)
-    clearInterval(alertCronTimer)
     stopWaOutboxWorker()
     await app.close()
     process.exit(0)

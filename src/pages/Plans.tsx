@@ -13,7 +13,7 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms, type FilterableItem } from '../utils/multiTagFilter'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
@@ -941,13 +941,10 @@ export default function Plans() {
           p.currentHm,
           u?.hm,
           (p.currentHm || u?.hm) ? `${p.currentHm || u?.hm} hm` : '',
-          p.status,
           st,
           stObj.key,
-          getPlanStatusSynonyms(stObj.key),
           p.partStatus,
           partBadge(p).label,
-          getReadinessSynonyms(p.partStatus || ''),
           pMechs,
           d,
           pBucket,
@@ -966,7 +963,30 @@ export default function Plans() {
           isUrgent ? 'urgent mendesak prioritas' : '',
           partsText
         )
-        return matchesFilterTokens(searchable, filterTokens)
+
+        const itemTarget: FilterableItem = {
+          id: p.id,
+          date: d,
+          year: d ? d.slice(0, 4) : null,
+          month: d ? parseInt(d.slice(5, 7), 10) : null,
+          status: stObj.key,
+          readiness: p.partStatus,
+          job: p.job,
+          customerId: cid,
+          customerCodes: [cCode].filter(Boolean) as string[],
+          customerName: cName,
+          model: u?.model || p.unitModel,
+          cleanModel: cleanModel(u?.model || p.unitModel || ''),
+          productFamily: u?.productFamily,
+          serial: u?.serial || p.serial,
+          location: p.location || u?.location || c?.location,
+          areaZone: z || cz || p.areaZone || u?.areaZone,
+          mechanics: pMechs,
+          isWarranty: isUnderWarranty,
+          fullText: searchable,
+        }
+
+        return matchesFilterTokens(itemTarget, filterTokens)
       })
       .sort((a, b) => {
         let cmp = 0

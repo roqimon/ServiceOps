@@ -22,7 +22,7 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms, type FilterableItem } from '../utils/multiTagFilter'
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
@@ -925,14 +925,10 @@ export default function Parts() {
           item.plan.serial,
           item.plan.job,
           item.plan.serviceType,
-          item.plan.status,
           pStatusLabel,
           item.statusKey,
-          getPlanStatusSynonyms(item.statusKey),
-          item.plan.partStatus,
-          item.readinessKey,
           rBadge.label,
-          getReadinessSynonyms(item.readinessKey),
+          item.readinessKey,
           item.effectiveDate,
           indoDate,
           item.periodBucket,
@@ -961,7 +957,30 @@ export default function Parts() {
           isUrgent ? 'urgent mendesak prioritas' : '',
           allPartsText
         )
-        if (!matchesFilterTokens(searchable, filterTokens)) return false
+
+        const itemTarget: FilterableItem = {
+          id: item.plan.id,
+          date: item.effectiveDate,
+          year: item.effectiveDate ? item.effectiveDate.slice(0, 4) : null,
+          month: item.effectiveDate ? parseInt(item.effectiveDate.slice(5, 7), 10) : null,
+          status: item.statusKey,
+          readiness: item.readinessKey,
+          job: item.plan.job,
+          customerId: item.customer?.id || item.unit?.customerId,
+          customerCodes: [item.customer?.code].filter(Boolean) as string[],
+          customerName: item.customer?.name || item.customerDisplayName,
+          model: item.unit?.model || item.plan.unitModel,
+          cleanModel: cleanModel(item.unit?.model || item.plan.unitModel || ''),
+          productFamily: item.unit?.productFamily,
+          serial: item.unit?.serial || item.plan.serial,
+          location: item.plan.location || item.unit?.location || item.customer?.location,
+          areaZone: item.zone || item.plan.areaZone || item.unit?.areaZone,
+          mechanics: mechNames,
+          isWarranty: item.unit?.warrantyEndDate ? item.unit.warrantyEndDate >= today : null,
+          fullText: searchable,
+        }
+
+        if (!matchesFilterTokens(itemTarget, filterTokens)) return false
       }
 
       return true

@@ -15,7 +15,7 @@ import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { PlanServiceModal } from './PlansModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getUnitStatusSynonyms } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getUnitStatusSynonyms, type FilterableItem } from '../utils/multiTagFilter'
 
 type UnitSortField =
   | 'no'
@@ -509,7 +509,6 @@ export default function Units() {
           cz,
           item.unit.status,
           statusInfo.label,
-          getUnitStatusSynonyms(item.unit.status),
           item.unit.deliveryDate,
           item.startWarranty,
           item.endWarranty,
@@ -521,7 +520,27 @@ export default function Units() {
           warrantyKeyword,
           plansText
         )
-        return matchesFilterTokens(searchable, filterTokens)
+
+        const itemTarget: FilterableItem = {
+          id: item.unit.id,
+          date: item.unit.deliveryDate,
+          year: item.unit.deliveryDate ? item.unit.deliveryDate.slice(0, 4) : null,
+          month: item.unit.deliveryDate ? parseInt(item.unit.deliveryDate.slice(5, 7), 10) : null,
+          status: item.unit.status,
+          customerId: item.unit.customerId,
+          customerCodes: item.custCode ? [item.custCode] : [],
+          customerName: item.custName,
+          model: item.unit.model,
+          cleanModel: cleanModel(item.unit.model || ''),
+          productFamily: item.unit.productFamily,
+          serial: item.unit.serial,
+          location: item.location,
+          areaZone: item.unit.areaZone || item.cust?.areaZone,
+          isWarranty: isUnderWarranty,
+          fullText: searchable,
+        }
+
+        return matchesFilterTokens(itemTarget, filterTokens)
       })
     }
 

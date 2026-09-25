@@ -47,15 +47,15 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
 
   // 1. Bulan (Januari - Desember)
   const MONTHS_LIST: SearchSuggestion[] = [
-    { value: 'Januari', label: 'Januari', sublabel: 'Bulan Servis (01 · Jan)', category: 'month', keywords: ['jan', 'januari', 'january', '01'] },
-    { value: 'Februari', label: 'Februari', sublabel: 'Bulan Servis (02 · Feb)', category: 'month', keywords: ['feb', 'februari', 'february', '02'] },
-    { value: 'Maret', label: 'Maret', sublabel: 'Bulan Servis (03 · Mar)', category: 'month', keywords: ['mar', 'maret', 'march', '03'] },
-    { value: 'April', label: 'April', sublabel: 'Bulan Servis (04 · Apr)', category: 'month', keywords: ['apr', 'april', '04'] },
-    { value: 'Mei', label: 'Mei', sublabel: 'Bulan Servis (05 · May)', category: 'month', keywords: ['mei', 'may', '05'] },
-    { value: 'Juni', label: 'Juni', sublabel: 'Bulan Servis (06 · Jun)', category: 'month', keywords: ['jun', 'juni', 'june', '06'] },
-    { value: 'Juli', label: 'Juli', sublabel: 'Bulan Servis (07 · Jul)', category: 'month', keywords: ['jul', 'juli', 'july', '07'] },
-    { value: 'Agustus', label: 'Agustus', sublabel: 'Bulan Servis (08 · Agu)', category: 'month', keywords: ['agu', 'aug', 'agustus', 'august', '08'] },
-    { value: 'September', label: 'September', sublabel: 'Bulan Servis (09 · Sep)', category: 'month', keywords: ['sep', 'september', '09'] },
+    { value: 'Januari', label: 'Januari', sublabel: 'Bulan Servis (01 · Jan)', category: 'month', keywords: ['jan', 'januari', 'january', '01', '1'] },
+    { value: 'Februari', label: 'Februari', sublabel: 'Bulan Servis (02 · Feb)', category: 'month', keywords: ['feb', 'februari', 'february', '02', '2'] },
+    { value: 'Maret', label: 'Maret', sublabel: 'Bulan Servis (03 · Mar)', category: 'month', keywords: ['mar', 'maret', 'march', '03', '3'] },
+    { value: 'April', label: 'April', sublabel: 'Bulan Servis (04 · Apr)', category: 'month', keywords: ['apr', 'april', '04', '4'] },
+    { value: 'Mei', label: 'Mei', sublabel: 'Bulan Servis (05 · May)', category: 'month', keywords: ['mei', 'may', '05', '5'] },
+    { value: 'Juni', label: 'Juni', sublabel: 'Bulan Servis (06 · Jun)', category: 'month', keywords: ['jun', 'juni', 'june', '06', '6'] },
+    { value: 'Juli', label: 'Juli', sublabel: 'Bulan Servis (07 · Jul)', category: 'month', keywords: ['jul', 'juli', 'july', '07', '7'] },
+    { value: 'Agustus', label: 'Agustus', sublabel: 'Bulan Servis (08 · Agu)', category: 'month', keywords: ['agu', 'aug', 'agustus', 'august', '08', '8'] },
+    { value: 'September', label: 'September', sublabel: 'Bulan Servis (09 · Sep)', category: 'month', keywords: ['sep', 'september', '09', '9'] },
     { value: 'Oktober', label: 'Oktober', sublabel: 'Bulan Servis (10 · Okt)', category: 'month', keywords: ['okt', 'oct', 'oktober', 'october', '10'] },
     { value: 'November', label: 'November', sublabel: 'Bulan Servis (11 · Nov)', category: 'month', keywords: ['nov', 'november', '11'] },
     { value: 'Desember', label: 'Desember', sublabel: 'Bulan Servis (12 · Des)', category: 'month', keywords: ['des', 'dec', 'desember', 'december', '12'] },
@@ -104,16 +104,21 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     }
   }
 
-  // 4. Status Servis
-  addSuggestion({ value: 'planned', label: 'Planned', sublabel: 'Jadwal Terencana', category: 'status', keywords: ['terjadwal', 'plan'] })
-  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan', category: 'status', keywords: ['berjalan', 'progress'] })
-  addSuggestion({ value: 'overdue', label: 'Overdue', sublabel: 'Terlambat / Lewat Jadwal', category: 'status', keywords: ['lewat', 'terlambat', 'telat'] })
-  addSuggestion({ value: 'done', label: 'Done', sublabel: 'Pekerjaan Selesai', category: 'status', keywords: ['selesai'] })
+  // 4. Status Servis & Status Unit
+  addSuggestion({ value: 'planned or overdue', label: 'Planned or Overdue', sublabel: 'Jadwal Terencana atau Terlambat (Aktif)', category: 'status', keywords: ['planned', 'overdue', 'terjadwal', 'terlambat', 'or'] })
+  addSuggestion({ value: 'planned', label: 'Planned', sublabel: 'Jadwal Terencana', category: 'status', keywords: ['terjadwal', 'plan', 'rencana'] })
+  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan', category: 'status', keywords: ['berjalan', 'progress', 'proses'] })
+  addSuggestion({ value: 'overdue', label: 'Overdue', sublabel: 'Terlambat / Lewat Jadwal', category: 'status', keywords: ['lewat', 'terlambat', 'telat', 'jatuh tempo'] })
+  addSuggestion({ value: 'done', label: 'Done', sublabel: 'Pekerjaan Selesai', category: 'status', keywords: ['selesai', 'tuntas'] })
+  addSuggestion({ value: 'active', label: 'Active', sublabel: 'Unit Beroperasi / Aktif', category: 'status', keywords: ['aktif', 'jalan', 'operasi'] })
+  addSuggestion({ value: 'breakdown', label: 'Breakdown', sublabel: 'Unit Rusak / BD', category: 'status', keywords: ['rusak', 'bd', 'mati'] })
+  addSuggestion({ value: 'standby', label: 'Standby', sublabel: 'Unit Siaga / Cadangan', category: 'status', keywords: ['siaga', 'cadangan'] })
 
   // 5. Kesiapan Part
+  addSuggestion({ value: 'ready or partial', label: 'Ready or Partial', sublabel: 'Spare Part Siap atau Sebagian', category: 'readiness', keywords: ['ready', 'partial', 'siap', 'sebagian', 'or'] })
   addSuggestion({ value: 'ready', label: 'Ready', sublabel: 'Spare Part Siap Lengkap', category: 'readiness', keywords: ['siap', 'lengkap'] })
   addSuggestion({ value: 'partial', label: 'Partial', sublabel: 'Spare Part Sebagian', category: 'readiness', keywords: ['sebagian'] })
-  addSuggestion({ value: 'not-ready', label: 'Not Ready', sublabel: 'Spare Part Belum Siap', category: 'readiness', keywords: ['belum siap', 'kosong'] })
+  addSuggestion({ value: 'not-ready', label: 'Not Ready', sublabel: 'Spare Part Belum Siap', category: 'readiness', keywords: ['belum siap', 'kosong', 'indent'] })
   addSuggestion({ value: 'by-customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan', category: 'readiness', keywords: ['customer', 'pelanggan'] })
 
   // 6. Model Unit
@@ -284,6 +289,16 @@ export function findMatchingDefinedSuggestion(
   const q = rawText.trim().toLowerCase()
   if (!q) return null
 
+  // 0. Cek jika 4 digit tahun (2000 - 2099)
+  if (/^\d{4}$/.test(q)) {
+    const yNum = parseInt(q, 10)
+    if (yNum >= 2000 && yNum <= 2099) {
+      const existing = suggestions.find((s) => s.category === 'year' && s.value === q)
+      if (existing) return existing
+      return { value: q, label: q, sublabel: `Tahun Servis / Data (${q})`, category: 'year' }
+    }
+  }
+
   // 1. Exact value match
   const exactVal = suggestions.find((s) => s.value.toLowerCase() === q)
   if (exactVal) return exactVal
@@ -324,7 +339,7 @@ export function findMatchingDefinedSuggestion(
 
 /**
  * Memvalidasi dan meresolusi query teks menjadi nilai chip yang terdefinisi.
- * Mendukung klausa 'or' (misal: "PS2 or PS3", "SWP or AKS").
+ * Mendukung klausa 'or' (misal: "PS2 or PS3", "SWP or AKS", "planned or overdue").
  * Mengembalikan null jika input tidak valid / kata asal.
  */
 export function validateAndResolveQuery(
@@ -334,13 +349,13 @@ export function validateAndResolveQuery(
   const trimmed = rawText.trim()
   if (!trimmed) return null
 
-  // Cek apakah langsung cocok dengan salah satu suggestion (misal preset "PS2 or PS3")
+  // Cek apakah langsung cocok dengan salah satu suggestion (misal preset "PS2 or PS3", "planned or overdue")
   const directMatch = findMatchingDefinedSuggestion(trimmed, suggestions)
   if (directMatch) return directMatch.value
 
-  // Jika mengandung operator ' or ' / ' OR ' / '|'
-  if (/\s+(?:or|OR|\|)\s+/.test(trimmed)) {
-    const parts = trimmed.split(/\s+(?:or|OR|\|)\s+/).map((p) => p.trim()).filter(Boolean)
+  // Jika mengandung operator ' or ' / ' OR ' / '|' / '||'
+  if (/\s+(?:or|OR|\||\|\|)\s+/.test(trimmed)) {
+    const parts = trimmed.split(/\s+(?:or|OR|\||\|\|)\s+/).map((p) => p.trim()).filter(Boolean)
     if (parts.length > 1) {
       const resolvedParts: string[] = []
       for (const p of parts) {

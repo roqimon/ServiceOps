@@ -691,14 +691,14 @@ export default function Master() {
   const tabs: { key: Tab; label: string; icon: string; count?: number }[] = useMemo(() => {
     if (!canEdit) {
       return [
-        { key: 'matrix' as const, label: 'Matrix Part', icon: '📊' },
+        { key: 'matrix' as const, label: 'Matrix', icon: '📊' },
       ]
     }
     return [
-      { key: 'matrix' as const, label: 'Matrix Part', icon: '📊' },
-      { key: 'customers' as const, label: 'Data Customer', icon: '🏢', count: db.customers.length },
-      { key: 'mechanics' as const, label: 'Data Karyawan', icon: '👥', count: db.mechanics.length },
-      { key: 'import' as const, label: 'Import/Export', icon: '📥' },
+      { key: 'matrix' as const, label: 'Matrix', icon: '📊' },
+      { key: 'customers' as const, label: 'Customer', icon: '🏢', count: db.customers.length },
+      { key: 'mechanics' as const, label: 'Karyawan', icon: '👥', count: db.mechanics.length },
+      { key: 'import' as const, label: 'Backup', icon: '📁' },
     ]
   }, [canEdit, db.customers.length, db.mechanics.length])
 
@@ -1342,7 +1342,7 @@ export default function Master() {
                       <span>Mode Peninjau: Hanya Service Matrix yang ditampilkan (Data cabang dirahasiakan)</span>
                     </span>
                   )}
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       {canEdit && tab === 'customers' && (
                         <>
                           <button
@@ -1352,7 +1352,7 @@ export default function Master() {
                             title="Unduh format template Excel untuk Data Customer"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>📄</span> Template Excel
+                            <span>📄</span> Template
                           </button>
                           <button
                             type="button"
@@ -1365,7 +1365,7 @@ export default function Master() {
                             }}
                             title="Import massal Data Customer dari file Excel (.xlsx, .csv)"
                           >
-                            <span>📥</span> Import Excel Customer
+                            <span>📥</span> Import
                           </button>
                           <button
                             className="btn small"
@@ -1373,9 +1373,9 @@ export default function Master() {
                             onClick={handleAutoDetectCustomerSites}
                             title="Deteksi otomatis lokasi site & zona operasional aktual untuk seluruh cabang se-Indonesia (menghilangkan alamat HO Jakarta)"
                           >
-                            <span>⚡</span> Deteksi Lokasi Site
+                            <span>⚡</span> Deteksi
                           </button>
-                          <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah Customer</button>
+                          <button className="btn primary small" onClick={handleAddNewCustomer} title="Tambah Customer Baru">＋ Tambah</button>
                         </>
                       )}
                       {canEdit && tab === 'mechanics' && (
@@ -1387,7 +1387,7 @@ export default function Master() {
                             title="Unduh format template Excel untuk Data Karyawan"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>📄</span> Template Excel
+                            <span>📄</span> Template
                           </button>
                           <button
                             type="button"
@@ -1400,7 +1400,7 @@ export default function Master() {
                             title="Pulihkan seluruh data karyawan bawaan standar (21 karyawan)"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>🔄</span> Pulihkan Karyawan Bawaan
+                            <span>🔄</span> Pulihkan
                           </button>
                           <button
                             type="button"
@@ -1413,9 +1413,9 @@ export default function Master() {
                             }}
                             title="Import massal Data Karyawan dari file Excel (.xlsx, .csv)"
                           >
-                            <span>📥</span> Import Excel Karyawan
+                            <span>📥</span> Import
                           </button>
-                          <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah Karyawan</button>
+                          <button className="btn primary small" onClick={() => setEditMechanic('new')} title="Tambah Karyawan Baru">＋ Tambah</button>
                         </>
                       )}
                       {canEdit && tab === 'matrix' && (
@@ -1427,7 +1427,7 @@ export default function Master() {
                             title="Upload file Excel Service Matrix untuk pembaruan masal secara fleksibel"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>📥</span> Upload Excel Matrix
+                            <span>📥</span> Upload
                           </button>
                           <button
                             type="button"
@@ -1440,7 +1440,7 @@ export default function Master() {
                             title="Pulihkan seluruh data matriks part bawaan standar (Komatsu, Kubota, Bomag, dll)"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>🔄</span> Pulihkan Matrix Bawaan
+                            <span>🔄</span> Pulihkan
                           </button>
                           <button
                             className="btn ghost small"
@@ -1452,9 +1452,9 @@ export default function Master() {
                             title="Terapkan dan sinkronkan suku cadang matrix terbaru ke seluruh jadwal plan servis terbuka"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                           >
-                            <span>⚡</span> Sinkronkan ke Plan
+                            <span>⚡</span> Sinkron
                           </button>
-                          <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah Item Part</button>
+                          <button className="btn primary small" onClick={() => setEditMatrixRow({ familyId: db.serviceMatrix[0]?.id })} title="Tambah item suku cadang ke dalam Service Matrix">＋ Tambah</button>
                         </>
                       )}
                     </div>

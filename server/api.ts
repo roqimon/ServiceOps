@@ -1253,6 +1253,11 @@ app.post('/api/auth/token', async (req, reply) => {
   app.post('/api/wa/disconnect', handleWaDisconnect)
   app.post('/api/wa/bot-disconnect', handleWaDisconnect)
 
+  app.post('/api/wa/refresh-qr', async (req: FastifyRequest<{ Body?: { branchCode?: string; branch?: string }; Querystring: { branch?: string; branchCode?: string } }>, reply: FastifyReply) => {
+    const b = req.body?.branchCode || req.body?.branch || req.query?.branch || req.query?.branchCode || (req.headers['x-branch-code'] as string) || 'PLB'
+    return initWaBot(true, b)
+  })
+
   app.post('/api/wa/send-test', async (req: FastifyRequest<{ Body?: { phone?: string; text?: string; taskTitle?: string; taskId?: string; branch?: string; branchCode?: string } }>, reply: FastifyReply) => {
     const { phone, text, taskTitle, taskId } = req.body || {}
     const branchCode = req.body?.branchCode || req.body?.branch || (req.headers['x-branch-code'] as string) || 'PLB'

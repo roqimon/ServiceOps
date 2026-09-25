@@ -184,27 +184,41 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     }
   }
 
-  const handleConnectBaileys = async () => {
+  const handleConnectBaileys = async (force = false) => {
     setLoading(true)
     setFeedback(null)
     try {
       const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
-      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
+      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}${force ? '&force=true' : ''}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ branch: currentBranch }),
+        body: JSON.stringify({ branch: currentBranch, force }),
       })
       if (res.status === 404) {
         res = await fetch(`/api/wa/bot-init`, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ branchCode: currentBranch }),
+          body: JSON.stringify({ branchCode: currentBranch, force }),
         })
       }
       const data = await res.json()
       if (data.ok) {
-        setFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp Baileys... Mohon tunggu QR Code muncul.' })
-        await fetchBaileysStatus()
+        setFeedback({
+          type: 'ok',
+          message: force
+            ? 'QR Code baru berhasil dibuat! Silakan scan di HP.'
+            : 'Memulai sesi WhatsApp Baileys... Mohon tunggu QR Code muncul.',
+        })
+        if (data.qrDataUrl) {
+          setStatusData(prev => ({
+            ...prev,
+            status: data.status || 'qr',
+            qrDataUrl: data.qrDataUrl,
+            connectedPhone: data.connectedPhone || null,
+          }))
+        } else {
+          await fetchBaileysStatus()
+        }
       } else {
         setFeedback({ type: 'err', message: data.message || data.error || 'Gagal memulai koneksi WhatsApp.' })
       }
@@ -214,6 +228,8 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
       setLoading(false)
     }
   }
+
+  const handleRefreshBaileysQR = () => handleConnectBaileys(true)
 
   const handleDisconnectBaileys = async () => {
     if (!confirm('Apakah Anda yakin ingin memutuskan sesi WhatsApp Baileys?')) return
@@ -322,7 +338,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                 Putuskan Sesi Baileys
               </button>
             ) : (
-              <button className="btn primary" onClick={handleConnectBaileys} disabled={loading || statusData.status === 'connecting'}>
+              <button className="btn primary" onClick={() => handleConnectBaileys(false)} disabled={loading || statusData.status === 'connecting'}>
                 {statusData.status === 'connecting' ? '⏳ Menyiapkan QR...' : '🔗 Hubungkan Baileys'}
               </button>
             )
@@ -556,7 +572,7 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
               <div>
                 {!isBaileysConnected && statusData.status !== 'qr' && (
-                  <button className="btn primary small" onClick={handleConnectBaileys} disabled={loading}>
+                  <button className="btn primary small" onClick={() => handleConnectBaileys(false)} disabled={loading}>
                     🔗 Mulai Koneksi
                   </button>
                 )}
@@ -574,11 +590,32 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
                   background: 'var(--panel)',
                   borderRadius: 12,
                   border: '2px dashed #eab308',
+                  gap: 12,
                 }}
               >
                 <div style={{ background: '#ffffff', padding: 8, borderRadius: 8 }}>
                   <img src={statusData.qrDataUrl} alt="Scan WhatsApp QR" style={{ width: 220, height: 220, display: 'block' }} />
                 </div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'center', maxWidth: 360 }}>
+                  Buka WhatsApp di HP &gt; Menu Titik Tiga (⋮) &gt; <strong>Perangkat Tertaut</strong> &gt; <strong>Tautkan Perangkat</strong>.
+                </div>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={handleRefreshBaileysQR}
+                  disabled={loading}
+                  style={{
+                    fontWeight: 750,
+                    fontSize: 12.5,
+                    padding: '7px 16px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span>🔄</span>
+                  <span>{loading ? 'Membuat QR Baru...' : 'Refresh QR Code Baru'}</span>
+                </button>
               </div>
             )}
           </div>

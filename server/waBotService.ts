@@ -2,6 +2,7 @@ import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState as baileysUseMultiFileAuthState,
   fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
   type WASocket,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
@@ -40,6 +41,7 @@ export interface BranchSession {
   connectionStatus: WaStatus
   currentQR: string | null
   currentQRDataUrl: string | null
+  qrTimestamp: number | null
   connectedPhone: string | null
   history: WaHistoryItem[]
   isConnecting: boolean
@@ -104,6 +106,7 @@ export function getBranchSession(branchCodeInput?: string): BranchSession {
     connectionStatus: 'disconnected',
     currentQR: null,
     currentQRDataUrl: null,
+    qrTimestamp: null,
     connectedPhone: null,
     history: initialHistory,
     isConnecting: false,
@@ -156,6 +159,7 @@ export function getWaBotStatus(branchCodeInput?: string) {
     connectedPhone: sess.connectedPhone,
     historyCount: sess.history.length,
     lastActivity: sess.history[0]?.timestamp || null,
+    qrTimestamp: sess.qrTimestamp || null,
   }
 }
 
@@ -175,21 +179,63 @@ export function clearWaBotHistory(branchCodeInput?: string): boolean {
 export async function initWaBot(
   force = false,
   branchCodeInput?: string,
-): Promise<{ ok: boolean; status: WaStatus; message?: string; branchCode?: string }> {
+): Promise<{
+  ok: boolean
+  status: WaStatus
+  message?: string
+  branchCode?: string
+  qrDataUrl?: string | null
+  connectedPhone?: string | null
+  qrTimestamp?: number | null
+}> {
   const sess = getBranchSession(branchCodeInput)
   const code = sess.branchCode
 
   if (sess.isConnecting && !force) {
-    return { ok: true, status: sess.connectionStatus, message: `Sedang menghubungkan bot WhatsApp ${code}...`, branchCode: code }
+    return {
+      ok: true,
+      status: sess.connectionStatus,
+      qrDataUrl: sess.currentQRDataUrl,
+      connectedPhone: sess.connectedPhone,
+      qrTimestamp: sess.qrTimestamp,
+      message: `Sedang menghubungkan bot WhatsApp ${code}...`,
+      branchCode: code,
+    }
   }
   if (sess.connectionStatus === 'connected' && sess.sock && !force) {
-    return { ok: true, status: sess.connectionStatus, message: `Bot WhatsApp ${code} sudah terhubung`, branchCode: code }
+    return {
+      ok: true,
+      status: sess.connectionStatus,
+      qrDataUrl: null,
+      connectedPhone: sess.connectedPhone,
+      message: `Bot WhatsApp ${code} sudah terhubung`,
+      branchCode: code,
+    }
   }
 
-  sess.isConnecting = true
-  sess.connectionStatus = 'connecting'
+  // Jika force === true, hentikan reconnect timer dan matikan socket lama
+  if (sess.reconnectTimer) {
+    clearTimeout(sess.reconnectTimer)
+    sess.reconnectTimer = null
+  }
 
-  if (fs.existsSync(sess.sessionDir)) {
+  if (sess.sock) {
+    try {
+      sess.sock.ev.removeAllListeners('connection.update')
+      sess.sock.ev.removeAllListeners('creds.update')
+      sess.sock.end(undefined)
+    } catch {}
+    sess.sock = null
+  }
+
+  // Jika force refresh dan status belum terhubung, bersihkan sesi parsial/korup
+  // agar Baileys menghasilkan pasangan key baru dan QR Code segar seketika
+  if (force && sess.connectionStatus !== 'connected') {
+    try {
+      fs.rmSync(sess.sessionDir, { recursive: true, force: true })
+      console.log(`[WA-BOT-${code}] 🔄 Force refresh: direktori sesi dibersihkan untuk pasangan key QR baru.`)
+    } catch {}
+  } else if (fs.existsSync(sess.sessionDir)) {
     const credsFile = path.join(sess.sessionDir, 'creds.json')
     if (fs.existsSync(credsFile)) {
       try {
@@ -206,41 +252,56 @@ export async function initWaBot(
     fs.mkdirSync(sess.sessionDir, { recursive: true })
   }
 
-  try {
-    if (sess.sock) {
-      try {
-        sess.sock.ev.removeAllListeners('connection.update')
-        sess.sock.ev.removeAllListeners('creds.update')
-        sess.sock.end(undefined)
-      } catch {}
-      sess.sock = null
-    }
+  sess.isConnecting = true
+  sess.connectionStatus = 'connecting'
+  sess.currentQR = null
+  sess.currentQRDataUrl = null
+  sess.qrTimestamp = null
 
+  try {
     const { state, saveCreds } = await baileysUseMultiFileAuthState(sess.sessionDir)
     const { version } = await fetchLatestBaileysVersion()
+    const silentLogger = pino({ level: 'silent' })
 
     sess.sock = makeWASocket({
       version,
-      auth: state,
-      logger: pino({ level: 'silent' }),
-      browser: ['ServiceOps', `Cabang-${code}`, '1.0.0'],
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, silentLogger),
+      },
+      logger: silentLogger,
+      browser: ['Ubuntu', 'Chrome', '22.04.4'],
+      connectTimeoutMs: 60_000,
+      defaultQueryTimeoutMs: 60_000,
+      keepAliveIntervalMs: 25_000,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
+      printQRInTerminal: false,
+      markOnlineOnConnect: true,
     })
 
-    sess.sock.ev.on('creds.update', saveCreds)
+    sess.sock.ev.on('creds.update', async () => {
+      try {
+        await saveCreds()
+      } catch (err) {
+        console.error(`[WA-BOT-${code}] Gagal menyimpan creds:`, err)
+      }
+    })
 
     sess.sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
 
       if (qr) {
         sess.currentQR = qr
+        sess.qrTimestamp = Date.now()
         try {
           sess.currentQRDataUrl = await QRCode.toDataURL(qr, { margin: 2, scale: 6 })
         } catch (err) {
           console.error(`[WA-BOT-${code}] Gagal menghasilkan data URL QR:`, err)
         }
         sess.connectionStatus = 'qr'
+        sess.isConnecting = false
+        console.log(`[WA-BOT-${code}] 📱 QR Code baru siap di-scan (ts: ${sess.qrTimestamp}).`)
       }
 
       if (connection === 'open') {
@@ -248,6 +309,11 @@ export async function initWaBot(
         sess.isConnecting = false
         sess.currentQR = null
         sess.currentQRDataUrl = null
+        sess.qrTimestamp = null
+        if (sess.reconnectTimer) {
+          clearTimeout(sess.reconnectTimer)
+          sess.reconnectTimer = null
+        }
         const userJid = sess.sock?.user?.id || ''
         const num = userJid.split(':')[0] || userJid.split('@')[0]
         sess.connectedPhone = num ? (num.startsWith('+') ? num : '+' + num) : 'Connected'
@@ -257,30 +323,52 @@ export async function initWaBot(
       if (connection === 'close') {
         sess.isConnecting = false
         const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut
+        const isLoggedOut = statusCode === DisconnectReason.loggedOut
+        const isRestart = statusCode === DisconnectReason.restartRequired || statusCode === 515
 
-        console.log(`[WA-BOT-${code}] Koneksi ditutup (code: ${statusCode}). Reconnect: ${shouldReconnect}`)
+        console.log(`[WA-BOT-${code}] Koneksi ditutup (code: ${statusCode}). Reconnect: ${!isLoggedOut}`)
 
-        if (!shouldReconnect) {
+        if (isLoggedOut) {
           sess.connectionStatus = 'disconnected'
           sess.connectedPhone = null
           sess.currentQR = null
           sess.currentQRDataUrl = null
+          sess.qrTimestamp = null
           try {
             fs.rmSync(sess.sessionDir, { recursive: true, force: true })
           } catch {}
         } else {
-          sess.connectionStatus = 'connecting'
+          // RestartRequired (515) terjadi setelah QR code berhasil di-scan dan dipairing!
+          // Wajib reconnect instan dalam 1 detik agar sesi aktif permanen.
+          const delay = isRestart ? 1000 : 3500
+          if (sess.connectionStatus !== 'connected') {
+            sess.connectionStatus = 'connecting'
+          }
           if (sess.reconnectTimer) clearTimeout(sess.reconnectTimer)
           sess.reconnectTimer = setTimeout(() => {
             initWaBot(false, code).catch(() => {})
-          }, 6000)
+          }, delay)
         }
       }
     })
 
     startAlertScheduler()
-    return { ok: true, status: sess.connectionStatus, branchCode: code }
+
+    // Tunggu hingga maksimal 3 detik agar respon pertama langsung membawa QR Code (jika belum connected)
+    let waited = 0
+    while (!sess.currentQR && sess.connectionStatus !== 'connected' && waited < 3000) {
+      await new Promise((r) => setTimeout(r, 200))
+      waited += 200
+    }
+
+    return {
+      ok: true,
+      status: sess.connectionStatus,
+      qrDataUrl: sess.currentQRDataUrl,
+      connectedPhone: sess.connectedPhone,
+      qrTimestamp: sess.qrTimestamp,
+      branchCode: code,
+    }
   } catch (err: any) {
     sess.isConnecting = false
     sess.connectionStatus = 'disconnected'
@@ -314,6 +402,7 @@ export async function disconnectWa(branchCodeInput?: string): Promise<{ ok: bool
   sess.connectedPhone = null
   sess.currentQR = null
   sess.currentQRDataUrl = null
+  sess.qrTimestamp = null
   sess.isConnecting = false
 
   try {

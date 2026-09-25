@@ -175,6 +175,7 @@ export interface WaBotStatusResponse {
   connectedPhone: string | null
   historyCount: number
   lastActivity: string | null
+  qrTimestamp?: number | null
 }
 
 export interface WaHistoryItem {
@@ -1880,27 +1881,42 @@ export default function Settings() {
   }, [canEdit, activeTab, currentBranch])
 
 
-  const handleWaConnect = async () => {
+  const handleWaConnect = async (force = false) => {
     setWaLoading(true)
     setWaFeedback(null)
     try {
       const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
-      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
+      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}${force ? '&force=true' : ''}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ branch: currentBranch }),
+        body: JSON.stringify({ branch: currentBranch, force }),
       })
       if (res.status === 404) {
         res = await fetch(`/api/wa/bot-init`, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ branchCode: currentBranch }),
+          body: JSON.stringify({ branchCode: currentBranch, force }),
         })
       }
       const data = await res.json()
       if (data.ok) {
-        setWaFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Silakan tunggu QR Code muncul.' })
-        await fetchWaStatus()
+        setWaFeedback({
+          type: 'ok',
+          message: force
+            ? 'QR Code baru berhasil dibuat! Silakan scan di HP.'
+            : 'Memulai sesi WhatsApp... Silakan tunggu QR Code muncul.',
+        })
+        if (data.qrDataUrl) {
+          setWaStatusData(prev => ({
+            ...prev,
+            status: data.status || 'qr',
+            qrDataUrl: data.qrDataUrl,
+            connectedPhone: data.connectedPhone || null,
+            qrTimestamp: data.qrTimestamp || Date.now(),
+          }))
+        } else {
+          await fetchWaStatus()
+        }
       } else {
         setWaFeedback({ type: 'err', message: data.message || data.error || 'Gagal memulai koneksi WhatsApp.' })
       }
@@ -1910,6 +1926,8 @@ export default function Settings() {
       setWaLoading(false)
     }
   }
+
+  const handleWaRefreshQR = () => handleWaConnect(true)
 
   const handleWaDisconnect = async () => {
     if (!confirm('Apakah Anda yakin ingin memutuskan sesi WhatsApp di laptop ini? Anda harus scan QR ulang jika ingin menghubungkan kembali.')) return
@@ -3229,7 +3247,7 @@ export default function Settings() {
                       <button
                         type="button"
                         className="btn primary small"
-                        onClick={handleWaConnect}
+                        onClick={() => handleWaConnect(false)}
                         disabled={waLoading}
                         style={{ fontWeight: 800, padding: '8px 18px', background: '#10b981', color: '#fff', border: 'none', cursor: 'pointer', borderRadius: 8 }}
                       >
@@ -3266,12 +3284,70 @@ export default function Settings() {
                     <div style={{ fontWeight: 800, fontSize: 14.5, marginBottom: 10, color: 'var(--text)' }}>
                       📷 Scan QR Code ini dengan WhatsApp di HP Anda:
                     </div>
-                    <div style={{ background: '#ffffff', padding: 10, borderRadius: 10, boxShadow: '0 4px 14px rgba(0,0,0,0.15)' }}>
+                    <div style={{ background: '#ffffff', padding: 10, borderRadius: 10, boxShadow: '0 4px 14px rgba(0,0,0,0.15)', position: 'relative' }}>
                       <img src={waStatusData.qrDataUrl} alt="Scan WA" style={{ width: 230, height: 230, display: 'block' }} />
                     </div>
-                    <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
+                    <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5, maxWidth: 380 }}>
                       Buka <strong>WhatsApp di HP</strong> &gt; Menu Titik Tiga (atau Pengaturan) &gt; <strong>Perangkat Tertaut</strong> &gt; <strong>Tautkan Perangkat</strong>.
                     </div>
+                    <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={handleWaRefreshQR}
+                        disabled={waLoading}
+                        style={{
+                          fontWeight: 750,
+                          fontSize: 13,
+                          padding: '8px 18px',
+                          background: 'var(--panel)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 8,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.06)',
+                        }}
+                        title="Buat QR Code baru jika QR lama kedaluwarsa atau tidak merespons di HP"
+                      >
+                        <span>🔄</span>
+                        <span>{waLoading ? 'Membuat QR Baru...' : 'Refresh QR Code Baru'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {waStatusData.status === 'connecting' && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      padding: 24,
+                      background: 'var(--panel-2)',
+                      borderRadius: 12,
+                      border: '1px dashed var(--border)',
+                      marginTop: 6,
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 26 }}>⏳</div>
+                    <div style={{ fontWeight: 750, fontSize: 14, color: 'var(--text)' }}>
+                      Menyiapkan QR Code WhatsApp...
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'center', maxWidth: 360 }}>
+                      Server sedang menginisialisasi sesi WebSocket. QR Code akan muncul otomatis dalam beberapa detik.
+                    </div>
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={handleWaRefreshQR}
+                      disabled={waLoading}
+                      style={{ marginTop: 6, fontSize: 12, padding: '6px 14px', borderRadius: 6 }}
+                    >
+                      🔄 Muat Ulang Sekarang
+                    </button>
                   </div>
                 )}
               </div>
@@ -4972,6 +5048,29 @@ export default function Settings() {
                   </div>
                   <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center' }}>
                     Buka <strong>WhatsApp di HP</strong> &gt; menu <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
+                  </div>
+                  <div style={{ marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={handleWaRefreshQR}
+                      disabled={waLoading}
+                      style={{
+                        fontWeight: 750,
+                        fontSize: 12.5,
+                        padding: '7px 16px',
+                        background: 'var(--panel-2)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <span>🔄</span>
+                      <span>{waLoading ? 'Membuat QR Baru...' : 'Refresh QR Code'}</span>
+                    </button>
                   </div>
                 </div>
               )}

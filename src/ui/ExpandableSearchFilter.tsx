@@ -26,45 +26,30 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
 }) => {
   const activeCount = chips.length + (pendingText.trim() ? 1 : 0)
   const hasFilters = activeCount > 0
-  const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded || hasFilters)
+  const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded)
   const [isFocused, setIsFocused] = useState(false)
+  const [alignRight, setAlignRight] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // Jika ada filter aktif dari luar, pastikan tetap terbuka atau siap diakses
-  useEffect(() => {
-    if (hasFilters && !isExpanded) {
-      // jika ada filter aktif tapi sedang tertutup, biarkan user tetap tahu lewat badge
-    }
-  }, [hasFilters, isExpanded])
-
-  // Focus input saat expand
+  // Focus input saat popover terbuka
   useEffect(() => {
     if (isExpanded) {
       inputRef.current?.focus()
     }
   }, [isExpanded])
 
-  // Handle klik di luar untuk auto-commit uncommitted text
+  // Evaluasi alignment popover (left vs right) agar tidak overflow tepi layar
   useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsFocused(false)
-        if (pendingText.trim()) {
-          commitPendingText(pendingText)
-        }
-        // Jika tidak ada filter sama sekali, collapse kembali ke icon
-        if (chips.length === 0 && !pendingText.trim()) {
-          setIsExpanded(false)
-        }
+    if (isExpanded && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect()
+      if (window.innerWidth - rect.left < 440 && rect.right > 400) {
+        setAlignRight(true)
+      } else {
+        setAlignRight(false)
       }
     }
-
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
-    }
-  }, [chips.length, pendingText])
+  }, [isExpanded])
 
   const commitPendingText = useCallback(
     (text: string) => {
@@ -76,6 +61,24 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
     },
     [chips, onChipsChange, onPendingTextChange]
   )
+
+  // Klik di luar menutup popover dan menyimpan kata yang sedang diketik
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsFocused(false)
+        if (pendingText.trim()) {
+          commitPendingText(pendingText)
+        }
+        setIsExpanded(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+    }
+  }, [pendingText, commitPendingText])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -89,19 +92,25 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
         commitPendingText(pendingText)
       }
     } else if (e.key === 'Backspace' && !pendingText && chips.length > 0) {
-      // Hapus chip terakhir bila input kosong
       onChipsChange(chips.slice(0, -1))
     } else if (e.key === 'Escape') {
       setIsFocused(false)
-      if (chips.length === 0 && !pendingText.trim()) {
-        setIsExpanded(false)
+      if (pendingText.trim()) {
+        commitPendingText(pendingText)
       }
+      setIsExpanded(false)
     }
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData('text')
-    if (pasted.includes(',') || pasted.includes(' or ') || pasted.includes(' OR ') || pasted.includes(' ') || pasted.includes('|')) {
+    if (
+      pasted.includes(',') ||
+      pasted.includes(' or ') ||
+      pasted.includes(' OR ') ||
+      pasted.includes(' ') ||
+      pasted.includes('|')
+    ) {
       e.preventDefault()
       const combined = `${pendingText} ${pasted}`.trim()
       const parsed = parseQueryString(combined)
@@ -116,93 +125,25 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
     onChipsChange(chips.filter((_, idx) => idx !== idxToRemove))
   }
 
-  const handleClearAll = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const handleClearAll = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation()
     onChipsChange([])
     onPendingTextChange('')
     if (onReset) onReset()
-    inputRef.current?.focus()
+    setIsExpanded(false)
   }
 
-  const toggleExpand = () => {
-    if (isExpanded) {
-      // Jika ditutup saat ada pending text, commit dulu
-      if (pendingText.trim()) {
+  const toggleExpand = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    setIsExpanded((prev) => {
+      const next = !prev
+      if (!next && pendingText.trim()) {
         commitPendingText(pendingText)
       }
-      setIsExpanded(false)
-    } else {
-      setIsExpanded(true)
-    }
+      return next
+    })
   }
 
-  // Tampilan Ikon (Collapsed)
-  if (!isExpanded) {
-    return (
-      <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', ...style }}>
-        <button
-          type="button"
-          onClick={toggleExpand}
-          className={`btn small ${hasFilters ? 'primary' : 'ghost'} ${className || ''}`}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '5px 9px',
-            borderRadius: 8,
-            height: 30,
-            border: hasFilters ? '1px solid var(--accent)' : '1px solid var(--border)',
-            background: hasFilters ? 'var(--accent-soft)' : 'var(--panel)',
-            color: hasFilters ? 'var(--accent)' : 'var(--text-soft)',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease',
-            whiteSpace: 'nowrap',
-          }}
-          title={
-            hasFilters
-              ? `Filter Pencarian Aktif (${activeCount}): ${chips.join(', ')}. Klik untuk membuka.`
-              : 'Buka Search Bar Multi-Filter (Koma / Spasi = AND, "or" = OR)'
-          }
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <span style={{ fontSize: '11.5px', fontWeight: hasFilters ? 700 : 500 }}>
-            {hasFilters ? `Filter (${activeCount})` : 'Cari'}
-          </span>
-          {hasFilters && (
-            <span
-              onClick={handleClearAll}
-              style={{
-                marginLeft: 2,
-                cursor: 'pointer',
-                borderRadius: '50%',
-                padding: '0 3px',
-                fontSize: '11px',
-                fontWeight: 'bold',
-                color: 'var(--danger)',
-              }}
-              title="Hapus semua filter pencarian"
-            >
-              ×
-            </span>
-          )}
-        </button>
-      </div>
-    )
-  }
-
-  // Tampilan Terbuka (Expanded)
   return (
     <div
       ref={containerRef}
@@ -210,38 +151,35 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
         position: 'relative',
         display: 'inline-flex',
         alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 5,
-        minWidth: '240px',
-        maxWidth: '520px',
-        flex: '1 1 280px',
-        padding: '3px 8px',
-        borderRadius: 8,
-        border: isFocused ? '1px solid var(--accent)' : hasFilters ? '1px solid var(--accent)' : '1px solid var(--border)',
-        background: isFocused ? 'var(--panel)' : hasFilters ? 'var(--accent-soft)' : 'var(--panel)',
-        boxShadow: isFocused ? '0 0 0 2px rgba(37, 99, 235, 0.15)' : 'none',
-        transition: 'border-color 0.18s, box-shadow 0.18s, background 0.18s',
-        minHeight: 30,
-        boxSizing: 'border-box',
+        flexShrink: 0,
         ...style,
       }}
-      onClick={() => inputRef.current?.focus()}
     >
-      {/* Icon Kaca Pembesar & Tombol Minimize */}
-      <span
-        onClick={(e) => {
-          e.stopPropagation()
-          toggleExpand()
-        }}
-        title="Klik untuk mengecilkan ke icon"
+      {/* Trigger Button Tetap (Fixed size, tidak mendesak tombol lain saat dibuka) */}
+      <button
+        type="button"
+        onClick={toggleExpand}
+        className={`btn small ${hasFilters || isExpanded ? 'primary' : 'ghost'} ${className || ''}`}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
+          gap: 6,
+          padding: '5px 10px',
+          borderRadius: 8,
+          height: 30,
+          border: hasFilters || isExpanded ? '1px solid var(--accent)' : '1px solid var(--border)',
+          background: hasFilters || isExpanded ? 'var(--accent-soft)' : 'var(--panel)',
+          color: hasFilters || isExpanded ? 'var(--accent)' : 'var(--text-soft)',
           cursor: 'pointer',
-          color: hasFilters ? 'var(--accent)' : 'var(--muted)',
-          marginRight: 2,
+          transition: 'all 0.15s ease',
+          whiteSpace: 'nowrap',
           flexShrink: 0,
         }}
+        title={
+          hasFilters
+            ? `Filter Aktif (${activeCount}): ${chips.join(', ')}. Klik untuk melihat / edit.`
+            : 'Buka Search Bar Multi-Filter (Koma / Spasi = AND, "or" = OR)'
+        }
       >
         <svg
           width="13"
@@ -256,123 +194,233 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
           <circle cx="11" cy="11" r="8" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
         </svg>
-      </span>
-
-      {/* Chips yang sudah ter-commit */}
-      {chips.map((chip, idx) => (
-        <span
-          key={`${chip}-${idx}`}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '1px 6px',
-            borderRadius: 5,
-            background: 'var(--panel-hover, rgba(0, 0, 0, 0.06))',
-            color: 'var(--accent)',
-            border: '1px solid var(--accent)',
-            fontSize: '11px',
-            fontWeight: 600,
-            lineHeight: 1.4,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span>{chip}</span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              removeChip(idx)
-            }}
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: 'var(--muted)',
-              padding: '0 1px',
-              fontSize: '12px',
-              lineHeight: 1,
-              display: 'inline-flex',
-              alignItems: 'center',
-              fontWeight: 'bold',
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--danger)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--muted)')}
-            title={`Hapus filter "${chip}"`}
-          >
-            ×
-          </button>
+        <span style={{ fontSize: '12px', fontWeight: hasFilters || isExpanded ? 700 : 500 }}>
+          {hasFilters ? `Filter (${activeCount})` : 'Cari'}
         </span>
-      ))}
-
-      {/* Input Field Inline */}
-      <input
-        ref={inputRef}
-        type="text"
-        value={pendingText}
-        onChange={(e) => onPendingTextChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
-        placeholder={chips.length === 0 ? placeholder : 'Tambah filter (koma/Enter)...'}
-        style={{
-          border: 'none',
-          outline: 'none',
-          background: 'transparent',
-          color: 'var(--text)',
-          fontSize: '11.5px',
-          flex: '1 1 80px',
-          minWidth: '60px',
-          padding: '2px 0',
-          margin: 0,
-        }}
-      />
-
-      {/* Tombol Clear All & Minimize */}
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
+        <span style={{ fontSize: '9px', opacity: 0.7, marginLeft: -2 }}>
+          {isExpanded ? '▲' : '▼'}
+        </span>
         {hasFilters && (
-          <button
-            type="button"
+          <span
             onClick={handleClearAll}
             style={{
-              background: 'none',
-              border: 'none',
+              marginLeft: 3,
               cursor: 'pointer',
-              color: 'var(--muted)',
-              fontSize: '12px',
+              borderRadius: '50%',
               padding: '0 3px',
+              fontSize: '12px',
+              fontWeight: 'bold',
+              color: 'var(--danger)',
               lineHeight: 1,
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--danger)')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--muted)')}
-            title="Reset filter ini"
+            title="Reset semua filter pencarian"
           >
             ×
-          </button>
+          </span>
         )}
+      </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            toggleExpand()
-          }}
+      {/* Floating Popover Dropdown (Muncul melayang tanpa menggeser tombol lain) */}
+      {isExpanded && (
+        <div
           style={{
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
-            fontSize: '10px',
-            padding: '0 2px',
-            lineHeight: 1,
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            left: alignRight ? 'auto' : 0,
+            right: alignRight ? 0 : 'auto',
+            zIndex: 1200,
+            width: '420px',
+            maxWidth: 'min(90vw, 480px)',
+            background: 'var(--panel)',
+            border: '1px solid var(--border)',
+            borderRadius: '10px',
+            boxShadow: '0 12px 32px -4px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(0, 0, 0, 0.08)',
+            padding: '11px 13px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '9px',
+            boxSizing: 'border-box',
           }}
-          title="Kecilkan ke ikon"
+          onClick={(e) => e.stopPropagation()}
         >
-          ▲
-        </button>
-      </div>
+          {/* Header Popover */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: 'var(--text)' }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Filter Pencarian</span>
+              {hasFilters && (
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    color: 'var(--accent)',
+                    background: 'var(--accent-soft)',
+                    padding: '1px 6px',
+                    borderRadius: '10px',
+                    fontWeight: 600,
+                  }}
+                >
+                  {activeCount} aktif
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChipsChange([])
+                    onPendingTextChange('')
+                    if (onReset) onReset()
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--danger, #ef4444)',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    padding: '2px 4px',
+                  }}
+                  title="Reset semua filter pencarian"
+                >
+                  Reset Semua
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleExpand}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--muted)',
+                  fontSize: '13px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  padding: '0 4px',
+                  lineHeight: 1,
+                }}
+                title="Tutup pencarian"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {/* Input Box dengan Chips */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '5px',
+              padding: '4px 8px',
+              borderRadius: '8px',
+              border: isFocused ? '1px solid var(--accent)' : '1px solid var(--border)',
+              background: 'var(--bg-soft, rgba(0, 0, 0, 0.02))',
+              boxShadow: isFocused ? '0 0 0 2px rgba(37, 99, 235, 0.15)' : 'none',
+              minHeight: '34px',
+              cursor: 'text',
+              transition: 'border-color 0.15s, box-shadow 0.15s',
+            }}
+            onClick={() => inputRef.current?.focus()}
+          >
+            {chips.map((chip, idx) => (
+              <span
+                key={`${chip}-${idx}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '2px 7px',
+                  borderRadius: 5,
+                  background: 'var(--panel-hover, rgba(0, 0, 0, 0.06))',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent)',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  lineHeight: 1.4,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span>{chip}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    removeChip(idx)
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--muted)',
+                    padding: '0 1px',
+                    fontSize: '12px',
+                    lineHeight: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    fontWeight: 'bold',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--danger)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--muted)')}
+                  title={`Hapus "${chip}"`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+
+            <input
+              ref={inputRef}
+              type="text"
+              value={pendingText}
+              onChange={(e) => onPendingTextChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => setIsFocused(false)}
+              placeholder={chips.length === 0 ? placeholder : 'Tambah lagi (koma / spasi / "or")...'}
+              style={{
+                border: 'none',
+                outline: 'none',
+                background: 'transparent',
+                color: 'var(--text)',
+                fontSize: '12px',
+                flex: '1 1 120px',
+                minWidth: '100px',
+                padding: '3px 0',
+                margin: 0,
+              }}
+            />
+          </div>
+
+          {/* Petunjuk Penggunaan */}
+          <div
+            style={{
+              fontSize: '10.5px',
+              color: 'var(--muted)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '5px',
+              lineHeight: 1.4,
+              paddingTop: '2px',
+            }}
+          >
+            <span style={{ color: 'var(--accent)', flexShrink: 0 }}>💡</span>
+            <span>
+              Koma (,) atau spasi = <strong>AND</strong> • kata <strong>or</strong> = <strong>OR</strong>. Contoh:{' '}
+              <code style={{ background: 'var(--bg-soft)', padding: '1px 4px', borderRadius: 3 }}>
+                Swp, plan, PS2 or PS3
+              </code>
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
+
 export default ExpandableSearchFilter

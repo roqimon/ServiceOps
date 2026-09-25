@@ -2064,13 +2064,13 @@ export default function Parts() {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '12px',
-            flexWrap: 'wrap',
+            flexWrap: isMobile ? 'wrap' : 'nowrap',
             width: '100%',
           }}
         >
           {!isMobile && (
-            <div>
-              <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '18px' }}>
+            <div style={{ flexShrink: 0 }}>
+              <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '18px', whiteSpace: 'nowrap' }}>
                 <span>📦</span> Spare Part
               </h1>
             </div>
@@ -2082,8 +2082,9 @@ export default function Parts() {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              flexWrap: 'wrap',
+              flexWrap: isMobile ? 'wrap' : 'nowrap',
               marginLeft: isMobile ? undefined : 'auto',
+              flexShrink: 0,
             }}
           >
             {/* Search Filter di Header Paling Atas (sebelum List per Cust) */}

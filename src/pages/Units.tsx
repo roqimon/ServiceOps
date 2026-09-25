@@ -2942,7 +2942,8 @@ export default function Units() {
             onChipsChange={setSearchChips}
             pendingText={searchPending}
             onPendingTextChange={setSearchPending}
-            placeholder='Filter: "Swp, plan, PS2 or PS3"...'
+            placeholder='Filter: "SWP, plan, PS2 or PS3"...'
+            customers={db.customers}
           />
           {canEdit && (
             <button

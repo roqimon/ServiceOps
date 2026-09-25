@@ -2093,7 +2093,8 @@ export default function Parts() {
               onChipsChange={setSearchChips}
               pendingText={searchPending}
               onPendingTextChange={setSearchPending}
-              placeholder='Filter: "Swp, plan, PS2 or PS3"...'
+              placeholder='Filter: "SWP, plan, PS2 or PS3"...'
+              customers={db.customers}
             />
 
             {/* 2-Way View Mode Switcher: List per Cust vs 📦 List per PN */}

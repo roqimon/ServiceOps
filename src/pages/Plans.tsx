@@ -2204,6 +2204,7 @@ export default function Plans() {
             onPendingTextChange={setSearchPending}
             placeholder='Filter: "SWP, plan, PS2 or PS3"...'
             customers={db.customers}
+            db={db}
           />
           <button
             type="button"

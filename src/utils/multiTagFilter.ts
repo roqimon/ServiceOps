@@ -151,6 +151,21 @@ export function matchesFilterTokens(searchableText: string, tokens: FilterToken[
   })
 }
 
+const MONTH_NAMES_EXPAND: Record<number, string> = {
+  1: 'januari jan january 01',
+  2: 'februari feb february 02',
+  3: 'maret mar march 03',
+  4: 'april apr 04',
+  5: 'mei may 05',
+  6: 'juni jun june 06',
+  7: 'juli jul july 07',
+  8: 'agustus agu aug august 08',
+  9: 'september sep 09',
+  10: 'oktober okt oct october 10',
+  11: 'november nov 11',
+  12: 'desember des dec december 12',
+}
+
 /**
  * Helper untuk menggabungkan berbagai ID, kode, dan field teks (termasuk array) menjadi satu string pencarian
  */
@@ -164,7 +179,18 @@ export function buildSearchableText(...fields: SearchableField[]): string {
         collect(sub)
       }
     } else {
-      parts.push(String(item))
+      const s = String(item)
+      parts.push(s)
+      // Jika string berupa atau mengandung tanggal YYYY-MM-DD atau YYYY-MM
+      const dateMatch = /\b(\d{4})-(\d{2})(?:-\d{2})?\b/.exec(s)
+      if (dateMatch) {
+        const y = dateMatch[1]
+        const m = parseInt(dateMatch[2], 10)
+        parts.push(y)
+        if (MONTH_NAMES_EXPAND[m]) {
+          parts.push(MONTH_NAMES_EXPAND[m])
+        }
+      }
     }
   }
 

@@ -2095,6 +2095,7 @@ export default function Parts() {
               onPendingTextChange={setSearchPending}
               placeholder='Filter: "SWP, plan, PS2 or PS3"...'
               customers={db.customers}
+              db={db}
             />
 
             {/* 2-Way View Mode Switcher: List per Cust vs 📦 List per PN */}

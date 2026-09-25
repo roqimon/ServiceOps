@@ -2944,6 +2944,7 @@ export default function Units() {
             onPendingTextChange={setSearchPending}
             placeholder='Filter: "SWP, plan, PS2 or PS3"...'
             customers={db.customers}
+            db={db}
           />
           {canEdit && (
             <button

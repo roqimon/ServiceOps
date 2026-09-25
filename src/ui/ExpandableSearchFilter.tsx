@@ -1,16 +1,32 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { parseQueryString } from '../utils/multiTagFilter'
 import { KNOWN_CUSTOMER_CODES, KNOWN_CUSTOMER_ALIASES, getCustomerCode, getCustomerShortName } from '../customerColors'
-import type { Customer } from '../types'
+import { cleanModel } from '../rules'
+import type { Customer, DB, ServicePlan, Unit, Mechanic } from '../types'
 
 export interface SearchSuggestion {
   value: string
   label: string
   sublabel?: string
-  category?: 'customer' | 'job' | 'status' | 'readiness' | 'general'
+  category?: 'customer' | 'model' | 'location' | 'month' | 'year' | 'job' | 'status' | 'readiness' | 'mechanic' | 'unit' | 'general'
+  keywords?: string[]
 }
 
-export function buildDefaultSuggestions(customers: Customer[] = []): SearchSuggestion[] {
+export const CATEGORY_META: Record<string, { icon: string; label: string; color: string }> = {
+  month: { icon: '📅', label: 'Bulan', color: '#8b5cf6' },
+  year: { icon: '🗓️', label: 'Tahun', color: '#0ea5e9' },
+  customer: { icon: '🏢', label: 'Pelanggan', color: '#2563eb' },
+  model: { icon: '🚜', label: 'Model', color: '#d97706' },
+  location: { icon: '📍', label: 'Lokasi', color: '#059669' },
+  job: { icon: '🔧', label: 'Pekerjaan', color: '#db2777' },
+  status: { icon: '⏳', label: 'Status', color: '#4f46e5' },
+  readiness: { icon: '📦', label: 'Part Ready', color: '#0d9488' },
+  mechanic: { icon: '👷', label: 'Mekanik', color: '#ea580c' },
+  unit: { icon: '🔢', label: 'Serial SN', color: '#64748b' },
+  general: { icon: '🏷️', label: 'Filter', color: '#6b7280' },
+}
+
+export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: Customer[] = []): SearchSuggestion[] {
   const suggestions: SearchSuggestion[] = []
   const seenValues = new Set<string>()
 
@@ -21,58 +37,322 @@ export function buildDefaultSuggestions(customers: Customer[] = []): SearchSugge
     suggestions.push(s)
   }
 
-  // 1. Presets Pilihan Populer: Job / Multi-OR
-  addSuggestion({ value: 'PS2 or PS3', label: 'PS2 or PS3', sublabel: 'Pilihan Servis PS2 atau PS3', category: 'job' })
-  addSuggestion({ value: 'PS1 or PS2 or PS3', label: 'PS1 or PS2 or PS3', sublabel: 'Pilihan Servis PS1/PS2/PS3', category: 'job' })
+  // Resolusi data dari parameter db atau customers array
+  const isDb = dbOrCustomers && typeof dbOrCustomers === 'object' && !Array.isArray(dbOrCustomers)
+  const customers: Customer[] = isDb ? (dbOrCustomers.customers || []) : (Array.isArray(dbOrCustomers) ? dbOrCustomers : fallbackCustomers)
+  const units: Unit[] = isDb ? (dbOrCustomers.units || []) : []
+  const servicePlans: ServicePlan[] = isDb ? (dbOrCustomers.servicePlans || []) : []
+  const mechanics: Mechanic[] = isDb ? (dbOrCustomers.mechanics || []) : []
+  const serviceMatrix = isDb ? (dbOrCustomers.serviceMatrix || []) : []
+
+  // 1. Bulan (Januari - Desember)
+  const MONTHS_LIST: SearchSuggestion[] = [
+    { value: 'Januari', label: 'Januari', sublabel: 'Bulan Servis (01 · Jan)', category: 'month', keywords: ['jan', 'januari', 'january', '01'] },
+    { value: 'Februari', label: 'Februari', sublabel: 'Bulan Servis (02 · Feb)', category: 'month', keywords: ['feb', 'februari', 'february', '02'] },
+    { value: 'Maret', label: 'Maret', sublabel: 'Bulan Servis (03 · Mar)', category: 'month', keywords: ['mar', 'maret', 'march', '03'] },
+    { value: 'April', label: 'April', sublabel: 'Bulan Servis (04 · Apr)', category: 'month', keywords: ['apr', 'april', '04'] },
+    { value: 'Mei', label: 'Mei', sublabel: 'Bulan Servis (05 · May)', category: 'month', keywords: ['mei', 'may', '05'] },
+    { value: 'Juni', label: 'Juni', sublabel: 'Bulan Servis (06 · Jun)', category: 'month', keywords: ['jun', 'juni', 'june', '06'] },
+    { value: 'Juli', label: 'Juli', sublabel: 'Bulan Servis (07 · Jul)', category: 'month', keywords: ['jul', 'juli', 'july', '07'] },
+    { value: 'Agustus', label: 'Agustus', sublabel: 'Bulan Servis (08 · Agu)', category: 'month', keywords: ['agu', 'aug', 'agustus', 'august', '08'] },
+    { value: 'September', label: 'September', sublabel: 'Bulan Servis (09 · Sep)', category: 'month', keywords: ['sep', 'september', '09'] },
+    { value: 'Oktober', label: 'Oktober', sublabel: 'Bulan Servis (10 · Okt)', category: 'month', keywords: ['okt', 'oct', 'oktober', 'october', '10'] },
+    { value: 'November', label: 'November', sublabel: 'Bulan Servis (11 · Nov)', category: 'month', keywords: ['nov', 'november', '11'] },
+    { value: 'Desember', label: 'Desember', sublabel: 'Bulan Servis (12 · Des)', category: 'month', keywords: ['des', 'dec', 'desember', 'december', '12'] },
+  ]
+  for (const m of MONTHS_LIST) addSuggestion(m)
+
+  // 2. Tahun (Tahun dari database + sekitarnya)
+  const currentYear = new Date().getFullYear()
+  const yearSet = new Set<string>([
+    String(currentYear - 2),
+    String(currentYear - 1),
+    String(currentYear),
+    String(currentYear + 1),
+    String(currentYear + 2),
+  ])
+  for (const p of servicePlans) {
+    if (p.plannedDate && p.plannedDate.length >= 4) {
+      const y = p.plannedDate.slice(0, 4)
+      if (/^\d{4}$/.test(y)) yearSet.add(y)
+    }
+  }
+  for (const u of units) {
+    if (u.deliveryDate && u.deliveryDate.length >= 4) {
+      const y = u.deliveryDate.slice(0, 4)
+      if (/^\d{4}$/.test(y)) yearSet.add(y)
+    }
+  }
+  const sortedYears = Array.from(yearSet).sort()
+  for (const yr of sortedYears) {
+    addSuggestion({ value: yr, label: yr, sublabel: `Tahun Servis / Data (${yr})`, category: 'year' })
+  }
+
+  // 3. Pekerjaan (Job & Presets)
+  addSuggestion({ value: 'PS2 or PS3', label: 'PS2 or PS3', sublabel: 'Pilihan Servis PS2 atau PS3', category: 'job', keywords: ['ps2', 'ps3', 'or'] })
+  addSuggestion({ value: 'PS1 or PS2 or PS3', label: 'PS1 or PS2 or PS3', sublabel: 'Pilihan Servis PS1/PS2/PS3', category: 'job', keywords: ['ps1', 'ps2', 'ps3', 'or'] })
   addSuggestion({ value: 'PS1', label: 'PS1', sublabel: 'Periodic Service 1 (250H)', category: 'job' })
   addSuggestion({ value: 'PS2', label: 'PS2', sublabel: 'Periodic Service 2 (500H)', category: 'job' })
   addSuggestion({ value: 'PS3', label: 'PS3', sublabel: 'Periodic Service 3 (1000H)', category: 'job' })
-  addSuggestion({ value: 'FGC', label: 'FGC', sublabel: 'Final General Check', category: 'job' })
-
-  // 2. Status Presets
-  addSuggestion({ value: 'planned', label: 'Planned', sublabel: 'Jadwal Terencana', category: 'status' })
-  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan', category: 'status' })
-  addSuggestion({ value: 'overdue', label: 'Overdue', sublabel: 'Terlambat / Lewat Jadwal', category: 'status' })
-  addSuggestion({ value: 'done', label: 'Done', sublabel: 'Pekerjaan Selesai', category: 'status' })
-
-  // 3. Kesiapan Part (Readiness)
-  addSuggestion({ value: 'ready', label: 'Ready', sublabel: 'Spare Part Siap Lengkap', category: 'readiness' })
-  addSuggestion({ value: 'partial', label: 'Partial', sublabel: 'Spare Part Sebagian', category: 'readiness' })
-  addSuggestion({ value: 'not-ready', label: 'Not Ready', sublabel: 'Spare Part Belum Siap', category: 'readiness' })
-  addSuggestion({ value: 'by-customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan', category: 'readiness' })
-
-  // 4. Pelanggan Resmi & Singkatan (SWP, Steelindo, AKS, AMM, UTT, dll.)
-  for (const [fullName, aliases] of Object.entries(KNOWN_CUSTOMER_ALIASES)) {
-    const code = KNOWN_CUSTOMER_CODES[fullName] || aliases[0]
-    // Singkatan utama (misal: SWP)
-    if (code) {
-      addSuggestion({ value: code, label: code, sublabel: fullName, category: 'customer' })
+  addSuggestion({ value: 'FGC', label: 'FGC', sublabel: 'Final General Check (50H)', category: 'job' })
+  addSuggestion({ value: 'General Check', label: 'General Check', sublabel: 'Pemeriksaan Umum', category: 'job' })
+  addSuggestion({ value: 'Overhaul', label: 'Overhaul', sublabel: 'Pekerjaan Overhaul', category: 'job' })
+  for (const p of servicePlans) {
+    if (p.job?.trim()) {
+      const j = p.job.trim()
+      addSuggestion({ value: j, label: j, sublabel: 'Pekerjaan Servis', category: 'job' })
     }
-    // Alias / nama pendek (misal: Steelindo)
-    for (const alias of aliases) {
-      if (alias !== code) {
-        addSuggestion({ value: alias, label: alias, sublabel: `${code ? code + ' · ' : ''}${fullName}`, category: 'customer' })
-      }
-    }
-    // Nama lengkap resmi
-    addSuggestion({ value: fullName, label: fullName, sublabel: `Kode: ${code || aliases.join(', ')}`, category: 'customer' })
   }
 
-  // 5. Data Customer Dinamis dari Database
+  // 4. Status Servis
+  addSuggestion({ value: 'planned', label: 'Planned', sublabel: 'Jadwal Terencana', category: 'status', keywords: ['terjadwal', 'plan'] })
+  addSuggestion({ value: 'in-progress', label: 'In Progress', sublabel: 'Sedang Berjalan', category: 'status', keywords: ['berjalan', 'progress'] })
+  addSuggestion({ value: 'overdue', label: 'Overdue', sublabel: 'Terlambat / Lewat Jadwal', category: 'status', keywords: ['lewat', 'terlambat', 'telat'] })
+  addSuggestion({ value: 'done', label: 'Done', sublabel: 'Pekerjaan Selesai', category: 'status', keywords: ['selesai'] })
+
+  // 5. Kesiapan Part
+  addSuggestion({ value: 'ready', label: 'Ready', sublabel: 'Spare Part Siap Lengkap', category: 'readiness', keywords: ['siap', 'lengkap'] })
+  addSuggestion({ value: 'partial', label: 'Partial', sublabel: 'Spare Part Sebagian', category: 'readiness', keywords: ['sebagian'] })
+  addSuggestion({ value: 'not-ready', label: 'Not Ready', sublabel: 'Spare Part Belum Siap', category: 'readiness', keywords: ['belum siap', 'kosong'] })
+  addSuggestion({ value: 'by-customer', label: 'By Customer', sublabel: 'Disediakan Pelanggan', category: 'readiness', keywords: ['customer', 'pelanggan'] })
+
+  // 6. Model Unit
+  for (const u of units) {
+    if (u.model?.trim()) {
+      const m = u.model.trim()
+      addSuggestion({
+        value: m,
+        label: m,
+        sublabel: `Model Unit · ${u.productFamily || 'Alat Berat'}`,
+        category: 'model',
+      })
+      const cleanM = cleanModel(m)
+      if (cleanM && cleanM.toLowerCase() !== m.toLowerCase()) {
+        addSuggestion({
+          value: cleanM,
+          label: cleanM,
+          sublabel: `Model Unit (Base) · ${cleanM}`,
+          category: 'model',
+        })
+      }
+    }
+  }
+  for (const p of servicePlans) {
+    if (p.unitModel?.trim()) {
+      const m = p.unitModel.trim()
+      addSuggestion({
+        value: m,
+        label: m,
+        sublabel: 'Model Unit',
+        category: 'model',
+      })
+      const cleanM = cleanModel(m)
+      if (cleanM && cleanM.toLowerCase() !== m.toLowerCase()) {
+        addSuggestion({
+          value: cleanM,
+          label: cleanM,
+          sublabel: `Model Unit (Base) · ${cleanM}`,
+          category: 'model',
+        })
+      }
+    }
+  }
+  for (const mat of serviceMatrix) {
+    if (mat.model?.trim()) {
+      const m = mat.model.trim()
+      addSuggestion({
+        value: m,
+        label: m,
+        sublabel: `Model Matrix · ${mat.productFamily || ''}`,
+        category: 'model',
+      })
+    }
+  }
+
+  // 7. Product Family (Kategori Alat Berat)
+  for (const u of units) {
+    if (u.productFamily?.trim()) {
+      const pf = u.productFamily.trim()
+      addSuggestion({ value: pf, label: pf, sublabel: 'Kategori Alat Berat', category: 'general' })
+    }
+  }
+  for (const mat of serviceMatrix) {
+    if (mat.productFamily?.trim()) {
+      const pf = mat.productFamily.trim()
+      addSuggestion({ value: pf, label: pf, sublabel: 'Kategori Alat Berat', category: 'general' })
+    }
+  }
+
+  // 8. Lokasi & Area Zone
+  const knownLocations = [
+    'Belitung',
+    'Kelapa Kampit',
+    'Tanjung Pandan',
+    'Manggar',
+    'Palembang',
+    'Lahat',
+    'Muara Enim',
+    'Bangka',
+    'Pangkal Pinang',
+  ]
+  for (const loc of knownLocations) {
+    addSuggestion({ value: loc, label: loc, sublabel: 'Lokasi Operasional', category: 'location' })
+  }
+  for (const u of units) {
+    if (u.location?.trim()) {
+      addSuggestion({ value: u.location.trim(), label: u.location.trim(), sublabel: 'Lokasi Unit', category: 'location' })
+    }
+    if (u.areaZone?.trim()) {
+      addSuggestion({ value: u.areaZone.trim(), label: u.areaZone.trim(), sublabel: 'Zona Area Unit', category: 'location' })
+    }
+  }
+  for (const c of customers) {
+    if (c.location?.trim()) {
+      addSuggestion({ value: c.location.trim(), label: c.location.trim(), sublabel: `Lokasi Pelanggan · ${c.name}`, category: 'location' })
+    }
+    if (c.areaZone?.trim()) {
+      addSuggestion({ value: c.areaZone.trim(), label: c.areaZone.trim(), sublabel: `Zona Pelanggan · ${c.name}`, category: 'location' })
+    }
+  }
+  for (const p of servicePlans) {
+    if (p.location?.trim()) {
+      addSuggestion({ value: p.location.trim(), label: p.location.trim(), sublabel: 'Lokasi Servis', category: 'location' })
+    }
+    if (p.areaZone?.trim()) {
+      addSuggestion({ value: p.areaZone.trim(), label: p.areaZone.trim(), sublabel: 'Zona Servis', category: 'location' })
+    }
+  }
+
+  // 9. Pelanggan Resmi & Singkatan
+  for (const [fullName, aliases] of Object.entries(KNOWN_CUSTOMER_ALIASES)) {
+    const code = KNOWN_CUSTOMER_CODES[fullName] || aliases[0]
+    if (code) {
+      addSuggestion({ value: code, label: code, sublabel: fullName, category: 'customer', keywords: aliases })
+    }
+    for (const alias of aliases) {
+      if (alias !== code) {
+        addSuggestion({ value: alias, label: alias, sublabel: `${code ? code + ' · ' : ''}${fullName}`, category: 'customer', keywords: [code, fullName] })
+      }
+    }
+    addSuggestion({ value: fullName, label: fullName, sublabel: `Kode: ${code || aliases.join(', ')}`, category: 'customer', keywords: aliases })
+  }
+
+  // 10. Customer Dinamis Database
   for (const c of customers) {
     if (!c || !c.name) continue
     const code = getCustomerCode(c.name, c.code)
     const shortName = getCustomerShortName(c.name)
     if (code && code !== 'CUS') {
-      addSuggestion({ value: code, label: code, sublabel: c.name, category: 'customer' })
+      addSuggestion({ value: code, label: code, sublabel: c.name, category: 'customer', keywords: [shortName, c.name] })
     }
     if (shortName && shortName !== c.name && shortName.length > 2) {
-      addSuggestion({ value: shortName, label: shortName, sublabel: `${code ? code + ' · ' : ''}${c.name}`, category: 'customer' })
+      addSuggestion({ value: shortName, label: shortName, sublabel: `${code ? code + ' · ' : ''}${c.name}`, category: 'customer', keywords: [code, c.name] })
     }
-    addSuggestion({ value: c.name, label: c.name, sublabel: `Kode: ${code}`, category: 'customer' })
+    addSuggestion({ value: c.name, label: c.name, sublabel: `Kode: ${code}`, category: 'customer', keywords: [code, shortName] })
   }
 
+  // 11. Mekanik Servis
+  for (const m of mechanics) {
+    if (m.name?.trim()) {
+      addSuggestion({ value: m.name.trim(), label: m.name.trim(), sublabel: 'Mekanik Servis', category: 'mechanic' })
+    }
+  }
+
+  // 12. Serial Number Unit
+  for (const u of units) {
+    if (u.serial?.trim()) {
+      addSuggestion({ value: u.serial.trim(), label: u.serial.trim(), sublabel: `Serial SN · ${u.model || ''}`, category: 'unit' })
+    }
+  }
+
+  // 13. Warranty & Support
+  addSuggestion({ value: 'warranty', label: 'Warranty', sublabel: 'Unit Dalam Garansi', category: 'general' })
+  addSuggestion({ value: 'not warranty', label: 'Not Warranty', sublabel: 'Unit Lewat Garansi', category: 'general' })
+  addSuggestion({ value: 'bp', label: 'By BP', sublabel: 'Dukungan Internal BP', category: 'general' })
+
   return suggestions
+}
+
+/**
+ * Mencari suggestion yang cocok dengan teks input.
+ * Mengembalikan null jika input adalah kata asal/tidak terdefinisi.
+ */
+export function findMatchingDefinedSuggestion(
+  rawText: string,
+  suggestions: SearchSuggestion[]
+): SearchSuggestion | null {
+  const q = rawText.trim().toLowerCase()
+  if (!q) return null
+
+  // 1. Exact value match
+  const exactVal = suggestions.find((s) => s.value.toLowerCase() === q)
+  if (exactVal) return exactVal
+
+  // 2. Exact label match
+  const exactLab = suggestions.find((s) => s.label.toLowerCase() === q)
+  if (exactLab) return exactLab
+
+  // 3. Keywords exact match
+  const kwMatch = suggestions.find((s) => s.keywords?.some((k) => k.toLowerCase() === q))
+  if (kwMatch) return kwMatch
+
+  // 4. Sublabel exact word match
+  const subMatch = suggestions.find((s) => {
+    const sub = (s.sublabel || '').toLowerCase()
+    return sub === q || sub.startsWith(q + ' ') || sub.includes(' ' + q + ' ') || sub.endsWith(' ' + q)
+  })
+  if (subMatch) return subMatch
+
+  // 5. Prefix match (minimal 2 karakter)
+  if (q.length >= 2) {
+    const prefixMatch = suggestions.find(
+      (s) => s.value.toLowerCase().startsWith(q) || s.label.toLowerCase().startsWith(q)
+    )
+    if (prefixMatch) return prefixMatch
+  }
+
+  // 6. Substring match (minimal 3 karakter)
+  if (q.length >= 3) {
+    const subValMatch = suggestions.find(
+      (s) => s.value.toLowerCase().includes(q) || s.label.toLowerCase().includes(q)
+    )
+    if (subValMatch) return subValMatch
+  }
+
+  return null
+}
+
+/**
+ * Memvalidasi dan meresolusi query teks menjadi nilai chip yang terdefinisi.
+ * Mendukung klausa 'or' (misal: "PS2 or PS3", "SWP or AKS").
+ * Mengembalikan null jika input tidak valid / kata asal.
+ */
+export function validateAndResolveQuery(
+  rawText: string,
+  suggestions: SearchSuggestion[]
+): string | null {
+  const trimmed = rawText.trim()
+  if (!trimmed) return null
+
+  // Cek apakah langsung cocok dengan salah satu suggestion (misal preset "PS2 or PS3")
+  const directMatch = findMatchingDefinedSuggestion(trimmed, suggestions)
+  if (directMatch) return directMatch.value
+
+  // Jika mengandung operator ' or ' / ' OR ' / '|'
+  if (/\s+(?:or|OR|\|)\s+/.test(trimmed)) {
+    const parts = trimmed.split(/\s+(?:or|OR|\|)\s+/).map((p) => p.trim()).filter(Boolean)
+    if (parts.length > 1) {
+      const resolvedParts: string[] = []
+      for (const p of parts) {
+        const match = findMatchingDefinedSuggestion(p, suggestions)
+        if (!match) return null // Sub-bagian tidak dikenali
+        resolvedParts.push(match.value)
+      }
+      return resolvedParts.join(' or ')
+    }
+  }
+
+  return null
 }
 
 export interface ExpandableSearchFilterProps {
@@ -87,6 +367,7 @@ export interface ExpandableSearchFilterProps {
   onReset?: () => void
   customers?: Customer[]
   suggestions?: SearchSuggestion[]
+  db?: DB | any
 }
 
 export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
@@ -101,30 +382,36 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
   onReset,
   customers = [],
   suggestions,
+  db,
 }) => {
   const activeCount = chips.length + (pendingText.trim() ? 1 : 0)
   const hasFilters = activeCount > 0
   const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded)
   const [isFocused, setIsFocused] = useState(false)
   const [alignRight, setAlignRight] = useState(false)
-  const [highlightedIndex, setHighlightedIndex] = useState<number>(0)
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1)
+  const [validationError, setValidationError] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // Master suggestions
+  // Master suggestions (mencakup Pelanggan, Model, Lokasi, Bulan, Tahun, Job, Status, Mekanik, dll.)
   const allSuggestions = useMemo(() => {
     if (suggestions && suggestions.length > 0) return suggestions
-    return buildDefaultSuggestions(customers)
-  }, [suggestions, customers])
+    return buildDefaultSuggestions(db || customers, customers)
+  }, [suggestions, db, customers])
 
   // Filtered suggestions sesuai teks yang sedang diketik
   const filteredSuggestions = useMemo(() => {
     const q = pendingText.trim().toLowerCase()
     if (!q) {
-      // Default rekomendasi saat input masih kosong
-      return allSuggestions
-        .filter((item) => !chips.some((c) => c.toLowerCase() === item.value.toLowerCase()))
-        .slice(0, 8)
+      // Default rekomendasi saat input masih kosong: tampilkan beragam kategori populer
+      const defaultCategories = ['job', 'status', 'readiness', 'month', 'year', 'customer', 'model', 'location']
+      const picked: SearchSuggestion[] = []
+      for (const cat of defaultCategories) {
+        const items = allSuggestions.filter((s) => s.category === cat && !chips.some((c) => c.toLowerCase() === s.value.toLowerCase()))
+        picked.push(...items.slice(0, 2))
+      }
+      return picked.slice(0, 10)
     }
 
     return allSuggestions
@@ -133,9 +420,10 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
         const val = item.value.toLowerCase()
         const lab = item.label.toLowerCase()
         const sub = (item.sublabel || '').toLowerCase()
-        return val.includes(q) || lab.includes(q) || sub.includes(q)
+        const kw = (item.keywords || []).map((k) => k.toLowerCase()).join(' ')
+        return val.includes(q) || lab.includes(q) || sub.includes(q) || kw.includes(q)
       })
-      .slice(0, 10)
+      .slice(0, 12)
   }, [allSuggestions, pendingText, chips])
 
   // Reset highlight index bila daftar saran berubah
@@ -163,30 +451,61 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
   }, [isExpanded])
 
   const commitPendingText = useCallback(
-    (text: string) => {
-      const parsed = parseQueryString(text)
-      if (parsed.length > 0) {
-        onChipsChange([...chips, ...parsed.map((t) => t.raw)])
+    (text: string, silentReject = false) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+
+      // Split clauses jika ada koma (misal paste "SWP, September, PS2")
+      const clauses = trimmed.includes(',')
+        ? trimmed.split(',').map((c) => c.trim()).filter(Boolean)
+        : [trimmed]
+
+      const validResolved: string[] = []
+      let firstInvalid: string | null = null
+
+      for (const clause of clauses) {
+        const resolved = validateAndResolveQuery(clause, allSuggestions)
+        if (resolved) {
+          if (!chips.some((c) => c.toLowerCase() === resolved.toLowerCase()) && !validResolved.includes(resolved)) {
+            validResolved.push(resolved)
+          }
+        } else {
+          firstInvalid = clause
+        }
       }
-      onPendingTextChange('')
+
+      if (validResolved.length > 0) {
+        onChipsChange([...chips, ...validResolved])
+        onPendingTextChange('')
+        setValidationError(null)
+      }
+
+      if (firstInvalid && !silentReject) {
+        setValidationError(`"${firstInvalid}" tidak terdaftar dalam data (Bulan, Tahun, Model, Lokasi, Job, Pelanggan, dll.)`)
+      } else if (!firstInvalid) {
+        onPendingTextChange('')
+      }
     },
-    [chips, onChipsChange, onPendingTextChange]
+    [chips, onChipsChange, onPendingTextChange, allSuggestions]
   )
 
   const selectSuggestion = (item: SearchSuggestion) => {
-    onChipsChange([...chips, item.value])
+    if (!chips.some((c) => c.toLowerCase() === item.value.toLowerCase())) {
+      onChipsChange([...chips, item.value])
+    }
     onPendingTextChange('')
+    setValidationError(null)
     setHighlightedIndex(-1)
     inputRef.current?.focus()
   }
 
-  // Klik di luar menutup popover dan menyimpan kata yang sedang diketik
+  // Klik di luar menutup popover dan menyimpan kata yang sedang diketik (bila valid)
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsFocused(false)
         if (pendingText.trim()) {
-          commitPendingText(pendingText)
+          commitPendingText(pendingText, true)
         }
         setIsExpanded(false)
       }
@@ -230,7 +549,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
     } else if (e.key === 'Escape') {
       setIsFocused(false)
       if (pendingText.trim()) {
-        commitPendingText(pendingText)
+        commitPendingText(pendingText, true)
       }
       setIsExpanded(false)
     }
@@ -246,11 +565,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
     ) {
       e.preventDefault()
       const combined = `${pendingText} ${pasted}`.trim()
-      const parsed = parseQueryString(combined)
-      if (parsed.length > 0) {
-        onChipsChange([...chips, ...parsed.map((t) => t.raw)])
-      }
-      onPendingTextChange('')
+      commitPendingText(combined)
     }
   }
 
@@ -530,11 +845,32 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
             />
           </div>
 
-          {/* Daftar Rekomendasi (Klik atau Navigasi Panah Bawah/Atas + Enter) */}
-          {filteredSuggestions.length > 0 && (
+          {/* Pesan Peringatan Input Tidak Terdaftar / Asal */}
+          {validationError && (
             <div
               style={{
-                maxHeight: '190px',
+                padding: '6px 10px',
+                borderRadius: '6px',
+                background: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.25)',
+                color: '#ef4444',
+                fontSize: '11px',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <span style={{ fontSize: '13px' }}>⚠️</span>
+              <span>{validationError}</span>
+            </div>
+          )}
+
+          {/* Daftar Rekomendasi (Klik atau Navigasi Panah Bawah/Atas + Enter) */}
+          {filteredSuggestions.length > 0 ? (
+            <div
+              style={{
+                maxHeight: '210px',
                 overflowY: 'auto',
                 borderRadius: '8px',
                 border: '1px solid var(--border)',
@@ -558,13 +894,15 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
                   letterSpacing: '0.4px',
                 }}
               >
-                <span>REKOMENDASI (KLIK ATAU ↑↓ ENTER)</span>
+                <span>DATA TERDEFINISI (KLIK ATAU ↑↓ ENTER)</span>
                 <span style={{ fontSize: '9.5px', fontWeight: 500 }}>
                   {filteredSuggestions.length} pilihan
                 </span>
               </div>
               {filteredSuggestions.map((item, idx) => {
                 const isSelected = idx === highlightedIndex
+                const meta = item.category ? CATEGORY_META[item.category] || CATEGORY_META.general : CATEGORY_META.general
+
                 return (
                   <div
                     key={`${item.value}-${idx}`}
@@ -586,7 +924,8 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
                       transition: 'background 0.08s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px', overflow: 'hidden' }}>
+                      <span style={{ fontSize: '13px', flexShrink: 0 }}>{meta.icon}</span>
                       <span
                         style={{
                           fontSize: '11px',
@@ -603,7 +942,23 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
                       </span>
                       <span
                         style={{
-                          fontSize: '11.5px',
+                          fontSize: '9px',
+                          fontWeight: 700,
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                          background: meta.color + '1a',
+                          color: meta.color,
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.3px',
+                        }}
+                      >
+                        {meta.label}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '11px',
                           color: isSelected ? 'var(--text)' : 'var(--muted)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
@@ -630,7 +985,27 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
                 )
               })}
             </div>
-          )}
+          ) : pendingText.trim() ? (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '8px',
+                border: '1px solid var(--border)',
+                background: 'var(--panel)',
+                textAlign: 'center',
+                fontSize: '11.5px',
+                color: 'var(--muted)',
+              }}
+            >
+              <div style={{ fontSize: '16px', marginBottom: '3px' }}>🔍</div>
+              <div style={{ fontWeight: 600, color: 'var(--text)' }}>
+                Tidak ada data yang cocok dengan "{pendingText.trim()}"
+              </div>
+              <div style={{ fontSize: '10px', marginTop: '2px', opacity: 0.85 }}>
+                Hanya data terdaftar (Bulan, Tahun, Model, Lokasi, Job, Pelanggan, dll.) yang dapat dijadikan chip filter.
+              </div>
+            </div>
+          ) : null}
 
           {/* Petunjuk Penggunaan */}
           <div
@@ -646,12 +1021,12 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
           >
             <span style={{ color: 'var(--accent)', flexShrink: 0 }}>💡</span>
             <span>
-              Ketik <strong>Koma (,)</strong> atau <strong>Enter</strong> untuk jadikan chip • Gunakan{' '}
+              Ketik <strong>Koma (,)</strong> atau <strong>Enter</strong> untuk jadikan chip • Hanya data terdaftar (Bulan, Tahun, Model, Lokasi, Job, dll.) yang diterima • Gunakan{' '}
               <strong>Spasi</strong> untuk klausa <strong>or</strong> (misal:{' '}
               <code style={{ background: 'var(--bg-soft)', padding: '1px 4px', borderRadius: 3 }}>
                 PS2 or PS3
               </code>
-              ) • Klik atau <strong>↑↓ Enter</strong> untuk rekomendasi.
+              ).
             </span>
           </div>
         </div>

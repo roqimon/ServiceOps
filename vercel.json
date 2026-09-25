@@ -5,6 +5,13 @@
       "schedule": "0 23 * * *"
     }
   ],
+  "redirects": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "https://bpservice.biz.id/$1",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

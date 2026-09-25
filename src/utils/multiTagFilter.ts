@@ -200,3 +200,54 @@ export function buildSearchableText(...fields: SearchableField[]): string {
 
   return parts.join(' ').toLowerCase()
 }
+
+export function getPlanStatusSynonyms(statusKey?: string | null): string {
+  if (!statusKey) return ''
+  switch (statusKey.toLowerCase()) {
+    case 'overdue':
+      return 'overdue terlambat lewat jatuh tempo telat'
+    case 'planned':
+      return 'planned terjadwal rencana'
+    case 'in-progress':
+    case 'in progress':
+      return 'in-progress in progress berjalan proses berlangsung'
+    case 'done':
+      return 'done selesai tuntas'
+    default:
+      return statusKey
+  }
+}
+
+export function getReadinessSynonyms(readinessKey?: string | null): string {
+  if (!readinessKey) return ''
+  switch (readinessKey.toLowerCase()) {
+    case 'ready':
+      return 'ready siap lengkap'
+    case 'partial':
+      return 'partial sebagian separuh'
+    case 'not-ready':
+    case 'not ready':
+      return 'not-ready not ready belum siap kosong indent'
+    case 'by-customer':
+    case 'by customer':
+      return 'by-customer by customer customer pelanggan'
+    default:
+      return readinessKey
+  }
+}
+
+export function getUnitStatusSynonyms(status?: string | null): string {
+  if (!status) return 'active aktif jalan operasi'
+  switch (status.toLowerCase()) {
+    case 'active':
+      return 'active aktif jalan operasi'
+    case 'breakdown':
+      return 'breakdown rusak mati bd'
+    case 'standby':
+      return 'standby siaga cadangan'
+    case 'maintenance':
+      return 'maintenance perawatan servis'
+    default:
+      return status
+  }
+}

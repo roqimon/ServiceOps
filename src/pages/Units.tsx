@@ -15,7 +15,7 @@ import { buildGoogleMapsRouteUrl } from '../corridors'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
 import { PlanServiceModal } from './PlansModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getUnitStatusSynonyms } from '../utils/multiTagFilter'
 
 type UnitSortField =
   | 'no'
@@ -509,7 +509,7 @@ export default function Units() {
           cz,
           item.unit.status,
           statusInfo.label,
-          'active aktif jalan operasi breakdown rusak mati bd standby siaga maintenance perawatan',
+          getUnitStatusSynonyms(item.unit.status),
           item.unit.deliveryDate,
           item.startWarranty,
           item.endWarranty,

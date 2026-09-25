@@ -22,7 +22,7 @@ import { getReminders } from '../reminders'
 import { PartsDashboardCharts } from '../ui/PartsDashboardCharts'
 import { PeriodFilterPicker } from '../ui/PeriodFilterPicker'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms } from '../utils/multiTagFilter'
 import { useIsMobile } from '../utils/useIsMobile'
 import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
@@ -928,11 +928,11 @@ export default function Parts() {
           item.plan.status,
           pStatusLabel,
           item.statusKey,
-          'terjadwal planned selesai done berjalan in-progress terlambat lewat overdue',
+          getPlanStatusSynonyms(item.statusKey),
           item.plan.partStatus,
           item.readinessKey,
           rBadge.label,
-          'siap ready partial sebagian belum not-ready customer pelanggan',
+          getReadinessSynonyms(item.readinessKey),
           item.effectiveDate,
           indoDate,
           item.periodBucket,

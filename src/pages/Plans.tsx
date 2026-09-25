@@ -13,7 +13,7 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { PlanServiceModal } from './PlansModal'
 import { ExecutionTrackingModal } from './ExecutionTrackingModal'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
-import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText } from '../utils/multiTagFilter'
+import { parseFilterTokens, parseQueryString, matchesFilterTokens, buildSearchableText, getPlanStatusSynonyms, getReadinessSynonyms } from '../utils/multiTagFilter'
 import { Modal } from '../ui/Modal'
 import { DatePicker } from '../ui/DatePicker'
 import { getAreaZoneOfPlan, cleanZoneName, horizonFor, cleanModel, effDate, checkWarrantyWindow, computePlannedDate, resolveChainedBaseDate, resolveMatrixHmInterval, resolveJobTimeInterval, normalizeBranchCode, normalizeAreaZone } from '../rules'
@@ -901,7 +901,8 @@ export default function Plans() {
         const z = getAreaZoneOfPlan(db, p)
         const cz = cleanZoneName(z)
         const d = effDate(db, p, today)
-        const st = statusOf(p, today, db).label
+        const stObj = statusOf(p, today, db)
+        const st = stObj.label
         const pBucket = bucketOf(p, today, db)
         const pBucketLabel = BUCKET_LABEL[pBucket] || ''
         const isUnderWarranty = Boolean(u?.warrantyEndDate && u.warrantyEndDate >= today)
@@ -942,9 +943,11 @@ export default function Plans() {
           (p.currentHm || u?.hm) ? `${p.currentHm || u?.hm} hm` : '',
           p.status,
           st,
-          'terjadwal planned selesai done berjalan in-progress terlambat lewat overdue',
+          stObj.key,
+          getPlanStatusSynonyms(stObj.key),
           p.partStatus,
-          'siap ready partial sebagian belum not-ready customer pelanggan',
+          partBadge(p).label,
+          getReadinessSynonyms(p.partStatus || ''),
           pMechs,
           d,
           pBucket,

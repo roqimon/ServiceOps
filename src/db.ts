@@ -157,6 +157,10 @@ export function safeLocalStorageSet(key: string, value: string): boolean {
   } catch {
     // non-fatal
   }
+  // Free up space by never storing redundant snapshots in localStorage
+  if (key === KEY) {
+    safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+  }
   try {
     return safeStorage.setItem(key, value)
   } catch {
@@ -1768,6 +1772,7 @@ export function reseedOnDemoChange(): () => void {
 function load(): DB {
   if (true) {
     try {
+      safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
       for (let i = safeStorage.length - 1; i >= 0; i--) {
         const k = safeStorage.key(i)
         if (k && k.startsWith('serviceops:db:')) {
@@ -2961,10 +2966,11 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   try {
     const serialized = JSON.stringify(db)
     safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-    safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+    safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+    idbSet(EMERGENCY_SNAPSHOT_KEY, {
       timestamp: new Date().toISOString(),
       db,
-    }))
+    }).catch(() => {})
     // FIX: cache IndexedDB WAJIB ikut ditulis. Sebelumnya hanya localStorage yang diperbarui,
     // sehingga boot berikutnya memuat cache IDB lama (db.ts load path memprioritaskan IDB)
     // dan mengembalikan angka usang -> dua device menampilkan data berbeda.
@@ -3304,23 +3310,18 @@ export async function initDiskSync(): Promise<void> {
   if (typeof window === 'undefined' || isInitializedFromDisk) return
   isInitializedFromDisk = true
 
-  // 0. Prioritaskan pembacaan cache dari IndexedDB (kapasitas besar & kebal limit 5MB)
+  // 0. Prioritaskan pembacaan cache dari IndexedDB jika DB memori masih kosong
   try {
-    const idbDb = await idbGet<DB>('serviceops:data')
-    if (idbDb && typeof idbDb === 'object' && Array.isArray(idbDb.units) && idbDb.units.length > 0) {
-      const idbTime = idbDb.updatedAt || idbDb.seededAt || ''
-      const currentDbTime = db?.updatedAt || db?.seededAt || ''
-      if (!currentDbTime || (idbTime && idbTime >= currentDbTime)) {
+    const isMemoryEmpty = !db || !Array.isArray(db.units) || db.units.length === 0
+    if (isMemoryEmpty) {
+      const idbDb = await idbGet<DB>('serviceops:data')
+      if (idbDb && typeof idbDb === 'object' && Array.isArray(idbDb.units) && idbDb.units.length > 0) {
         db = idbDb
-        // Buang record yang sudah di-tombstone dari cache IndexedDB
         purgeDeletedFromDb(db)
         listeners.forEach((l) => {
           try { l() } catch { /* ignore */ }
         })
         console.info('[ServiceOps IDB] Berhasil memuat data lokal dari IndexedDB.')
-        // FIX: cache IDB bisa bertimestamp SAMA dengan cloud tapi isinya BERBEDA.
-        // Sinkronisasi cloud di bawah membandingkan JUMLAH PLAN (isi), bukan hanya waktu —
-        // lihat getBranchRemoteMeta. Tidak perlu penanda tambahan di sini.
       }
     } else if (db && Array.isArray(db.units) && db.units.length > 0) {
       // Migrasikan data awal dari localStorage ke IndexedDB
@@ -3361,46 +3362,20 @@ export async function initDiskSync(): Promise<void> {
 
   if (isLocalServer) {
     try {
-      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
+      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, {
+        headers: await authHeaderAsync(),
+        cache: 'no-store',
+      })
       if (res.ok) {
         const diskData = await res.json()
         if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
-          const localRaw = safeStorage.getItem(KEY)
-          const localParsed = localRaw ? JSON.parse(localRaw)?.db : null
+          const vHeader = res.headers.get('x-db-version')
+          if (vHeader) diskVersion = Number(vHeader)
+          const sHeader = res.headers.get('x-last-saved')
+          if (sHeader) lastSyncTimestamp = Number(sHeader)
 
-          const diskTime = diskData.updatedAt || diskData.exportedAt || diskData.seededAt || ''
-          const localTime = localParsed?.updatedAt || localParsed?.exportedAt || localParsed?.seededAt || ''
-
-          // Pulihkan dari disk jika localStorage belum ada data user atau disk memiliki data lebih baru
-          if (!localParsed || !localParsed.version || (diskTime && (!localTime || diskTime > localTime))) {
-            console.info(`[ServiceOps Persistence] Memulihkan database cabang ${currentBranch} dari disk...`)
-            db = {
-              ...diskData,
-              serviceExecutions: diskData.serviceExecutions || [],
-              pendingParts: diskData.pendingParts || [],
-            }
-            purgeDeletedFromDb(db)
-            if (currentBranch !== 'HO') {
-              sanitizeBranchDatabase(db, currentBranch)
-            }
-            // Backfill id baris matrix (Rental Fleet dkk) agar hapus/edit baris tidak menghapus seluruh family.
-            const rowIdsBackfilled = ensureRentalMatrix(db)
-            // FIX: pembersihan destruktif tidak lagi otomatis.
-            syncPlansWithUnitsAndCustomers(db)
-            if (ensureFullChain(db, currentBranch) || rowIdsBackfilled) scheduleDiskSync(db, false, { skipCloud: true })
-            try {
-              const serialized = JSON.stringify(db)
-              safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-              safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
-                timestamp: new Date().toISOString(),
-                db,
-              }))
-            } catch { /* non-fatal */ }
-
-            listeners.forEach((l) => {
-              try { l() } catch { /* ignore */ }
-            })
-          }
+          console.info(`[ServiceOps Persistence] Sinkronisasi startup database cabang ${currentBranch} dari server...`)
+          applyRemoteBranchData(currentBranch, diskData)
         }
       } else if (res.status === 404) {
         // data disk belum ada untuk cabang ini → simpan sekarang
@@ -4062,10 +4037,12 @@ function persist(immediate = false, options?: { forceOverwrite?: boolean; skipCl
     try {
       const serialized = JSON.stringify(db)
       safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-      safeLocalStorageSet(EMERGENCY_SNAPSHOT_KEY, JSON.stringify({
+      safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+      idbSet(EMERGENCY_SNAPSHOT_KEY, {
         timestamp: new Date().toISOString(),
         db,
-      }))
+      }).catch(() => {})
+      idbSet(KEY, db).catch(() => {})
     } catch (err) {
       console.error('Failed to save to localStorage:', err)
     }

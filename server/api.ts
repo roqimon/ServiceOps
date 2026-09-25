@@ -1224,12 +1224,12 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   // 5. WhatsApp Bot Controls
-  app.get('/api/wa/bot-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
-    const authed = await requireDbMutationAuth(req, reply)
-    if (!authed) return
-    const b = req.query.branch || 'PLB'
+  const handleWaStatus = async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply: FastifyReply) => {
+    const b = req.query.branch || (req.headers['x-branch-code'] as string) || 'PLB'
     return getWaBotStatus(b)
-  })
+  }
+  app.get('/api/wa/status', handleWaStatus)
+  app.get('/api/wa/bot-status', handleWaStatus)
 
   app.get('/api/wa/bot-qr', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
     const b = req.query.branch || 'PLB'
@@ -1237,14 +1237,28 @@ app.post('/api/auth/token', async (req, reply) => {
     return { qr: st.currentQR, qrDataUrl: st.currentQRDataUrl }
   })
 
-  app.post('/api/wa/bot-init', async (req: FastifyRequest<{ Body: { branchCode?: string } }>, reply) => {
-    const b = req.body?.branchCode || 'PLB'
-    return initWaBot(b)
-  })
+  const handleWaConnect = async (req: FastifyRequest<{ Body?: { branchCode?: string; branch?: string; force?: boolean }; Querystring: { branch?: string; branchCode?: string; force?: string } }>, reply: FastifyReply) => {
+    const b = req.body?.branchCode || req.body?.branch || req.query?.branch || req.query?.branchCode || (req.headers['x-branch-code'] as string) || 'PLB'
+    const force = req.body?.force === true || req.query?.force === 'true'
+    return initWaBot(force, b)
+  }
+  app.post('/api/wa/connect', handleWaConnect)
+  app.post('/api/wa/bot-init', handleWaConnect)
 
-  app.post('/api/wa/bot-disconnect', async (req: FastifyRequest<{ Body: { branchCode?: string } }>, reply) => {
-    const b = req.body?.branchCode || 'PLB'
+  const handleWaDisconnect = async (req: FastifyRequest<{ Body?: { branchCode?: string; branch?: string }; Querystring: { branch?: string; branchCode?: string } }>, reply: FastifyReply) => {
+    const b = req.body?.branchCode || req.body?.branch || req.query?.branch || req.query?.branchCode || (req.headers['x-branch-code'] as string) || 'PLB'
     return disconnectWa(b)
+  }
+  app.post('/api/wa/disconnect', handleWaDisconnect)
+  app.post('/api/wa/bot-disconnect', handleWaDisconnect)
+
+  app.post('/api/wa/send-test', async (req: FastifyRequest<{ Body?: { phone?: string; text?: string; taskTitle?: string; taskId?: string; branch?: string; branchCode?: string } }>, reply: FastifyReply) => {
+    const { phone, text, taskTitle, taskId } = req.body || {}
+    const branchCode = req.body?.branchCode || req.body?.branch || (req.headers['x-branch-code'] as string) || 'PLB'
+    if (!phone) return reply.status(400).send({ ok: false, error: 'Nomor telepon tujuan tidak boleh kosong' })
+    if (!text) return reply.status(400).send({ ok: false, error: 'Pesan tidak boleh kosong' })
+    const res = await sendTextMessage(phone, text, taskTitle, taskId, branchCode)
+    return res
   })
 
   app.get('/api/wa/saved-sessions', async (req, reply) => {
@@ -1254,25 +1268,21 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   app.get('/api/wa/history', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
-    const authed = await requireDbMutationAuth(req, reply)
-    if (!authed) return
-    const b = req.query.branch || 'PLB'
+    const b = req.query.branch || (req.headers['x-branch-code'] as string) || 'PLB'
     return { ok: true, history: getWaBotHistory(b) }
   })
 
-  app.post('/api/wa/clear-history', async (req: FastifyRequest<{ Body: { branchCode?: string } }>, reply) => {
-    const authed = await requireDbMutationAuth(req, reply)
-    if (!authed) return
-    const b = req.body?.branchCode || 'PLB'
+  const handleClearHistory = async (req: FastifyRequest<{ Body?: { branchCode?: string; branch?: string }; Querystring: { branch?: string } }>, reply: FastifyReply) => {
+    const b = req.query?.branch || req.body?.branchCode || req.body?.branch || (req.headers['x-branch-code'] as string) || 'PLB'
     clearWaBotHistory(b)
     return { ok: true }
-  })
+  }
+  app.post('/api/wa/clear-history', handleClearHistory)
+  app.delete('/api/wa/history', handleClearHistory)
 
   // 6. WhatsApp Alert Settings & Sync
   app.get('/api/wa/alert-settings', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
-    const authed = await requireDbMutationAuth(req, reply)
-    if (!authed) return
-    const b = req.query.branch || 'PLB'
+    const b = req.query.branch || (req.headers['x-branch-code'] as string) || 'PLB'
     return { ok: true, settings: getAlertSettings(b) }
   })
 

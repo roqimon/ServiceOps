@@ -41,6 +41,17 @@ import {
   type CloudWaAlertConfig,
 } from '../supabase'
 import { safeGetItem, safeSetItem } from '../utils/storage'
+import { getBranchSession, pb } from '../pocketbase'
+
+function getWaHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {}
+  try {
+    const s = getBranchSession()
+    if (s) headers['x-branch-session'] = s
+    if (pb?.authStore?.token) headers['Authorization'] = `Bearer ${pb.authStore.token}`
+  } catch {}
+  return headers
+}
 import {
   getClientFonnteToken,
   setClientFonnteToken,
@@ -708,7 +719,11 @@ export default function Settings() {
 
   const fetchWaStatus = async () => {
     try {
-      const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
+      const headers = getWaHeaders()
+      let res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`, { headers })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-status?branch=${encodeURIComponent(currentBranch)}`, { headers })
+      }
       if (res.ok) {
         const data: WaBotStatusResponse = await res.json()
         setWaStatusData(data)
@@ -720,7 +735,9 @@ export default function Settings() {
 
   const fetchWaHistory = async () => {
     try {
-      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`)
+      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`, {
+        headers: getWaHeaders(),
+      })
       if (res.ok) {
         const data = await res.json()
         if (data.ok && Array.isArray(data.history)) {
@@ -1816,6 +1833,7 @@ export default function Settings() {
     try {
       await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'DELETE',
+        headers: getWaHeaders(),
       })
       setWaHistory([])
       setWaFeedback({ type: 'ok', message: '✅ Riwayat pesan WhatsApp berhasil dibersihkan.' })
@@ -1856,16 +1874,28 @@ export default function Settings() {
     setWaLoading(true)
     setWaFeedback(null)
     try {
-      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
+      const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
+      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ branch: currentBranch }),
+      })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-init`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ branchCode: currentBranch }),
+        })
+      }
       const data = await res.json()
       if (data.ok) {
         setWaFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp... Silakan tunggu QR Code muncul.' })
         await fetchWaStatus()
       } else {
-        setWaFeedback({ type: 'err', message: data.message || 'Gagal memulai koneksi WhatsApp.' })
+        setWaFeedback({ type: 'err', message: data.message || data.error || 'Gagal memulai koneksi WhatsApp.' })
       }
     } catch (err: any) {
-      setWaFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi server lokal.' })
+      setWaFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi server.' })
     } finally {
       setWaLoading(false)
     }
@@ -1876,14 +1906,26 @@ export default function Settings() {
     setWaLoading(true)
     setWaFeedback(null)
     try {
-      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch: currentBranch }) })
+      const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
+      let res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ branch: currentBranch }),
+      })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-disconnect`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ branchCode: currentBranch }),
+        })
+      }
       const data = await res.json()
       if (data.ok) {
         setWaFeedback({ type: 'ok', message: 'Sesi WhatsApp berhasil diputuskan.' })
         await fetchWaStatus()
         await fetchWaHistory()
       } else {
-        setWaFeedback({ type: 'err', message: data.message || 'Gagal memutuskan sesi WhatsApp.' })
+        setWaFeedback({ type: 'err', message: data.message || data.error || 'Gagal memutuskan sesi WhatsApp.' })
       }
     } catch (err: any) {
       setWaFeedback({ type: 'err', message: err?.message || 'Gagal memutuskan sesi WhatsApp.' })
@@ -3496,63 +3538,6 @@ export default function Settings() {
                     </div>
                   )}
 
-                  {/* Top Action Buttons */}
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      onClick={handleLockAndSaveSettings}
-                      disabled={savingAlertSettings}
-                      style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
-                      title="Simpan konfigurasi ke Cloud dan pastikan auto-alert terkunci aktif"
-                    >
-                      {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan'}
-                    </button>
-
-                    {isSettingsLocked ? (
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={handleUnlockSettings}
-                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
-                        title="Jeda pengiriman otomatis sementara"
-                      >
-                        ⏸️ Jeda
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        onClick={handleLockAndSaveSettings}
-                        disabled={savingAlertSettings}
-                        style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px', color: '#10b981' }}
-                        title="Aktifkan kembali auto-alert WhatsApp"
-                      >
-                        ▶️ Aktifkan
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      className="btn secondary small"
-                      onClick={handleTriggerCloudCron}
-                      disabled={testingCloudCron}
-                      style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
-                      title="Uji coba langsung eksekusi Serverless Cron Cloud via API"
-                    >
-                      {testingCloudCron ? '⏳ Menguji...' : '🧪 Tes Cron Cloud'}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn primary small"
-                      onClick={() => handleStartDispatch(false)}
-                      disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
-                      style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 16px' }}
-                    >
-                      🚀 Kirim ({previewQueue.length} Pesan)
-                    </button>
-                  </div>
                 </div>
 
                 {/* LANGKAH 1: TUJUAN RUTE PENGIRIMAN */}
@@ -4297,8 +4282,9 @@ export default function Settings() {
                       onClick={handleLockAndSaveSettings}
                       disabled={savingAlertSettings}
                       style={{ fontSize: 11.5, fontWeight: 750, padding: '5px 14px', background: '#10b981', borderColor: '#10b981' }}
+                      title="Simpan konfigurasi ke Cloud dan pastikan auto-alert terkunci aktif"
                     >
-                      {savingAlertSettings ? '⏳...' : '🔒 Kunci & Simpan Settingan'}
+                      {savingAlertSettings ? '⏳ Menyimpan...' : '🔒 Kunci & Simpan'}
                     </button>
 
                     {isSettingsLocked ? (
@@ -4307,6 +4293,7 @@ export default function Settings() {
                         className="btn ghost small"
                         onClick={handleUnlockSettings}
                         style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px' }}
+                        title="Jeda pengiriman otomatis sementara"
                       >
                         ⏸️ Jeda
                       </button>
@@ -4317,6 +4304,7 @@ export default function Settings() {
                         onClick={handleLockAndSaveSettings}
                         disabled={savingAlertSettings}
                         style={{ fontSize: 11.5, fontWeight: 700, padding: '5px 12px', color: '#10b981' }}
+                        title="Aktifkan kembali auto-alert WhatsApp"
                       >
                         ▶️ Aktifkan
                       </button>
@@ -4339,8 +4327,9 @@ export default function Settings() {
                       onClick={() => handleStartDispatch(false)}
                       disabled={previewQueue.length === 0 || runnerState.status === 'running' || runnerState.status === 'waiting_delay'}
                       style={{ fontSize: 11.5, fontWeight: 800, padding: '6px 16px' }}
+                      title="Kirim seluruh pesan antrean saat ini secara terurut"
                     >
-                      🚀 Jalankan ({previewQueue.length})
+                      🚀 Kirim ({previewQueue.length} Pesan)
                     </button>
                   </div>
                 </div>

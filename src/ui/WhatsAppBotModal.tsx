@@ -11,6 +11,17 @@ import {
   formatTime24,
   type FonnteDeviceStatus,
 } from '../fonnteClient'
+import { getBranchSession, pb } from '../pocketbase'
+
+function getWaHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {}
+  try {
+    const s = getBranchSession()
+    if (s) headers['x-branch-session'] = s
+    if (pb?.authStore?.token) headers['Authorization'] = `Bearer ${pb.authStore.token}`
+  } catch {}
+  return headers
+}
 
 export interface WaBotStatusResponse {
   status: 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -105,7 +116,11 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   // Baileys status polling
   const fetchBaileysStatus = async () => {
     try {
-      const res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`)
+      const headers = getWaHeaders()
+      let res = await fetch(`/api/wa/status?branch=${encodeURIComponent(currentBranch)}`, { headers })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-status?branch=${encodeURIComponent(currentBranch)}`, { headers })
+      }
       if (res.ok) {
         const data = await res.json()
         setStatusData(data)
@@ -115,7 +130,9 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
 
   const fetchHistory = async () => {
     try {
-      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`)
+      const res = await fetch(`/api/wa/history?branch=${encodeURIComponent(currentBranch)}`, {
+        headers: getWaHeaders(),
+      })
       if (res.ok) {
         const data = await res.json()
         setHistory(data.history || [])
@@ -171,20 +188,28 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
+      const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
+      let res = await fetch(`/api/wa/connect?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ branch: currentBranch }),
       })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-init`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ branchCode: currentBranch }),
+        })
+      }
       const data = await res.json()
       if (data.ok) {
         setFeedback({ type: 'ok', message: 'Memulai sesi WhatsApp Baileys... Mohon tunggu QR Code muncul.' })
         await fetchBaileysStatus()
       } else {
-        setFeedback({ type: 'err', message: data.message || 'Gagal memulai koneksi WhatsApp.' })
+        setFeedback({ type: 'err', message: data.message || data.error || 'Gagal memulai koneksi WhatsApp.' })
       }
     } catch (err: any) {
-      setFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi server lokal.' })
+      setFeedback({ type: 'err', message: err?.message || 'Gagal menghubungi server.' })
     } finally {
       setLoading(false)
     }
@@ -195,16 +220,26 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
     setLoading(true)
     setFeedback(null)
     try {
-      const res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, {
+      const headers = { 'Content-Type': 'application/json', ...getWaHeaders() }
+      let res = await fetch(`/api/wa/disconnect?branch=${encodeURIComponent(currentBranch)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ branch: currentBranch }),
       })
+      if (res.status === 404) {
+        res = await fetch(`/api/wa/bot-disconnect`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ branchCode: currentBranch }),
+        })
+      }
       const data = await res.json()
       if (data.ok) {
         setFeedback({ type: 'ok', message: 'Sesi WhatsApp Baileys berhasil diputuskan.' })
         await fetchBaileysStatus()
         await fetchHistory()
+      } else {
+        setFeedback({ type: 'err', message: data.message || data.error || 'Gagal memutuskan sesi WhatsApp.' })
       }
     } catch (err: any) {
       setFeedback({ type: 'err', message: err?.message || 'Gagal memutuskan sesi WhatsApp.' })

@@ -638,11 +638,8 @@ async function getPocketBaseAuthToken(pbUrl: string): Promise<string | null> {
   return null
 }
 
-export default async function handler(req: any, res: any) {
-  const url = new URL(req.url, `https://${req.headers?.host || 'localhost'}`)
-  const isForce = url.searchParams.get('force') === 'true'
-  const isDryRun = url.searchParams.get('dryRun') === 'true'
-  const filterBranch = url.searchParams.get('branch')?.toUpperCase()
+export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?: boolean; filterBranch?: string } = {}): Promise<any> {
+  const { isForce = false, isDryRun = false, filterBranch } = params
 
   const now = new Date()
   const wibTime = new Date(now.getTime() + 7 * 60 * 60 * 1000)
@@ -653,9 +650,8 @@ export default async function handler(req: any, res: any) {
   const salam = getTimeGreeting()
 
   try {
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     let records: { branch_code: string; data: any; updated_at?: string; pbRecordId?: string }[] = []
-    let dataSource = 'supabase_cloud'
+    let dataSource = 'vps_pocketbase'
 
     const pbUrl = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090'
     const pbToken = await getPocketBaseAuthToken(pbUrl)
@@ -721,23 +717,8 @@ export default async function handler(req: any, res: any) {
       } catch {}
     }
 
-    // 2. Fallback: Hanya query Supabase jika disk lokal tidak ada (misal di Vercel serverless)
-    if (records.length === 0) {
-      let query = supabase.from('branch_databases').select('branch_code, data, updated_at')
-      if (filterBranch) {
-        query = query.eq('branch_code', filterBranch)
-      }
-
-      const { data: cloudRecords, error } = await query
-      if (error) {
-        return res.status(500).json({ ok: false, error: error.message })
-      }
-
-      records = cloudRecords || []
-    }
-
     if (!records || records.length === 0) {
-      return res.status(200).json({ ok: true, message: 'Tidak ada data cabang yang ditemukan', processed: 0 })
+      return { ok: true, message: 'Tidak ada data cabang yang ditemukan', processed: 0 }
     }
 
     const results: any[] = []
@@ -1227,16 +1208,6 @@ export default async function handler(req: any, res: any) {
         console.error(`[wa-alert] Error updating PocketBase for ${branchCode}:`, patchErr?.message || patchErr)
       }
 
-      const nowIso = new Date().toISOString()
-      await supabase
-        .from('branch_databases')
-        .upsert({
-          branch_code: branchCode,
-          data: dbData,
-          last_sync: nowIso,
-          updated_at: nowIso,
-        }, { onConflict: 'branch_code' })
-
       results.push({
         branch: branchCode,
         status: 'dispatched',
@@ -1249,16 +1220,31 @@ export default async function handler(req: any, res: any) {
       })
     }
 
-    return res.status(200).json({
+    return {
       ok: true,
       dataSource,
       timestamp: new Date().toISOString(),
       currentWibTime: `${todayYMD} ${currentHM} WIB`,
       branchesProcessed: results.length,
       results,
-    })
+    }
   } catch (err: any) {
     console.error('[WA-ALERT-CRON] Error:', err)
+    return { ok: false, error: err?.message || 'Internal error' }
+  }
+}
+
+export default async function handler(req: any, res: any) {
+  const url = new URL(req.url, `https://${req.headers?.host || 'localhost'}`)
+  const isForce = url.searchParams.get('force') === 'true'
+  const isDryRun = url.searchParams.get('dryRun') === 'true'
+  const filterBranch = url.searchParams.get('branch')?.toUpperCase()
+
+  try {
+    const data = await executeWaAlertCron({ isForce, isDryRun, filterBranch })
+    const status = data.ok ? 200 : 500
+    return res.status(status).json(data)
+  } catch (err: any) {
     return res.status(500).json({ ok: false, error: err?.message || 'Internal error' })
   }
 }

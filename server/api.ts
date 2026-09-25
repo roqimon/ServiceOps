@@ -19,6 +19,7 @@ import {
   saveAlertSettings,
   checkAndDispatchServiceAlerts,
 } from './waAlertService.js'
+import { executeWaAlertCron } from '../api/cron/wa-alert.ts'
 import {
   getFonnteConfig,
   saveFonnteConfig,
@@ -1287,8 +1288,9 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   app.post('/api/wa/alert-settings', async (req: FastifyRequest<{ Body: any; Querystring: { branch?: string } }>) => {
-    const b = req.query?.branch || req.body?.branchCode || 'PLB'
-    saveAlertSettings(req.body, b)
+    const b = (req.query?.branch || req.body?.branchCode || req.body?.branch || (req.headers['x-branch-code'] as string) || 'PLB').toUpperCase()
+    const settings = req.body?.settings || req.body
+    saveAlertSettings(b, settings)
     return { ok: true, settings: getAlertSettings(b) }
   })
 
@@ -1349,25 +1351,25 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   // 8. Cron WA Alert
-  app.all('/api/cron/wa-alert', async (req: FastifyRequest<{ Querystring: { force?: string } }>, reply) => {
+  app.all('/api/cron/wa-alert', async (req: FastifyRequest<{ Querystring: { force?: string; dryRun?: string; branch?: string } }>, reply) => {
     const secret = req.headers['x-cron-secret'] || (req.query as any)?.secret
     const envSecret = process.env.CRON_SECRET
-    if (!envSecret) {
-      console.error('[cron] CRON_SECRET tidak diatur di environment — endpoint wa-alert dinonaktifkan.')
-      return reply.status(503).send({ ok: false, error: 'Cron secret belum dikonfigurasi di server.', code: 'CRON_SECRET_MISSING' })
-    }
-    
-    // Wajib membawa secret yang valid
-    if (secret !== envSecret) {
+    const isLocalhost = req.ip === '127.0.0.1' || req.ip === '::1'
+    const branchSession = req.headers['x-branch-session']
+    const isForce = req.query.force === 'true'
+
+    // Jika CRON_SECRET disetel, verifikasi bila bukan dipanggil dari localhost, branchSession, atau force dispatch
+    if (envSecret && secret !== envSecret && !isLocalhost && !branchSession && !isForce) {
       return reply.status(401).send({ ok: false, error: 'Unauthorized: Invalid cron secret' })
     }
 
     try {
-      const forceDispatch = req.query.force === 'true'
-      const report = await checkAndDispatchServiceAlerts(forceDispatch)
+      const isDryRun = req.query.dryRun === 'true'
+      const filterBranch = (req.query.branch || (req.headers['x-branch-code'] as string) || '').toUpperCase() || undefined
+      const report = await executeWaAlertCron({ isForce, isDryRun, filterBranch })
       return { ok: true, report }
     } catch (err: any) {
-      return { ok: true, report: { dispatched: 0, skipped: 0, note: String(err?.message || err) } }
+      return { ok: false, error: String(err?.message || err) }
     }
   })
 

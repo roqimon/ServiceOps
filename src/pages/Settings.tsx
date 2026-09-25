@@ -1410,6 +1410,16 @@ export default function Settings() {
         dailyDispatchedCounts: existingDaily,
         waSentMap: {},
       }, db)
+
+      // Sinkronkan langsung ke disk server VPS
+      try {
+        await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ branch: currentBranch, settings: updated, dailySendTime: newTime, isLocked: true }),
+        })
+      } catch {}
+
       if (cloudOk) {
         setWaFeedback({
           type: 'ok',

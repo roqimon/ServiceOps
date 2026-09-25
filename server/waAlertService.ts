@@ -72,9 +72,32 @@ export function getAlertSettings(branch: string): AlertSettings {
   return { ...DEFAULT_SETTINGS }
 }
 
-export function saveAlertSettings(branch: string, settings: AlertSettings): void {
+export function saveAlertSettings(branch: string, settings: any): void {
   try {
-    fs.writeFileSync(settingsFile(branch), JSON.stringify(settings, null, 2), 'utf8')
+    const bCode = (branch || 'PLB').toUpperCase()
+    fs.writeFileSync(settingsFile(bCode), JSON.stringify(settings, null, 2), 'utf8')
+
+    // Sinkronkan juga ke data/db_${branch}.json jika file database cabang ada
+    const dbFile = path.resolve(dataDir, `db_${bCode}.json`)
+    if (fs.existsSync(dbFile)) {
+      try {
+        const raw = fs.readFileSync(dbFile, 'utf8')
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          const cfg = parsed.waAlertConfig || parsed.waAlertSettings || {}
+          const newSendTime = settings?.dailySendTime || settings?.overdue?.sendTime || (settings?.settings && (settings.settings.dailySendTime || settings.settings.overdue?.sendTime))
+          if (newSendTime) {
+            cfg.dailySendTime = newSendTime
+          }
+          if (settings?.isLocked !== undefined) {
+            cfg.isLocked = settings.isLocked
+          }
+          parsed.waAlertConfig = { ...cfg, ...settings }
+          parsed.waAlertSettings = { ...cfg, ...settings }
+          fs.writeFileSync(dbFile, JSON.stringify(parsed, null, 2), 'utf8')
+        }
+      } catch {}
+    }
   } catch (err) {
     console.error(`[WA-ALERT-${branch}] Gagal simpan settings:`, err)
   }

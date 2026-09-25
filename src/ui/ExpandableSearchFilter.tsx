@@ -140,7 +140,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
 
   // Reset highlight index bila daftar saran berubah
   useEffect(() => {
-    setHighlightedIndex(0)
+    setHighlightedIndex(-1)
   }, [filteredSuggestions.length, pendingText])
 
   // Focus input saat popover terbuka
@@ -176,7 +176,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
   const selectSuggestion = (item: SearchSuggestion) => {
     onChipsChange([...chips, item.value])
     onPendingTextChange('')
-    setHighlightedIndex(0)
+    setHighlightedIndex(-1)
     inputRef.current?.focus()
   }
 
@@ -211,31 +211,20 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
       }
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      // Jika ada saran yang sedang di-highlight
+      // Jika ada saran yang sedang dipilih/highlight via panah keyboard
       if (filteredSuggestions.length > 0 && highlightedIndex >= 0 && filteredSuggestions[highlightedIndex]) {
         selectSuggestion(filteredSuggestions[highlightedIndex])
       } else if (pendingText.trim()) {
-        commitPendingText(pendingText)
+        commitPendingText(pendingText.trim())
       }
-    } else if (e.key === ' ' || e.key === ',') {
-      const trimmed = pendingText.trim()
-      // Space = Comma: Jadikan chip langsung jika ada teks
-      if (trimmed) {
-        // Jangan commit jika teks hanya 'or' atau berakhiran ' or' (agar user tetap bisa ngetik "PS2 or PS3")
-        if (trimmed.toLowerCase() !== 'or' && !trimmed.toLowerCase().endsWith(' or')) {
-          e.preventDefault()
-          // Jika teks sama persis dengan saran yang di-highlight, ambil sarannya
-          if (filteredSuggestions[highlightedIndex] && trimmed.toLowerCase() === filteredSuggestions[highlightedIndex].value.toLowerCase()) {
-            selectSuggestion(filteredSuggestions[highlightedIndex])
-          } else {
-            commitPendingText(trimmed)
-          }
-          setHighlightedIndex(0)
-        }
-      } else {
-        // Abaikan spasi jika input kosong
-        e.preventDefault()
+    } else if (e.key === ',') {
+      e.preventDefault()
+      if (pendingText.trim()) {
+        commitPendingText(pendingText.trim())
       }
+    } else if (e.key === ' ' && !pendingText.trim()) {
+      // Abaikan spasi jika input masih kosong agar tidak diawali spasi berlebih
+      e.preventDefault()
     } else if (e.key === 'Backspace' && !pendingText && chips.length > 0) {
       onChipsChange(chips.slice(0, -1))
     } else if (e.key === 'Escape') {
@@ -253,7 +242,6 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
       pasted.includes(',') ||
       pasted.includes(' or ') ||
       pasted.includes(' OR ') ||
-      pasted.includes(' ') ||
       pasted.includes('|')
     ) {
       e.preventDefault()
@@ -527,7 +515,7 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
               onPaste={handlePaste}
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
-              placeholder={chips.length === 0 ? placeholder : 'Tambah lagi (spasi/koma/pilih)...'}
+              placeholder={chips.length === 0 ? placeholder : 'Tambah filter (koma/pilih)...'}
               style={{
                 border: 'none',
                 outline: 'none',
@@ -658,8 +646,12 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
           >
             <span style={{ color: 'var(--accent)', flexShrink: 0 }}>💡</span>
             <span>
-              Ketik <strong>Spasi</strong> atau <strong>Koma</strong> untuk jadikan chip • Gunakan{' '}
-              <strong>↑↓</strong> dan <strong>Enter</strong> untuk pilih rekomendasi.
+              Ketik <strong>Koma (,)</strong> atau <strong>Enter</strong> untuk jadikan chip • Gunakan{' '}
+              <strong>Spasi</strong> untuk klausa <strong>or</strong> (misal:{' '}
+              <code style={{ background: 'var(--bg-soft)', padding: '1px 4px', borderRadius: 3 }}>
+                PS2 or PS3
+              </code>
+              ) • Klik atau <strong>↑↓ Enter</strong> untuk rekomendasi.
             </span>
           </div>
         </div>

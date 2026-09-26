@@ -1,0 +1,113 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { executeWaUpdate } from '../server/waDbService.ts'
+
+function assert(cond: boolean, msg: string) {
+  if (!cond) throw new Error(`Assertion failed: ${msg}`)
+}
+
+const testBranch = 'TEST_BRANCH'
+const testDataDir = path.resolve('data')
+const testDbFile = path.resolve(testDataDir, `db_${testBranch}.json`)
+
+// Buat mock data untuk pengujian
+if (!fs.existsSync(testDataDir)) {
+  fs.mkdirSync(testDataDir, { recursive: true })
+}
+
+const initialDb = {
+  units: [
+    {
+      id: 'u1',
+      customerId: 'c1',
+      model: 'PC200-8',
+      serial: 'KBUMAEDRHT8BA0816',
+      hm: 180,
+      hmUpdatedAt: '2026-09-01',
+    },
+  ],
+  customers: [
+    { id: 'c1', name: 'PT Bukit Asam' },
+  ],
+  servicePlans: [
+    {
+      id: 'p1',
+      unitId: 'u1',
+      job: 'PS 2',
+      status: 'planned',
+      plannedDate: '2026-09-25',
+    },
+  ],
+}
+
+fs.writeFileSync(testDbFile, JSON.stringify(initialDb, null, 2))
+
+async function runTests() {
+  console.log('--- Testing executeWaUpdate: Update HM Only ---')
+  {
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u1',
+      newHm: 200,
+      serviceDate: '2026-09-26',
+      reporterName: 'Budi Pratama',
+    })
+
+    assert(res.success === true, 'expected success true')
+    assert(res.oldHm === 180, `expected oldHm 180, got ${res.oldHm}`)
+    assert(res.newHm === 200, `expected newHm 200, got ${res.newHm}`)
+    assert(res.customerName === 'PT Bukit Asam', `expected PT Bukit Asam, got ${res.customerName}`)
+
+    // Verifikasi file disk benar-benar berubah
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const u = updatedDb.units.find((x: any) => x.id === 'u1')
+    assert(u.hm === 200, `expected unit.hm 200 in disk, got ${u.hm}`)
+  }
+
+  console.log('--- Testing executeWaUpdate: Warning on Smaller HM ---')
+  {
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u1',
+      newHm: 50, // Lebih kecil dari 200
+      reporterName: 'Budi Pratama',
+    })
+
+    assert(res.success === false, 'expected success false on smaller HM')
+    assert(res.warning === 'HM_SMALLER', `expected warning HM_SMALLER, got ${res.warning}`)
+  }
+
+  console.log('--- Testing executeWaUpdate: Service Done (PS2) ---')
+  {
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u1',
+      newHm: 250,
+      jobName: 'PS2',
+      serviceDate: '2026-09-24',
+      reporterName: 'Budi Pratama',
+    })
+
+    assert(res.success === true, 'expected success true')
+    assert(res.completedPlan?.id === 'p1', `expected plan p1 completed, got ${res.completedPlan?.id}`)
+
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const p = updatedDb.servicePlans.find((x: any) => x.id === 'p1')
+    assert(p.status === 'done', `expected plan status done, got ${p.status}`)
+    assert(p.completionDate === '2026-09-24', `expected completionDate 2026-09-24, got ${p.completionDate}`)
+    assert(p.completionHm === 250, `expected completionHm 250, got ${p.completionHm}`)
+  }
+
+  // Bersihkan file pengujian
+  if (fs.existsSync(testDbFile)) {
+    fs.unlinkSync(testDbFile)
+  }
+
+  console.log('✅ ALL DB SERVICE TESTS PASSED SUCCESSFULLY!')
+}
+
+runTests().catch((err) => {
+  console.error(err)
+  if (fs.existsSync(testDbFile)) fs.unlinkSync(testDbFile)
+  process.exit(1)
+})

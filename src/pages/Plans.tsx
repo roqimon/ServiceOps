@@ -567,6 +567,7 @@ export default function Plans() {
   const [batchRefHmInterval, setBatchRefHmInterval] = useState('250')
   const [batchRefHoursPerDay, setBatchRefHoursPerDay] = useState('7')
   const [batchRefDaysPerWeek, setBatchRefDaysPerWeek] = useState('6')
+  const [batchRefAutoCalibrate, setBatchRefAutoCalibrate] = useState(true)
   const [batchRefBaseDateMode, setBatchRefBaseDateMode] = useState<'chained' | 'keep' | 'today' | 'custom'>('chained')
   const [batchRefCustomBaseDate, setBatchRefCustomBaseDate] = useState(todayISO())
   const [batchRefManualDate, setBatchRefManualDate] = useState(todayISO())
@@ -1580,10 +1581,25 @@ export default function Plans() {
         hmInterval: batchRefBasis === 'hm' ? item.finalHmInt : plan.hmInterval,
         hoursPerDay: batchRefBasis === 'hm' ? Number(batchRefHoursPerDay) || 7 : plan.hoursPerDay,
         daysPerWeek: batchRefBasis === 'hm' ? Number(batchRefDaysPerWeek) || 6 : plan.daysPerWeek,
+        autoCalibrateHm: batchRefBasis === 'hm' ? batchRefAutoCalibrate : plan.autoCalibrateHm,
         updatedAt: new Date().toISOString(),
       }
 
       upsert('servicePlans', updated)
+
+      if (plan.unitId && batchRefBasis === 'hm') {
+        const u = db.units.find((x) => x.id === plan.unitId)
+        if (u) {
+          upsert('units', {
+            ...u,
+            serviceBasis: 'hm',
+            hoursPerDay: Number(batchRefHoursPerDay) || 7,
+            daysPerWeek: Number(batchRefDaysPerWeek) || 6,
+            autoCalibrateHm: batchRefAutoCalibrate,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+      }
     }
 
     const modeLabels: Record<string, string> = {
@@ -2298,6 +2314,36 @@ export default function Plans() {
             )}
             <span>{isCopied ? 'Tersalin!' : 'Copy'}</span>
           </button>
+          {canEdit && (
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (selectedPlanIds.length > 0) {
+                  setConfirmBatchReference(false)
+                  setBatchModal('reference')
+                } else {
+                  setDraftRefSettings(refSettings)
+                  setRefModalOpen(true)
+                }
+              }}
+              title={selectedPlanIds.length > 0 ? `Atur Basis Service untuk ${selectedPlanIds.length} plan terpilih` : 'Pengaturan Basis Service'}
+              style={{
+                padding: isMobile ? '6px 8px' : undefined,
+                fontSize: isMobile ? 12 : undefined,
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <span>⚙️</span> <span>Basis Service</span>
+              {selectedPlanIds.length > 0 && (
+                <span className="badge small" style={{ fontSize: 10, padding: '1px 5px', background: 'var(--accent)', color: '#fff', borderRadius: 10 }}>
+                  {selectedPlanIds.length}
+                </span>
+              )}
+            </button>
+          )}
           {canEdit && (
             <button
               className="btn primary"
@@ -4702,6 +4748,38 @@ export default function Plans() {
                       />
                     </div>
                   </div>
+
+                  {/* Auto-kalibrasi laju setelah PS1 selesai (FGC -> PS1) */}
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: batchRefAutoCalibrate ? 'rgba(56, 189, 248, 0.08)' : 'var(--panel)',
+                      border: '1px solid ' + (batchRefAutoCalibrate ? 'var(--accent)' : 'var(--border)'),
+                      userSelect: 'none',
+                      marginTop: 2,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={batchRefAutoCalibrate}
+                      onChange={(e) => setBatchRefAutoCalibrate(e.target.checked)}
+                      style={{ cursor: 'pointer', width: 16, height: 16 }}
+                    />
+                    <div>
+                      <span style={{ fontWeight: 600, color: 'var(--text)' }}>
+                        Auto-kalibrasi laju setelah PS1 selesai (FGC → PS1)
+                      </span>
+                      <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: 2 }}>
+                        Jam kerja/hari riil otomatis disesuaikan dari durasi aktual dan delta HM antara FGC dan PS1 selesai.
+                      </div>
+                    </div>
+                  </label>
                 </div>
               )}
 

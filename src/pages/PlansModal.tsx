@@ -236,9 +236,9 @@ const STATUS_OPTIONS = [
 ] as const
 
 const BASIS_OPTIONS = [
-  { v: 'time', l: 'Bulan' },
-  { v: 'hm', l: 'Jam Kerja' },
-  { v: 'manual', l: 'Kesepakatan' },
+  { v: 'time', l: 'Waktu (Bulan)' },
+  { v: 'hm', l: 'Jam Kerja (HM)' },
+  { v: 'manual', l: 'Manual (Kesepakatan)' },
 ] as const
 
 interface LocalPartItem {
@@ -331,6 +331,9 @@ export function PlanServiceModal({
   )
   const [daysPerWeek, setDaysPerWeek] = useState<string>(
     plan?.daysPerWeek?.toString() ?? initialTemplate?.daysPerWeek?.toString() ?? '6'
+  )
+  const [autoCalibrateHm, setAutoCalibrateHm] = useState<boolean>(
+    plan?.autoCalibrateHm ?? true
   )
   const [plannedDate, setPlannedDate] = useState<string>(() => {
     if (create) {
@@ -1238,14 +1241,18 @@ export function PlanServiceModal({
       hmInterval: basis === 'hm' && hmInterval ? Number(hmInterval) : undefined,
       hoursPerDay: basis === 'hm' && hoursPerDay ? Number(hoursPerDay) : undefined,
       daysPerWeek: basis === 'hm' && daysPerWeek ? Number(daysPerWeek) : undefined,
+      autoCalibrateHm: basis === 'hm' ? autoCalibrateHm : undefined,
       workOrderNo: workOrderNo.trim() || undefined,
       areaZone: normZone,
       location: siteLoc || undefined,
       mechanicIds,
       mechanicId: mechanicIds[0] || undefined,
+      mechanicName: plan?.mechanicName,
       partStatus: partStatus as ServicePlan['partStatus'],
       partReady: partStatus === 'ready',
       status: status as ServicePlan['status'],
+      completionDate: plan?.completionDate,
+      completionHm: plan?.completionHm,
       overrideNote: overrideNote.trim() || undefined,
       notes: plan?.notes,
       branch: plan?.branch || unit?.branch || customer?.branch || activeBranch,
@@ -1582,7 +1589,7 @@ export function PlanServiceModal({
             >
               <div>
                 <label className="label" style={{ fontWeight: 700, fontSize: '11.5px', whiteSpace: 'nowrap' }}>
-                  Basis Perhitungan
+                  Basis Service
                 </label>
                 <select
                   className="select"
@@ -1704,6 +1711,37 @@ export function PlanServiceModal({
                       }}
                       placeholder="default: 6"
                     />
+                  </div>
+                  <div style={{ gridColumn: '1 / -1', marginTop: 4 }}>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        padding: '6px 10px',
+                        borderRadius: 6,
+                        background: autoCalibrateHm ? 'rgba(56, 189, 248, 0.08)' : 'var(--panel)',
+                        border: '1px solid ' + (autoCalibrateHm ? 'var(--accent)' : 'var(--border)'),
+                        userSelect: 'none',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={autoCalibrateHm}
+                        onChange={(e) => setAutoCalibrateHm(e.target.checked)}
+                        style={{ cursor: 'pointer', width: 15, height: 15 }}
+                      />
+                      <div>
+                        <span style={{ fontWeight: 600, color: 'var(--text)' }}>
+                          Auto-kalibrasi laju setelah PS1 selesai (FGC → PS1)
+                        </span>
+                        <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: 1 }}>
+                          Jam kerja/hari riil otomatis dihitung dari durasi aktual dan delta HM antara FGC dan PS1 selesai.
+                        </div>
+                      </div>
+                    </label>
                   </div>
                 </>
               )}

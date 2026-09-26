@@ -265,7 +265,6 @@ export function WhatsAppBotModal({ onClose }: WhatsAppBotModalProps) {
   }
 
   const isCurrentCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
     (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
   )
 

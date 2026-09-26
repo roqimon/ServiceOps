@@ -580,6 +580,94 @@ function pruneDirectory(dir: string, maxFiles: number) {
   }
 }
 
+/** Retensi Checkpoint Intraday: Maksimal 10 checkpoint hari ini per cabang; hapus checkpoint hari kemarin. */
+function pruneIntraday(branchCode: string, currentYmd: string, maxKeep = 10) {
+  try {
+    if (!fs.existsSync(intradayDir)) return
+    const prefix = branchCode && branchCode !== 'HO' ? `${branchCode.toUpperCase()}_` : ''
+    const files = fs.readdirSync(intradayDir).filter((f) => f.endsWith('.json'))
+
+    // 1. Bersihkan checkpoint hari-hari sebelum hari ini (karena hari kemarin sudah ada di arsip daily)
+    for (const f of files) {
+      const isMatchBranch = prefix
+        ? f.includes(`_${prefix}`) || f.startsWith(`checkpoint_${prefix}`)
+        : (!f.includes('_PLB_') && !f.includes('_PKU_') && !f.includes('_JBI_') && !f.includes('_LHT_') && !f.includes('_TNJ_') && !f.includes('_BTM_'))
+      if (!isMatchBranch) continue
+
+      if (!f.includes(currentYmd)) {
+        try {
+          fs.unlinkSync(path.join(intradayDir, f))
+          summaryCache.delete(f)
+        } catch { /* non-fatal */ }
+      }
+    }
+
+    // 2. Batasi checkpoint hari ini maksimal 10 file per cabang (simpan 10 yang paling baru)
+    const todayFiles = fs.readdirSync(intradayDir)
+      .filter((f) => f.endsWith('.json') && f.includes(currentYmd))
+      .filter((f) => {
+        return prefix
+          ? f.includes(`_${prefix}`) || f.startsWith(`checkpoint_${prefix}`)
+          : (!f.includes('_PLB_') && !f.includes('_PKU_') && !f.includes('_JBI_') && !f.includes('_LHT_') && !f.includes('_TNJ_') && !f.includes('_BTM_'))
+      })
+      .map((f) => {
+        try {
+          return { name: f, mtime: fs.statSync(path.join(intradayDir, f)).mtime.getTime() }
+        } catch {
+          return { name: f, mtime: 0 }
+        }
+      })
+      .sort((a, b) => a.mtime - b.mtime)
+
+    while (todayFiles.length > maxKeep) {
+      const oldest = todayFiles.shift()
+      if (oldest) {
+        try {
+          fs.unlinkSync(path.join(intradayDir, oldest.name))
+          summaryCache.delete(oldest.name)
+        } catch { /* non-fatal */ }
+      }
+    }
+  } catch (err) {
+    console.error('[disk-storage] Error pruning intraday:', err)
+  }
+}
+
+/** Retensi Arsip Harian: 1 file per hari, maksimal 50 hari ke belakang per cabang. */
+function pruneDaily(branchCode: string, maxDays = 50) {
+  try {
+    if (!fs.existsSync(dailyDir)) return
+    const prefix = branchCode && branchCode !== 'HO' ? `${branchCode.toUpperCase()}_` : ''
+    const branchDailyFiles = fs.readdirSync(dailyDir)
+      .filter((f) => f.endsWith('.json') && !f.includes('baseline'))
+      .filter((f) => {
+        return prefix
+          ? f.includes(`_${prefix}`) || f.startsWith(`ServiceOps_Daily_${prefix}`)
+          : (!f.includes('_PLB_') && !f.includes('_PKU_') && !f.includes('_JBI_') && !f.includes('_LHT_') && !f.includes('_TNJ_') && !f.includes('_BTM_'))
+      })
+      .map((f) => {
+        try {
+          return { name: f, mtime: fs.statSync(path.join(dailyDir, f)).mtime.getTime() }
+        } catch {
+          return { name: f, mtime: 0 }
+        }
+      })
+      .sort((a, b) => a.mtime - b.mtime)
+
+    while (branchDailyFiles.length > maxDays) {
+      const oldest = branchDailyFiles.shift()
+      if (oldest) {
+        try {
+          fs.unlinkSync(path.join(dailyDir, oldest.name))
+          summaryCache.delete(oldest.name)
+        } catch { /* non-fatal */ }
+      }
+    }
+  } catch (err) {
+    console.error('[disk-storage] Error pruning daily:', err)
+  }
+}
+
 const SHRINK_MIN_COUNT = 25
 // 20% (bukan 50%): penurunan 45% (2.620 -> 1.455 plan) pernah LOLOS gerbang ini
 // dan menghapus riwayat servis. Penurunan wajar dari edit/import manual jauh di bawah 20%;
@@ -662,7 +750,7 @@ function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', 
     const dailyPath = path.join(dailyDir, dailyFileName)
     fs.writeFileSync(dailyPath, content, 'utf8')
     summaryCache.set(dailyFileName, summary)
-    pruneDirectory(dailyDir, 50)
+    pruneDaily(branchCode, 50)
 
     const currentHour = now.getHours()
     const oneHour = 60 * 60 * 1000
@@ -675,7 +763,7 @@ function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', 
       fs.writeFileSync(intradayPath, content, 'utf8')
       lastIntradayTime = Date.now()
       summaryCache.set(intradayFileName, summary)
-      pruneDirectory(intradayDir, 48)
+      pruneIntraday(branchCode, ymd, 10)
     }
   } catch (err) {
     console.error('[disk-storage] Auto-backup failed:', err)
@@ -1888,30 +1976,139 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   // 10. Backups Management
-  app.get('/api/backups', async (req, reply) => {
+  const readFolder = (dir: string, type: 'daily' | 'intraday', branchFilter?: string) => {
+    if (!fs.existsSync(dir)) return []
+    const branchUpper = (branchFilter || '').trim().toUpperCase()
+    const nowYmd = getLocalYMD(new Date())
+
+    return fs
+      .readdirSync(dir)
+      .filter((f) => {
+        if (!f.endsWith('.json')) return false
+        // Checkpoint rolling intraday HANYA untuk sesi hari ini
+        if (type === 'intraday' && !f.includes(nowYmd)) return false
+
+        if (!branchUpper || branchUpper === 'HO') return true
+        const upper = f.toUpperCase()
+        // If file contains another specific branch prefix, skip it
+        const matchesTarget = upper.includes(`_${branchUpper}_`) || upper.includes(`_${branchUpper}.`)
+        const hasOtherBranch = ['PLB', 'PKU', 'JBI', 'LHT', 'TNJ', 'BTM'].some(
+          (b) => b !== branchUpper && (upper.includes(`_${b}_`) || upper.includes(`_${b}.`))
+        )
+        return matchesTarget || !hasOtherBranch
+      })
+      .map((name) => {
+        const full = path.join(dir, name)
+        const stat = fs.statSync(full)
+        let summary = summaryCache.get(name)
+        if (!summary) {
+          try {
+            summary = extractSummary(JSON.parse(fs.readFileSync(full, 'utf8')))
+            summaryCache.set(name, summary)
+          } catch { summary = {} }
+        }
+        return { name, type, size: stat.size, mtime: stat.mtime.toISOString(), summary }
+      })
+      .sort((a, b) => b.mtime.localeCompare(a.mtime))
+      .slice(0, type === 'intraday' ? 10 : 50)
+  }
+
+  const handleGetBackups = async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply: FastifyReply) => {
     const authed = await requireDbMutationAuth(req, reply)
     if (!authed) return
-    const readFolder = (dir: string, type: 'daily' | 'intraday') => {
-      if (!fs.existsSync(dir)) return []
-      return fs
-        .readdirSync(dir)
-        .filter((f) => f.endsWith('.json'))
-        .map((name) => {
-          const full = path.join(dir, name)
-          const stat = fs.statSync(full)
-          let summary = summaryCache.get(name)
-          if (!summary) {
-            try {
-              summary = extractSummary(JSON.parse(fs.readFileSync(full, 'utf8')))
-              summaryCache.set(name, summary)
-            } catch { summary = {} }
-          }
-          return { name, type, size: stat.size, mtime: stat.mtime.toISOString(), summary }
-        })
-    }
-    const daily = readFolder(dailyDir, 'daily')
-    const intraday = readFolder(intradayDir, 'intraday')
+    const targetBranch = req.query.branch || (req.headers['x-branch-code'] as string) || ''
+    const daily = readFolder(dailyDir, 'daily', targetBranch)
+    const intraday = readFolder(intradayDir, 'intraday', targetBranch)
     return { ok: true, daily, intraday, totalDaily: daily.length, totalIntraday: intraday.length }
+  }
+
+  app.get('/api/backups', handleGetBackups)
+  app.get('/api/backups/list', handleGetBackups)
+
+  app.post('/api/backups/create-checkpoint', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply: FastifyReply) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+    const targetBranch = (req.query.branch || (req.headers['x-branch-code'] as string) || 'PLB').toUpperCase()
+    const { dbFile } = getDbPaths(targetBranch)
+    if (!fs.existsSync(dbFile)) {
+      return reply.status(404).send({ ok: false, message: `Database cabang ${targetBranch} belum ada di server.` })
+    }
+    try {
+      const data = JSON.parse(fs.readFileSync(dbFile, 'utf8'))
+      performAutoBackup(data, targetBranch, true)
+      return { ok: true, message: `Checkpoint snapshot cabang ${targetBranch} berhasil dibuat di server.` }
+    } catch (err: any) {
+      return reply.status(500).send({ ok: false, message: `Gagal membuat checkpoint: ${err?.message || String(err)}` })
+    }
+  })
+
+  app.post('/api/backups/restore', async (
+    req: FastifyRequest<{ Body: { type?: 'daily' | 'intraday'; filename?: string; branch?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const authed = await requireDbMutationAuth(req, reply)
+    if (!authed) return
+    const { type = 'daily', filename, branch } = req.body || {}
+    if (!filename) {
+      return reply.status(400).send({ ok: false, error: 'Nama file backup wajib diisi.' })
+    }
+    const safeFilename = path.basename(filename)
+    const targetDir = type === 'intraday' ? intradayDir : dailyDir
+    const backupFilePath = path.join(targetDir, safeFilename)
+
+    if (!fs.existsSync(backupFilePath)) {
+      return reply.status(404).send({ ok: false, error: `File backup ${safeFilename} tidak ditemukan di server.` })
+    }
+
+    const targetBranch = (branch || (req.headers['x-branch-code'] as string) || 'PLB').toUpperCase()
+    const { dbFile, tmpFile } = getDbPaths(targetBranch)
+
+    try {
+      const backupContent = fs.readFileSync(backupFilePath, 'utf8')
+      const parsedData = JSON.parse(backupContent)
+
+      if (!parsedData || typeof parsedData !== 'object') {
+        return reply.status(400).send({ ok: false, error: 'Isi file backup tidak valid (bukan JSON object).' })
+      }
+
+      // Buat salinan darurat dari DB saat ini sebelum ditimpa
+      if (fs.existsSync(dbFile)) {
+        try {
+          const preRestoreName = `pre_restore_${targetBranch}_${Date.now()}.json`
+          fs.copyFileSync(dbFile, path.join(quarantineDir, preRestoreName))
+        } catch {}
+      }
+
+      // Tulis atomik ke dbFile
+      fs.writeFileSync(tmpFile, backupContent, 'utf8')
+      fs.renameSync(tmpFile, dbFile)
+
+      lastSaved = Date.now()
+      const newVersion = bumpDbVersion(targetBranch)
+
+      const user = String(authed.identity || '').trim() || (req.headers['x-user-name'] as string) || 'operator'
+      recordAuditLog({
+        branch: targetBranch,
+        action: 'RESTORE_BACKUP',
+        entity: 'database',
+        entityId: safeFilename,
+        user,
+        diff: {
+          type,
+          filename: safeFilename,
+          summary: extractSummary(parsedData),
+          version: newVersion,
+        },
+      })
+
+      return {
+        ok: true,
+        message: `Database cabang ${targetBranch} berhasil dipulihkan dari arsip ${safeFilename}.`,
+        data: parsedData,
+      }
+    } catch (err: any) {
+      return reply.status(500).send({ ok: false, error: `Gagal memulihkan database: ${err?.message || String(err)}` })
+    }
   })
 
   app.get('/api/backup-status', async (req, reply) => {

@@ -410,7 +410,7 @@ function formatBytes(bytes?: number): string {
 }
 
 function formatDailyDate(name: string): string {
-  const m = name.match(/ServiceOps_Daily_(\d{4}-\d{2}-\d{2})/)
+  const m = name.match(/ServiceOps_Daily_(?:[A-Za-z0-9]+_)?(\d{4}-\d{2}-\d{2})/)
   if (m) {
     const [y, mo, d] = m[1].split('-').map(Number)
     const date = new Date(y, mo - 1, d)
@@ -420,7 +420,7 @@ function formatDailyDate(name: string): string {
 }
 
 function formatIntradayTime(name: string, mtime?: string): string {
-  const m = name.match(/checkpoint_\d{4}-\d{2}-\d{2}_(\d{2})-(\d{2})(?:-(\d{2}))?/)
+  const m = name.match(/checkpoint_(?:[A-Za-z0-9]+_)?\d{4}-\d{2}-\d{2}_(\d{2})[-:]?(\d{2})(?:[-:]?(\d{2}))?/)
   if (m) {
     return `${m[1]}:${m[2]}${m[3] ? `:${m[3]}` : ''}`
   }
@@ -1267,7 +1267,7 @@ export default function Settings() {
       console.warn('[Supabase] Error fetchAlertSettings:', err)
     }
 
-    // 2. Fallback server lokal dev (abaikan jika SPA HTML Vercel)
+    // 2. Fallback server API lokal dev
     try {
       const res = await fetch(`/api/wa/alert-settings?branch=${encodeURIComponent(currentBranch)}`)
       const contentType = res.headers.get('content-type') || ''
@@ -1995,7 +1995,7 @@ export default function Settings() {
     setWaFeedback(null)
 
     try {
-      // 1. Jika di Cloud (Vercel) atau jika ada token Fonnte, gunakan Fonnte Cloud API
+      // 1. Jika di Server Online atau jika ada token Fonnte, gunakan Fonnte API
       if (isCurrentCloud && effectiveToken) {
         const fRes = await sendDirectFonnteMessage(targetPhone, waTestText, effectiveToken, currentBranch)
         if (fRes.ok) {
@@ -2095,7 +2095,6 @@ export default function Settings() {
 
   // WiFi / Host Info & Cloud Server Target
   const isCurrentCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
     (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
   )
   const [serverTarget, setServerTarget] = useState<'local' | 'cloud'>(() => {
@@ -2323,12 +2322,12 @@ export default function Settings() {
   const displayIp = hostIp || (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' ? window.location.hostname : '10.133.20.96')
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
   const localUrl = `http://${displayIp}:${port}/`
-  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://service-ops-ten.vercel.app/'
+  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://bpservice.biz.id/'
   const fullUrl = serverTarget === 'cloud' ? cloudUrl : localUrl
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopyUrl = () => {
-    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor (Localhost) berhasil disalin ke clipboard!')
+    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (bpservice.biz.id) berhasil disalin!' : 'Link URL WiFi Kantor (Localhost) berhasil disalin ke clipboard!')
     setCopiedUrl(true)
     setTimeout(() => setCopiedUrl(false), 2200)
   }
@@ -5712,7 +5711,7 @@ export default function Settings() {
                       <span>📱</span> Akses Smartphone via WiFi &amp; Cloud
                     </h2>
                     <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
-                      Sesuaikan tujuan akses smartphone sesuai lokasi server aplikasi: <strong>Localhost / WiFi Kantor</strong> atau <strong>Cloud Vercel</strong>.
+                      Sesuaikan tujuan akses smartphone sesuai lokasi server aplikasi: <strong>Localhost / WiFi Kantor</strong> atau <strong>Server Online (bpservice.biz.id)</strong>.
                     </p>
                   </div>
 
@@ -5731,7 +5730,7 @@ export default function Settings() {
                     }}
                   >
                     <span style={{ fontSize: 8 }}>●</span>
-                    {isCurrentCloud ? 'Server Aktif: Cloud (Vercel)' : 'Server Aktif: Laptop Host (Localhost)'}
+                    {isCurrentCloud ? 'Server Aktif: Online (bpservice.biz.id)' : 'Server Aktif: Laptop Host (Localhost)'}
                   </span>
                 </div>
 
@@ -5798,12 +5797,12 @@ export default function Settings() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
                         <span style={{ fontSize: 15 }}>☁️</span>
                         <strong style={{ fontSize: 13, color: serverTarget === 'cloud' ? 'var(--accent)' : 'var(--text)' }}>
-                          Cloud Production (Vercel)
+                          Server VPS Online (bpservice.biz.id)
                         </strong>
                         {serverTarget === 'cloud' && <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 12 }}>✓</span>}
                       </div>
                       <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        https://service-ops-ten.vercel.app/
+                        https://bpservice.biz.id/
                       </span>
                     </button>
                   </div>
@@ -5854,7 +5853,7 @@ export default function Settings() {
                           color: serverTarget === 'cloud' ? '#3b82f6' : '#10b981',
                         }}
                       >
-                        {serverTarget === 'cloud' ? '☁️ URL Cloud (Vercel)' : '🏠 URL Intranet (WiFi Kantor)'}
+                        {serverTarget === 'cloud' ? '☁️ URL Server Online (bpservice.biz.id)' : '🏠 URL Intranet (WiFi Kantor)'}
                       </span>
                       <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                         {serverTarget === 'cloud'

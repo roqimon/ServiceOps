@@ -6735,42 +6735,36 @@ export async function fetchBackupStatus(): Promise<BackupStatusResponse | null> 
 
 export async function fetchBackupList(): Promise<BackupListResponse> {
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-  const cloudList = getCloudCheckpoints(currentBranch)
-  const isCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
-    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
-  )
+  const localList = getCloudCheckpoints(currentBranch)
 
-  // 1. Jika di Vercel / Cloud, gunakan daftar checkpoint browser cloud
-  if (isCloud) {
-    const entries: BackupEntry[] = cloudList.map((c) => ({
+  // 1. Ambil daftar backup resmi langsung dari server VPS / host
+  try {
+    const res = await fetch(`/api/backups?branch=${encodeURIComponent(currentBranch)}`, {
+      headers: await authHeaderAsync(),
+    })
+    const contentType = res.headers.get('content-type') || ''
+    if (res.ok && contentType.includes('application/json')) {
+      const data: BackupListResponse = await res.json()
+      if (data && data.ok) {
+        return data
+      }
+    }
+  } catch (e) {
+    console.warn('Gagal memuat daftar backup dari server, menggunakan fallback browser storage:', e)
+  }
+
+  // 2. Fallback offline jika server tidak dapat dijangkau (khusus sesi hari ini, maks 10)
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const entries: BackupEntry[] = localList
+    .filter((c) => c.name.includes(todayStr) || (c.mtime && c.mtime.startsWith(todayStr)))
+    .slice(0, 10)
+    .map((c) => ({
       name: c.name,
       type: 'intraday',
       size: c.size,
       mtime: c.mtime,
       summary: c.summary,
     }))
-    return { ok: true, daily: [], intraday: entries, totalDaily: 0, totalIntraday: entries.length }
-  }
-
-  // 2. Jika di localhost, fetch ke server lokal
-  try {
-    const res = await fetch('/api/backups/list', { headers: await authHeaderAsync() })
-    const contentType = res.headers.get('content-type') || ''
-    if (res.ok && contentType.includes('application/json')) {
-      return await res.json()
-    }
-  } catch (e) {
-    console.warn('Failed to fetch backup list from local server, fallback to browser storage:', e)
-  }
-
-  const entries: BackupEntry[] = cloudList.map((c) => ({
-    name: c.name,
-    type: 'intraday',
-    size: c.size,
-    mtime: c.mtime,
-    summary: c.summary,
-  }))
   return { ok: true, daily: [], intraday: entries, totalDaily: 0, totalIntraday: entries.length }
 }
 
@@ -6779,32 +6773,29 @@ export async function createManualCheckpoint(): Promise<{ ok: boolean; message?:
     return { ok: false, message: 'Aksi ditolak: Mode Lihat (Read-Only) tidak dapat membuat checkpoint.' }
   }
   const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-  const isCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
-    (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
-  )
 
-  // 1. Jika di Vercel / Cloud, langsung simpan snapshot lossless di browser
-  if (isCloud) {
-    return saveCloudCheckpoint(currentBranch, db)
-  }
-
-  // 2. Jika di localhost, coba simpan via server lokal
+  // 1. Simpan langsung ke disk server VPS
   try {
     const res = await fetch(`/api/backups/create-checkpoint?branch=${encodeURIComponent(currentBranch)}`, {
       method: 'POST',
-      headers: { ...getBranchSessionHeader() },
+      headers: {
+        ...(await authHeaderAsync()),
+        ...getUserHeader(),
+        ...getBranchSessionHeader(),
+      },
     })
     const contentType = res.headers.get('content-type') || ''
     if (res.ok && contentType.includes('application/json')) {
       const data = await res.json()
+      // Simpan juga salinan instan di browser sebagai cadangan ganda
+      saveCloudCheckpoint(currentBranch, db)
       return data
     }
   } catch (e) {
-    console.warn('Server checkpoint failed, falling back to browser storage:', e)
+    console.warn('Pembuatan checkpoint di server gagal/offline, beralih ke penyimpanan lokal browser:', e)
   }
 
-  // Fallback jika server lokal gagal / offline
+  // Fallback jika server gagal / offline
   return saveCloudCheckpoint(currentBranch, db)
 }
 
@@ -6828,39 +6819,63 @@ export async function restoreFromServerBackup(
       )
     } catch { /* ignore */ }
 
-    const isCloud = typeof window !== 'undefined' && (
-      window.location.hostname.includes('vercel.app') ||
-      (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
-    )
+    const localList = getCloudCheckpoints(currentBranch)
+    const matchLocal = localList.find((c) => c.name === filename)
 
-    // Jika di Vercel / Cloud atau jika file ditemukan di cloudCheckpoints
-    const cloudList = getCloudCheckpoints(currentBranch)
-    const matchCloud = cloudList.find((c) => c.name === filename)
-    if (isCloud || matchCloud) {
-      if (matchCloud?.snapshot) {
-        db = { ...matchCloud.snapshot }
-        persist()
-        restoreSettingsAndExtrasFromBackup(matchCloud.snapshot, currentBranch)
-        notify(`Database & seluruh pengaturan berhasil dipulihkan dari Checkpoint Cloud (${filename})`)
-        return { ok: true, data: db }
+    // 1. Coba pulihkan dari file arsip di server VPS
+    try {
+      const res = await fetch(`/api/backups/restore?branch=${encodeURIComponent(currentBranch)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(await authHeaderAsync()),
+          ...getUserHeader(),
+          ...getBranchSessionHeader(),
+        },
+        body: JSON.stringify({ type, filename, branch: currentBranch }),
+      })
+
+      const contentType = res.headers.get('content-type') || ''
+      if (res.ok && contentType.includes('application/json')) {
+        const result = await res.json()
+        if (result.ok && result.data) {
+          const fresh: DB = {
+            version: DB_VERSION,
+            ...result.data,
+          }
+          db = fresh
+          persist()
+          restoreSettingsAndExtrasFromBackup(fresh, currentBranch)
+          notify(`Database & seluruh pengaturan berhasil dipulihkan dari Server (${filename})`)
+          return { ok: true, data: db }
+        }
       }
+    } catch (e) {
+      console.warn('Gagal memulihkan dari server, mencoba fallback browser checkpoint:', e)
+    }
+
+    // 2. Fallback: jika file ada di local checkpoint browser
+    if (matchLocal?.snapshot) {
+      db = { ...matchLocal.snapshot }
+      persist()
+      restoreSettingsAndExtrasFromBackup(matchLocal.snapshot, currentBranch)
+      notify(`Database & seluruh pengaturan berhasil dipulihkan dari Checkpoint Lokal (${filename})`)
+      return { ok: true, data: db }
     }
 
     const res = await fetch(`/api/backups/restore?branch=${encodeURIComponent(currentBranch)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(await authHeaderAsync()),
+        ...getUserHeader(),
+        ...getBranchSessionHeader(),
+      },
       body: JSON.stringify({ type, filename, branch: currentBranch }),
     })
 
     const contentType = res.headers.get('content-type') || ''
     if (!res.ok || !contentType.includes('application/json')) {
-      if (matchCloud?.snapshot) {
-        db = { ...matchCloud.snapshot }
-        persist()
-        restoreSettingsAndExtrasFromBackup(matchCloud.snapshot, currentBranch)
-        notify(`Database & seluruh pengaturan berhasil dipulihkan dari Checkpoint (${filename})`)
-        return { ok: true, data: db }
-      }
       return { ok: false, error: 'Gagal memulihkan data dari server' }
     }
 

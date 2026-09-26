@@ -9,7 +9,6 @@ interface Props {
 
 export function WifiAccessModal({ onClose }: Props) {
   const isCurrentCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
     (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
   )
   const [serverTarget, setServerTarget] = useState<'local' | 'cloud'>(() => {
@@ -40,12 +39,12 @@ export function WifiAccessModal({ onClose }: Props) {
   const displayIp = hostIp || (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' ? window.location.hostname : '10.133.20.96')
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
   const localUrl = `http://${displayIp}:${port}/`
-  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://service-ops-ten.vercel.app/'
+  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://bpservice.biz.id/'
   const fullUrl = serverTarget === 'cloud' ? cloudUrl : localUrl
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(fullUrl)}`
 
   const handleCopy = () => {
-    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (Vercel) berhasil disalin!' : 'Link URL WiFi Kantor berhasil disalin!')
+    copyText(fullUrl, serverTarget === 'cloud' ? 'Link URL Cloud (bpservice.biz.id) berhasil disalin!' : 'Link URL WiFi Kantor berhasil disalin!')
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -79,7 +78,7 @@ export function WifiAccessModal({ onClose }: Props) {
               gap: 4,
             }}
           >
-            ● {isCurrentCloud ? 'Vercel Cloud Online' : 'Laptop Host (Localhost)'}
+            ● {isCurrentCloud ? 'Server VPS Online' : 'Laptop Host (Localhost)'}
           </span>
         </div>
 
@@ -121,7 +120,7 @@ export function WifiAccessModal({ onClose }: Props) {
                 borderRadius: 8,
               }}
             >
-              ☁️ Cloud Vercel (Online)
+              ☁️ Server VPS (Online)
             </button>
           </div>
         </div>
@@ -174,7 +173,7 @@ export function WifiAccessModal({ onClose }: Props) {
                   color: serverTarget === 'cloud' ? '#3b82f6' : '#10b981',
                 }}
               >
-                {serverTarget === 'cloud' ? '☁️ Vercel Cloud' : '🏠 WiFi Kantor'}
+                {serverTarget === 'cloud' ? '☁️ Server VPS Online' : '🏠 WiFi Kantor'}
               </span>
               <span className="small muted" style={{ fontSize: 11 }}>
                 {serverTarget === 'cloud' ? 'Buka via internet HP:' : 'Buka via WiFi kantor:'}

@@ -45,7 +45,6 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
   }, [])
 
   const isCurrentCloud = typeof window !== 'undefined' && (
-    window.location.hostname.includes('vercel.app') ||
     (window.location.protocol === 'https:' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1'))
   )
 
@@ -58,7 +57,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
   const displayIp = hostIp || (typeof window !== 'undefined' ? window.location.hostname : '10.133.20.96')
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '5174'
   const localUrl = `http://${displayIp}:${port}/`
-  const cloudUrl = 'https://service-ops-ten.vercel.app/'
+  const cloudUrl = isCurrentCloud && typeof window !== 'undefined' ? `${window.location.origin}/` : 'https://bpservice.biz.id/'
   const fullUrl = serverTarget === 'cloud' ? cloudUrl : localUrl
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(fullUrl)}`
 
@@ -329,11 +328,11 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
                     border: isCurrentCloud ? '1px solid rgba(59, 130, 246, 0.25)' : '1px solid rgba(16, 185, 129, 0.25)',
                   }}
                 >
-                  {isCurrentCloud ? 'Server: Cloud Vercel' : 'Server: Laptop Host Localhost'}
+                  {isCurrentCloud ? 'Server: Online (bpservice.biz.id)' : 'Server: Laptop Host Localhost'}
                 </span>
               </div>
               <span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginTop: 2 }}>
-                Buka aplikasi dari HP via WiFi kantor atau Cloud Production Vercel
+                Buka aplikasi dari HP via WiFi kantor atau Server Online (bpservice.biz.id)
               </span>
             </div>
             <button
@@ -399,7 +398,7 @@ export function SettingsModal({ onClose, onOpenFeedback, onOpenWifiModal }: Prop
                 transition: 'all 0.15s ease',
               }}
             >
-              <span>☁️ Cloud Vercel</span>
+              <span>☁️ Server Online</span>
               {serverTarget === 'cloud' && <span>✓</span>}
             </button>
           </div>

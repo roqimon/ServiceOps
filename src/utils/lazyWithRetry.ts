@@ -2,7 +2,7 @@ import { lazy, type ComponentType } from 'react'
 
 /**
  * Enhanced React.lazy that retries fetching chunks on network or version-skew failures.
- * If fetching a chunk still fails after retries (e.g. after a new Vercel deployment),
+ * If fetching a chunk still fails after retries (e.g. after a new deployment),
  * it performs a one-time automatic page refresh to obtain the latest index.html and chunk hashes.
  */
 export function lazyWithRetry<T extends ComponentType<any>>(
@@ -35,7 +35,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
           } catch {
             /* ignore */
           }
-          // Force reload to get latest Vercel bundle
+          // Force reload to get latest application bundle
           window.location.reload()
           // Return a pending promise so React waits for reload
           return new Promise(() => {})

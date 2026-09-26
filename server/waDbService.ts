@@ -194,9 +194,10 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
           const diffHm = newHm - prevHm
           const periodRate = Number((diffHm / diffDays).toFixed(1))
 
-          // Safety Guard: Validasi batas wajar operasional harian (0.5 - 16.0 jam/hari)
-          if (periodRate < 0.5 || periodRate > 16.0) {
-            const warnMsg = `⚠️ [Peringatan Kalibrasi] Laju terhitung (${periodRate} j/hari dari ${prevJobKey}→${normCompletedJob}) di luar batas wajar (0.5 - 16.0 j/hari). Laju unit (${unit.hoursPerDay || 7} j/hari) dipertahankan demi keamanan data.`
+          // Safety Guard: Validasi batas fisik operasional harian (0.5 - 24.0 jam/hari)
+          // Mendukung operasional tambang batubara (20 - 22 jam/hari) dan genset continuous (24 jam)
+          if (periodRate < 0.5 || periodRate > 24.0) {
+            const warnMsg = `⚠️ [Peringatan Kalibrasi] Laju terhitung (${periodRate} j/hari dari ${prevJobKey}→${normCompletedJob}) di luar batas fisik 24 jam sehari (atau < 0.5 j/hari). Laju unit (${unit.hoursPerDay || 7} j/hari) dipertahankan demi keamanan data.`
             completedPlan.notes = completedPlan.notes ? `${completedPlan.notes}\n${warnMsg}` : warnMsg
           } else {
             const oldRate = Number(unit.hoursPerDay) || 7
@@ -205,7 +206,9 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
             const newRate = currentIdx === 1 ? periodRate : Number((0.5 * oldRate + 0.5 * periodRate).toFixed(1))
             unit.hoursPerDay = newRate
 
-            const calibMsg = `[Auto-Kalibrasi] Laju kerja ${prevJobKey}→${normCompletedJob}: ${periodRate} j/hari (${diffHm} HM / ${diffDays} hari). Laju unit: ${oldRate} → ${newRate} Jam/Hari.`
+            const isHighDuty = periodRate >= 18.0
+            const prefix = isHighDuty ? '🔥 [High-Duty / Tambang]' : '[Auto-Kalibrasi]'
+            const calibMsg = `${prefix} Laju kerja ${prevJobKey}→${normCompletedJob}: ${periodRate} j/hari (${diffHm} HM / ${diffDays} hari). Laju unit: ${oldRate} → ${newRate} Jam/Hari.`
             completedPlan.notes = completedPlan.notes ? `${completedPlan.notes}\n${calibMsg}` : calibMsg
           }
         }

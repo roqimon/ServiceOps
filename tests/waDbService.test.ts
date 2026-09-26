@@ -216,23 +216,46 @@ async function runTests() {
     assert(u2.hoursPerDay === 3.5, `expected unit u2 hoursPerDay smoothed to 3.5, got ${u2.hoursPerDay}`)
   }
 
-  console.log('--- Testing executeWaUpdate: Safety guard against unrealistic outlier HM ---')
+  console.log('--- Testing executeWaUpdate: High-Duty Mining Operation (21.0 Jam/Hari) ---')
   {
-    // Coba kirim revisi dengan angka HM 2000 (menghasilkan laju > 16 jam/hari)
+    // Uji unit tambang batubara: PS1 tgl 2026-09-21 (HM 50).
+    // PS2 diselesaikan tgl 2026-10-01 (10 hari kemudian) dengan HM 260.
+    // Laju periode = (260 - 50) / 10 = 210 / 10 = 21.0 jam/hari (wajar untuk tambang multi-shift).
+    // Moving average 50:50 dengan laju lama (2.5) -> (0.5 * 2.5) + (0.5 * 21.0) = 1.25 + 10.5 = 11.8 jam/hari.
     const res = await executeWaUpdate({
       branchCode: testBranch,
       unitId: 'u2',
-      newHm: 2000,
+      newHm: 260,
       jobName: 'PS 2',
-      serviceDate: '2026-10-12',
+      serviceDate: '2026-10-01',
+      reporterName: 'Mekanik Tambang',
+    })
+
+    assert(res.success === true, 'expected execution to succeed for mining duty')
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const u2 = updatedDb.units.find((x: any) => x.id === 'u2')
+    assert(u2.hoursPerDay === 12.3, `expected unit u2 hoursPerDay to reflect high-duty rate 12.3, got ${u2.hoursPerDay}`)
+    const p_ps2 = updatedDb.servicePlans.find((x: any) => x.id === 'p_ps2')
+    assert(p_ps2.notes.includes('High-Duty / Tambang'), 'expected High-Duty tag in notes')
+  }
+
+  console.log('--- Testing executeWaUpdate: Safety guard against unrealistic outlier HM (> 24 jam/hari) ---')
+  {
+    // Coba kirim revisi dengan angka HM 5000 dalam 1 hari (menghasilkan laju > 24 jam/hari)
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u2',
+      newHm: 5000,
+      jobName: 'PS 2',
+      serviceDate: '2026-10-02',
       reporterName: 'Mekanik Lapangan',
     })
 
     assert(res.success === true, 'expected execution to record data')
     const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
     const u2 = updatedDb.units.find((x: any) => x.id === 'u2')
-    // Laju unit HARUS tetap dipertahankan pada 3.5 demi integritas data
-    assert(u2.hoursPerDay === 3.5, `expected unit u2 hoursPerDay preserved at 3.5, got ${u2.hoursPerDay}`)
+    // Laju unit HARUS tetap dipertahankan pada 12.3 demi integritas data
+    assert(u2.hoursPerDay === 12.3, `expected unit u2 hoursPerDay preserved at 12.3, got ${u2.hoursPerDay}`)
     const p_ps2 = updatedDb.servicePlans.find((x: any) => x.id === 'p_ps2')
     assert(p_ps2.notes.includes('Peringatan Kalibrasi'), 'expected warning note for outlier')
   }

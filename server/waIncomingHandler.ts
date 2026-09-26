@@ -107,7 +107,7 @@ export async function handleIncomingWaMessage(
     const testCmd = parseWaMessage(rawText)
     if (testCmd.type !== 'UNKNOWN' || /^(!help|help|hm\b)/i.test(rawText)) {
       await sock.sendMessage(senderJid, {
-        text: `Maaf, nomor WhatsApp Anda (+${senderNumber || senderJid}) belum terdaftar sebagai mekanik atau petugas resmi di ServiceOps Cabang ${branchCode}.\n\nHubungi Admin Cabang untuk mendaftarkan nomor telepon Anda di menu Master Data Mekanik.`,
+        text: `Nomor Anda (+${senderNumber || senderJid}) belum terdaftar di Cabang ${branchCode}.\n\nHubungi Admin Cabang untuk didaftarkan di Master Data Mekanik.`,
       })
     }
     return false
@@ -119,29 +119,24 @@ export async function handleIncomingWaMessage(
 
   // A. Perintah Bantuan (HELP)
   if (cmd.type === 'HELP') {
-    const helpText = `*PANDUAN BOT SERVICEOPS CABANG ${branchCode}*
-━━━━━━━━━━━━━━━━━━━━━
+    const helpText = `*PANDUAN BOT CABANG ${branchCode}*
 Halo, *${auth.mechanicName || 'Mekanik'}*!
-Format perintah pencatatan:
 
-1. UPDATE HM SAJA
-Format : [No Seri] [HM] (urutan bebas)
-Contoh :
-- KBUL7BDRHT8A74585 267
+*1. Update HM*
+Format: [No Seri/Akhiran] [HM]
+Contoh:
 - 74585 267
 - 267 74585
 
-2. LAPOR SERVIS SELESAI + UPDATE HM
-Format : [Jenis Servis] [No Seri] [HM] (urutan bebas)
-Contoh :
+*2. Servis Selesai + HM*
+Format: [Servis] [No Seri] [HM] [Tanggal]
+Contoh:
 - PS2 74585 267
-- PS2 KBUL7BDRHT8A74585 267
-- 24-09 PS2 74585 267 (dengan tanggal)
+- 24-09 PS2 74585 267
 
-Catatan:
-- Urutan kata boleh dibolak-balik secara bebas.
-- Tanggal pengerjaan fleksibel (bisa di depan atau belakang).
-- Jika tanpa tanggal, otomatis menggunakan tanggal hari ini.`
+*Catatan:*
+- Urutan kata bebas dibolak-balik
+- Tanggal opsional (default hari ini)`
 
     await sock.sendMessage(senderJid, { text: helpText })
     return true
@@ -155,11 +150,7 @@ Catatan:
     // Kasus 1: Unit Tidak Ditemukan
     if (match.status === 'NOT_FOUND') {
       await sock.sendMessage(senderJid, {
-        text: `*UNIT TIDAK DITEMUKAN*
-━━━━━━━━━━━━━━━━━━━━━
-Nomor seri / akhiran "${cmd.serialCandidate}" tidak ditemukan pada data Cabang ${branchCode}.
-
-Mohon periksa kembali nomor seri pada unit alat berat Anda, atau ketik *!help* untuk panduan format.`,
+        text: `*UNIT TIDAK DITEMUKAN*\n\nNomor seri / akhiran "${cmd.serialCandidate}" tidak terdaftar di Cabang ${branchCode}.\n\nKetik *!help* untuk bantuan format.`,
       })
       return true
     }
@@ -171,20 +162,13 @@ Mohon periksa kembali nomor seri pada unit alat berat Anda, atau ketik *!help* u
         .slice(0, 5)
         .map((u, i) => {
           const cust = customers.find((c: any) => c.id === u.customerId)
-          const custName = cust?.name ? `(${cust.name})` : ''
-          return `${i + 1}. *${u.model}* ${custName} - SN: \`${u.serial}\``
+          const custName = cust?.name ? ` (${cust.name})` : ''
+          return `${i + 1}. *${u.model}*${custName}\nSN: ${u.serial}`
         })
-        .join('\n')
+        .join('\n\n')
 
       await sock.sendMessage(senderJid, {
-        text: `*DITEMUKAN BEBERAPA UNIT YANG COCOK*
-━━━━━━━━━━━━━━━━━━━━━
-Akhiran "${cmd.serialCandidate}" dimiliki oleh ${match.collidedUnits.length} unit:
-
-${unitList}
-
-Mohon ketik lebih spesifik (misal sertakan model atau ketik SN lengkap):
-Contoh: ${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}`,
+        text: `*DITEMUKAN BEBERAPA UNIT YANG COCOK*\n\nAkhiran "${cmd.serialCandidate}" ada di ${match.collidedUnits.length} unit:\n\n${unitList}\n\nKetik lebih spesifik (sertakan model atau SN lengkap):\nContoh: ${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}`,
       })
       return true
     }
@@ -203,15 +187,7 @@ Contoh: ${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}`,
     // Sub-Kasus: Peringatan HM Baru Lebih Kecil
     if (updateResult.warning === 'HM_SMALLER') {
       await sock.sendMessage(senderJid, {
-        text: `*PERINGATAN: ANGKA HM LEBIH KECIL*
-━━━━━━━━━━━━━━━━━━━━━
-Unit       : *${targetUnit.model}*
-No. Seri   : \`${targetUnit.serial}\`
-HM Input   : *${cmd.hm} Jam*
-HM Sistem  : *${updateResult.oldHm} Jam*
-
-HM baru yang Anda masukkan (${cmd.hm}) lebih kecil dari HM yang tercatat sebelumnya (${updateResult.oldHm}).
-Mohon periksa apakah ada angka yang terlewat (kurang nol). Jika ada penggantian meteran baru, mohon hubungi Admin Cabang.`,
+        text: `*PERINGATAN: ANGKA HM LEBIH KECIL*\n\n*Unit:* ${targetUnit.model}\n*SN:* ${targetUnit.serial}\n*HM Input:* ${cmd.hm} Jam\n*HM Sistem:* ${updateResult.oldHm} Jam\n\nHM baru lebih kecil dari HM sistem. Mohon periksa kembali atau hubungi Admin Cabang.`,
       })
       return true
     }
@@ -223,7 +199,7 @@ Mohon periksa apakah ada angka yang terlewat (kurang nol). Jika ada penggantian 
       return true
     }
 
-    // Sukses: Tulis SN LENGKAP tanpa disingkat, dan tanpa icon/emoji
+    // Sukses: Format Mobile-First Vertikal Ringkas
     const fullSn = targetUnit.serial
     const isService = cmd.type === 'SERVICE_DONE'
 
@@ -233,26 +209,22 @@ Mohon periksa apakah ada angka yang terlewat (kurang nol). Jika ada penggantian 
 
     let detailPekerjaan = ''
     if (isService) {
-      const planInfo = updateResult.completedPlan
-        ? `*${updateResult.completedPlan.job}* (Status: SELESAI / DONE)`
-        : `*${cmd.job}* (Dicatat Selesai)`
-      detailPekerjaan = `Pekerjaan  : ${planInfo}\n`
+      const jobDisplay = updateResult.completedPlan?.job || cmd.job
+      detailPekerjaan = `*Pekerjaan:* ${jobDisplay} Selesai\n`
     }
 
     const tglInfo = cmd.isBackdate
       ? `${cmd.serviceDate} (Backdate)`
-      : `${cmd.serviceDate} (Hari ini)`
+      : `${cmd.serviceDate}`
 
     const responseMsg = `${header}
-━━━━━━━━━━━━━━━━━━━━━
-Unit       : *${targetUnit.model}* (SN: \`${fullSn}\`)
-Customer   : *${updateResult.customerName}*
-${detailPekerjaan}HM Baru    : *${updateResult.newHm} Jam* (sebelumnya: ${updateResult.oldHm} Jam)
-Tgl Servis : ${tglInfo}
-Pencatat   : *${auth.mechanicName || 'Mekanik'}*
-Waktu      : ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
-━━━━━━━━━━━━━━━━━━━━━
-Data ServiceOps otomatis tersinkronisasi.`
+
+*Unit:* ${targetUnit.model}
+*SN:* ${fullSn}
+*Customer:* ${updateResult.customerName}
+${detailPekerjaan}*HM:* ${updateResult.newHm} Jam
+*Tanggal:* ${tglInfo}
+*Pencatat:* ${auth.mechanicName || 'Mekanik'}`
 
     await sock.sendMessage(senderJid, { text: responseMsg })
     console.log(`[WA-BOT-${branchCode}] Berhasil memproses pesan dari ${auth.mechanicName}: ${rawText}`)
@@ -262,7 +234,7 @@ Data ServiceOps otomatis tersinkronisasi.`
   // Pesan tidak dikenali: jika pengirim mengetik sesuatu yang menyerupai perintah, berikan hint bantuan
   if (/^(hm|ps\d|servis|service)/i.test(rawText)) {
     await sock.sendMessage(senderJid, {
-      text: `Format perintah tidak dikenali. Ketik *!help* untuk melihat panduan cara update HM dan lapor servis.`,
+      text: `Format tidak dikenali. Ketik *!help* untuk panduan.`,
     })
   }
 

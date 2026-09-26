@@ -124,10 +124,11 @@ async function runTests() {
     assert(p1.completionHm === 260, `expected completionHm 260, got ${p1.completionHm}`)
     assert(p1.notes.includes('Revisi data'), 'notes should record revision')
 
-    // Verifikasi PS3 tidak tersentuh sama sekali
+    // Verifikasi PS3 berstatus planned dan baseDate bergulir dinamis ke tanggal aktual servis PS2 (2026-09-26)
     const p2 = updatedDb.servicePlans.find((x: any) => x.id === 'p2')
     if (p2) {
       assert(p2.status === 'planned', 'expected p2 (PS3) to remain planned')
+      assert(p2.baseDate === '2026-09-26', `expected p2 baseDate to be 2026-09-26, got ${p2.baseDate}`)
     }
   }
 

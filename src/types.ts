@@ -67,16 +67,19 @@ export interface ServicePlan {
   partReady?: boolean // backward compat
   partStatus?: PartStatus // 'ready' | 'partial' | 'not-ready' | 'by-customer'
   status: PlanStatus
+  completionDate?: string // Tanggal aktual servis selesai dikerjakan (YYYY-MM-DD)
+  completionHm?: number // Angka HM aktual saat servis selesai dikerjakan
+  mechanicName?: string // Nama mekanik lapangan yang menyelesaikan pekerjaan
   currentHm?: number // HM aktual unit saat planning dibuat
   workOrderNo?: string // Nomor WO / Notifikasi SAP
   overrideNote?: string // reason when user overrides defaults manually
   notes?: string
-    createdAt: string
-    updatedAt: string
-    importedFrom?: string // 'sap' bila plan dibuat dari import file SAP
-    autoFilled?: boolean // true bila plan diisi otomatis oleh ensureFullChain (bukan dari data asli)
-    branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
-  }
+  createdAt: string
+  updatedAt: string
+  importedFrom?: string // 'sap' bila plan dibuat dari import file SAP
+  autoFilled?: boolean // true bila plan diisi otomatis oleh ensureFullChain (bukan dari data asli)
+  branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
+}
 
 export interface PartRequirement {
   id: ID

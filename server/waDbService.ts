@@ -173,6 +173,45 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
       completedPlan.notes = completedPlan.notes
         ? `${completedPlan.notes}\n${noteEntry}`
         : noteEntry
+
+      // Dynamic Rolling: Perbarui baseDate dan plannedDate pada jadwal servis berikutnya berdasarkan tanggal aktual
+      const CHAIN_ORDER = ['FGC', 'PS1', 'PS2', 'PS3']
+      const normCompletedJob = normalizeJobString(completedPlan.job)
+      const currentIdx = CHAIN_ORDER.findIndex((k) => normCompletedJob.includes(k) || k.includes(normCompletedJob))
+
+      if (currentIdx >= 0 && currentIdx < CHAIN_ORDER.length - 1) {
+        const nextJobKey = CHAIN_ORDER[currentIdx + 1]
+        const unitPlans = db.servicePlans.filter((p: any) => p.unitId === unit.id)
+        const nextPlan = unitPlans.find((p: any) => {
+          const pJob = normalizeJobString(p.job)
+          return (pJob.includes(nextJobKey) || nextJobKey.includes(pJob)) && p.status !== 'done'
+        })
+
+        if (nextPlan) {
+          nextPlan.baseDate = serviceDate
+
+          if (nextPlan.basis === 'hm' && nextPlan.hmInterval) {
+            const hoursPerDay = Number(unit.hoursPerDay) || 2
+            const daysPerWeek = Number(unit.daysPerWeek) || 6
+            const hoursPerWeek = Math.max(1, hoursPerDay * daysPerWeek)
+            const gapDays = Math.ceil((nextPlan.hmInterval / hoursPerWeek) * 7)
+
+            const nextDate = new Date(serviceDate)
+            nextDate.setDate(nextDate.getDate() + gapDays)
+            nextPlan.plannedDate = nextDate.toISOString().split('T')[0]
+          } else {
+            const monthsMap: Record<string, number> = { FGC: 0, PS1: 1, PS2: 3, PS3: 6 }
+            const m = monthsMap[nextJobKey] ?? 1
+            const nextDate = new Date(serviceDate)
+            nextDate.setMonth(nextDate.getMonth() + m)
+            nextPlan.plannedDate = nextDate.toISOString().split('T')[0]
+          }
+
+          if (unit.warrantyEndDate && nextPlan.plannedDate > unit.warrantyEndDate) {
+            nextPlan.plannedDate = unit.warrantyEndDate
+          }
+        }
+      }
     }
   }
 

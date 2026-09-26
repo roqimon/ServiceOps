@@ -1299,7 +1299,8 @@ export function cascadePlanChainDetailed(
       // Plan yang baru diubah user = ANCHOR: tanggalnya keputusan user, jangan dihitung ulang.
       // Justru tanggal itu yang jadi acuan plan-plan sesudahnya.
       if (p.id === anchorPlanId) {
-        if (p.plannedDate) prevDate = p.plannedDate
+        const actualDate = p.status === 'done' ? (p.completionDate || p.plannedDate) : p.plannedDate
+        if (actualDate) prevDate = actualDate
         continue
       }
 
@@ -1313,9 +1314,10 @@ export function cascadePlanChainDetailed(
         }
       }
 
-      // Plan selesai = fakta aktual. Jangan diubah, tapi jadi acuan berikutnya.
+      // Plan selesai = fakta aktual. Jangan diubah, tapi jadi acuan berikutnya (Dynamic Rolling).
       if (p.status === 'done') {
-        if (p.plannedDate) prevDate = p.plannedDate
+        const actualDate = p.completionDate || p.plannedDate
+        if (actualDate) prevDate = actualDate
         continue
       }
       if (!p.plannedDate && !prevDate) continue
@@ -2229,10 +2231,10 @@ function load(): DB {
           }
         }
 
-        const fgcDate = fgc?.plannedDate || u.deliveryDate
+        const fgcDate = (fgc?.status === 'done' ? (fgc.completionDate || fgc.plannedDate) : fgc?.plannedDate) || u.deliveryDate
 
         // 2. PS1 = +1 bulan dari pekerjaan sebelumnya (FGC)
-        let baseForPs2 = ps1?.plannedDate
+        let baseForPs2 = ps1?.status === 'done' ? (ps1.completionDate || ps1.plannedDate) : ps1?.plannedDate
         if (fgcDate && ps1 && ps1.status !== 'done' && (!ps1.basis || ps1.basis === 'time') && !ps1.plannedDateManual) {
           const expectedPs1 = addMonths(fgcDate, 1)
           if (ps1.plannedDate !== expectedPs1 || ps1.baseDate !== fgcDate) {
@@ -2249,7 +2251,7 @@ function load(): DB {
         }
 
         // 3. PS2 = +3 bulan dari pekerjaan sebelumnya (PS1)
-        let baseForPs3 = ps2?.plannedDate
+        let baseForPs3 = ps2?.status === 'done' ? (ps2.completionDate || ps2.plannedDate) : ps2?.plannedDate
         if (baseForPs2 && ps2 && ps2.status !== 'done' && (!ps2.basis || ps2.basis === 'time') && !ps2.plannedDateManual) {
           const expectedPs2 = addMonths(baseForPs2, 3)
           if (ps2.plannedDate !== expectedPs2 || ps2.baseDate !== baseForPs2) {

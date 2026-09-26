@@ -57,7 +57,14 @@ export async function handleIncomingWaMessage(
 
   const senderNumber = normalizePhone(senderJid)
   const myNumber = normalizePhone(sock.user?.id)
-  const isSelfChat = Boolean(myNumber && senderNumber && myNumber === senderNumber)
+  const myLid = (sock.user as any)?.lid ? String((sock.user as any).lid).split(/[@:]/)[0] : ''
+  const senderClean = senderJid.split(/[@:]/)[0]
+
+  const isSelfChat = Boolean(
+    (myNumber && senderNumber && myNumber === senderNumber) ||
+    (myLid && senderClean === myLid) ||
+    (msg.key?.fromMe && senderJid.endsWith('@lid'))
+  )
 
   // Abaikan jika pesan outbound dikirim bot ke kontak lain, KECUALI self-chat (Message Yourself)
   if (msg.key?.fromMe && !isSelfChat) {
@@ -74,21 +81,33 @@ export async function handleIncomingWaMessage(
 
   if (!rawText) return false
 
+  console.log(`[WA-BOT-${branchCode}] 📩 INCOMING: fromMe=${msg.key?.fromMe}, isSelf=${isSelfChat}, sender=${senderJid} (${senderNumber}), text="${rawText}"`)
+
   const { db, alertSettings } = loadBranchData(branchCode)
 
   // 1. Verifikasi Otorisasi Nomor Pengirim (Whitelist)
-  const auth = checkWaSenderAuth(
+  let auth = checkWaSenderAuth(
     senderJid,
     Array.isArray(db.mechanics) ? db.mechanics : [],
     Array.isArray(alertSettings.recipients) ? alertSettings.recipients : []
   )
 
+  // Jika pesan dari nomor bot itu sendiri (Message Yourself / Admin HP), otomatis diotorisasi
+  if ((isSelfChat || (myNumber && senderNumber && myNumber === senderNumber)) && !auth.isAuthorized) {
+    auth = {
+      isAuthorized: true,
+      mechanicName: 'Admin / Operator Cabang',
+      role: 'admin',
+    }
+  }
+
   if (!auth.isAuthorized) {
+    console.warn(`[WA-BOT-${branchCode}] ⛔ Nomor tidak terdaftar: ${senderJid} (${senderNumber})`)
     // Balas santun jika pengirim mencoba mengirimkan pola perintah
     const testCmd = parseWaMessage(rawText)
     if (testCmd.type !== 'UNKNOWN' || /^(!help|help|hm\b)/i.test(rawText)) {
       await sock.sendMessage(senderJid, {
-        text: `Maaf, nomor WhatsApp Anda (+${senderNumber}) belum terdaftar sebagai mekanik atau petugas resmi di ServiceOps Cabang ${branchCode}.\n\nHubungi Admin Cabang untuk mendaftarkan nomor telepon Anda.`,
+        text: `Maaf, nomor WhatsApp Anda (+${senderNumber || senderJid}) belum terdaftar sebagai mekanik atau petugas resmi di ServiceOps Cabang ${branchCode}.\n\nHubungi Admin Cabang untuk mendaftarkan nomor telepon Anda di menu Master Data Mekanik.`,
       })
     }
     return false

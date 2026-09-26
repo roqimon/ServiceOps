@@ -356,8 +356,7 @@ export async function initWaBot(
 
     // Registrasi listener pesan masuk (Two-Way Interactive WhatsApp Bot)
     sess.sock.ev.on('messages.upsert', async (m) => {
-      if (m.type !== 'notify') return
-      for (const msg of m.messages) {
+      for (const msg of m.messages || []) {
         try {
           if (sess.sock) {
             await handleIncomingWaMessage(sess.sock, msg, code)

@@ -44,14 +44,23 @@ export async function handleIncomingWaMessage(
   msg: any,
   branchCode: string = 'PLB'
 ): Promise<boolean> {
-  // Abaikan pesan jika socket tidak siap atau pesan dikirim oleh bot itu sendiri
-  if (!sock || !msg || !msg.message || msg.key?.fromMe) {
+  // Abaikan pesan jika socket tidak siap
+  if (!sock || !msg || !msg.message) {
     return false
   }
 
   const senderJid = msg.key.remoteJid || ''
   // Abaikan pesan status WhatsApp (broadcast status@broadcast) atau pesan grup
   if (!senderJid || senderJid.includes('@broadcast') || senderJid.includes('@g.us')) {
+    return false
+  }
+
+  const senderNumber = normalizePhone(senderJid)
+  const myNumber = normalizePhone(sock.user?.id)
+  const isSelfChat = Boolean(myNumber && senderNumber && myNumber === senderNumber)
+
+  // Abaikan jika pesan outbound dikirim bot ke kontak lain, KECUALI self-chat (Message Yourself)
+  if (msg.key?.fromMe && !isSelfChat) {
     return false
   }
 
@@ -65,7 +74,6 @@ export async function handleIncomingWaMessage(
 
   if (!rawText) return false
 
-  const senderNumber = normalizePhone(senderJid)
   const { db, alertSettings } = loadBranchData(branchCode)
 
   // 1. Verifikasi Otorisasi Nomor Pengirim (Whitelist)

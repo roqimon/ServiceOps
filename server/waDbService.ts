@@ -120,26 +120,45 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
 
   // 4. Jika ada Job Servis (Format B), cari ServicePlan yang cocok dan tandai DONE
   let completedPlan: any = null
+  let isAlreadyDoneRevision = false
+
   if (jobName && Array.isArray(db.servicePlans)) {
     const normJob = normalizeJobString(jobName)
+    const isGenericJob = /^(SERVIS|SERVICE|DONE|SELESAI|MAINTENANCE|BERKALA)$/i.test(normJob)
 
-    // Cari plan aktif untuk unit ini
-    const unitPlans = db.servicePlans.filter(
+    // Cari plan aktif untuk unit ini yang belum done
+    const activePlans = db.servicePlans.filter(
       (p: any) => p.unitId === unit.id && p.status !== 'done'
     )
 
-    // Prioritas 1: Cocokkan nama job yang sama
-    completedPlan = unitPlans.find((p: any) => {
+    // Prioritas 1: Cocokkan nama job yang sama di antara plan aktif
+    completedPlan = activePlans.find((p: any) => {
       const pJob = normalizeJobString(p.job)
       return pJob.includes(normJob) || normJob.includes(pJob)
     })
 
-    // Prioritas 2: Jika tidak ada nama yang mirip, ambil plan terdekat yang masih terbuka
-    if (!completedPlan && unitPlans.length > 0) {
-      unitPlans.sort((a: any, b: any) =>
+    // Prioritas 2: Jika nama job spesifik tidak ada di plan aktif,
+    // periksa apakah sudah pernah ada plan dengan nama ini yang statusnya 'done' (kasus input ulang / revisi)
+    if (!completedPlan && !isGenericJob) {
+      const donePlans = db.servicePlans.filter(
+        (p: any) => p.unitId === unit.id && p.status === 'done'
+      )
+      const existingDone = donePlans.find((p: any) => {
+        const pJob = normalizeJobString(p.job)
+        return pJob.includes(normJob) || normJob.includes(pJob)
+      })
+      if (existingDone) {
+        completedPlan = existingDone
+        isAlreadyDoneRevision = true
+      }
+    }
+
+    // Prioritas 3: Hanya jika kata kunci generik ('servis', 'done'), ambil plan terdekat yang masih terbuka
+    if (!completedPlan && isGenericJob && activePlans.length > 0) {
+      activePlans.sort((a: any, b: any) =>
         String(a.plannedDate || '').localeCompare(String(b.plannedDate || ''))
       )
-      completedPlan = unitPlans[0]
+      completedPlan = activePlans[0]
     }
 
     if (completedPlan) {
@@ -148,7 +167,9 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
       completedPlan.completionHm = newHm
       completedPlan.mechanicName = reporterName
 
-      const noteEntry = `[WA Bot] Diselesaikan oleh ${reporterName} pada ${new Date().toLocaleString('id-ID')}`
+      const noteEntry = isAlreadyDoneRevision
+        ? `[WA Bot] Revisi data oleh ${reporterName} pada ${new Date().toLocaleString('id-ID')} (HM: ${newHm})`
+        : `[WA Bot] Diselesaikan oleh ${reporterName} pada ${new Date().toLocaleString('id-ID')}`
       completedPlan.notes = completedPlan.notes
         ? `${completedPlan.notes}\n${noteEntry}`
         : noteEntry

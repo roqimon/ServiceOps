@@ -37,6 +37,13 @@ const initialDb = {
       status: 'planned',
       plannedDate: '2026-09-25',
     },
+    {
+      id: 'p2',
+      unitId: 'u1',
+      job: 'PS 3',
+      status: 'planned',
+      plannedDate: '2026-12-25',
+    },
   ],
 }
 
@@ -96,6 +103,32 @@ async function runTests() {
     assert(p.status === 'done', `expected plan status done, got ${p.status}`)
     assert(p.completionDate === '2026-09-24', `expected completionDate 2026-09-24, got ${p.completionDate}`)
     assert(p.completionHm === 250, `expected completionHm 250, got ${p.completionHm}`)
+  }
+
+  console.log('--- Testing executeWaUpdate: Resending PS2 with Higher HM (Revision) ---')
+  {
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u1',
+      newHm: 260,
+      jobName: 'PS2',
+      serviceDate: '2026-09-26',
+      reporterName: 'Budi Pratama',
+    })
+
+    assert(res.success === true, 'expected success true')
+    assert(res.completedPlan?.id === 'p1', 'expected plan p1 (PS2) to be revised, NOT another plan')
+
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const p1 = updatedDb.servicePlans.find((x: any) => x.id === 'p1')
+    assert(p1.completionHm === 260, `expected completionHm 260, got ${p1.completionHm}`)
+    assert(p1.notes.includes('Revisi data'), 'notes should record revision')
+
+    // Verifikasi PS3 tidak tersentuh sama sekali
+    const p2 = updatedDb.servicePlans.find((x: any) => x.id === 'p2')
+    if (p2) {
+      assert(p2.status === 'planned', 'expected p2 (PS3) to remain planned')
+    }
   }
 
   // Bersihkan file pengujian

@@ -95,6 +95,7 @@ export function PartsStockUploadModal({
   if (!open) return null
 
   const handleApply = () => {
+    if (!canEdit) return
     onApply(statusMap)
     onClose()
   }

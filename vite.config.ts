@@ -11,8 +11,9 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:3001',
+        target: process.env.API_TARGET || 'https://bpservice.biz.id',
         changeOrigin: true,
+        secure: false,
       },
     },
     watch: {

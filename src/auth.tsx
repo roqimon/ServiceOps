@@ -145,18 +145,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isSuperUser, refreshAccountLock])
 
   useEffect(() => {
+    const token = safeGetItem(AUTH_KEY, '')
+    if (token === 'viewer') {
+      setCanEdit(false)
+      return
+    }
+
     if (isHost) {
       setCanEdit(true)
       return
     }
 
-    const token = safeGetItem(AUTH_KEY, '')
     const bs = getBranchSession()
-
-    if (token === 'viewer') {
-      setCanEdit(false)
-      return
-    }
 
     // Bila penanda 'editor' ada DAN sesi cabang server-side sah
     if (token === 'editor' && bs) {

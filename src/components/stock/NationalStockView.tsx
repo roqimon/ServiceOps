@@ -15,6 +15,7 @@ interface NationalStockViewProps {
   autoExecuteOnMount?: boolean
   forcedSubTab?: 'checker' | 'database'
   hideSubTabSwitcher?: boolean
+  canEdit?: boolean
 }
 
 export const NationalStockView: React.FC<NationalStockViewProps> = ({
@@ -23,6 +24,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   autoExecuteOnMount = false,
   forcedSubTab,
   hideSubTabSwitcher = false,
+  canEdit = true,
 }) => {
   const isMobile = useIsMobile(768)
   const [activeSubTab, setActiveSubTab] = useState<'checker' | 'database'>('checker')
@@ -228,6 +230,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
           branches={branches}
           onRefreshBranches={refreshBranches}
           originBranch={originBranch}
+          canEdit={canEdit}
         />
       )}
     </div>

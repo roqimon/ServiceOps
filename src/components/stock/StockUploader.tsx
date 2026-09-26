@@ -35,6 +35,7 @@ interface StockUploaderProps {
   branches: BranchSummary[]
   onRefreshBranches: () => Promise<void>
   originBranch?: string
+  canEdit?: boolean
 }
 
 interface DeleteConfirmation {
@@ -48,6 +49,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   branches,
   onRefreshBranches,
   originBranch = 'PLB',
+  canEdit = true,
 }) => {
   const isMobile = useIsMobile(768)
   const [isDragging, setIsDragging] = useState(false)
@@ -81,6 +83,10 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const requestDelete = (plants: string[]) => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Anda tidak memiliki izin untuk menghapus file stok cabang.', 'err')
+      return
+    }
     if (plants.length === 0) return
     const includePlb = plants.some(
       (p) => p.toUpperCase() === 'PLB' || p.toUpperCase() === 'PPLB'
@@ -89,6 +95,10 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const executeDelete = async () => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Anda tidak memiliki izin untuk menghapus file stok cabang.', 'err')
+      return
+    }
     if (!pendingDelete) return
     const { plants, clearLocalStock, clearRpl } = pendingDelete
     setPendingDelete(null)
@@ -119,6 +129,10 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const executeResetAll = async () => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Anda tidak memiliki izin untuk mengosongkan database stok.', 'err')
+      return
+    }
     setShowResetAllModal(false)
     setSelectedPlants(new Set())
     setIsProcessing(true)
@@ -141,6 +155,10 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const processFiles = async (fileList: FileList | File[]) => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Hanya Editor yang dapat mengunggah file stok cabang.', 'err')
+      return
+    }
     if (!fileList || fileList.length === 0) return
 
     const files = Array.from(fileList)
@@ -281,137 +299,161 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
           </div>
         </div>
 
-        {/* Drag & Drop Area Multi-File */}
-        <div
-          className={`dropzone ${isDragging ? 'active' : ''}`}
-          style={{
-            padding: isMobile ? '24px 14px' : '32px 20px',
-            textAlign: 'center',
-            cursor: isProcessing ? 'wait' : 'pointer',
-            borderRadius: '12px',
-            border: isDragging
-              ? '2.5px dashed var(--accent)'
-              : '2px dashed var(--border)',
-            background: isDragging
-              ? 'rgba(59, 130, 246, 0.12)'
-              : 'var(--bg-soft)',
-            boxShadow: isDragging ? '0 0 20px rgba(59, 130, 246, 0.25)' : 'none',
-            transition: 'all 0.2s ease',
-            position: 'relative',
-          }}
-          onDragEnter={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            dragCounter.current += 1
-            if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-              setIsDragging(true)
-            }
-          }}
-          onDragOver={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            e.dataTransfer.dropEffect = 'copy'
-            if (!isDragging) setIsDragging(true)
-          }}
-          onDragLeave={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            dragCounter.current -= 1
-            if (dragCounter.current <= 0) {
-              dragCounter.current = 0
-              setIsDragging(false)
-            }
-          }}
-          onDrop={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            dragCounter.current = 0
-            setIsDragging(false)
-            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-              processFiles(e.dataTransfer.files)
-            }
-          }}
-          onClick={() => {
-            if (!isProcessing) fileInputRef.current?.click()
-          }}
-        >
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={(e) => {
-              if (e.target.files && e.target.files.length > 0) {
-                processFiles(e.target.files)
-                e.target.value = ''
+        {/* Drag & Drop Area Multi-File (Editor Only) / Banner Read-Only */}
+        {canEdit ? (
+          <div
+            className={`dropzone ${isDragging ? 'active' : ''}`}
+            style={{
+              padding: isMobile ? '24px 14px' : '32px 20px',
+              textAlign: 'center',
+              cursor: isProcessing ? 'wait' : 'pointer',
+              borderRadius: '12px',
+              border: isDragging
+                ? '2.5px dashed var(--accent)'
+                : '2px dashed var(--border)',
+              background: isDragging
+                ? 'rgba(59, 130, 246, 0.12)'
+                : 'var(--bg-soft)',
+              boxShadow: isDragging ? '0 0 20px rgba(59, 130, 246, 0.25)' : 'none',
+              transition: 'all 0.2s ease',
+              position: 'relative',
+            }}
+            onDragEnter={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              dragCounter.current += 1
+              if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+                setIsDragging(true)
               }
             }}
-            multiple
-            accept=".xlsx,.xls"
-            style={{ display: 'none' }}
-          />
-
-          <div style={{ pointerEvents: 'none', userSelect: 'none' }}>
-            <div
-              style={{
-                fontSize: isMobile ? '36px' : '44px',
-                marginBottom: '10px',
-                display: 'inline-block',
-                transform: isDragging ? 'scale(1.15)' : 'scale(1)',
-                transition: 'transform 0.2s ease',
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              e.dataTransfer.dropEffect = 'copy'
+              if (!isDragging) setIsDragging(true)
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              dragCounter.current -= 1
+              if (dragCounter.current <= 0) {
+                dragCounter.current = 0
+                setIsDragging(false)
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              dragCounter.current = 0
+              setIsDragging(false)
+              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processFiles(e.dataTransfer.files)
+              }
+            }}
+            onClick={() => {
+              if (!isProcessing) fileInputRef.current?.click()
+            }}
+          >
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  processFiles(e.target.files)
+                  e.target.value = ''
+                }
               }}
-            >
-              {isProcessing ? '⏳' : isDragging ? '📥' : '📂'}
-            </div>
+              multiple
+              accept=".xlsx,.xls"
+              style={{ display: 'none' }}
+            />
 
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: isMobile ? '14px' : '16px',
-                color: isDragging ? 'var(--accent)' : 'var(--text)',
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {isDragging
-                ? 'Lepaskan File-File Excel Cabang di Sini (Multi-File Drop)'
-                : isMobile
-                ? 'Sentuh / Ketuk untuk Memilih Banyak File Excel Cabang'
-                : 'Tarik & Jatuhkan Beberapa File Excel Cabang ke Sini (Multi-File)'}
-            </div>
-
-            <div
-              style={{
-                fontSize: '12px',
-                color: 'var(--muted)',
-                marginTop: '6px',
-                maxWidth: '620px',
-                marginInline: 'auto',
-                lineHeight: 1.5,
-              }}
-            >
-              Bisa pilih / drop banyak file Excel cabang sekaligus (.xlsx / .xls) dari SAP MB52 / ZMM01.
-              Cabang terdeteksi otomatis (misal: <code>Stock_PLB.xlsx</code>, <code>Stock_TKG.xlsx</code>, <code>MB52_SBY.xlsx</code>).
-            </div>
-
-            <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={isProcessing}
+            <div style={{ pointerEvents: 'none', userSelect: 'none' }}>
+              <div
                 style={{
-                  fontWeight: 700,
-                  fontSize: '12.5px',
-                  padding: '7px 18px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  borderRadius: '6px',
+                  fontSize: isMobile ? '36px' : '44px',
+                  marginBottom: '10px',
+                  display: 'inline-block',
+                  transform: isDragging ? 'scale(1.15)' : 'scale(1)',
+                  transition: 'transform 0.2s ease',
                 }}
               >
-                <span>📂</span>
-                <span>{isMobile ? 'Pilih File Excel' : 'Pilih File dari Komputer (Multi-Select)'}</span>
-              </button>
+                {isProcessing ? '⏳' : isDragging ? '📥' : '📂'}
+              </div>
+
+              <div
+                style={{
+                  fontWeight: 800,
+                  fontSize: isMobile ? '14px' : '16px',
+                  color: isDragging ? 'var(--accent)' : 'var(--text)',
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                {isDragging
+                  ? 'Lepaskan File-File Excel Cabang di Sini (Multi-File Drop)'
+                  : isMobile
+                  ? 'Sentuh / Ketuk untuk Memilih Banyak File Excel Cabang'
+                  : 'Tarik & Jatuhkan Beberapa File Excel Cabang ke Sini (Multi-File)'}
+              </div>
+
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--muted)',
+                  marginTop: '6px',
+                  maxWidth: '620px',
+                  marginInline: 'auto',
+                  lineHeight: 1.5,
+                }}
+              >
+                Bisa pilih / drop banyak file Excel cabang sekaligus (.xlsx / .xls) dari SAP MB52 / ZMM01.
+                Cabang terdeteksi otomatis (misal: <code>Stock_PLB.xlsx</code>, <code>Stock_TKG.xlsx</code>, <code>MB52_SBY.xlsx</code>).
+              </div>
+
+              <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={isProcessing}
+                  style={{
+                    fontWeight: 700,
+                    fontSize: '12.5px',
+                    padding: '7px 18px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    borderRadius: '6px',
+                  }}
+                >
+                  <span>📂</span>
+                  <span>{isMobile ? 'Pilih File Excel' : 'Pilih File dari Komputer (Multi-Select)'}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div
+            style={{
+              padding: isMobile ? '16px 14px' : '20px 24px',
+              borderRadius: '12px',
+              border: '1px solid rgba(249, 115, 22, 0.3)',
+              background: 'rgba(249, 115, 22, 0.08)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '14px',
+            }}
+          >
+            <span style={{ fontSize: isMobile ? '26px' : '32px', flexShrink: 0 }}>🔒</span>
+            <div style={{ fontSize: '13px', color: 'var(--text)', lineHeight: 1.5 }}>
+              <div style={{ fontWeight: 800, color: '#ea580c', fontSize: isMobile ? '13px' : '14px', marginBottom: '2px' }}>
+                Mode Baca Saja (Read-Only)
+              </div>
+              <div style={{ color: 'var(--muted)', fontSize: '12px' }}>
+                Anda dapat melihat ringkasan database stok cabang di bawah ini. Pengunggahan file Excel SAP, penghapusan data cabang, dan reset database stok hanya dapat dilakukan oleh akun <strong>Editor</strong> atau Administrator.
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Progress Bar Batch Pemrosesan */}
         {isProcessing && batchProgress && (
@@ -654,54 +696,56 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
           </div>
         ) : (
           <>
-            {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) + Reset Total */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                marginBottom: '10px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ cursor: 'pointer' }} />
-                  Pilih Semua
-                </label>
-                {selectedPlants.size > 0 && (
-                  <button
-                    type="button"
-                    className="btn small"
-                    style={{ color: 'var(--danger)', fontWeight: 700 }}
-                    onClick={() => requestDelete([...selectedPlants])}
-                    title="Hapus file stok cabang yang dipilih"
-                  >
-                    🗑️ Hapus Terpilih ({selectedPlants.size})
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                className="btn small"
+            {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) + Reset Total (Editor Only) */}
+            {canEdit && (
+              <div
                 style={{
-                  color: 'var(--danger)',
-                  borderColor: 'rgba(239, 68, 68, 0.4)',
-                  background: 'rgba(239, 68, 68, 0.06)',
-                  fontWeight: 700,
-                  fontSize: '11.5px',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  marginBottom: '10px',
+                  flexWrap: 'wrap',
                 }}
-                onClick={() => setShowResetAllModal(true)}
-                title="Hapus seluruh database stok dan kosongkan semua part di semua menu"
               >
-                <span>⚠️</span> Kosongkan Seluruh Database Stok
-              </button>
-            </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text)', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ cursor: 'pointer' }} />
+                    Pilih Semua
+                  </label>
+                  {selectedPlants.size > 0 && (
+                    <button
+                      type="button"
+                      className="btn small"
+                      style={{ color: 'var(--danger)', fontWeight: 700 }}
+                      onClick={() => requestDelete([...selectedPlants])}
+                      title="Hapus file stok cabang yang dipilih"
+                    >
+                      🗑️ Hapus Terpilih ({selectedPlants.size})
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{
+                    color: 'var(--danger)',
+                    borderColor: 'rgba(239, 68, 68, 0.4)',
+                    background: 'rgba(239, 68, 68, 0.06)',
+                    fontWeight: 700,
+                    fontSize: '11.5px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                  onClick={() => setShowResetAllModal(true)}
+                  title="Hapus seluruh database stok dan kosongkan semua part di semua menu"
+                >
+                  <span>⚠️</span> Kosongkan Seluruh Database Stok
+                </button>
+              </div>
+            )}
 
             {isMobile ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -719,12 +763,14 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                       gap: '8px',
                     }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={selectedPlants.has(b.plant)}
-                      onChange={() => togglePlant(b.plant)}
-                      style={{ cursor: 'pointer', flexShrink: 0 }}
-                    />
+                    {canEdit && (
+                      <input
+                        type="checkbox"
+                        checked={selectedPlants.has(b.plant)}
+                        onChange={() => togglePlant(b.plant)}
+                        style={{ cursor: 'pointer', flexShrink: 0 }}
+                      />
+                    )}
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', flexWrap: 'wrap' }}>
                         <span className="badge badge-blue" style={{ fontWeight: 800 }}>{b.plant}</span>
@@ -742,14 +788,16 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                         📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </div>
                     </div>
-                    <button
-                      className="btn small"
-                      style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
-                      onClick={() => requestDelete([b.plant])}
-                      title="Hapus cabang"
-                    >
-                      ✕
-                    </button>
+                    {canEdit && (
+                      <button
+                        className="btn small"
+                        style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
+                        onClick={() => requestDelete([b.plant])}
+                        title="Hapus cabang"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -758,35 +806,39 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 36, textAlign: 'center' }}>
-                        <input
-                          type="checkbox"
-                          checked={allSelected}
-                          onChange={toggleAll}
-                          style={{ cursor: 'pointer' }}
-                          title="Pilih semua cabang"
-                        />
-                      </th>
+                      {canEdit && (
+                        <th style={{ width: 36, textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={allSelected}
+                            onChange={toggleAll}
+                            style={{ cursor: 'pointer' }}
+                            title="Pilih semua cabang"
+                          />
+                        </th>
+                      )}
                       <th>Kode Cabang</th>
                       <th>File Terakhir</th>
                       <th style={{ textAlign: 'right' }}>Jumlah SKU</th>
                       <th style={{ textAlign: 'right' }}>Total Stok</th>
                       <th style={{ textAlign: 'center' }}>Rak (Bin)</th>
                       <th style={{ textAlign: 'right' }}>Update</th>
-                      <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>
+                      {canEdit && <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {branches.map((b) => (
                       <tr key={b.plant}>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={selectedPlants.has(b.plant)}
-                            onChange={() => togglePlant(b.plant)}
-                            style={{ cursor: 'pointer' }}
-                          />
-                        </td>
+                        {canEdit && (
+                          <td style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedPlants.has(b.plant)}
+                              onChange={() => togglePlant(b.plant)}
+                              style={{ cursor: 'pointer' }}
+                            />
+                          </td>
+                        )}
                         <td>
                           <span className="badge badge-blue">{b.plant}</span>
                         </td>
@@ -807,16 +859,18 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                         <td style={{ textAlign: 'right', fontSize: '12px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
                           {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            className="btn small"
-                            style={{ color: 'var(--danger)', padding: '2px 6px' }}
-                            onClick={() => requestDelete([b.plant])}
-                            title="Hapus cabang"
-                          >
-                            ✕
-                          </button>
-                        </td>
+                        {canEdit && (
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              className="btn small"
+                              style={{ color: 'var(--danger)', padding: '2px 6px' }}
+                              onClick={() => requestDelete([b.plant])}
+                              title="Hapus cabang"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

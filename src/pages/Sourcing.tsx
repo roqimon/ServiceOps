@@ -19,7 +19,7 @@ import { initializeStockSync, STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateA
 
 export default function Sourcing() {
   const isMobile = useIsMobile(768)
-  const { currentBranch } = useAuth()
+  const { currentBranch, canEdit } = useAuth()
   const { db } = useApp()
   const [searchParams] = useSearchParams()
 
@@ -71,6 +71,10 @@ export default function Sourcing() {
 
   // Simpan perubahan nama proyek
   const handleSaveTitle = () => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Anda tidak memiliki izin untuk mengubah nama proyek.', 'err')
+      return
+    }
     if (!selectedProject || !editingTitleValue.trim()) return
     const updated = { ...selectedProject, name: editingTitleValue.trim() }
     saveProject(updated)
@@ -131,6 +135,10 @@ export default function Sourcing() {
 
   // Handle proses satu atau banyak file RPL Excel (.xls / .xlsx) dengan Drag & Drop
   const handleProcessRplFiles = async (files: FileList | File[]) => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Hanya Editor yang dapat mengunggah file RPL.', 'err')
+      return
+    }
     if (!files || files.length === 0) return
 
     setIsParsingRpl(true)
@@ -185,6 +193,10 @@ export default function Sourcing() {
   }
 
   const handleRplFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Hanya Editor yang dapat mengunggah file RPL.', 'err')
+      return
+    }
     if (e.target.files) {
       handleProcessRplFiles(e.target.files)
       e.target.value = ''
@@ -193,6 +205,10 @@ export default function Sourcing() {
 
   // Simpan hasil preview RPL sebagai Proyek baru
   const handleSaveParsedProject = async () => {
+    if (!canEdit) {
+      notify('Mode hanya baca: Anda tidak memiliki izin untuk membuat proyek baru.', 'err')
+      return
+    }
     if (!parsedPreview) return
 
     const newProj = createProjectFromRpl(parsedPreview, originBranch, customProjectName)
@@ -570,6 +586,7 @@ export default function Sourcing() {
               forcedSubTab="database"
               hideSubTabSwitcher={true}
               defaultOriginBranch={originBranch}
+              canEdit={canEdit}
             />
           </div>
         )}
@@ -616,7 +633,9 @@ export default function Sourcing() {
                       {isMobile && (
                         <select
                           value={selectedProject.status}
+                          disabled={!canEdit}
                           onChange={(e) => {
+                            if (!canEdit) return
                             const s = e.target.value as any
                             const updated = { ...selectedProject, status: s }
                             saveProject(updated)
@@ -624,7 +643,14 @@ export default function Sourcing() {
                             notify(`Status proyek diubah ke ${s}`, 'ok')
                           }}
                           className="select"
-                          style={{ height: '30px', fontSize: '11.5px', fontWeight: 700 }}
+                          style={{
+                            height: '30px',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            opacity: !canEdit ? 0.7 : 1,
+                            cursor: !canEdit ? 'not-allowed' : 'pointer',
+                          }}
+                          title={!canEdit ? 'Mode hanya baca: Hanya Editor yang dapat mengubah status proyek' : 'Ubah status proyek'}
                         >
                           <option value="draft">📝 Draft</option>
                           <option value="sourcing">⚡ Sourcing</option>
@@ -670,27 +696,29 @@ export default function Sourcing() {
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <h2 style={{ margin: 0, fontSize: isMobile ? '15px' : '16px', fontWeight: 800 }}>{selectedProject.name}</h2>
-                          <button
-                            type="button"
-                            className="btn small ghost"
-                            onClick={() => {
-                              setIsEditingTitle(true)
-                              setEditingTitleValue(selectedProject.name)
-                            }}
-                            style={{
-                              padding: '2px 7px',
-                              fontSize: '11px',
-                              color: 'var(--accent)',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              borderRadius: '4px',
-                            }}
-                            title="Ubah Nama Proyek / RPL agar lebih mudah dipahami"
-                          >
-                            ✏️ Edit
-                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="btn small ghost"
+                              onClick={() => {
+                                setIsEditingTitle(true)
+                                setEditingTitleValue(selectedProject.name)
+                              }}
+                              style={{
+                                padding: '2px 7px',
+                                fontSize: '11px',
+                                color: 'var(--accent)',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                borderRadius: '4px',
+                              }}
+                              title="Ubah Nama Proyek / RPL agar lebih mudah dipahami"
+                            >
+                              ✏️ Edit
+                            </button>
+                          )}
                         </div>
                       )}
                       <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }}>
@@ -705,7 +733,9 @@ export default function Sourcing() {
                     {!isMobile && (
                       <select
                         value={selectedProject.status}
+                        disabled={!canEdit}
                         onChange={(e) => {
+                          if (!canEdit) return
                           const s = e.target.value as any
                           const updated = { ...selectedProject, status: s }
                           saveProject(updated)
@@ -713,8 +743,14 @@ export default function Sourcing() {
                           notify(`Status proyek diubah ke ${s}`, 'ok')
                         }}
                         className="select"
-                        style={{ height: '32px', fontSize: '12px', fontWeight: 700 }}
-                        title="Ubah tahapan pengerjaan proyek (Draft -> Sourcing -> Ready -> Completed)"
+                        style={{
+                          height: '32px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          opacity: !canEdit ? 0.7 : 1,
+                          cursor: !canEdit ? 'not-allowed' : 'pointer',
+                        }}
+                        title={!canEdit ? 'Mode hanya baca: Hanya Editor yang dapat mengubah status proyek' : 'Ubah tahapan pengerjaan proyek (Draft -> Sourcing -> Ready -> Completed)'}
                       >
                         <option value="draft">📝 Draft</option>
                         <option value="sourcing">⚡ Sourcing In-Progress</option>
@@ -1665,53 +1701,55 @@ export default function Sourcing() {
               /* B. LIST PROJECT CARDS */
                             <div>
                               <>
-                              {/* Drag & Drop Multi-File Zone untuk RPL */}
-                <div
-                  className={`dropzone ${isRplDragging ? 'active' : ''}`}
-                  style={{
-                    padding: isMobile ? '16px 12px' : '24px 20px',
-                    marginBottom: '16px',
-                    background: isRplDragging ? 'rgba(var(--accent-rgb, 59, 130, 246), 0.12)' : 'var(--panel)',
-                    border: isRplDragging ? '2px dashed var(--accent)' : '2px dashed var(--border)',
-                    borderRadius: '10px',
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setIsRplDragging(true)
-                  }}
-                  onDragLeave={() => setIsRplDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setIsRplDragging(false)
-                    if (e.dataTransfer.files) {
-                      handleProcessRplFiles(e.dataTransfer.files)
-                    }
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <div style={{ fontSize: isMobile ? '28px' : '32px', marginBottom: '6px' }}>
-                    {isParsingRpl ? '⏳' : isRplDragging ? '📥' : '📁'}
-                  </div>
-                  <div style={{ fontWeight: 800, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
-                    {isParsingRpl
-                      ? 'Sedang Membaca & Mengevaluasi File RPL...'
-                      : isRplDragging
-                      ? 'Lepaskan File Dokumen RPL di Sini'
-                      : isMobile
-                      ? 'Sentuh / Ketuk untuk Memilih File Dokumen RPL'
-                      : 'Tarik & Jatuhkan Dokumen RPL (.xls / .xlsx) ke Sini'}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn primary small"
-                    style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
+                              {/* Drag & Drop Multi-File Zone untuk RPL (Editor Only) */}
+                {canEdit && (
+                  <div
+                    className={`dropzone ${isRplDragging ? 'active' : ''}`}
+                    style={{
+                      padding: isMobile ? '16px 12px' : '24px 20px',
+                      marginBottom: '16px',
+                      background: isRplDragging ? 'rgba(var(--accent-rgb, 59, 130, 246), 0.12)' : 'var(--panel)',
+                      border: isRplDragging ? '2px dashed var(--accent)' : '2px dashed var(--border)',
+                      borderRadius: '10px',
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setIsRplDragging(true)
+                    }}
+                    onDragLeave={() => setIsRplDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setIsRplDragging(false)
+                      if (e.dataTransfer.files) {
+                        handleProcessRplFiles(e.dataTransfer.files)
+                      }
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    {isMobile ? 'Pilih Dokumen RPL' : 'Pilih File RPL dari Komputer'}
-                  </button>
-                </div>
+                    <div style={{ fontSize: isMobile ? '28px' : '32px', marginBottom: '6px' }}>
+                      {isParsingRpl ? '⏳' : isRplDragging ? '📥' : '📁'}
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: isMobile ? '13px' : '14px', color: 'var(--text)' }}>
+                      {isParsingRpl
+                        ? 'Sedang Membaca & Mengevaluasi File RPL...'
+                        : isRplDragging
+                        ? 'Lepaskan File Dokumen RPL di Sini'
+                        : isMobile
+                        ? 'Sentuh / Ketuk untuk Memilih File Dokumen RPL'
+                        : 'Tarik & Jatuhkan Dokumen RPL (.xls / .xlsx) ke Sini'}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn primary small"
+                      style={{ marginTop: '10px', pointerEvents: 'none', fontWeight: 700, width: isMobile ? '100%' : 'auto' }}
+                    >
+                      {isMobile ? 'Pilih Dokumen RPL' : 'Pilih File RPL dari Komputer'}
+                    </button>
+                  </div>
+                )}
 
                 {/* Bar Aksi Utama: Tombol Upload & Search */}
                 <div
@@ -1896,19 +1934,22 @@ export default function Sourcing() {
                               Total <b>{proj.items.length}</b> SKU Part
                             </span>
                             <div style={{ display: 'flex', gap: '6px' }}>
-                              <button
-                                type="button"
-                                className="btn small ghost"
-                                onClick={() => {
-                                  if (confirm(`Hapus proyek "${proj.name}"?`)) {
-                                    deleteProject(proj.id)
-                                    refreshProjects()
-                                  }
-                                }}
-                                style={{ fontSize: '11px', color: 'var(--danger)', padding: '3px 7px' }}
-                              >
-                                Hapus
-                              </button>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  className="btn small ghost"
+                                  onClick={() => {
+                                    if (!canEdit) return
+                                    if (confirm(`Hapus proyek "${proj.name}"?`)) {
+                                      deleteProject(proj.id)
+                                      refreshProjects()
+                                    }
+                                  }}
+                                  style={{ fontSize: '11px', color: 'var(--danger)', padding: '3px 7px' }}
+                                >
+                                  Hapus
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="btn small primary"

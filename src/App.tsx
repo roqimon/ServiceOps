@@ -6,8 +6,6 @@ import { AuthProvider } from './auth'
 import { Layout } from './Layout'
 import { Toasts } from './ui/Toasts'
 import { useDemoReseed, initDiskSync, startNetworkSync } from './db'
-import { FatalErrorLockScreen } from './security/FatalErrorLockScreen'
-import { setupKeyboardLockListener, testForceLock } from './security/licenseLock'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { lazyWithRetry } from './utils/lazyWithRetry'
 import { initializeStockSync } from './services/stockSyncService'
@@ -55,22 +53,10 @@ export default function App() {
       console.warn('[App] Inisialisasi sinkronisasi stok:', err)
     })
 
-    if (window.location.search.includes('lock')) {
-      testForceLock()
-      try {
-        const cleanUrl = window.location.pathname + window.location.hash
-        window.history.replaceState({}, '', cleanUrl)
-      } catch {
-        /* non-fatal */
-      }
-    }
-
-    const cleanup = setupKeyboardLockListener()
     return () => {
-      cleanup()
       stopNetworkSync()
     }
-    }, [])
+  }, [])
 
   return (
     <ErrorBoundary>
@@ -95,7 +81,6 @@ export default function App() {
               </Routes>
             </Suspense>
             <Toasts />
-            <FatalErrorLockScreen />
           </AuthProvider>
         </AppProvider>
       </ThemeProvider>

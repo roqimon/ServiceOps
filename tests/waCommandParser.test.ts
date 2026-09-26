@@ -74,6 +74,53 @@ console.log('--- Testing parseWaMessage ---')
   assert(cmd.hm === 500, `expected 500, got ${cmd.hm}`)
 }
 
+console.log('--- Testing Shuffled / Acak Order ---')
+// Shuffled: HM first, then SN (200 A0816)
+{
+  const cmd = parseWaMessage('200 A0816', refDate)
+  assert(cmd.type === 'UPDATE_HM', `expected UPDATE_HM, got ${cmd.type}`)
+  assert(cmd.serialCandidate === 'A0816', `expected A0816, got ${cmd.serialCandidate}`)
+  assert(cmd.hm === 200, `expected 200, got ${cmd.hm}`)
+}
+
+// Shuffled: SN, then Job, then HM (A0816 PS2 200)
+{
+  const cmd = parseWaMessage('A0816 PS2 200', refDate)
+  assert(cmd.type === 'SERVICE_DONE', `expected SERVICE_DONE, got ${cmd.type}`)
+  assert(cmd.job === 'PS2', `expected PS2, got ${cmd.job}`)
+  assert(cmd.serialCandidate === 'A0816', `expected A0816, got ${cmd.serialCandidate}`)
+  assert(cmd.hm === 200, `expected 200, got ${cmd.hm}`)
+}
+
+// Shuffled: HM, then Job, then SN (200 PS2 A0816)
+{
+  const cmd = parseWaMessage('200 PS2 A0816', refDate)
+  assert(cmd.type === 'SERVICE_DONE', `expected SERVICE_DONE, got ${cmd.type}`)
+  assert(cmd.job === 'PS2', `expected PS2, got ${cmd.job}`)
+  assert(cmd.serialCandidate === 'A0816', `expected A0816, got ${cmd.serialCandidate}`)
+  assert(cmd.hm === 200, `expected 200, got ${cmd.hm}`)
+}
+
+// Shuffled: SN, then HM, then Job (A0816 200 PS2)
+{
+  const cmd = parseWaMessage('A0816 200 PS2', refDate)
+  assert(cmd.type === 'SERVICE_DONE', `expected SERVICE_DONE, got ${cmd.type}`)
+  assert(cmd.job === 'PS2', `expected PS2, got ${cmd.job}`)
+  assert(cmd.serialCandidate === 'A0816', `expected A0816, got ${cmd.serialCandidate}`)
+  assert(cmd.hm === 200, `expected 200, got ${cmd.hm}`)
+}
+
+// Shuffled: Date in front, then HM, Job, SN (24-09 200 PS2 A0816)
+{
+  const cmd = parseWaMessage('24-09 200 PS2 A0816', refDate)
+  assert(cmd.type === 'SERVICE_DONE', `expected SERVICE_DONE, got ${cmd.type}`)
+  assert(cmd.job === 'PS2', `expected PS2, got ${cmd.job}`)
+  assert(cmd.serialCandidate === 'A0816', `expected A0816, got ${cmd.serialCandidate}`)
+  assert(cmd.hm === 200, `expected 200, got ${cmd.hm}`)
+  assert(cmd.serviceDate === '2026-09-24', `expected 2026-09-24, got ${cmd.serviceDate}`)
+  assert(cmd.isBackdate === true, `expected isBackdate true`)
+}
+
 console.log('--- Testing matchUnitBySerialOrSuffix ---')
 const mockUnits = [
   { id: 'u1', serial: 'KBUMAEDRHT8BA0816', model: 'PC200-8', customerId: 'c1' },

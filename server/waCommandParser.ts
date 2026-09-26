@@ -113,8 +113,8 @@ export function parseWaMessage(rawText: string, referenceDate: Date = new Date()
   const dateResult = extractFlexibleDate(rawText, referenceDate)
   let text = dateResult.cleanText
 
-  // 1. Cek perintah Help
-  if (/^(!help|help|bantuan|!menu|menu)$/i.test(text)) {
+  // 1. Cek perintah Help / Bantuan
+  if (/^(!help|help|bantuan|!menu|menu|\?|halo|p|info)$/i.test(text)) {
     return {
       type: 'HELP',
       serviceDate: dateResult.extractedDate,
@@ -123,62 +123,63 @@ export function parseWaMessage(rawText: string, referenceDate: Date = new Date()
     }
   }
 
-  // 2. Deteksi Pola Format B: Servis Selesai (Job + SN + HM)
-  // Contoh: "PS2 A0816 200", "PS 500 C1023 500", "FGC A0816 50", "INSPEKSI A0816 320"
-  const jobRegex = /^(PS\s*\d+|PS\s*\d{3,4}|FGC|INSPEKSI|BACKLOG|PM\s*\d*)\s+([a-zA-Z0-9.\-_]{3,30})\s+(\d+(?:[.,]\d+)?)$/i
+  // 2. Ekstraksi Token Job Servis (jika ada di posisi mana pun: depan, tengah, belakang)
+  // Contoh: PS2, PS 500, PS-250, FGC, INSPEKSI, BACKLOG
+  let detectedJob: string | undefined = undefined
+  const jobRegex = /\b(PS\s*\d{1,4}|FGC|INSPEKSI|BACKLOG|PM\s*\d*)\b/i
   const jobMatch = text.match(jobRegex)
   if (jobMatch) {
-    const rawJob = jobMatch[1].toUpperCase().replace(/\s+/g, '')
-    const serialCandidate = jobMatch[2].trim().toUpperCase()
-    const hmVal = Math.round(parseFloat(jobMatch[3].replace(',', '.')))
-    return {
-      type: 'SERVICE_DONE',
-      job: rawJob,
-      serialCandidate,
-      hm: hmVal,
-      serviceDate: dateResult.extractedDate,
-      isBackdate: dateResult.isBackdate,
-      rawText,
+    detectedJob = jobMatch[1].toUpperCase().replace(/\s+/g, '')
+    // Hilangkan token job dari teks
+    text = text.replace(jobMatch[0], ' ').trim()
+  }
+
+  // 3. Bersihkan label "HM", "HM:", "HM=" jika ada
+  text = text.replace(/\bHM\s*[:=]?\s*/gi, ' ').trim()
+
+  // 4. Pisahkan sisa token (SN dan HM)
+  const tokens = text.split(/\s+/).filter(Boolean)
+
+  if (tokens.length >= 2) {
+    let serialCandidate: string | undefined = undefined
+    let hmVal: number | undefined = undefined
+
+    // Cek apakah salah satu token memiliki huruf (pasti SN)
+    const tokenHasLetter = (t: string) => /[a-zA-Z]/.test(t)
+    const tokenIsPureNumber = (t: string) => /^\d+(?:[.,]\d+)?$/.test(t)
+
+    if (tokenHasLetter(tokens[0]) && tokenIsPureNumber(tokens[1])) {
+      serialCandidate = tokens[0]
+      hmVal = Math.round(parseFloat(tokens[1].replace(',', '.')))
+    } else if (tokenIsPureNumber(tokens[0]) && tokenHasLetter(tokens[1])) {
+      hmVal = Math.round(parseFloat(tokens[0].replace(',', '.')))
+      serialCandidate = tokens[1]
+    } else if (tokenIsPureNumber(tokens[0]) && tokenIsPureNumber(tokens[1])) {
+      // Jika keduanya angka (misal "12345 200" atau "200 12345"):
+      // Asumsi default: SN di depan, HM di belakang (kecuali token 1 < 1000 dan token 2 >= 1000)
+      const num0 = parseFloat(tokens[0])
+      const num1 = parseFloat(tokens[1])
+      if (num0 < 1000 && num1 >= 1000 && tokens[1].length >= 5) {
+        // Misal: "200 140863" -> HM 200, SN 140863
+        hmVal = Math.round(num0)
+        serialCandidate = tokens[1]
+      } else {
+        // Standar: "12345 200" -> SN 12345, HM 200
+        serialCandidate = tokens[0]
+        hmVal = Math.round(num1)
+      }
     }
-  }
 
-  // 3. Deteksi Pola Format A: Update HM Rutin
-  // Pola: "A0816 200", "HM A0816 200", "HM 12345 1450"
-  // Hilangkan prefix "HM" jika ada
-  let textForHm = text
-  if (/^HM\s+/i.test(textForHm)) {
-    textForHm = textForHm.replace(/^HM\s+/i, '').trim()
-  }
-
-  // Cek format: [Serial] [Angka_HM]
-  const hmPattern1 = /^([a-zA-Z0-9.\-_]{3,30})\s+(\d+(?:[.,]\d+)?)$/i
-  const match1 = textForHm.match(hmPattern1)
-  if (match1) {
-    const serialCandidate = match1[1].trim().toUpperCase()
-    const hmVal = Math.round(parseFloat(match1[2].replace(',', '.')))
-    return {
-      type: 'UPDATE_HM',
-      serialCandidate,
-      hm: hmVal,
-      serviceDate: dateResult.extractedDate,
-      isBackdate: dateResult.isBackdate,
-      rawText,
-    }
-  }
-
-  // Cek format terbalik jika diawali HM: "HM [Angka_HM] [Serial]"
-  const hmPatternReverse = /^(\d+(?:[.,]\d+)?)\s+([a-zA-Z0-9.\-_]{3,30})$/i
-  const matchRev = textForHm.match(hmPatternReverse)
-  if (matchRev && /^HM\s+/i.test(text)) {
-    const hmVal = Math.round(parseFloat(matchRev[1].replace(',', '.')))
-    const serialCandidate = matchRev[2].trim().toUpperCase()
-    return {
-      type: 'UPDATE_HM',
-      serialCandidate,
-      hm: hmVal,
-      serviceDate: dateResult.extractedDate,
-      isBackdate: dateResult.isBackdate,
-      rawText,
+    if (serialCandidate && hmVal !== undefined && !isNaN(hmVal)) {
+      return {
+        type: detectedJob ? 'SERVICE_DONE' : 'UPDATE_HM',
+        job: detectedJob,
+        serialCandidate: serialCandidate.toUpperCase(),
+        hm: hmVal,
+        serviceDate: dateResult.extractedDate,
+        isBackdate: dateResult.isBackdate,
+        rawText,
+      }
     }
   }
 

@@ -300,7 +300,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
                     <th>Model Unit</th>
                     <th>Site / Customer End-User</th>
                     <th>Lokasi</th>
-                    <th>Basis Servis</th>
+                    <th>Basis Service</th>
                     <th>Plan 1 (Sept 2026)</th>
                     <th>Plan 2 (+3 Bulan)</th>
                     <th>Plan 3 (+6 Bulan)</th>

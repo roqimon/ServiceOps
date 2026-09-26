@@ -227,6 +227,7 @@ export default function Units() {
   const [batchServiceBasis, setBatchServiceBasis] = useState<'time' | 'hm'>('time')
   const [batchHoursPerDay, setBatchHoursPerDay] = useState('7')
   const [batchDaysPerWeek, setBatchDaysPerWeek] = useState('6')
+  const [batchAutoCalibrate, setBatchAutoCalibrate] = useState(true)
   const [syncFuturePlans, setSyncFuturePlans] = useState(true)
 
   // Detail Modal State
@@ -1089,7 +1090,7 @@ export default function Units() {
   // Open Service Basis Modal with Auto Defaults from Family Unit
   const handleOpenBasisModal = () => {
     if (selectedUnits.length === 0) {
-      notify('Pilih minimal 1 unit untuk mengatur basis servis', 'err')
+      notify('Pilih minimal 1 unit untuk mengatur basis service', 'err')
       return
     }
 
@@ -1106,6 +1107,7 @@ export default function Units() {
 
     setBatchHoursPerDay(String(firstCustomHours || defProfile.hoursPerDay))
     setBatchDaysPerWeek(String(firstCustomDays || defProfile.daysPerWeek))
+    setBatchAutoCalibrate(true)
     setSyncFuturePlans(true)
     setShowBasisModal(true)
   }
@@ -1121,11 +1123,13 @@ export default function Units() {
       Array.from(selectedUnitIds),
       batchServiceBasis,
       syncFuturePlans,
-      batchServiceBasis === 'hm' ? { hoursPerDay: hDay, daysPerWeek: dWeek } : undefined,
+      batchServiceBasis === 'hm'
+        ? { hoursPerDay: hDay, daysPerWeek: dWeek, autoCalibrateHm: batchAutoCalibrate }
+        : undefined,
     )
 
     const label = batchServiceBasis === 'hm' ? `Jam Kerja (${hDay}j/hari • ${dWeek}h/mgg)` : 'Waktu (Bulan)'
-    notify(`✅ Berhasil memperbarui basis servis ${selectedUnits.length} unit ke "${label}"!`)
+    notify(`✅ Berhasil memperbarui basis service ${selectedUnits.length} unit ke "${label}"!`)
     setShowBasisModal(false)
     clearSelection()
   }
@@ -2421,9 +2425,9 @@ export default function Units() {
             </div>
           </div>
 
-          {/* Basis Servis */}
+          {/* Basis Service */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Basis Servis</label>
+            <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>Basis Service</label>
             <select
               className="select small"
               style={{ width: '100%', height: 36 }}
@@ -2807,7 +2811,7 @@ export default function Units() {
               manual: 'Manual',
             }
             changes.push({
-              label: 'Basis Servis',
+              label: 'Basis Service',
               oldVal: basisLabel[originalUnit.serviceBasis || 'time'] || 'Waktu Kalender',
               newVal: basisLabel[formValues.serviceBasis || 'time'] || 'Waktu Kalender',
               icon: '⚙️',
@@ -3172,7 +3176,7 @@ export default function Units() {
                   }}
                   title="Multi-edit basis perhitungan servis (Waktu / HM)"
                 >
-                  <span>⚙️</span> Basis Servis
+                  <span>⚙️</span> Basis Service
                 </button>
                 <button
                   type="button"
@@ -4247,7 +4251,7 @@ export default function Units() {
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: 'var(--muted)' }}>Basis Servis:</span>
+                      <span style={{ color: 'var(--muted)' }}>Basis Service:</span>
                       <span style={{ fontWeight: 600, color: 'var(--text)' }}>
                         {selectedUnit.serviceBasis === 'hm'
                           ? '⚙️ Hour Meter (HM)'
@@ -5338,11 +5342,11 @@ export default function Units() {
               </div>
             </div>
 
-            {/* Basis Servis & Proyeksi Jam Kerja */}
+            {/* Basis Service & Proyeksi Jam Kerja */}
             <div style={{ display: 'grid', gridTemplateColumns: unitForm.serviceBasis === 'hm' ? '1.2fr 1fr 1fr' : '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Basis Servis
+                  Basis Service
                 </label>
                 <select
                   className="select small"
@@ -5649,7 +5653,7 @@ export default function Units() {
                   fontWeight: 600,
                 }}
               >
-                <span>⚙️</span> Basis Servis
+                <span>⚙️</span> Basis Service
               </button>
               <button
                 type="button"
@@ -5869,7 +5873,7 @@ export default function Units() {
                   >
                     <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>⚙️</span>
-                      <span>Basis Perhitungan Servis (Opsional)</span>
+                      <span>Basis Service (Opsional)</span>
                     </label>
                     <select
                       className="select"
@@ -5967,7 +5971,7 @@ export default function Units() {
       {/* ========================================================================= */}
       {showBasisModal && (
         <Modal
-          title={`⚙️ Atur Basis Perhitungan Servis (${selectedUnits.length} Unit)`}
+          title={`⚙️ Atur Basis Service (${selectedUnits.length} Unit)`}
           width={500}
           onClose={() => setShowBasisModal(false)}
           footer={
@@ -6088,6 +6092,20 @@ export default function Units() {
 
                 <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.4 }}>
                   💡 Laju: <strong>{batchHoursPerDay || 7} jam/hari • {batchDaysPerWeek || 6} hari/minggu</strong> (~{(Number(batchHoursPerDay) || 7) * (Number(batchDaysPerWeek) || 6)} jam/minggu). Target interval jam kerja otomatis disesuaikan dengan matriks unit.
+                </div>
+
+                <div style={{ marginTop: 4, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontSize: '11.5px', color: 'var(--text)' }}>
+                    <input
+                      type="checkbox"
+                      checked={batchAutoCalibrate}
+                      onChange={(e) => setBatchAutoCalibrate(e.target.checked)}
+                    />
+                    <span style={{ fontWeight: 600 }}>Auto-kalibrasi laju setelah PS1 selesai (FGC → PS1)</span>
+                  </label>
+                  <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: 2, paddingLeft: 22 }}>
+                    Saat PS1 selesai, sistem otomatis menghitung laju jam/hari riil dari tanggal & HM FGC ke PS1 untuk memproyeksikan PS2 & PS3.
+                  </div>
                 </div>
               </div>
             )}

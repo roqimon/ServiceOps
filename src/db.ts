@@ -4710,10 +4710,11 @@ export function upsertMany<T extends { id: ID }>(table: Table, items: T[]): void
 export interface UpdateUnitsBasisOptions {
   hoursPerDay?: number
   daysPerWeek?: number
+  autoCalibrateHm?: boolean
   perFamilyMap?: Record<string, { hoursPerDay: number; daysPerWeek: number }>
 }
 
-/** Memperbarui basis perhitungan servis unit secara massal (Multi-Edit Basis Servis: Waktu, HM, Manual) */
+/** Memperbarui basis perhitungan servis unit secara massal (Multi-Edit Basis Service: Waktu, HM, Manual) */
 export function updateUnitsServiceBasis(
   unitIds: string[],
   basis: PlanBasis,
@@ -4729,6 +4730,9 @@ export function updateUnitsServiceBasis(
   const targets = db.units.filter((u) => set.has(u.id))
   for (const u of targets) {
     u.serviceBasis = basis
+    if (options?.autoCalibrateHm !== undefined) {
+      u.autoCalibrateHm = options.autoCalibrateHm
+    }
     const fam = u.productFamily || inferProductFamily(u.model, u.serial)
     const famProfile = options?.perFamilyMap?.[fam]
     if (famProfile) {
@@ -4750,6 +4754,9 @@ export function updateUnitsServiceBasis(
     const unitMap = new Map(targets.map((u) => [u.id, u]))
     for (const p of plans) {
       p.basis = basis
+      if (options?.autoCalibrateHm !== undefined) {
+        p.autoCalibrateHm = options.autoCalibrateHm
+      }
       const u = p.unitId ? unitMap.get(p.unitId) || db.units.find((unit) => unit.id === p.unitId) : undefined
       if (u) {
         if (u.hoursPerDay && u.hoursPerDay > 0) p.hoursPerDay = u.hoursPerDay

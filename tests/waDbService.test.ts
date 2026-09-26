@@ -25,6 +25,17 @@ const initialDb = {
       hm: 180,
       hmUpdatedAt: '2026-09-01',
     },
+    {
+      id: 'u2',
+      customerId: 'c1',
+      model: 'MX5100',
+      serial: 'KBUL7BDRHT8A74585',
+      deliveryDate: '2026-09-01',
+      hm: 0,
+      hmUpdatedAt: '2026-09-01',
+      hoursPerDay: 2,
+      daysPerWeek: 6,
+    },
   ],
   customers: [
     { id: 'c1', name: 'PT Bukit Asam' },
@@ -43,6 +54,32 @@ const initialDb = {
       job: 'PS 3',
       status: 'planned',
       plannedDate: '2026-12-25',
+    },
+    {
+      id: 'p_fgc',
+      unitId: 'u2',
+      job: 'FGC',
+      status: 'done',
+      completionDate: '2026-09-01',
+      completionHm: 0,
+    },
+    {
+      id: 'p_ps1',
+      unitId: 'u2',
+      job: 'PS 1',
+      status: 'planned',
+      plannedDate: '2026-09-21',
+      hmInterval: 50,
+      basis: 'hm',
+    },
+    {
+      id: 'p_ps2',
+      unitId: 'u2',
+      job: 'PS 2',
+      status: 'planned',
+      plannedDate: '2026-12-01',
+      hmInterval: 150,
+      basis: 'hm',
     },
   ],
 }
@@ -130,6 +167,32 @@ async function runTests() {
       assert(p2.status === 'planned', 'expected p2 (PS3) to remain planned')
       assert(p2.baseDate === '2026-09-26', `expected p2 baseDate to be 2026-09-26, got ${p2.baseDate}`)
     }
+  }
+
+  console.log('--- Testing executeWaUpdate: Auto-calibration from FGC -> PS1 ---')
+  {
+    // FGC selesai tgl 2026-09-01 (HM 0).
+    // PS1 diselesaikan tgl 2026-09-21 (20 hari kemudian) dengan HM 50.
+    // Laju aktual = 50 HM / 20 hari = 2.5 jam/hari.
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u2',
+      newHm: 50,
+      jobName: 'PS 1',
+      serviceDate: '2026-09-21',
+      reporterName: 'Mekanik Lapangan',
+    })
+
+    assert(res.success === true, 'expected success true for PS1')
+    assert(res.completedPlan?.id === 'p_ps1', 'expected plan p_ps1 completed')
+
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const u2 = updatedDb.units.find((x: any) => x.id === 'u2')
+    assert(u2.hoursPerDay === 2.5, `expected unit u2 hoursPerDay calibrated to 2.5, got ${u2.hoursPerDay}`)
+
+    const p_ps2 = updatedDb.servicePlans.find((x: any) => x.id === 'p_ps2')
+    assert(p_ps2.status === 'planned', 'expected p_ps2 to remain planned')
+    assert(p_ps2.baseDate === '2026-09-21', `expected p_ps2 baseDate 2026-09-21, got ${p_ps2.baseDate}`)
   }
 
   // Bersihkan file pengujian

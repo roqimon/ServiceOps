@@ -174,9 +174,34 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
         ? `${completedPlan.notes}\n${noteEntry}`
         : noteEntry
 
-      // Dynamic Rolling: Perbarui baseDate dan plannedDate pada jadwal servis berikutnya berdasarkan tanggal aktual
       const CHAIN_ORDER = ['FGC', 'PS1', 'PS2', 'PS3']
       const normCompletedJob = normalizeJobString(completedPlan.job)
+
+      // Auto-Kalibrasi Laju Kerja Riil dari FGC -> PS1
+      if (normCompletedJob.includes('PS1') && unit.autoCalibrateHm !== false) {
+        const fgcPlan = db.servicePlans.find(
+          (p: any) => p.unitId === unit.id && normalizeJobString(p.job).includes('FGC')
+        )
+        const fgcDate = fgcPlan?.completionDate || fgcPlan?.plannedDate || unit.deliveryDate
+        const fgcHm = Number(fgcPlan?.completionHm) || 0
+        const ps1Date = serviceDate
+        const ps1Hm = newHm
+
+        if (fgcDate && ps1Date && ps1Date > fgcDate && ps1Hm > fgcHm) {
+          const diffMs = new Date(ps1Date).getTime() - new Date(fgcDate).getTime()
+          const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)))
+          const diffHm = ps1Hm - fgcHm
+          const actualRate = Number((diffHm / diffDays).toFixed(1))
+
+          if (actualRate >= 0.5 && actualRate <= 24) {
+            unit.hoursPerDay = actualRate
+            const calibMsg = `[Auto-Kalibrasi] Laju kerja terkalibrasi dari FGC→PS1: ${actualRate} Jam/Hari (${diffHm} HM / ${diffDays} hari)`
+            completedPlan.notes = completedPlan.notes ? `${completedPlan.notes}\n${calibMsg}` : calibMsg
+          }
+        }
+      }
+
+      // Dynamic Rolling: Perbarui baseDate dan plannedDate pada jadwal servis berikutnya berdasarkan tanggal aktual
       const currentIdx = CHAIN_ORDER.findIndex((k) => normCompletedJob.includes(k) || k.includes(normCompletedJob))
 
       if (currentIdx >= 0 && currentIdx < CHAIN_ORDER.length - 1) {

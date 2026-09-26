@@ -1592,7 +1592,7 @@ export default function Plans() {
       manual: `Kesepakatan Customer (${batchRefManualDate})`,
     }
 
-    notify(`Berhasil memperbarui referensi perhitungan ${count} plan menjadi "${modeLabels[batchRefBasis]}"`)
+    notify(`Berhasil memperbarui basis service ${count} plan menjadi "${modeLabels[batchRefBasis]}"`)
     setBatchModal(null)
     setConfirmBatchReference(false)
     setSelectedPlanIds([])
@@ -3841,7 +3841,7 @@ export default function Plans() {
                 setBatchModal('reference')
               }}
             >
-              ⏱️ Referensi
+              ⚙️ Basis Service
             </button>
             <button
               className="btn small"
@@ -4345,7 +4345,7 @@ export default function Plans() {
       {/* Modal: Batch Referensi Perhitungan Waktu Service dengan Konfirmasi */}
       {batchModal === 'reference' && (
         <Modal
-          title={`⏱️ Referensi Perhitungan Servis (${selectedPlanIds.length} Plan)`}
+          title={`⚙️ Basis Service (${selectedPlanIds.length} Plan)`}
           onClose={() => {
             setBatchModal(null)
             setConfirmBatchReference(false)
@@ -4397,7 +4397,7 @@ export default function Plans() {
           {!confirmBatchReference ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div style={{ fontSize: '12.5px', color: 'var(--muted)', lineHeight: 1.5 }}>
-                Pilih metode referensi untuk menghitung atau menentukan jadwal servis berikutnya secara serentak pada{' '}
+                Pilih basis service untuk menghitung atau menentukan jadwal servis berikutnya secara serentak pada{' '}
                 <strong style={{ color: 'var(--text)' }}>{selectedPlanIds.length} plan terpilih</strong>:
               </div>
 
@@ -5129,9 +5129,9 @@ export default function Plans() {
           </Modal>
         )
       })()}
-            {/* Modal: Referensi Perhitungan Waktu Service */}
+            {/* Modal: Pengaturan Basis Service */}
             {refModalOpen && (
-              <Modal title="🔄 Referensi Perhitungan Waktu Service" onClose={() => setRefModalOpen(false)}>
+              <Modal title="⚙️ Pengaturan Basis Service" onClose={() => setRefModalOpen(false)}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
                     Pilih basis perhitungan jadwal service. Perubahan berlaku untuk semua output (Plan Service, Spare Part, Calendar, Dashboard, Reports).

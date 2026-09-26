@@ -36,6 +36,7 @@ export interface Unit {
   serviceBasis?: PlanBasis // Basis perhitungan servis unit: 'time' | 'hm' | 'manual'
   hoursPerDay?: number // basis 'hm': laju proyeksi jam kerja per hari milik unit (default 7) — dipakai plan yang belum punya nilai sendiri
   daysPerWeek?: number // basis 'hm': jumlah hari kerja per minggu milik unit (default 6, rentang 1-7)
+  autoCalibrateHm?: boolean // true = kalibrasi laju jam kerja otomatis setelah FGC -> PS1 selesai
 }
 
 export type PlanBasis = 'time' | 'hm' | 'manual'
@@ -55,6 +56,7 @@ export interface ServicePlan {
   hmInterval?: number // basis 'hm': target HM point
   hoursPerDay?: number // basis 'hm': laju proyeksi jam kerja per hari (default 7 atau 8)
   daysPerWeek?: number // basis 'hm': jumlah hari kerja per minggu (default 6, rentang 1-7)
+  autoCalibrateHm?: boolean // true = kalibrasi laju jam kerja otomatis setelah FGC -> PS1 selesai
   customerName?: string // manual — dipakai bila unitId kosong
   unitModel?: string // manual model unit — dipakai bila unitId kosong
   serial?: string // manual SN — dipakai bila unitId kosong

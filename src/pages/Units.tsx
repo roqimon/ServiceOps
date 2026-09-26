@@ -212,7 +212,7 @@ export default function Units() {
   const [page, setPage] = useState<number>(1)
 
   // Sorting State
-  const [sortField, setSortField] = useState<UnitSortField>('customer')
+  const [sortField, setSortField] = useState<UnitSortField>('status')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
 
   // Multiple Choice / Selection State
@@ -567,7 +567,14 @@ export default function Units() {
           if (isA !== isB) {
             cmp = isB - isA // Unit dengan status Warranty didahulukan
           } else {
-            cmp = (a.endWarranty || '').localeCompare(b.endWarranty || '')
+            // Urutkan berdasarkan PS1 terlama (paling lampau / paling awal terlebih dahulu)
+            const dateA = a.ps1Plan?.plannedDate || '9999-99-99'
+            const dateB = b.ps1Plan?.plannedDate || '9999-99-99'
+            if (dateA !== dateB) {
+              cmp = dateA.localeCompare(dateB)
+            } else {
+              cmp = (a.endWarranty || '').localeCompare(b.endWarranty || '') || a.custName.localeCompare(b.custName)
+            }
           }
           break
         }

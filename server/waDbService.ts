@@ -177,33 +177,41 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
       const CHAIN_ORDER = ['FGC', 'PS1', 'PS2', 'PS3']
       const normCompletedJob = normalizeJobString(completedPlan.job)
 
-      // Auto-Kalibrasi Laju Kerja Riil dari FGC -> PS1
-      if (normCompletedJob.includes('PS1') && unit.autoCalibrateHm !== false) {
-        const fgcPlan = db.servicePlans.find(
-          (p: any) => p.unitId === unit.id && normalizeJobString(p.job).includes('FGC')
+      // Multi-Step Continuous Auto-Kalibrasi Laju Kerja Riil (FGC -> PS1, PS1 -> PS2, PS2 -> PS3)
+      const currentIdx = CHAIN_ORDER.findIndex((k) => normCompletedJob.includes(k) || k.includes(normCompletedJob))
+
+      if (currentIdx > 0 && unit.autoCalibrateHm !== false) {
+        const prevJobKey = CHAIN_ORDER[currentIdx - 1]
+        const prevPlan = db.servicePlans.find(
+          (p: any) => p.unitId === unit.id && normalizeJobString(p.job).includes(prevJobKey)
         )
-        const fgcDate = fgcPlan?.completionDate || fgcPlan?.plannedDate || unit.deliveryDate
-        const fgcHm = Number(fgcPlan?.completionHm) || 0
-        const ps1Date = serviceDate
-        const ps1Hm = newHm
+        const prevDate = prevPlan?.completionDate || prevPlan?.plannedDate || (prevJobKey === 'FGC' ? unit.deliveryDate : undefined)
+        const prevHm = prevPlan?.completionHm !== undefined ? Number(prevPlan.completionHm) : (prevJobKey === 'FGC' ? 0 : undefined)
 
-        if (fgcDate && ps1Date && ps1Date > fgcDate && ps1Hm > fgcHm) {
-          const diffMs = new Date(ps1Date).getTime() - new Date(fgcDate).getTime()
+        if (prevDate && serviceDate && serviceDate > prevDate && prevHm !== undefined && newHm > prevHm) {
+          const diffMs = new Date(serviceDate).getTime() - new Date(prevDate).getTime()
           const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)))
-          const diffHm = ps1Hm - fgcHm
-          const actualRate = Number((diffHm / diffDays).toFixed(1))
+          const diffHm = newHm - prevHm
+          const periodRate = Number((diffHm / diffDays).toFixed(1))
 
-          if (actualRate >= 0.5 && actualRate <= 24) {
-            unit.hoursPerDay = actualRate
-            const calibMsg = `[Auto-Kalibrasi] Laju kerja terkalibrasi dari FGC→PS1: ${actualRate} Jam/Hari (${diffHm} HM / ${diffDays} hari)`
+          // Safety Guard: Validasi batas wajar operasional harian (0.5 - 16.0 jam/hari)
+          if (periodRate < 0.5 || periodRate > 16.0) {
+            const warnMsg = `⚠️ [Peringatan Kalibrasi] Laju terhitung (${periodRate} j/hari dari ${prevJobKey}→${normCompletedJob}) di luar batas wajar (0.5 - 16.0 j/hari). Laju unit (${unit.hoursPerDay || 7} j/hari) dipertahankan demi keamanan data.`
+            completedPlan.notes = completedPlan.notes ? `${completedPlan.notes}\n${warnMsg}` : warnMsg
+          } else {
+            const oldRate = Number(unit.hoursPerDay) || 7
+            // Jika PS1, gunakan langsung laju aktual periode pertama.
+            // Jika PS2 atau PS3, gunakan pembobotan moving average 50:50 agar transisi adaptif tapi tetap stabil
+            const newRate = currentIdx === 1 ? periodRate : Number((0.5 * oldRate + 0.5 * periodRate).toFixed(1))
+            unit.hoursPerDay = newRate
+
+            const calibMsg = `[Auto-Kalibrasi] Laju kerja ${prevJobKey}→${normCompletedJob}: ${periodRate} j/hari (${diffHm} HM / ${diffDays} hari). Laju unit: ${oldRate} → ${newRate} Jam/Hari.`
             completedPlan.notes = completedPlan.notes ? `${completedPlan.notes}\n${calibMsg}` : calibMsg
           }
         }
       }
 
       // Dynamic Rolling: Perbarui baseDate dan plannedDate pada jadwal servis berikutnya berdasarkan tanggal aktual
-      const currentIdx = CHAIN_ORDER.findIndex((k) => normCompletedJob.includes(k) || k.includes(normCompletedJob))
-
       if (currentIdx >= 0 && currentIdx < CHAIN_ORDER.length - 1) {
         const nextJobKey = CHAIN_ORDER[currentIdx + 1]
         const unitPlans = db.servicePlans.filter((p: any) => p.unitId === unit.id)
@@ -234,6 +242,15 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
 
           if (unit.warrantyEndDate && nextPlan.plannedDate > unit.warrantyEndDate) {
             nextPlan.plannedDate = unit.warrantyEndDate
+          }
+
+          // Sinkronisasi Kesiapan Spare Part pada Jadwal yang Bergeser (Rolling Parts Warning)
+          if (nextPlan.partStatus !== 'ready' && nextPlan.plannedDate) {
+            const diffDaysNext = Math.round((new Date(nextPlan.plannedDate).getTime() - new Date(serviceDate).getTime()) / (1000 * 60 * 60 * 24))
+            if (diffDaysNext <= 14) {
+              const partNotice = `📦 [Perhatian Part] Jadwal ${nextJobKey} jatuh tempo dalam ${diffDaysNext} hari (${nextPlan.plannedDate}), pastikan suku cadang segera disiapkan!`
+              nextPlan.notes = nextPlan.notes ? `${nextPlan.notes}\n${partNotice}` : partNotice
+            }
           }
         }
       }

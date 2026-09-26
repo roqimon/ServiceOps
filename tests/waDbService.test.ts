@@ -195,6 +195,48 @@ async function runTests() {
     assert(p_ps2.baseDate === '2026-09-21', `expected p_ps2 baseDate 2026-09-21, got ${p_ps2.baseDate}`)
   }
 
+  console.log('--- Testing executeWaUpdate: Continuous calibration from PS1 -> PS2 with moving average ---')
+  {
+    // PS1 selesai tgl 2026-09-21 (HM 50, rate saat ini 2.5).
+    // PS2 diselesaikan tgl 2026-10-11 (20 hari kemudian) dengan HM 140.
+    // Laju periode = (140 - 50) / 20 = 90 / 20 = 4.5 jam/hari.
+    // Moving average 50:50 = (0.5 * 2.5) + (0.5 * 4.5) = 3.5 jam/hari.
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u2',
+      newHm: 140,
+      jobName: 'PS 2',
+      serviceDate: '2026-10-11',
+      reporterName: 'Mekanik Lapangan',
+    })
+
+    assert(res.success === true, 'expected success true for PS2')
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const u2 = updatedDb.units.find((x: any) => x.id === 'u2')
+    assert(u2.hoursPerDay === 3.5, `expected unit u2 hoursPerDay smoothed to 3.5, got ${u2.hoursPerDay}`)
+  }
+
+  console.log('--- Testing executeWaUpdate: Safety guard against unrealistic outlier HM ---')
+  {
+    // Coba kirim revisi dengan angka HM 2000 (menghasilkan laju > 16 jam/hari)
+    const res = await executeWaUpdate({
+      branchCode: testBranch,
+      unitId: 'u2',
+      newHm: 2000,
+      jobName: 'PS 2',
+      serviceDate: '2026-10-12',
+      reporterName: 'Mekanik Lapangan',
+    })
+
+    assert(res.success === true, 'expected execution to record data')
+    const updatedDb = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))
+    const u2 = updatedDb.units.find((x: any) => x.id === 'u2')
+    // Laju unit HARUS tetap dipertahankan pada 3.5 demi integritas data
+    assert(u2.hoursPerDay === 3.5, `expected unit u2 hoursPerDay preserved at 3.5, got ${u2.hoursPerDay}`)
+    const p_ps2 = updatedDb.servicePlans.find((x: any) => x.id === 'p_ps2')
+    assert(p_ps2.notes.includes('Peringatan Kalibrasi'), 'expected warning note for outlier')
+  }
+
   // Bersihkan file pengujian
   if (fs.existsSync(testDbFile)) {
     fs.unlinkSync(testDbFile)

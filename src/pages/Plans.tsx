@@ -103,9 +103,83 @@ function partBadge(p: ServicePlan): { label: string; tone: string } {
 }
 
 const BASIS_LABEL: Record<PlanBasis, string> = {
-  time: 'Bulan',
-  hm: 'Jam Kerja',
+  time: 'Waktu',
+  hm: 'HM',
   manual: 'Kesepakatan',
+}
+
+function renderBasisBadge(p: ServicePlan, u?: Unit) {
+  if (p.basis === 'hm') {
+    const rate = p.hoursPerDay || u?.hoursPerDay || 7
+    return (
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 2,
+          fontSize: '9.5px',
+          fontWeight: 600,
+          padding: '1px 5px',
+          borderRadius: '4px',
+          background: 'rgba(56, 189, 248, 0.12)',
+          color: 'var(--accent, #0284c7)',
+          border: '1px solid rgba(56, 189, 248, 0.25)',
+          marginLeft: 4,
+          verticalAlign: 'middle',
+          whiteSpace: 'nowrap',
+        }}
+        title={`Basis Service: Jam Kerja (HM). Estimasi: ${rate} jam/hari, ${p.daysPerWeek || u?.daysPerWeek || 6} hari/minggu${p.autoCalibrateHm !== false ? ' (Auto-kalibrasi aktif)' : ''}`}
+      >
+        ⚙️ HM {rate}j/h
+      </span>
+    )
+  }
+  if (p.basis === 'manual') {
+    return (
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 2,
+          fontSize: '9.5px',
+          fontWeight: 600,
+          padding: '1px 5px',
+          borderRadius: '4px',
+          background: 'rgba(234, 179, 8, 0.12)',
+          color: '#ca8a04',
+          border: '1px solid rgba(234, 179, 8, 0.25)',
+          marginLeft: 4,
+          verticalAlign: 'middle',
+          whiteSpace: 'nowrap',
+        }}
+        title="Basis Service: Kesepakatan Customer (Manual)"
+      >
+        🤝 Manual
+      </span>
+    )
+  }
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 2,
+        fontSize: '9.5px',
+        fontWeight: 600,
+        padding: '1px 5px',
+        borderRadius: '4px',
+        background: 'rgba(148, 163, 184, 0.12)',
+        color: 'var(--muted)',
+        border: '1px solid rgba(148, 163, 184, 0.25)',
+        marginLeft: 4,
+        verticalAlign: 'middle',
+        whiteSpace: 'nowrap',
+      }}
+      title={`Basis Service: Waktu (${p.intervalMonths ? `+${p.intervalMonths} Bulan` : 'Siklus Berkala'})`}
+    >
+      ⏱️ Waktu
+    </span>
+  )
 }
 
 function MechanicMultiSelectDropdown({
@@ -3053,7 +3127,7 @@ export default function Plans() {
                                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 11, flexWrap: 'wrap' }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                                   <span style={{ fontWeight: 700 }}>📅 {fmt(effDate(db, p, today))}</span>
-                                                  <span style={{ fontSize: 10, color: 'var(--muted)' }}>({p.basisLabel ?? BASIS_LABEL[p.basis]})</span>
+                                                  {renderBasisBadge(p, u)}
                                                 </div>
                                                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                                   <Badge tone={rs.tone} dot>{rs.label}</Badge>
@@ -3187,9 +3261,7 @@ export default function Plans() {
                                           </td>
                                           <td className="nowrap">
                                             <span style={{ fontWeight: 700, fontSize: '11.5px' }}>{fmt(effDate(db, p, today))}</span>
-                                            <span style={{ fontSize: '10px', color: 'var(--muted)', marginLeft: '4px' }}>
-                                              ({p.basisLabel ?? BASIS_LABEL[p.basis]}
-                                            </span>
+                                            {renderBasisBadge(p, u)}
                                           </td>
                                           <td><Badge tone={rs.tone} dot>{rs.label}</Badge></td>
                                           <td><Badge tone={rp.tone as Tone} dot>{rp.label}</Badge></td>
@@ -3472,7 +3544,9 @@ export default function Plans() {
                                                             >
                                                               ⚠️
                                                             </span>
-                                                          )}</td>
+                                                          )}
+                                                          {renderBasisBadge(p, u)}
+                                                        </td>
                             <td>
                               {(() => {
                                 const uCust = u?.customerId ? customerName(db, u.customerId) : ''
@@ -5087,11 +5161,9 @@ export default function Plans() {
                 <div style={{ padding: '10px 12px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '12px', color: 'var(--muted)' }}>Tanggal Plan:</span>
-                    <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
-                      {fmt(planDate)}{' '}
-                      <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 400 }}>
-                        ({p.basisLabel ?? BASIS_LABEL[p.basis]})
-                      </span>
+                    <span style={{ fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>
+                      {fmt(planDate)}
+                      {renderBasisBadge(p, u)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

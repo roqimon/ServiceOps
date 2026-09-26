@@ -1,0 +1,239 @@
+# ServiceOps — Comprehensive Knowledge Base & System Documentation
+
+> Platform Operasional Perawatan Armada Alat Berat (Heavy Equipment Fleet Maintenance) & Readiness Management PT Bina Pertiwi.
+> Domain Akses: https://bpservice.biz.id
+
+---
+
+## 1. Ikhtisar Sistem & Latar Belakang
+
+### 1.1 Profil Sistem
+**ServiceOps** (diakses melalui https://bpservice.biz.id) adalah aplikasi web enterprise terintegrasi yang dirancang khusus untuk divisi After Sales & Service Support PT Bina Pertiwi (anggota Astra Group / United Tractors). Sistem ini mengelola seluruh siklus perawatan armada alat berat seperti Traktor Pertanian Kubota (Farm Tractor), Combine Harvester, Transporter Crawler (ATEX), Forklift Komatsu, Light Tower, dan Genset Industri.
+
+### 1.2 Masalah Operasional yang Dipecahkan
+1. **Pencegahan Klaim Garansi Hangus (*Warranty Forfeiture*)**:
+   Unit alat berat baru memiliki hak garansi resmi pabrikan dengan syarat wajib melaksanakan inspeksi awal (FGC / First Guaranteed Check) dan servis berkala (PS1, PS2, PS3). ServiceOps mengunci tanggal batas akhir garansi dan memberikan alert proaktif agar tidak ada jadwal servis gratis yang terlewat.
+2. **Pemberantasan Ketidaksiapan Part (*Spare Part Unreadiness*)**:
+   Mencegah mekanik dikirim ke site pelanggan tanpa membawa filter atau pelumas yang sesuai. Sistem mengkalkulasi kebutuhan suku cadang secara otomatis dari katalog *Service Matrix* dan memverifikasinya terhadap stok gudang cabang (SAP Stock & RPL).
+3. **Optimasi Rute & Penghematan Biaya Perjalanan Dinas**:
+   Mengelompokkan lokasi kerja pelanggan berdasarkan *Geographical Corridor* (koridor jalan logistik) untuk memangkas *erratic dispatching* (kunjungan bolak-balik tanpa rencana), menghemat bahan bakar, uang saku teknisi, serta risiko keselamatan berkendara.
+4. **Otomatisasi Pengingat Tanpa Spam**:
+   Mengirimkan notifikasi WhatsApp otomatis kepada supervisor, mekanik, dan penanggung jawab site pada periode H-30, H-7, Overdue, dan menjelang batas akhir garansi dengan mekanisme *idempotency lock* untuk mencegah pesan ganda.
+
+---
+
+## 2. Arsitektur & Spesifikasi Teknis
+
+### 2.1 Komponen Teknologi
+- **Frontend Framework**: React 19.2 dengan TypeScript 5/6 dan arsitektur komponen modular.
+- **Bundler & Build Tool**: Vite 8 dengan teknik *lazy-loading* dan *chunk splitting*.
+- **State Management & Local Cache**: Reactive Event-Driven Storage dengan IndexedDB (`idbStorage.ts`) dan verifikasi integritas data CRC32.
+- **Backend Server API**: Fastify 5 dengan proteksi CORS, Rate Limiting, dan body limit 50MB untuk sinkronisasi massal data operasional.
+- **Database & Sinkronisasi Cloud**: PocketBase 0.28 (multi-tenant relational DB) dengan dukungan fallback offline lokal.
+- **WhatsApp Bot Gateway**: Mesin socket berbasis `@whiskeysockets/baileys` yang berjalan di background worker server dengan manajemen file session dan QR auth.
+- **Visualisasi & Pemetaan**: Leaflet Maps API untuk visualisasi koridor logistik dan rute mekanik.
+- **Spreadsheet Engine**: SheetJS (`xlsx`, `xlsx-js-style`) untuk upload dan ekspor data matriks serta stok SAP.
+- **Linter & Code Quality**: Oxlint (High-speed Rust-based linter) dan rangkaian skrip *business rules sanity checks*.
+
+### 2.2 Struktur Jaringan Multi-Cabang
+Sistem mendukung segregasi data per cabang dengan kode resmi:
+- `PLB`: Cabang Palembang (Sumatera Bagian Selatan)
+- `JKT`: Cabang Jakarta (Central Hub)
+- `SBY`: Cabang Surabaya (Jawa Timur)
+- `BLP`: Cabang Balikpapan (Kalimantan Timur)
+- `PKB`: Cabang Pekanbaru (Riau & Sumatera Tengah)
+- `BJM`: Cabang Banjarmasin (Kalimantan Selatan)
+- `SMD`: Cabang Samarinda (Kalimantan Timur)
+- `TBT`: Cabang Tebing Tinggi (Sumatera Utara)
+- `SDP`: Cabang Sidrap (Sulawesi Selatan)
+- `SPT`: Cabang Sampit (Kalimantan Tengah)
+- `SMG`: Cabang Semarang (Jawa Tengah)
+- `FRP`: Site Project Freeport (Papua)
+
+---
+
+## 3. Modul & Fungsionalitas Utama
+
+### 3.1 Dashboard Eksekutif & Mode TV Kiosk (`/`)
+- **KPI Real-Time**:
+  - *Service Rate (%)*: Persentase unit yang servisnya tepat waktu vs terlambat.
+  - *Part Readiness Rate (%)*: Rasio kesiapan suku cadang untuk rencana servis yang akan datang.
+  - *Total Active Units*: Jumlah populasi unit aktif yang dalam pantauan.
+  - *Warranty Ratio*: Persentase unit yang masih dalam masa garansi resmi.
+- **Horizon Timeframe Filter**:
+  - `Overdue`: Unit dengan tanggal jatuh tempo terlewat dan belum diservis.
+  - `W1 (Minggu Ini)`: Rencana servis dalam 7 hari ke depan.
+  - `W2–W4`: Rencana servis pada minggu ke-2 hingga ke-4 bulan ini.
+  - `M1 (Bulan Ini)`: Agregasi kebutuhan servis dalam bulan aktif.
+  - `M2–M3`: Proyeksi 2-3 bulan ke depan untuk pengadaan material jarak jauh.
+  - `Done`: Pekerjaan yang telah selesai dilaksanakan.
+- **Mode TV / Kiosk 42"**:
+  Tampilan layar penuh interaktif khusus proyektor atau TV ruang rapat operasional cabang dengan rotasi slide otomatis, kontras tinggi, dan panel kontrol mengambang (*floating control*).
+
+### 3.2 Manajemen Unit & Garansi Armada (`/units`)
+- **Atribut Master Unit**: Model Unit, Serial Number (SN), Nama Pelanggan, Tanggal Delivery, Tanggal Mulai Garansi, Tanggal Berakhir Garansi, Jam Kerja Aktual (Hour Meter / HM), Lokasi Site / GPS Latitude Longitude, Laju Kerja (Jam/Hari dan Hari/Minggu).
+- **Klasifikasi Garansi**:
+  - `Warranty`: Unit dengan `warrantyEndDate >= Hari Ini`.
+  - `Non-Warranty`: Unit yang masa garansinya telah selesai.
+- **Rantai Riwayat Servis**: Grid progresif menampilkan status pengerjaan 4 tahapan wajib (`FGC`, `PS1`, `PS2`, `PS3`) dalam satu pandangan ringkas.
+- **Mobile Responsive Card**: Tampilan otomatis beralih menjadi kartu sentuh vertikal saat diakses melalui smartphone mekanik di lapangan.
+
+### 3.3 Perencanaan Servis & Optimasi Rute Lapangan (`/plans`)
+- **Tiga Sudut Pandang Perencanaan**:
+  1. *By Timeline*: Kronologi jatuh tempo tanggal rencana pengerjaan.
+  2. *By Area (Koridor Logistik)*: Mengelompokkan pekerjaan berdasarkan jalur rute yang sama untuk penugasan rombongan teknisi.
+  3. *Visual Calendar*: Kalender bulanan visual untuk koordinasi kapasitas teknisi harian.
+- **Pencatatan Eksekusi**: Kolom nomor Work Order (WO), tanggal aktual eksekusi, HM aktual unit saat servis, dan catatan teknis pengerjaan.
+- **Filter Semantik Multi-Tag**: Mesin pencarian canggih dengan evaluasi logika atomik OR yang mendukung kombinasi chip model, pelanggan, mekanik, status, dan rentang tanggal.
+
+### 3.4 Intelijen Suku Cadang & Kesiapan Material (`/parts`)
+- **Perhitungan Kebutuhan Otomatis**: Menghubungkan jadwal servis aktif dengan katalog *Service Matrix Family* untuk menentukan part number, deskripsi, dan kuantitas yang dibutuhkan.
+- **Status Kesiapan Part**:
+  - `Ready`: Stok tersedia di gudang cabang atau dialokasikan via RPL.
+  - `Partial`: Sebagian part tersedia, sebagian masih dalam proses pengiriman.
+  - `Not Ready / Shortage`: Terdapat part kritis yang belum ada stoknya.
+- **Tiga Mode Analisis**:
+  1. *Struktur Pohon (Hierarki)*: Tanggal Servis $\rightarrow$ Pelanggan $\rightarrow$ Model Unit $\rightarrow$ Daftar Part Number.
+  2. *By Customer*: Rekapitulasi kebutuhan suku cadang per pelanggan untuk penawaran harga (*quotation*) dan PO.
+  3. *By Part Number*: Rekap total kuantitas per nomor barang untuk penarikan barang dari gudang (*warehouse picking*).
+- **Sinkronisasi SAP**: Kemampuan import massal file stok SAP dan RPL untuk memvalidasi saldo gudang terkini.
+
+### 3.5 Action Items & Minutes of Meeting (M.O.M)
+- Pencatatan notulen rapat operasional mingguan cabang.
+- Penugasan tindakan (*Action Items*) langsung tertaut ke unit atau rencana servis tertentu.
+- Pelacakan PIC teknisi dan penutupan isu teknis di lapangan.
+
+### 3.6 WhatsApp Bot & Notifikasi Otomatis
+- **Background Worker**: Bekerja otomatis setiap 60 detik atau melalui cron Vercel terjadwal.
+- **Jenis Pengingat**:
+  - Alert Servis H-30 (Persiapan suku cadang & koordinasi site).
+  - Alert Servis H-7 (Konfirmasi kesiapan unit dan teknisi).
+  - Alert Overdue (Pemberitahuan keterlambatan servis).
+  - Alert Akhir Masa Garansi (Mengingatkan hak servis gratis sebelum hangus).
+- **Proteksi Pengiriman**: Mekanisme anti-spam lock, verifikasi status pengiriman sebelumnya, dan kunci idempotensi berbasis payload untuk mencegah pengiriman pesan berulang.
+
+---
+
+## 4. Aturan Bisnis & Formula Perhitungan (Business Rules)
+
+### 4.1 Rantai Servis Berkala (Maintenance Chain)
+1. **Urutan Baku**:
+   `FGC` (First Guaranteed Check) $\rightarrow$ `PS1` $\rightarrow$ `PS2` $\rightarrow$ `PS3`
+2. **Interval Waktu (Time-based)**:
+   - `FGC`: Hari ke-7 setelah Delivery Date (atau saat delivery).
+   - `PS1`: 1 Bulan setelah FGC.
+   - `PS2`: 3 Bulan setelah PS1 (Bulan ke-4).
+   - `PS3`: 6 Bulan setelah PS2 (Bulan ke-10).
+3. **Interval Jam Kerja (Hour Meter-based)**:
+   - `FGC`: 50 Jam Kerja (HM).
+   - `PS1`: 200 HM atau 250 HM (sesuai spesifikasi model).
+   - `PS2`: 500 HM.
+   - `PS3`: 1000 HM atau 2000 HM.
+4. **Formula Proyeksi Tanggal Rencana Berdasarkan HM**:
+   $$\text{Jam Kerja Mingguan} = \text{Jam/Hari} \times \text{Hari/Minggu}$$
+   $$\text{Sisa Jam Menuju Servis} = \Delta\text{HM}$$
+   $$\text{Jumlah Hari Menuju Servis} = \left\lceil \frac{\Delta\text{HM}}{\text{Jam Kerja Mingguan}} \times 7 \right\rceil$$
+   $$\text{Tanggal Rencana} = \text{Tanggal Acuan} + \text{Jumlah Hari Menuju Servis}$$
+
+### 4.2 Jendela Garansi (Warranty Window)
+- Tanggal Mulai Garansi = `warrantyStartDate` atau `deliveryDate`.
+- Tanggal Akhir Garansi Standar = $\text{Tanggal Mulai Garansi} + 365\text{ hari}$ (12 Bulan).
+- Aturan Validasi: Rencana servis FGC/PS1/PS2/PS3 tidak boleh melebihi tanggal akhir garansi. Jika melebihi, sistem menampilkan peringatan `⚠️ Exceeds Warranty`.
+
+### 4.3 Logika Klasifikasi Koridor Geografis
+Cabang Palembang (PLB) memiliki koridor rute standar:
+- **Koridor Jalintim (Jalur Lintas Timur)**: Palembang – Betung – Sungai Lilin – Bayung Lencir.
+- **Koridor Tengah (Sekayu)**: Palembang – Sekayu – Babat Toman – Musi Rawas.
+- **Koridor Muara Enim / Lahat**: Palembang – Prabumulih – Muara Enim – Lahat – Tanjung Enim.
+- **Koridor Banyuasin / OKI**: Palembang – Kayuagung – Tugumulyo – Mesuji.
+
+---
+
+## 5. Struktur Data Inti (Data Schemas)
+
+```typescript
+// Entitas Unit Alat Berat
+interface Unit {
+  id: string
+  serial: string            // Serial Number unik pabrikan
+  model: string             // Model alat (contoh: MX5100, B2420, L4018, DC70)
+  customerId: string        // Relasi ke tabel Customer
+  deliveryDate: string      // Format YYYY-MM-DD
+  warrantyStartDate?: string
+  warrantyEndDate?: string
+  hm: number                // Hour Meter terakhir tercatat
+  hoursPerDay?: number      // Estimasi pemakaian jam per hari (default: 6)
+  daysPerWeek?: number      // Hari operasional per minggu (default: 6)
+  siteLocation?: string     // Nama site / perkebunan / tambang
+  latitude?: number         // Koordinat GPS
+  longitude?: number
+  branchCode: string        // Kode cabang pemilik (misal: 'PLB')
+}
+
+// Entitas Rencana Servis
+interface ServicePlan {
+  id: string
+  unitId: string
+  job: 'FGC' | 'PS1' | 'PS2' | 'PS3'
+  basis: 'time' | 'hm' | 'manual'
+  baseDate?: string
+  intervalMonths?: number
+  hmInterval?: number
+  plannedDate: string       // Tanggal proyeksi pelaksanaan
+  actualDate?: string       // Tanggal aktual pengerjaan
+  actualHm?: number         // HM aktual saat diservis
+  status: 'planned' | 'in_progress' | 'done' | 'rescheduled' | 'canceled'
+  mechanicId?: string       // Teknisi yang ditugaskan
+  workOrderNumber?: string  // Nomor WO resmi SAP/ERP
+  notes?: string
+}
+
+// Entitas Suku Cadang Matriks
+interface ServiceMatrixEntry {
+  modelFamily: string       // Kelompok produk (contoh: 'TRACTOR_MX', 'HARVESTER_DC')
+  job: string               // 'FGC', 'PS1', 'PS2', 'PS3'
+  parts: {
+    partNumber: string
+    description: string
+    quantity: number
+    isCritical: boolean     // Part wajib (filter utama / oli)
+  }[]
+}
+```
+
+---
+
+## 6. Prosedur Operasional Standar (SOP) Penggunaan
+
+1. **Penerimaan Unit Baru**:
+   - Admin/Planner membuka menu `/units` dan menekan **+ Tambah Unit**.
+   - Input Serial Number, Model, Pelanggan, dan Delivery Date.
+   - Sistem secara otomatis membuat jadwal FGC (pada delivery date) dan menginisiasi perhitungan garansi 12 bulan.
+2. **Penyusunan Rencana Bulanan (Monthly Plan)**:
+   - Supervisor membuka menu `/plans` dengan tampilan *By Area*.
+   - Filter unit berdasarkan horizon waktu *M1 (Bulan Ini)* atau *W1*.
+   - Alokasikan teknisi mekanik untuk unit-unit yang berada dalam satu koridor logistik yang sama.
+3. **Pemeriksaan Suku Cadang (Part Readiness Check)**:
+   - Tim logistik/spareparts membuka `/parts` dan memilih periode minggu terkait.
+   - Periksa apakah ada item berstatus *Not Ready*.
+   - Jika ada, lakukan reservasi part (*RPL*) atau pesanan darurat ke Central Hub.
+4. **Eksekusi Servis di Lapangan**:
+   - Teknisi membuka `bpservice.biz.id` di smartphone.
+   - Cek rute Google Maps menuju site pelanggan.
+   - Lakukan servis teknis sesuai checklist model.
+   - Input nomor Work Order (WO), tanggal pengerjaan, dan catatan di aplikasi.
+5. **Evaluasi Manajemen**:
+   - Service Head membuka Dashboard pada Mode TV saat rapat evaluasi mingguan untuk meninjau *Service Rate* dan performa cabang.
+
+---
+
+## 7. Pertanyaan yang Sering Diajukan (FAQ)
+
+**Q: Mengapa tanggal rencana servis ditandai merah (*Overdue*)?**
+A: Tanggal yang direncanakan telah melewati tanggal hari ini dan belum ada nomor Work Order atau status *Done* yang diinput oleh teknisi.
+
+**Q: Apakah data di satu cabang bisa dilihat oleh cabang lain?**
+A: Data diisolasi berdasarkan `branchCode`. Namun pengguna dengan role `Super Admin` atau `Central Hub` memiliki otorisasi untuk berpindah antar cabang melalui tombol pemilih cabang di header.
+
+**Q: Bagaimana cara mengirim ulang pengingat servis WhatsApp secara manual?**
+A: Buka detail rencana servis di menu `/plans`, klik ikon WhatsApp di samping nama pelanggan/unit, dan pilih template pesan yang sesuai untuk mengirim langsung atau menambahkan ke antrian bot.

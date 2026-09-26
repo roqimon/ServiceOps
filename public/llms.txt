@@ -1,0 +1,53 @@
+# ServiceOps (bpservice.biz.id)
+
+> Platform digital terintegrasi untuk perencanaan, pemantauan, dan eksekusi operasional perawatan armada alat berat (heavy equipment fleet maintenance) PT Bina Pertiwi. Platform ini menghubungkan siklus garansi unit, rantai jadwal servis berkala (FGC–PS1–PS2–PS3), kesiapan suku cadang (spare parts readiness), optimasi rute koridor teknisi, hingga otomatisasi pengingat via WhatsApp.
+
+- **Website Resmi**: https://bpservice.biz.id
+- **Full Knowledge Base**: https://bpservice.biz.id/llms-full.txt
+- **Target Pengguna**: Service Supervisor, Planner, Service Head, Mekanik Lapangan, Admin Spareparts, Manajemen Cabang PT Bina Pertiwi.
+- **Tech Stack**: React 19, TypeScript, Vite, Fastify, PocketBase, Baileys (WhatsApp Bot), Leaflet Maps, SheetJS.
+
+---
+
+## 📌 Modul & Fitur Utama
+
+- [Dashboard Eksekutif & Mode TV](https://bpservice.biz.id/llms-full.txt#dashboard-eksekutif--mode-tv): KPI real-time (Service Rate, Part Readiness, Unit Garansi, Unit Aktif), Horizon filter waktu (Overdue, W1, W2-W4, M1, M2-M3, Done), dan Mode Kiosk Layar Penuh 42" untuk ruang rapat cabang.
+- [Manajemen Unit & Garansi Armada](https://bpservice.biz.id/llms-full.txt#manajemen-unit--garansi-armada): Master data unit (Model, Serial Number, Pelanggan, Delivery Date, Hour Meter), klasifikasi garansi otomatis (Warranty vs Non-Warranty), dan pelindung batas akhir garansi (Warranty Expiry Protection).
+- [Perencanaan Servis & Maintenance Chain](https://bpservice.biz.id/llms-full.txt#perencanaan-servis--maintenance-chain): Otomatisasi rantai servis berurutan: FGC (First Guaranteed Check) -> PS1 (Periodic Service 1) -> PS2 -> PS3 dengan proyeksi basis Tanggal (Time) maupun Hour Meter (HM).
+- [Geographical Corridor & Route Dispatching](https://bpservice.biz.id/llms-full.txt#geographical-corridor--route-dispatching): Pengelompokan site kerja pelanggan ke dalam koridor jalan dan zona logistik untuk menghemat biaya perjalanan dinas teknisi dan mencegah kunjungan bolak-balik (erratic dispatching).
+- [Kesiapan Suku Cadang & Service Matrix](https://bpservice.biz.id/llms-full.txt#kesiapan-suku-cadang--service-matrix): Formula matriks kebutuhan spare part per model dan interval servis, sinkronisasi stok SAP & RPL (Reserved Parts List), deteksi dini part shortage sebelum teknisi diberangkatkan.
+- [Execution Tracking & Minutes of Meeting (M.O.M)](https://bpservice.biz.id/llms-full.txt#execution-tracking--minutes-of-meeting-mom): Pemantauan eksekusi pekerjaan harian, pencatatan isu unit bermasalah di lapangan, penugasan PIC mekanik, dan tindak lanjut rapat mingguan.
+- [WhatsApp Bot & Otomatisasi Pengingat](https://bpservice.biz.id/llms-full.txt#whatsapp-bot--otomatisasi-pengingat): Pengiriman alert berkala (H-30, H-7, Overdue, Garansi Berakhir) via Baileys WhatsApp socket dengan antrian pesan anti-spam, idempotency lock, dan template dinamis per unit.
+- [Multi-Cabang & Jaringan Operasional](https://bpservice.biz.id/llms-full.txt#multi-cabang--jaringan-operasional): Mendukung isolasi data dan sinkronisasi lintas cabang (PLB Palembang, JKT Jakarta, SBY Surabaya, BLP Balikpapan, PKB Pekanbaru, BJM Banjarmasin, SMD Samarinda, TBT Tebing Tinggi, SDP Sidrap, SPT Sampit, SMG Semarang, FRP Freeport).
+
+---
+
+## ⚙️ Aturan Bisnis Inti (Business Rules)
+
+### 1. Urutan Rantai Servis (Service Sequence)
+- Urutan baku: `FGC` -> `PS1` -> `PS2` -> `PS3`.
+- **FGC (First Guaranteed Check)**: Jatuh tempo pada Delivery Date (atau 50 HM).
+- **PS1 (Periodic Service 1)**: +1 bulan dari FGC (atau +200/+250 HM).
+- **PS2 (Periodic Service 2)**: +3 bulan dari PS1 (atau 500 HM).
+- **PS3 (Periodic Service 3)**: +6 bulan dari PS2 (atau 1000/2000 HM).
+
+### 2. Proteksi Garansi (Warranty Window Protection)
+- Standar masa garansi resmi prinsipal adalah 12 bulan (365 hari) sejak Delivery Date.
+- Sistem memberikan peringatan visual jika rencana servis gratis dijadwalkan melewati tanggal berakhir garansi agar hak klaim garansi tidak hangus.
+
+### 3. Kesiapan Suku Cadang (Part Readiness Status)
+- `READY`: Semua part yang dibutuhkan (sesuai matriks) telah tersedia di gudang cabang atau dialokasikan melalui RPL (Reserved Parts List).
+- `SHORTAGE / NOT READY`: Terdapat minimal satu item part kritis (filter oli, filter solar, gasket, seal) yang belum tersedia di gudang.
+- `NOT APPLICABLE`: Unit tidak memerlukan part khusus atau belum memiliki mapping matriks.
+
+### 4. Horizon Waktu Perencanaan (Timeframe Buckets)
+- `OVERDUE`: Tanggal rencana servis sudah terlewat dari hari ini dan status belum selesai (Done).
+- `WEEK 1 (W1)`: Jadwal jatuh tempo dalam 7 hari ke depan.
+- `WEEKS 2-4 (W2-W4)`: Jadwal jatuh tempo minggu ke-2 hingga ke-4 bulan berjalan.
+- `MONTH 1 (M1)`: Total jadwal jatuh tempo dalam bulan berjalan.
+- `MONTH 2-3 (M2-M3)`: Proyeksi jatuh tempo 2 sampai 3 bulan ke depan untuk persiapan pemesanan spare part jarak jauh.
+
+---
+
+## 🔗 Tautan Dokumen Tambahan
+- [Panduan Operasional Lengkap (Full Docs)](https://bpservice.biz.id/llms-full.txt): Seluruh teks SOP, algoritma kalkulasi, struktur JSON data, dan panduan instalasi.

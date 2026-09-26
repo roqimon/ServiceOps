@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Boom } from '@hapi/boom'
 import { getFonnteConfig, sendFonnteMessage } from './waFonnteService.ts'
+import { handleIncomingWaMessage } from './waIncomingHandler.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -223,6 +224,7 @@ export async function initWaBot(
     try {
       sess.sock.ev.removeAllListeners('connection.update')
       sess.sock.ev.removeAllListeners('creds.update')
+      sess.sock.ev.removeAllListeners('messages.upsert')
       sess.sock.end(undefined)
     } catch {}
     sess.sock = null
@@ -348,6 +350,20 @@ export async function initWaBot(
           sess.reconnectTimer = setTimeout(() => {
             initWaBot(false, code).catch(() => {})
           }, delay)
+        }
+      }
+    })
+
+    // Registrasi listener pesan masuk (Two-Way Interactive WhatsApp Bot)
+    sess.sock.ev.on('messages.upsert', async (m) => {
+      if (m.type !== 'notify') return
+      for (const msg of m.messages) {
+        try {
+          if (sess.sock) {
+            await handleIncomingWaMessage(sess.sock, msg, code)
+          }
+        } catch (err) {
+          console.error(`[WA-BOT-${code}] Error memproses pesan masuk:`, err)
         }
       }
     })

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { registerApiRoutes } from './api.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
+import { initWaBot, getBranchesWithSavedSessions } from './waBotService.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
 import { cleanupIdempotencyKeys } from './db.js'
 import { recordRequestMetric } from './metrics.js'
@@ -193,6 +194,21 @@ export async function start() {
 
   // Mulai Background Outbox Worker
   startWaOutboxWorker(4000)
+
+  // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
+  try {
+    const savedBranches = getBranchesWithSavedSessions()
+    if (savedBranches.length > 0) {
+      console.info(`[WA-BOT] 🔄 Memulihkan koneksi bot untuk ${savedBranches.length} cabang: ${savedBranches.join(', ')}`)
+      for (const branch of savedBranches) {
+        initWaBot(false, branch).catch((err) => {
+          console.warn(`[WA-BOT-${branch}] Gagal auto-connect saat startup:`, err?.message || err)
+        })
+      }
+    }
+  } catch (err) {
+    console.warn('[WA-BOT] Gagal memeriksa sesi tersimpan:', err)
+  }
 
   // Bersihkan idempotency key basi secara berkala (tabel tumbuh tiap save).
   cleanupIdempotencyKeys()

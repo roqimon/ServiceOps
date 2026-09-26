@@ -37,11 +37,11 @@ SCHEDULED_DIR = os.path.join(BACKUPS_DIR, 'scheduled')
 STATUS_FILE = os.path.join(BACKUPS_DIR, 'backup_status.json')
 PB_DB = '/home/ubuntu/pocketbase/pb_data/data.db'
 
-# Retensi arsip (jumlah file terbaru yang disimpan per jenis)
+# Retensi arsip (jumlah snapshot terbaru yang disimpan per jenis)
 KEEP = {
-    'hourly': 48,     # ~2 hari ke belakang, resolusi per jam
-    'daily': 45,      # ~1.5 bulan, snapshot pertama hari itu
-    'weekly': 12,     # ~3 bulan, snapshot pertama minggu itu
+    'hourly': 10,     # max 10 sesi jam hari ini
+    'daily': 50,      # max 50 hari ke belakang (1 snapshot per hari)
+    'weekly': 8,      # max 8 minggu
 }
 
 
@@ -88,15 +88,19 @@ def gzip_file(src: str, dst: str) -> int:
 
 
 def prune(dirpath: str, keep: int) -> list[str]:
-    """Hapus arsip tertua; kembalikan daftar nama yang dihapus."""
+    """Hapus arsip/folder snapshot tertua; kembalikan daftar nama yang dihapus."""
     if not os.path.isdir(dirpath):
         return []
-    files = sorted(f for f in os.listdir(dirpath) if f.endswith('.gz'))
+    entries = sorted(f for f in os.listdir(dirpath) if not f.startswith('.'))
     removed = []
-    while len(files) > keep:
-        oldest = files.pop(0)
+    while len(entries) > keep:
+        oldest = entries.pop(0)
+        target = os.path.join(dirpath, oldest)
         try:
-            os.unlink(os.path.join(dirpath, oldest))
+            if os.path.isdir(target):
+                shutil.rmtree(target)
+            else:
+                os.unlink(target)
             removed.append(oldest)
         except OSError:
             pass

@@ -2137,27 +2137,24 @@ app.post('/api/auth/token', async (req, reply) => {
       }
     } catch {}
 
-    // Ringkasan arsip terjadwal: jumlah file yang tersimpan per jenis retensi.
-    // KENAPA: UI (tab Backup & Database) menampilkan "Arsip: N jam · N hari · ...",
-    // tetapi endpoint ini sebelumnya tidak pernah mengirim field `scheduled`,
-    // sehingga membuka tab Backup langsung melempar TypeError dan halaman
-    // menampilkan "Terjadi Kendala Tampilan".
-    const countFiles = (dir: string): number => {
-      let n = 0
+    // Ringkasan arsip terjadwal: jumlah snapshot sesi yang tersimpan per jenis retensi.
+    const countSessions = (dir: string): number => {
       try {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-          if (entry.isDirectory()) n += countFiles(path.join(dir, entry.name))
-          else n += 1
-        }
-      } catch { /* folder belum ada */ }
-      return n
+        if (!fs.existsSync(dir)) return 0
+        const entries = fs.readdirSync(dir, { withFileTypes: true })
+        const dirs = entries.filter((e) => e.isDirectory())
+        if (dirs.length > 0) return dirs.length
+        return entries.filter((e) => e.isFile() && /\.(gz|json)$/i.test(e.name)).length
+      } catch {
+        return 0
+      }
     }
 
     const scheduled = {
-      hourly: countFiles(path.join(scheduledDir, 'hourly')),
-      daily: countFiles(path.join(scheduledDir, 'daily')),
-      weekly: countFiles(path.join(scheduledDir, 'weekly')),
-      pocketbase: countFiles(path.join(scheduledDir, 'pocketbase')),
+      hourly: countSessions(path.join(scheduledDir, 'hourly')),
+      daily: countSessions(path.join(scheduledDir, 'daily')),
+      weekly: countSessions(path.join(scheduledDir, 'weekly')),
+      pocketbase: countSessions(path.join(scheduledDir, 'pocketbase')),
     }
 
     const readEntries = (dir: string) => {

@@ -133,7 +133,7 @@ async function runIntegration() {
     assert(sentMessages.length === 1, 'expected 1 reply')
     assert(sentMessages[0].text.includes('SERVIS & HM BERHASIL DICATAT'), 'reply should confirm service')
     assert(sentMessages[0].text.includes('PS 2'), 'reply should mention PS 2')
-    assert(sentMessages[0].text.includes('2026-09-24 *(Backdate)*'), 'reply should note backdate')
+    assert(sentMessages[0].text.includes('2026-09-24 (Backdate)'), 'reply should note backdate')
 
     // Verifikasi database disk
     const db = JSON.parse(fs.readFileSync(testDbFile, 'utf8'))

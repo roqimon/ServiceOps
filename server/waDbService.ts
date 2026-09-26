@@ -172,6 +172,38 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
     const tempFile = `${dbFile}.tmp_${Date.now()}`
     fs.writeFileSync(tempFile, JSON.stringify(db, null, 2), 'utf8')
     fs.renameSync(tempFile, dbFile)
+
+    // 6. Broadcast Realtime SSE & Update Version agar browser langsung update instan (< 1 detik)
+    try {
+      const { bumpDbVersion, broadcastRealtimeEvent } = await import('./api.js')
+      const newVersion = bumpDbVersion(branchCode)
+      broadcastRealtimeEvent({
+        type: 'db_updated',
+        branch: branchCode,
+        payload: {
+          via: 'wa-bot',
+          unitId: unit.id,
+          hm: newHm,
+          planId: completedPlan?.id,
+          timestamp: new Date().toISOString(),
+          dbVersion: newVersion,
+        },
+      })
+      broadcastRealtimeEvent({
+        type: 'delta_mutation',
+        branch: branchCode,
+        payload: {
+          table: 'units',
+          op: 'update',
+          item: unit,
+          plan: completedPlan,
+          timestamp: new Date().toISOString(),
+          dbVersion: newVersion,
+        },
+      })
+    } catch (realtimeErr) {
+      console.warn(`[WA-BOT-${branchCode}] Gagal broadcast realtime SSE:`, realtimeErr)
+    }
   } catch (err: any) {
     return {
       success: false,

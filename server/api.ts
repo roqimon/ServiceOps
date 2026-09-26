@@ -426,7 +426,7 @@ function getDbVersion(branch: string): number {
   }
 }
 
-function bumpDbVersion(branch: string): number {
+export function bumpDbVersion(branch: string): number {
   const b = branch.toUpperCase()
   const next = getDbVersion(b) + 1
   try {

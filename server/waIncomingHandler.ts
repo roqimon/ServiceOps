@@ -119,29 +119,29 @@ export async function handleIncomingWaMessage(
 
   // A. Perintah Bantuan (HELP)
   if (cmd.type === 'HELP') {
-    const helpText = `📱 *PANDUAN BOT SERVICEOPS CABANG ${branchCode}*
+    const helpText = `*PANDUAN BOT SERVICEOPS CABANG ${branchCode}*
 ━━━━━━━━━━━━━━━━━━━━━
 Halo, *${auth.mechanicName || 'Mekanik'}*!
-Anda dapat memperbarui jam kerja (HM) dan melaporkan servis selesai langsung dari WhatsApp:
+Format perintah pencatatan:
 
-1️⃣ *UPDATE HM SAJA*
-Format: \`[No Seri / 5 Karakter Akhir] [HM]\`
-Contoh:
-• \`A0816 200\`
-• \`HM A0816 200\`
-• \`A0816 200 24-09\` _(dengan tanggal)_
+1. UPDATE HM SAJA
+Format : [No Seri] [HM] (urutan bebas)
+Contoh :
+- KBUL7BDRHT8A74585 267
+- 74585 267
+- 267 74585
 
-2️⃣ *LAPOR SERVIS SELESAI + UPDATE HM*
-Format: \`[Jenis Servis] [No Seri] [HM]\`
-Contoh:
-• \`PS2 A0816 200\`
-• \`PS 500 A0816 500\`
-• \`24-09 PS2 A0816 200\` _(tanggal di depan)_
-• \`FGC A0816 50\`
+2. LAPOR SERVIS SELESAI + UPDATE HM
+Format : [Jenis Servis] [No Seri] [HM] (urutan bebas)
+Contoh :
+- PS2 74585 267
+- PS2 KBUL7BDRHT8A74585 267
+- 24-09 PS2 74585 267 (dengan tanggal)
 
-💡 *Format Tanggal Fleksibel:*
-Dapat diletakkan di depan atau belakang (\`24-09\`, \`24 sep\`, \`1/1/2026\`).
-_Jika tanpa tanggal, sistem otomatis menggunakan tanggal hari ini._`
+Catatan:
+- Urutan kata boleh dibolak-balik secara bebas.
+- Tanggal pengerjaan fleksibel (bisa di depan atau belakang).
+- Jika tanpa tanggal, otomatis menggunakan tanggal hari ini.`
 
     await sock.sendMessage(senderJid, { text: helpText })
     return true
@@ -155,9 +155,9 @@ _Jika tanpa tanggal, sistem otomatis menggunakan tanggal hari ini._`
     // Kasus 1: Unit Tidak Ditemukan
     if (match.status === 'NOT_FOUND') {
       await sock.sendMessage(senderJid, {
-        text: `❌ *UNIT TIDAK DITEMUKAN*
+        text: `*UNIT TIDAK DITEMUKAN*
 ━━━━━━━━━━━━━━━━━━━━━
-Nomor seri / akhiran *"${cmd.serialCandidate}"* tidak ditemukan pada data Cabang ${branchCode}.
+Nomor seri / akhiran "${cmd.serialCandidate}" tidak ditemukan pada data Cabang ${branchCode}.
 
 Mohon periksa kembali nomor seri pada unit alat berat Anda, atau ketik *!help* untuk panduan format.`,
       })
@@ -177,14 +177,14 @@ Mohon periksa kembali nomor seri pada unit alat berat Anda, atau ketik *!help* u
         .join('\n')
 
       await sock.sendMessage(senderJid, {
-        text: `⚠️ *DITEMUKAN BEBERAPA UNIT YANG COCOK*
+        text: `*DITEMUKAN BEBERAPA UNIT YANG COCOK*
 ━━━━━━━━━━━━━━━━━━━━━
-Akhiran *"${cmd.serialCandidate}"* dimiliki oleh ${match.collidedUnits.length} unit:
+Akhiran "${cmd.serialCandidate}" dimiliki oleh ${match.collidedUnits.length} unit:
 
 ${unitList}
 
-Mohon ketik lebih spesifik (misal sertakan model atau ketik SN lebih panjang):
-Contoh: \`${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}\``,
+Mohon ketik lebih spesifik (misal sertakan model atau ketik SN lengkap):
+Contoh: ${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}`,
       })
       return true
     }
@@ -203,14 +203,14 @@ Contoh: \`${match.collidedUnits[0].model} ${cmd.serialCandidate} ${cmd.hm}\``,
     // Sub-Kasus: Peringatan HM Baru Lebih Kecil
     if (updateResult.warning === 'HM_SMALLER') {
       await sock.sendMessage(senderJid, {
-        text: `⚠️ *PERINGATAN ANGKA HM LEBIH KECIL*
+        text: `*PERINGATAN: ANGKA HM LEBIH KECIL*
 ━━━━━━━━━━━━━━━━━━━━━
-🚜 Unit      : *${targetUnit.model}*
-🔢 No. Seri  : \`${targetUnit.serial}\`
-⏱️ HM Input  : *${cmd.hm} Jam*
-⏱️ HM Sistem : *${updateResult.oldHm} Jam*
+Unit       : *${targetUnit.model}*
+No. Seri   : \`${targetUnit.serial}\`
+HM Input   : *${cmd.hm} Jam*
+HM Sistem  : *${updateResult.oldHm} Jam*
 
-HM baru yang Anda masukkan (*${cmd.hm}*) lebih kecil dari HM yang tercatat sebelumnya (*${updateResult.oldHm}*).
+HM baru yang Anda masukkan (${cmd.hm}) lebih kecil dari HM yang tercatat sebelumnya (${updateResult.oldHm}).
 Mohon periksa apakah ada angka yang terlewat (kurang nol). Jika ada penggantian meteran baru, mohon hubungi Admin Cabang.`,
       })
       return true
@@ -218,44 +218,44 @@ Mohon periksa apakah ada angka yang terlewat (kurang nol). Jika ada penggantian 
 
     if (!updateResult.success) {
       await sock.sendMessage(senderJid, {
-        text: `❌ *GAGAL MEMPERBARUI DATA*\n\n${updateResult.error || 'Terjadi kesalahan sistem di server.'}`,
+        text: `*GAGAL MEMPERBARUI DATA*\n\n${updateResult.error || 'Terjadi kesalahan sistem di server.'}`,
       })
       return true
     }
 
-    // Sukses: Susun balasan rapi ke WhatsApp
-    const shortSn = targetUnit.serial.length > 7 ? `...${targetUnit.serial.slice(-5)}` : targetUnit.serial
+    // Sukses: Tulis SN LENGKAP tanpa disingkat, dan tanpa icon/emoji
+    const fullSn = targetUnit.serial
     const isService = cmd.type === 'SERVICE_DONE'
 
     const header = isService
-      ? `✅ *SERVIS & HM BERHASIL DICATAT!*`
-      : `✅ *UPDATE HM BERHASIL!*`
+      ? `*SERVIS & HM BERHASIL DICATAT*`
+      : `*UPDATE HM BERHASIL*`
 
     let detailPekerjaan = ''
     if (isService) {
       const planInfo = updateResult.completedPlan
-        ? `*${updateResult.completedPlan.job}* (Jadwal Ter-checklist DONE)`
+        ? `*${updateResult.completedPlan.job}* (Status: SELESAI / DONE)`
         : `*${cmd.job}* (Dicatat Selesai)`
-      detailPekerjaan = `🔧 Pekerjaan : ${planInfo}\n`
+      detailPekerjaan = `Pekerjaan  : ${planInfo}\n`
     }
 
     const tglInfo = cmd.isBackdate
-      ? `${cmd.serviceDate} *(Backdate)*`
-      : `${cmd.serviceDate} *(Hari ini)*`
+      ? `${cmd.serviceDate} (Backdate)`
+      : `${cmd.serviceDate} (Hari ini)`
 
     const responseMsg = `${header}
 ━━━━━━━━━━━━━━━━━━━━━
-🚜 Unit       : *${targetUnit.model}* (SN: \`${shortSn}\`)
-🏢 Customer   : *${updateResult.customerName}*
-${detailPekerjaan}⏱️ HM Baru    : *${updateResult.newHm} Jam* _(sebelumnya: ${updateResult.oldHm} Jam)_
-📅 Tgl Servis : ${tglInfo}
-👤 Pencatat   : *${auth.mechanicName || 'Mekanik'}*
-⏰ Diterima   : ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+Unit       : *${targetUnit.model}* (SN: \`${fullSn}\`)
+Customer   : *${updateResult.customerName}*
+${detailPekerjaan}HM Baru    : *${updateResult.newHm} Jam* (sebelumnya: ${updateResult.oldHm} Jam)
+Tgl Servis : ${tglInfo}
+Pencatat   : *${auth.mechanicName || 'Mekanik'}*
+Waktu      : ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
 ━━━━━━━━━━━━━━━━━━━━━
-Data di web ServiceOps otomatis tersinkronisasi!`
+Data ServiceOps otomatis tersinkronisasi.`
 
     await sock.sendMessage(senderJid, { text: responseMsg })
-    console.log(`[WA-BOT-${branchCode}] ✅ Berhasil memproses pesan dari ${auth.mechanicName}: ${rawText}`)
+    console.log(`[WA-BOT-${branchCode}] Berhasil memproses pesan dari ${auth.mechanicName}: ${rawText}`)
     return true
   }
 

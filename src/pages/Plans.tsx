@@ -90,6 +90,57 @@ function richStatus(p: ServicePlan, today: string, db?: DB): { label: string; to
   return { label: s.label, tone: s.tone }
 }
 
+export function getPlanOnTimeStatus(p: ServicePlan, db?: DB): { isOnTime: boolean; diffDays: number; label: string; tone: Tone; title: string } | null {
+  if (p.status !== 'done') return null
+
+  const u = db && p.unitId ? db.units.find((x) => x.id === p.unitId) : undefined
+  const exec = db && db.serviceExecutions ? db.serviceExecutions.find((e) => e.servicePlanId === p.id) : undefined
+  const actualEnd = (p.completionDate || exec?.actualEndDate || p.plannedDate || '').slice(0, 10)
+  const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
+
+  let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
+  if (p.completionDate && p.plannedDate && p.completionDate !== p.plannedDate) {
+    baselinePlanDate = p.plannedDate.slice(0, 10)
+  } else if (u?.deliveryDate) {
+    const del = u.deliveryDate.slice(0, 10)
+    if (jobKey === 'FGC') {
+      baselinePlanDate = del
+    } else if (jobKey === 'PS1') {
+      baselinePlanDate = addMonths(del, 1)
+    } else if (jobKey === 'PS2') {
+      baselinePlanDate = addMonths(del, 4)
+    } else if (jobKey === 'PS3') {
+      baselinePlanDate = addMonths(del, 10)
+    }
+  }
+
+  if (!actualEnd || !baselinePlanDate) return null
+
+  const pDateObj = new Date(baselinePlanDate)
+  const aDateObj = new Date(actualEnd)
+  const diffMs = aDateObj.getTime() - pDateObj.getTime()
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
+
+  // Toleransi 7 hari
+  if (diffDays > 7) {
+    return {
+      isOnTime: false,
+      diffDays,
+      label: `Telat +${diffDays}h`,
+      tone: 'red',
+      title: `Plan: ${baselinePlanDate} | Selesai: ${actualEnd} (Lewat toleransi 7 hari: selisih +${diffDays} hari)`
+    }
+  }
+
+  return {
+    isOnTime: true,
+    diffDays,
+    label: diffDays <= 0 ? 'Tepat Waktu' : `+${diffDays}h (Toleransi)`,
+    tone: 'green',
+    title: `Plan: ${baselinePlanDate} | Selesai: ${actualEnd} (Selesai tepat waktu / masih dalam toleransi 7 hari)`
+  }
+}
+
 
 /** Part readiness (model codex) — 4 state: Ready / Partial / Not Ready / By Customer. */
 function partBadge(p: ServicePlan): { label: string; tone: string } {
@@ -942,6 +993,16 @@ export default function Plans() {
         if (statusFilter.includes('overdue')) {
           const b = bucketOf(p, today, db)
           if (b !== 'overdue') return false
+        }
+        if (statusFilter.includes('ontime')) {
+          if (p.status !== 'done') return false
+          const ots = getPlanOnTimeStatus(p, db)
+          if (!ots || !ots.isOnTime) return false
+        }
+        if (statusFilter.includes('late')) {
+          if (p.status !== 'done') return false
+          const ots = getPlanOnTimeStatus(p, db)
+          if (!ots || ots.isOnTime) return false
         }
         return true
       })
@@ -2688,6 +2749,57 @@ export default function Plans() {
             </div>
           )}
 
+          {/* Banner Filter Ketepatan Waktu (On-Time / Selesai Telat) */}
+          {(statusFilter.includes('ontime') || statusFilter.includes('late')) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                background: statusFilter.includes('ontime') ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                border: `1px solid ${statusFilter.includes('ontime') ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
+                borderRadius: '8px',
+                marginBottom: '14px',
+                fontSize: '13px',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '18px' }}>{statusFilter.includes('ontime') ? '🟢' : '🔴'}</span>
+                <div>
+                  <span style={{ color: statusFilter.includes('ontime') ? 'var(--good)' : 'var(--danger)', fontWeight: 800 }}>
+                    Filter Aktif: {statusFilter.includes('ontime') ? 'Pengerjaan Tepat Waktu (Toleransi 7 Hari)' : 'Pengerjaan Selesai Telat'}
+                    {monthFilter ? ` · Bulan ${monthFilter}` : yearFilter ? ` · Tahun ${yearFilter}` : ''}
+                  </span>
+                  <span style={{ color: 'var(--muted)', fontSize: '12px', marginLeft: '6px' }}>
+                    Menampilkan <strong>{plans.length} unit plan</strong> yang dikerjakan {statusFilter.includes('ontime') ? 'sesuai jadwal / toleransi' : 'melewati batas toleransi 7 hari'}.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  setStatusFilter((prev) => prev.filter((s) => s !== 'ontime' && s !== 'late'))
+                  const nextParams = new URLSearchParams(searchParams)
+                  nextParams.delete('status')
+                  setSearchParams(nextParams, { replace: true })
+                }}
+                style={{
+                  color: statusFilter.includes('ontime') ? 'var(--good)' : 'var(--danger)',
+                  borderColor: statusFilter.includes('ontime') ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  padding: '4px 10px',
+                }}
+              >
+                ✕ Hapus Filter Ketepatan
+              </button>
+            </div>
+          )}
+
           {scheduledFilter && (
             <div
               style={{
@@ -3646,7 +3758,33 @@ export default function Plans() {
                                 {mechanicNames(db, getPlanMechanicIds(p))}
                               </div>
                             </td>
-                            <td><Badge tone={rs.tone} dot>{rs.label}</Badge></td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start' }}>
+                                <Badge tone={rs.tone} dot>{rs.label}</Badge>
+                                {(() => {
+                                  const ots = getPlanOnTimeStatus(p, db)
+                                  if (!ots) return null
+                                  return (
+                                    <span
+                                      style={{
+                                        fontSize: '9.5px',
+                                        fontWeight: 700,
+                                        padding: '1px 5px',
+                                        borderRadius: '3px',
+                                        background: ots.isOnTime ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                                        color: ots.isOnTime ? 'var(--good)' : 'var(--danger)',
+                                        border: `1px solid ${ots.isOnTime ? 'rgba(34, 197, 94, 0.25)' : 'rgba(239, 68, 68, 0.25)'}`,
+                                        whiteSpace: 'nowrap',
+                                        cursor: 'help',
+                                      }}
+                                      title={ots.title}
+                                    >
+                                      {ots.isOnTime ? '🟢 ' : '🔴 '}{ots.label}
+                                    </span>
+                                  )
+                                })()}
+                              </div>
+                            </td>
                             <td><Badge tone={rp.tone as Tone} dot>{rp.label}</Badge></td>
                             <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                               <div style={{ display: 'flex', gap: '4px', justifyContent: 'center', alignItems: 'center' }}>

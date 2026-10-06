@@ -1522,8 +1522,13 @@ export default function DashboardV2() {
                                   width: '100%',
                                   background: 'rgba(148, 163, 184, 0.2)',
                                   transition: 'height 0.4s ease',
+                                  cursor: 'pointer',
                                 }}
-                                title="Belum Selesai"
+                                title={`${m.fullName}: Belum Selesai (${m.total - m.done} unit). Klik untuk melihat di Plan Service.`}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  nav(`/plans?month=${m.prefix}`)
+                                }}
                               />
                             )}
                             {latePct > 0 && (
@@ -1533,8 +1538,13 @@ export default function DashboardV2() {
                                   width: '100%',
                                   background: 'var(--danger)',
                                   transition: 'height 0.4s ease',
+                                  cursor: 'pointer',
                                 }}
-                                title="Selesai Telat"
+                                title={`${m.fullName}: 🔴 Selesai Telat (${m.late} unit). Klik untuk melihat detail unit telat!`}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  nav(`/plans?month=${m.prefix}&status=late`)
+                                }}
                               />
                             )}
                             {onTimePct > 0 && (
@@ -1544,8 +1554,13 @@ export default function DashboardV2() {
                                   width: '100%',
                                   background: 'var(--good)',
                                   transition: 'height 0.4s ease',
+                                  cursor: 'pointer',
                                 }}
-                                title="Tepat Waktu"
+                                title={`${m.fullName}: 🟢 Tepat Waktu (${m.onTime} unit). Klik untuk melihat detail unit tepat waktu!`}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  nav(`/plans?month=${m.prefix}&status=ontime`)
+                                }}
                               />
                             )}
                           </>
@@ -2132,8 +2147,24 @@ export default function DashboardV2() {
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                      <span style={{ color: 'var(--good)', fontWeight: 600 }}>🟢 Tepat: {onTimeStats.onTimeCount} ({onTimeStats.onTimeRate}%)</span>
-                      <span style={{ color: onTimeStats.lateCount > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: 600 }}>🔴 Telat: {onTimeStats.lateCount} ({onTimeStats.lateRate}%)</span>
+                      <span
+                        onClick={() => nav(`/plans?status=ontime${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)}
+                        style={{ color: 'var(--good)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                        title="Klik untuk melihat daftar unit tepat waktu di Plan Service"
+                      >
+                        🟢 Tepat: {onTimeStats.onTimeCount} ({onTimeStats.onTimeRate}%) ↗
+                      </span>
+                      <span
+                        onClick={() => {
+                          if (onTimeStats.lateCount > 0) {
+                            nav(`/plans?status=late${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)
+                          }
+                        }}
+                        style={{ color: onTimeStats.lateCount > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: 700, cursor: onTimeStats.lateCount > 0 ? 'pointer' : 'default', textDecoration: onTimeStats.lateCount > 0 ? 'underline' : 'none' }}
+                        title={onTimeStats.lateCount > 0 ? "Klik untuk melihat daftar unit selesai telat di Plan Service" : ""}
+                      >
+                        🔴 Telat: {onTimeStats.lateCount} ({onTimeStats.lateRate}%) {onTimeStats.lateCount > 0 ? '↗' : ''}
+                      </span>
                     </div>
                   </div>
                 </div>

@@ -5,7 +5,7 @@ import { getSUBranchSummaries, refreshSUAggregatedData } from '../db'
 import { KNOWN_BRANCHES } from '../supabase'
 import { useApp } from '../useApp'
 import { serviceStats, effDate, cleanModel } from '../rules'
-import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO } from '../dates'
+import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO, addMonths } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 import { copyText } from '../notify'
@@ -106,6 +106,7 @@ export default function DashboardV2() {
   const [chartCustomerFilter, setChartCustomerFilter] = useState<string[]>([])
   const [chartPeriodFilter, setChartPeriodFilter] = useState<string[]>([])
   const [chartJobFilter, setChartJobFilter] = useState<string[]>([])
+  const [performanceViewMode, setPerformanceViewMode] = useState<'default' | 'ontime'>('ontime')
   const [copiedSku, setCopiedSku] = useState<string | null>(null)
   const [copiedAll, setCopiedAll] = useState(false)
   const [skuSortKey, setSkuSortKey] = useState<'pn' | 'qty'>('pn')
@@ -587,6 +588,106 @@ export default function DashboardV2() {
     return counts
   }, [timeframePlans])
 
+  // ON-TIME VS ACTUAL EXECUTION STATS (Plan vs Aktual Ketepatan Waktu)
+  const onTimeStats = useMemo(() => {
+    const execMap = new Map<string, string>()
+    ;(activeDb.serviceExecutions || []).forEach((e) => {
+      if (e.servicePlanId && e.actualEndDate) {
+        execMap.set(e.servicePlanId, e.actualEndDate.slice(0, 10))
+      }
+    })
+
+    const donePlans = (timeframePlans || []).filter((p) => p.status === 'done')
+    const totalDone = donePlans.length
+
+    let onTimeCount = 0
+    let lateCount = 0
+    let totalDelayDays = 0
+
+    const jobBreakdown: Record<string, { totalDone: number; onTime: number; late: number }> = {
+      FGC: { totalDone: 0, onTime: 0, late: 0 },
+      PS1: { totalDone: 0, onTime: 0, late: 0 },
+      PS2: { totalDone: 0, onTime: 0, late: 0 },
+      PS3: { totalDone: 0, onTime: 0, late: 0 },
+    }
+
+    const unitMap = new Map<string, any>()
+    ;(activeDb.units || []).forEach((u) => {
+      unitMap.set(u.id, u)
+    })
+
+    donePlans.forEach((p) => {
+      const u = p.unitId ? unitMap.get(p.unitId) : undefined
+      const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
+      const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
+
+      // Tentukan tanggal rencana target (baseline plan):
+      // 1. Jika ada completionDate yang berbeda dari plannedDate, maka plannedDate adalah plan asli
+      // 2. Jika completionDate tidak ada / sama dengan plannedDate (akibat import lama yang menimpa planDate),
+      //    hitung tanggal rencana baku dari deliveryDate unit:
+      //    - FGC: deliveryDate
+      //    - PS1: deliveryDate + 1 bulan
+      //    - PS2: deliveryDate + 4 bulan (atau baseDate + 3 bulan)
+      //    - PS3: deliveryDate + 10 bulan (atau baseDate + 6 bulan)
+      let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
+      if (p.completionDate && p.plannedDate && p.completionDate !== p.plannedDate) {
+        baselinePlanDate = p.plannedDate.slice(0, 10)
+      } else if (u?.deliveryDate) {
+        const del = u.deliveryDate.slice(0, 10)
+        if (jobKey === 'FGC') {
+          baselinePlanDate = del
+        } else if (jobKey === 'PS1') {
+          baselinePlanDate = addMonths(del, 1)
+        } else if (jobKey === 'PS2') {
+          baselinePlanDate = addMonths(del, 4)
+        } else if (jobKey === 'PS3') {
+          baselinePlanDate = addMonths(del, 10)
+        }
+      }
+
+      if (!jobBreakdown[jobKey]) {
+        jobBreakdown[jobKey] = { totalDone: 0, onTime: 0, late: 0 }
+      }
+      jobBreakdown[jobKey].totalDone += 1
+
+      // Toleransi 7 hari dari baseline plan date: jika selesai melebihi baselinePlanDate + 7 hari, baru dihitung telat
+      let isLate = false
+      let diffDays = 0
+      if (actualEnd && baselinePlanDate) {
+        const pDateObj = new Date(baselinePlanDate)
+        const aDateObj = new Date(actualEnd)
+        const diffMs = aDateObj.getTime() - pDateObj.getTime()
+        diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
+        if (diffDays > 7) {
+          isLate = true
+        }
+      }
+
+      if (isLate) {
+        lateCount += 1
+        jobBreakdown[jobKey].late += 1
+        totalDelayDays += Math.max(1, diffDays)
+      } else {
+        onTimeCount += 1
+        jobBreakdown[jobKey].onTime += 1
+      }
+    })
+
+    const onTimeRate = totalDone > 0 ? Math.round((onTimeCount / totalDone) * 100) : 100
+    const lateRate = totalDone > 0 ? Math.round((lateCount / totalDone) * 100) : 0
+    const avgDelayDays = lateCount > 0 ? (totalDelayDays / lateCount).toFixed(1) : '0'
+
+    return {
+      totalDone,
+      onTimeCount,
+      lateCount,
+      onTimeRate,
+      lateRate,
+      avgDelayDays,
+      jobBreakdown,
+    }
+  }, [timeframePlans, activeDb.serviceExecutions])
+
   // PIPELINE STATUS DISTRIBUTION (Funnel Servis) - fokus kesiapan spare part
   const servicePipeline = useMemo(() => {
     const total = timeframePlans.length
@@ -638,12 +739,64 @@ export default function DashboardV2() {
   }, [timeframePlans, activeDb, today])
 
   const monthlyTrend = useMemo(() => {
+    const execMap = new Map<string, string>()
+    ;(activeDb.serviceExecutions || []).forEach((e) => {
+      if (e.servicePlanId && e.actualEndDate) {
+        execMap.set(e.servicePlanId, e.actualEndDate.slice(0, 10))
+      }
+    })
+
+    const unitMap = new Map<string, any>()
+    ;(activeDb.units || []).forEach((u) => {
+      unitMap.set(u.id, u)
+    })
+
     const months = Array.from({ length: 12 }, (_, i) => {
       const prefix = `${selectedYear}-${String(i + 1).padStart(2, '0')}`
       const mPlans = activeDb.servicePlans.filter((p) => effDate(activeDb, p, today).startsWith(prefix))
       const total = mPlans.length
-      const done = mPlans.filter((p) => p.status === 'done').length
+      const donePlans = mPlans.filter((p) => p.status === 'done')
+      const done = donePlans.length
       const overdue = mPlans.filter((p) => p.status !== 'done' && effDate(activeDb, p, today) < today).length
+
+      let onTime = 0
+      let late = 0
+      donePlans.forEach((p) => {
+        const u = p.unitId ? unitMap.get(p.unitId) : undefined
+        const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
+        const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
+
+        let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
+        if (p.completionDate && p.plannedDate && p.completionDate !== p.plannedDate) {
+          baselinePlanDate = p.plannedDate.slice(0, 10)
+        } else if (u?.deliveryDate) {
+          const del = u.deliveryDate.slice(0, 10)
+          if (jobKey === 'FGC') {
+            baselinePlanDate = del
+          } else if (jobKey === 'PS1') {
+            baselinePlanDate = addMonths(del, 1)
+          } else if (jobKey === 'PS2') {
+            baselinePlanDate = addMonths(del, 4)
+          } else if (jobKey === 'PS3') {
+            baselinePlanDate = addMonths(del, 10)
+          }
+        }
+
+        let isLate = false
+        if (actualEnd && baselinePlanDate) {
+          const diffMs = new Date(actualEnd).getTime() - new Date(baselinePlanDate).getTime()
+          const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
+          if (diffDays > 7) {
+            isLate = true
+          }
+        }
+        if (isLate) {
+          late += 1
+        } else {
+          onTime += 1
+        }
+      })
+
       return {
         monthIdx: i,
         monthName: MONTHS[i],
@@ -652,6 +805,8 @@ export default function DashboardV2() {
         total,
         done,
         overdue,
+        onTime,
+        late,
       }
     })
     const maxTotal = Math.max(1, ...months.map((m) => m.total))
@@ -1205,10 +1360,14 @@ export default function DashboardV2() {
             <div className="sec-head" style={{ marginBottom: isTvMode ? 6 : 4 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: isTvMode ? 15.5 : 14, fontWeight: 800 }}>
-                  📈 Tren Eksekusi Bulanan ({selectedYear})
+                  {performanceViewMode === 'default' 
+                    ? `📈 Tren Eksekusi Bulanan (${selectedYear})` 
+                    : `⏱️ Tren Ketepatan Waktu Bulanan (${selectedYear})`}
                 </h2>
                 <span style={{ fontSize: isTvMode ? 11.5 : 11, color: 'var(--muted)' }}>
-                  Klik batang bulan untuk memfilter data pada bulan tersebut
+                  {performanceViewMode === 'default' 
+                    ? 'Klik batang bulan untuk memfilter data pada bulan tersebut' 
+                    : 'Perbandingan pengerjaan Tepat Waktu vs Telat per bulan'}
                 </span>
               </div>
               <span style={{ fontSize: isTvMode ? 12.5 : 11.5, fontWeight: 700, color: 'var(--accent)' }}>
@@ -1238,8 +1397,15 @@ export default function DashboardV2() {
                 const overduePct = m.total > 0 ? (m.overdue / m.total) * 100 : 0
                 const pendingPct = m.total > 0 ? Math.max(0, 100 - donePct - overduePct) : 0
 
+                // Mode Ketepatan Waktu Rasio
+                const onTimePct = m.total > 0 ? (m.onTime / m.total) * 100 : 0
+                const latePct = m.total > 0 ? (m.late / m.total) * 100 : 0
+                const onTimeRateOfDone = m.done > 0 ? Math.round((m.onTime / m.done) * 100) : 100
+
                 const labelColor = isSelected
                   ? 'var(--accent)'
+                  : performanceViewMode === 'ontime'
+                  ? (m.done > 0 && m.late > 0 ? 'var(--warn)' : m.done > 0 ? 'var(--good)' : 'var(--muted)')
                   : isCompleted
                   ? 'var(--good)'
                   : m.done === 0 && m.overdue > 0
@@ -1247,6 +1413,10 @@ export default function DashboardV2() {
                   : m.total > 0
                   ? 'var(--text)'
                   : 'var(--muted)'
+
+                const tooltipText = performanceViewMode === 'default'
+                  ? `${m.fullName} ${selectedYear}:\n• Total Target: ${m.total} Plan\n• Selesai (Done): ${m.done} (${Math.round(donePct)}%)\n• Terlambat (Overdue): ${m.overdue}\n• Terjadwal: ${m.total - m.done - m.overdue}\nKlik untuk memfilter bulan ini`
+                  : `${m.fullName} ${selectedYear} (Ketepatan Waktu):\n• Total Selesai: ${m.done} Plan\n• 🟢 Tepat Waktu: ${m.onTime} (${onTimeRateOfDone}%)\n• 🔴 Selesai Telat: ${m.late}\n• ⚪ Belum Selesai: ${m.total - m.done}\nKlik untuk memfilter bulan ini`
 
                 return (
                   <div
@@ -1262,7 +1432,7 @@ export default function DashboardV2() {
                       cursor: 'pointer',
                       position: 'relative',
                     }}
-                    title={`${m.fullName} ${selectedYear}:\n• Total Target: ${m.total} Plan\n• Selesai (Done): ${m.done} (${Math.round(donePct)}%)\n• Terlambat (Overdue): ${m.overdue}\n• Terjadwal: ${m.total - m.done - m.overdue}\nKlik untuk memfilter bulan ini`}
+                    title={tooltipText}
                   >
                     <span
                       style={{
@@ -1277,8 +1447,14 @@ export default function DashboardV2() {
                         lineHeight: 1,
                       }}
                     >
-                      {isCompleted && <span style={{ fontSize: isTvMode ? 10 : 8.5 }}>✓</span>}
-                      {m.total > 0 ? `${m.done}/${m.total}` : '-'}
+                      {performanceViewMode === 'ontime' ? (
+                        m.done > 0 ? `${m.onTime}/${m.done}` : '-'
+                      ) : (
+                        <>
+                          {isCompleted && <span style={{ fontSize: isTvMode ? 10 : 8.5 }}>✓</span>}
+                          {m.total > 0 ? `${m.done}/${m.total}` : '-'}
+                        </>
+                      )}
                     </span>
 
                     <div
@@ -1303,38 +1479,77 @@ export default function DashboardV2() {
                       }}
                     >
                       {m.total > 0 && (
-                        <>
-                          {overduePct > 0 && (
-                            <div
-                              style={{
-                                height: `${overduePct}%`,
-                                width: '100%',
-                                background: 'var(--danger)',
-                                transition: 'height 0.4s ease',
-                              }}
-                            />
-                          )}
-                          {pendingPct > 0 && (
-                            <div
-                              style={{
-                                height: `${pendingPct}%`,
-                                width: '100%',
-                                background: 'rgba(37, 99, 235, 0.22)',
-                                transition: 'height 0.4s ease',
-                              }}
-                            />
-                          )}
-                          {donePct > 0 && (
-                            <div
-                              style={{
-                                height: `${donePct}%`,
-                                width: '100%',
-                                background: 'var(--good)',
-                                transition: 'height 0.4s ease',
-                              }}
-                            />
-                          )}
-                        </>
+                        performanceViewMode === 'default' ? (
+                          <>
+                            {overduePct > 0 && (
+                              <div
+                                style={{
+                                  height: `${overduePct}%`,
+                                  width: '100%',
+                                  background: 'var(--danger)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                              />
+                            )}
+                            {pendingPct > 0 && (
+                              <div
+                                style={{
+                                  height: `${pendingPct}%`,
+                                  width: '100%',
+                                  background: 'rgba(37, 99, 235, 0.22)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                              />
+                            )}
+                            {donePct > 0 && (
+                              <div
+                                style={{
+                                  height: `${donePct}%`,
+                                  width: '100%',
+                                  background: 'var(--good)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                              />
+                            )}
+                          </>
+                        ) : (
+                          /* DIAGRAM BATANG MODE KETEPATAN WAKTU: BELUM SELESAI + TELAT + TEPAT WAKTU */
+                          <>
+                            {pendingPct + overduePct > 0 && (
+                              <div
+                                style={{
+                                  height: `${pendingPct + overduePct}%`,
+                                  width: '100%',
+                                  background: 'rgba(148, 163, 184, 0.2)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                                title="Belum Selesai"
+                              />
+                            )}
+                            {latePct > 0 && (
+                              <div
+                                style={{
+                                  height: `${latePct}%`,
+                                  width: '100%',
+                                  background: 'var(--danger)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                                title="Selesai Telat"
+                              />
+                            )}
+                            {onTimePct > 0 && (
+                              <div
+                                style={{
+                                  height: `${onTimePct}%`,
+                                  width: '100%',
+                                  background: 'var(--good)',
+                                  transition: 'height 0.4s ease',
+                                }}
+                                title="Tepat Waktu"
+                              />
+                            )}
+                          </>
+                        )
                       )}
                     </div>
 
@@ -1356,17 +1571,31 @@ export default function DashboardV2() {
 
             {/* Monthly Trend Legend */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: isTvMode ? 11.5 : 10.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: isTvMode ? 14 : 10, flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--good)' }} /> Selesai
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--danger)' }} /> Overdue
-                </span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'rgba(37, 99, 235, 0.35)' }} /> Terjadwal
-                </span>
-              </div>
+              {performanceViewMode === 'default' ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: isTvMode ? 14 : 10, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--good)' }} /> Selesai
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--danger)' }} /> Overdue
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'rgba(37, 99, 235, 0.35)' }} /> Terjadwal
+                  </span>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: isTvMode ? 14 : 10, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--good)' }} /> Tepat Waktu
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'var(--danger)' }} /> Selesai Telat
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: isTvMode ? 9 : 7, height: isTvMode ? 9 : 7, borderRadius: 2, background: 'rgba(148, 163, 184, 0.3)' }} /> Belum Selesai
+                  </span>
+                </div>
+              )}
               <button
                 type="button"
                 className="btn ghost small"
@@ -1467,221 +1696,468 @@ export default function DashboardV2() {
               boxSizing: 'border-box',
             }}
           >
-            <div className="sec-head" style={{ marginBottom: 0 }}>
+            <div className="sec-head" style={{ marginBottom: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: isTvMode ? 15.5 : 14, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  🎯 Performa Servis &amp; Realisasi Target
+                  {performanceViewMode === 'default' ? '🎯 Performa Servis & Realisasi Target' : '⏱️ Ketepatan Waktu (Plan vs Aktual)'}
                 </h2>
                 <span style={{ fontSize: isTvMode ? 11.5 : 11, color: 'var(--muted)' }}>
-                  Kesehatan Eksekusi vs Pemenuhan Kuota {pacingData.periodName}
+                  {performanceViewMode === 'default' 
+                    ? `Kesehatan Eksekusi vs Pemenuhan Kuota ${pacingData.periodName}` 
+                    : `Analisis On-Time vs Telat Pengerjaan Selesai ${pacingData.periodName}`}
                 </span>
               </div>
-              <span
-                style={{
-                  fontSize: isTvMode ? 11 : 10.5,
-                  fontWeight: 700,
-                  padding: isTvMode ? '4px 10px' : '3px 8px',
-                  borderRadius: 12,
-                  background: pacingData.statusTone === 'good' ? 'rgba(34, 197, 94, 0.12)' : pacingData.statusTone === 'warn' ? 'rgba(234, 179, 8, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                  color: pacingData.statusTone === 'good' ? 'var(--good)' : pacingData.statusTone === 'warn' ? 'var(--warn)' : 'var(--danger)',
-                  border: `1px solid ${pacingData.statusTone === 'good' ? 'rgba(34, 197, 94, 0.3)' : pacingData.statusTone === 'warn' ? 'rgba(234, 179, 8, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  whiteSpace: 'nowrap'
-                }}
-                title={pacingData.message}
-              >
-                <span>{pacingData.statusIcon}</span>
-                <span>{pacingData.statusLabel}</span>
-              </span>
-            </div>
 
-            {/* DUAL METRIC CARDS CONTAINER */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isTvMode ? 12 : 10, flex: isTvMode ? 1.15 : 'none' }}>
-              {/* METRIC 1: KESEHATAN EKSEKUSI (COVERAGE) */}
-              <div
-                style={{
-                  background: 'var(--panel-2)',
-                  borderRadius: isTvMode ? 10 : 8,
-                  border: '1px solid var(--border)',
-                  padding: isTvMode ? '14px 16px' : '10px 12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  position: 'relative',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                      🏥 Kesehatan Servis
-                    </div>
-                    <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
-                      Kepatuhan Jadwal (On-Time Rate)
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: isTvMode ? 10 : 9.5,
-                      fontWeight: 800,
-                      color: coverageHealth.color,
-                      background: coverageHealth.badgeBg,
-                      padding: '2px 6px',
-                      borderRadius: 4,
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    {coverageHealth.icon} {coverageHealth.label}
-                  </span>
-                </div>
-
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {/* TOGGLE SWITCHER BUTTON GROUP */}
                 <div
                   style={{
-                    flex: 1,
-                    display: 'flex',
+                    display: 'inline-flex',
+                    background: 'var(--panel-2, rgba(255,255,255,0.06))',
+                    border: '1px solid var(--border)',
+                    borderRadius: 20,
+                    padding: 2,
+                    gap: 2,
+                  }}
+                  title="Pindah mode tampilan grafik performa target vs ketepatan waktu pengerjaan"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPerformanceViewMode('default')}
+                    style={{
+                      border: 'none',
+                      background: performanceViewMode === 'default' ? 'var(--accent)' : 'transparent',
+                      color: performanceViewMode === 'default' ? '#fff' : 'var(--muted)',
+                      fontSize: isTvMode ? 11 : 10,
+                      fontWeight: 700,
+                      padding: isTvMode ? '3px 10px' : '2px 8px',
+                      borderRadius: 16,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <span>🎯</span>
+                    <span>Realisasi Target</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPerformanceViewMode('ontime')}
+                    style={{
+                      border: 'none',
+                      background: performanceViewMode === 'ontime' ? 'var(--accent)' : 'transparent',
+                      color: performanceViewMode === 'ontime' ? '#fff' : 'var(--muted)',
+                      fontSize: isTvMode ? 11 : 10,
+                      fontWeight: 700,
+                      padding: isTvMode ? '3px 10px' : '2px 8px',
+                      borderRadius: 16,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <span>⏱️</span>
+                    <span>Ketepatan Waktu</span>
+                  </button>
+                </div>
+
+                <span
+                  style={{
+                    fontSize: isTvMode ? 11 : 10.5,
+                    fontWeight: 700,
+                    padding: isTvMode ? '4px 10px' : '3px 8px',
+                    borderRadius: 12,
+                    background: pacingData.statusTone === 'good' ? 'rgba(34, 197, 94, 0.12)' : pacingData.statusTone === 'warn' ? 'rgba(234, 179, 8, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                    color: pacingData.statusTone === 'good' ? 'var(--good)' : pacingData.statusTone === 'warn' ? 'var(--warn)' : 'var(--danger)',
+                    border: `1px solid ${pacingData.statusTone === 'good' ? 'rgba(34, 197, 94, 0.3)' : pacingData.statusTone === 'warn' ? 'rgba(234, 179, 8, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    gap: isTvMode ? 16 : 10,
-                    justifyContent: 'flex-start',
+                    gap: 4,
+                    whiteSpace: 'nowrap'
+                  }}
+                  title={pacingData.message}
+                >
+                  <span>{pacingData.statusIcon}</span>
+                  <span>{pacingData.statusLabel}</span>
+                </span>
+              </div>
+            </div>
+
+            {/* DUAL METRIC CARDS CONTAINER (BERUBAH DINAMIS MENGIKUTI TOGGLE) */}
+            {performanceViewMode === 'default' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isTvMode ? 12 : 10, flex: isTvMode ? 1.15 : 'none' }}>
+                {/* METRIC 1: KESEHATAN EKSEKUSI (COVERAGE) */}
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    borderRadius: isTvMode ? 10 : 8,
+                    border: '1px solid var(--border)',
+                    padding: isTvMode ? '14px 16px' : '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    position: 'relative',
                   }}
                 >
-                  {/* DIAGRAM DONAT LEBIH BESAR */}
-                  <div style={{ position: 'relative', width: isTvMode ? 122 : 76, height: isTvMode ? 122 : 76, flexShrink: 0 }}>
-                    <svg viewBox="0 0 140 140" style={{ width: '100%', height: '100%', transform: 'rotate(-90deg)' }}>
-                      <circle cx="70" cy="70" r="60" fill="none" stroke="var(--border)" strokeWidth={isTvMode ? 16 : 14} />
-                      <circle
-                        cx="70"
-                        cy="70"
-                        r="60"
-                        fill="none"
-                        stroke={covColor}
-                        strokeWidth={isTvMode ? 16 : 14}
-                        strokeDasharray={ringFill(kpiData.kesehatanScore)}
-                        strokeLinecap="round"
-                        style={{ transition: 'stroke-dasharray 0.8s ease' }}
-                      />
-                    </svg>
-                    <div
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--text)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        🏥 Kesehatan Servis
+                      </div>
+                      <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
+                        Kepatuhan Jadwal (On-Time Rate)
+                      </div>
+                    </div>
+                    <span
                       style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        textAlign: 'center',
+                        fontSize: isTvMode ? 10 : 9.5,
+                        fontWeight: 800,
+                        color: coverageHealth.color,
+                        background: coverageHealth.badgeBg,
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        whiteSpace: 'nowrap'
                       }}
                     >
-                      <span style={{ fontSize: isTvMode ? 28 : 18, fontWeight: 900, color: covColor, lineHeight: 1 }}>
-                        {kpiData.kesehatanScore}%
+                      {coverageHealth.icon} {coverageHealth.label}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: isTvMode ? 16 : 10,
+                      justifyContent: 'flex-start',
+                    }}
+                  >
+                    {/* DIAGRAM DONAT LEBIH BESAR */}
+                    <div style={{ position: 'relative', width: isTvMode ? 122 : 76, height: isTvMode ? 122 : 76, flexShrink: 0 }}>
+                      <svg viewBox="0 0 140 140" style={{ width: '100%', height: '100%', transform: 'rotate(-90deg)' }}>
+                        <circle cx="70" cy="70" r="60" fill="none" stroke="var(--border)" strokeWidth={isTvMode ? 16 : 14} />
+                        <circle
+                          cx="70"
+                          cy="70"
+                          r="60"
+                          fill="none"
+                          stroke={covColor}
+                          strokeWidth={isTvMode ? 16 : 14}
+                          strokeDasharray={ringFill(kpiData.kesehatanScore)}
+                          strokeLinecap="round"
+                          style={{ transition: 'stroke-dasharray 0.8s ease' }}
+                        />
+                      </svg>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <span style={{ fontSize: isTvMode ? 28 : 18, fontWeight: 900, color: covColor, lineHeight: 1 }}>
+                          {kpiData.kesehatanScore}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 4 : 2, minWidth: 0, justifyContent: 'center' }}>
+                      <span style={{ fontSize: isTvMode ? 13 : 12, fontWeight: 800, color: 'var(--text)' }}>
+                        {kpiData.total - kpiData.overdue} <span style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 600, color: 'var(--muted)' }}>dari {kpiData.total} on-track</span>
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 11.5 : 10.5, color: kpiData.overdue > 0 ? 'var(--danger)' : 'var(--good)', fontWeight: 700 }}>
+                        {kpiData.overdue > 0 ? `⚠️ ${kpiData.overdue} overdue (telat)` : '✨ 0 overdue (nihil)'}
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
+                        Tingkat kepatuhan jadwal unit
                       </span>
                     </div>
                   </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 4 : 2, minWidth: 0, justifyContent: 'center' }}>
-                    <span style={{ fontSize: isTvMode ? 13 : 12, fontWeight: 800, color: 'var(--text)' }}>
-                      {kpiData.total - kpiData.overdue} <span style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 600, color: 'var(--muted)' }}>dari {kpiData.total} on-track</span>
-                    </span>
-                    <span style={{ fontSize: isTvMode ? 11.5 : 10.5, color: kpiData.overdue > 0 ? 'var(--danger)' : 'var(--good)', fontWeight: 700 }}>
-                      {kpiData.overdue > 0 ? `⚠️ ${kpiData.overdue} overdue (telat)` : '✨ 0 overdue (nihil)'}
-                    </span>
-                    <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                      Tingkat kepatuhan jadwal unit
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* METRIC 2: REALISASI TARGET (COMPLETION RATE) */}
-              <div
-                style={{
-                  background: 'var(--panel-2)',
-                  borderRadius: isTvMode ? 10 : 8,
-                  border: '1px solid var(--border)',
-                  padding: isTvMode ? '14px 16px' : '10px 12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  position: 'relative',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-                      🏁 Realisasi Target
-                    </div>
-                    <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
-                      Pemenuhan Kuota (Completion)
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: isTvMode ? 10 : 9.5,
-                      fontWeight: 800,
-                      color: 'var(--accent)',
-                      background: 'var(--accent-soft)',
-                      padding: '2px 6px',
-                      borderRadius: 4,
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    Target: {kpiData.total} Plan
-                  </span>
                 </div>
 
+                {/* METRIC 2: REALISASI TARGET (COMPLETION RATE) */}
                 <div
                   style={{
-                    flex: 1,
+                    background: 'var(--panel-2)',
+                    borderRadius: isTvMode ? 10 : 8,
+                    border: '1px solid var(--border)',
+                    padding: isTvMode ? '14px 16px' : '10px 12px',
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'center',
-                    gap: isTvMode ? 8 : 4,
+                    gap: 6,
+                    position: 'relative',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: isTvMode ? 34 : 22, fontWeight: 900, color: 'var(--accent)', lineHeight: 1 }}>
-                      {kpiData.totalRate}%
-                    </span>
-                    <span style={{ fontSize: isTvMode ? 12.5 : 11.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center' }}>
-                      {kpiData.done} <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 500, color: 'var(--muted)', marginLeft: 3 }}>/ {kpiData.total} unit tuntas</span>
-                    </span>
-                  </div>
-
-                  {/* MODERN PROGRESS BAR */}
-                  <div style={{ height: isTvMode ? 10 : 6, background: 'var(--border)', borderRadius: isTvMode ? 5 : 3, overflow: 'hidden' }}>
-                    <div
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        🏁 Realisasi Target
+                      </div>
+                      <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
+                        Pemenuhan Kuota (Completion)
+                      </div>
+                    </div>
+                    <span
                       style={{
-                        width: `${Math.min(100, kpiData.totalRate)}%`,
-                        height: '100%',
-                        background: 'var(--accent)',
-                        borderRadius: isTvMode ? 5 : 3,
-                        transition: 'width 0.8s ease'
+                        fontSize: isTvMode ? 10 : 9.5,
+                        fontWeight: 800,
+                        color: 'var(--accent)',
+                        background: 'var(--accent-soft)',
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        whiteSpace: 'nowrap'
                       }}
-                    />
+                    >
+                      Target: {kpiData.total} Plan
+                    </span>
                   </div>
 
-                  <span style={{ fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                    ⏱️ {pacingData.message}
-                  </span>
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      gap: isTvMode ? 8 : 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: isTvMode ? 34 : 22, fontWeight: 900, color: 'var(--accent)', lineHeight: 1 }}>
+                        {kpiData.totalRate}%
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 12.5 : 11.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center' }}>
+                        {kpiData.done} <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 500, color: 'var(--muted)', marginLeft: 3 }}>/ {kpiData.total} unit tuntas</span>
+                      </span>
+                    </div>
+
+                    {/* MODERN PROGRESS BAR */}
+                    <div style={{ height: isTvMode ? 10 : 6, background: 'var(--border)', borderRadius: isTvMode ? 5 : 3, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${Math.min(100, kpiData.totalRate)}%`,
+                          height: '100%',
+                          background: 'var(--accent)',
+                          borderRadius: isTvMode ? 5 : 3,
+                          transition: 'width 0.8s ease'
+                        }}
+                      />
+                    </div>
+
+                    <span style={{ fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
+                      ⏱️ {pacingData.message}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              /* ================= MODE TOGGLE: KETEPATAN WAKTU (PLAN VS AKTUAL) ================= */
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isTvMode ? 12 : 10, flex: isTvMode ? 1.15 : 'none' }}>
+                {/* ON-TIME CARD 1: ON-TIME COMPLETION DONUT */}
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    borderRadius: isTvMode ? 10 : 8,
+                    border: '1px solid var(--border)',
+                    padding: isTvMode ? '14px 16px' : '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    position: 'relative',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--good)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        ⏱️ Ketepatan Pengerjaan
+                      </div>
+                      <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
+                        On-Time Execution vs Plan
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: isTvMode ? 10 : 9.5,
+                        fontWeight: 800,
+                        color: onTimeStats.onTimeRate >= 80 ? 'var(--good)' : onTimeStats.onTimeRate >= 60 ? 'var(--warn)' : 'var(--danger)',
+                        background: onTimeStats.onTimeRate >= 80 ? 'rgba(34, 197, 94, 0.12)' : onTimeStats.onTimeRate >= 60 ? 'rgba(234, 179, 8, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {onTimeStats.onTimeRate >= 80 ? '✅ Disiplin Tinggi' : onTimeStats.onTimeRate >= 60 ? '⚠️ Terpantau Deviasi' : '🔴 Perlu Evaluasi'}
+                    </span>
+                  </div>
 
-            {/* BREAKDOWN PEKERJAAN SERVIS (2x2 GRID COMPACT) */}
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: isTvMode ? 16 : 10,
+                      justifyContent: 'flex-start',
+                    }}
+                  >
+                    <div style={{ position: 'relative', width: isTvMode ? 122 : 76, height: isTvMode ? 122 : 76, flexShrink: 0 }}>
+                      <svg viewBox="0 0 140 140" style={{ width: '100%', height: '100%', transform: 'rotate(-90deg)' }}>
+                        <circle cx="70" cy="70" r="60" fill="none" stroke="var(--border)" strokeWidth={isTvMode ? 16 : 14} />
+                        <circle
+                          cx="70"
+                          cy="70"
+                          r="60"
+                          fill="none"
+                          stroke={onTimeStats.onTimeRate >= 80 ? 'var(--good)' : onTimeStats.onTimeRate >= 60 ? 'var(--warn)' : 'var(--danger)'}
+                          strokeWidth={isTvMode ? 16 : 14}
+                          strokeDasharray={ringFill(onTimeStats.onTimeRate)}
+                          strokeLinecap="round"
+                          style={{ transition: 'stroke-dasharray 0.8s ease' }}
+                        />
+                      </svg>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                        }}
+                      >
+                        <span style={{ fontSize: isTvMode ? 28 : 18, fontWeight: 900, color: onTimeStats.onTimeRate >= 80 ? 'var(--good)' : onTimeStats.onTimeRate >= 60 ? 'var(--warn)' : 'var(--danger)', lineHeight: 1 }}>
+                          {onTimeStats.onTimeRate}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 4 : 2, minWidth: 0, justifyContent: 'center' }}>
+                      <span style={{ fontSize: isTvMode ? 13 : 12, fontWeight: 800, color: 'var(--text)' }}>
+                        {onTimeStats.onTimeCount} <span style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 600, color: 'var(--good)' }}>tepat waktu</span>
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 11.5 : 10.5, color: onTimeStats.lateCount > 0 ? 'var(--danger)' : 'var(--good)', fontWeight: 700 }}>
+                        {onTimeStats.lateCount > 0 ? `⚠️ ${onTimeStats.lateCount} selesai telat (${onTimeStats.lateRate}%)` : '✨ 0 selesai telat (100% disiplin)'}
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
+                        Dari {onTimeStats.totalDone} unit tuntas dikerjakan
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* ON-TIME CARD 2: DEVIASI HARI & PERBANDINGAN SELESAI */}
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    borderRadius: isTvMode ? 10 : 8,
+                    border: '1px solid var(--border)',
+                    padding: isTvMode ? '14px 16px' : '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    position: 'relative',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <div style={{ fontSize: isTvMode ? 11.5 : 11, fontWeight: 800, color: 'var(--warn)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        📊 Deviasi Tanggal Pengerjaan
+                      </div>
+                      <div style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
+                        On-Time vs Plan (Toleransi +7 Hari)
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: isTvMode ? 10 : 9.5,
+                        fontWeight: 800,
+                        color: 'var(--text)',
+                        background: 'rgba(255,255,255,0.08)',
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      Selesai: {onTimeStats.totalDone} Unit
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      gap: isTvMode ? 8 : 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: isTvMode ? 26 : 18, fontWeight: 900, color: onTimeStats.lateCount > 0 ? 'var(--warn)' : 'var(--good)', lineHeight: 1 }}>
+                        {onTimeStats.lateCount > 0 ? `+${onTimeStats.avgDelayDays} Hari` : '0 Hari'}
+                      </span>
+                      <span style={{ fontSize: isTvMode ? 12 : 11, fontWeight: 700, color: 'var(--muted)' }}>
+                        Rata-rata Keterlambatan
+                      </span>
+                    </div>
+
+                    {/* DUAL COLOR PROGRESS BAR (ON-TIME HIJAU VS TELAT MERAH) */}
+                    <div style={{ height: isTvMode ? 10 : 6, background: 'rgba(239, 68, 68, 0.25)', borderRadius: isTvMode ? 5 : 3, overflow: 'hidden', display: 'flex' }}>
+                      <div
+                        style={{
+                          width: `${onTimeStats.onTimeRate}%`,
+                          height: '100%',
+                          background: 'var(--good)',
+                          borderRadius: onTimeStats.lateCount === 0 ? (isTvMode ? 5 : 3) : '3px 0 0 3px',
+                          transition: 'width 0.8s ease'
+                        }}
+                        title={`Tepat Waktu: ${onTimeStats.onTimeCount} unit (${onTimeStats.onTimeRate}%)`}
+                      />
+                      <div
+                        style={{
+                          width: `${onTimeStats.lateRate}%`,
+                          height: '100%',
+                          background: 'var(--danger)',
+                          borderRadius: onTimeStats.onTimeCount === 0 ? (isTvMode ? 5 : 3) : '0 3px 3px 0',
+                          transition: 'width 0.8s ease'
+                        }}
+                        title={`Selesai Telat: ${onTimeStats.lateCount} unit (${onTimeStats.lateRate}%)`}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
+                      <span style={{ color: 'var(--good)', fontWeight: 600 }}>🟢 Tepat: {onTimeStats.onTimeCount} ({onTimeStats.onTimeRate}%)</span>
+                      <span style={{ color: onTimeStats.lateCount > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: 600 }}>🔴 Telat: {onTimeStats.lateCount} ({onTimeStats.lateRate}%)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* BREAKDOWN PEKERJAAN SERVIS (2x2 GRID COMPACT - IKUT MENYESUAIKAN TOGGLE) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: isTvMode ? 7 : 5, paddingTop: isTvMode ? 6 : 4, borderTop: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: isTvMode ? 11 : 10.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  📦 Rincian Pekerjaan Servis
+                  {performanceViewMode === 'default' ? '📦 Rincian Pekerjaan Servis' : '⏱️ Rincian Ketepatan Waktu per Tipe Servis'}
                 </span>
                 <span style={{ fontSize: isTvMode ? 10.5 : 10, color: 'var(--muted)' }}>
-                  Klik tipe untuk filter
+                  {performanceViewMode === 'default' ? 'Klik tipe untuk filter' : 'Tepat Waktu vs Selesai Telat'}
                 </span>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isTvMode ? 8 : 6 }}>
                 {['FGC', 'PS1', 'PS2', 'PS3'].map((jobKey) => {
                   const stat = jobStats[jobKey] || { total: 0, done: 0 }
+                  const onTimeJob = onTimeStats.jobBreakdown[jobKey] || { totalDone: 0, onTime: 0, late: 0 }
                   const pct = stat.total > 0 ? Math.round((stat.done / stat.total) * 100) : 0
+                  const onTimePct = onTimeJob.totalDone > 0 ? Math.round((onTimeJob.onTime / onTimeJob.totalDone) * 100) : 100
+
                   return (
                     <div
                       key={jobKey}
@@ -1695,23 +2171,33 @@ export default function DashboardV2() {
                         transition: 'all 0.2s',
                       }}
                       className="has-tip"
-                      data-tip={`Klik untuk memfilter servis ${jobKey} (${stat.done} selesai dari ${stat.total} target)`}
+                      data-tip={performanceViewMode === 'default' 
+                        ? `Klik untuk memfilter servis ${jobKey} (${stat.done} selesai dari ${stat.total} target)` 
+                        : `${jobKey}: ${onTimeJob.onTime} tepat waktu, ${onTimeJob.late} telat dari ${onTimeJob.totalDone} unit tuntas`}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isTvMode ? 4 : 3 }}>
                         <span style={{ fontSize: isTvMode ? 12 : 11, fontWeight: 800, color: TYPE_COLOR[jobKey] }}>
                           {jobKey}
                         </span>
-                        <span style={{ fontSize: isTvMode ? 11.5 : 10.5, fontWeight: 700 }}>
-                          {stat.done} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>/ {stat.total}</span>
-                          <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', marginLeft: 3 }}>({pct}%)</span>
-                        </span>
+                        {performanceViewMode === 'default' ? (
+                          <span style={{ fontSize: isTvMode ? 11.5 : 10.5, fontWeight: 700 }}>
+                            {stat.done} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>/ {stat.total}</span>
+                            <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', marginLeft: 3 }}>({pct}%)</span>
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700 }}>
+                            <span style={{ color: 'var(--good)' }}>{onTimeJob.onTime} Tepat</span>
+                            {onTimeJob.late > 0 && <span style={{ color: 'var(--danger)', marginLeft: 4 }}>• {onTimeJob.late} Telat</span>}
+                            <span style={{ fontSize: isTvMode ? 9.5 : 9, color: 'var(--muted)', marginLeft: 3 }}>({onTimePct}%)</span>
+                          </span>
+                        )}
                       </div>
                       <div style={{ height: isTvMode ? 6 : 4, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
                         <div
                           style={{
-                            width: `${pct}%`,
+                            width: `${performanceViewMode === 'default' ? pct : onTimePct}%`,
                             height: '100%',
-                            background: TYPE_COLOR[jobKey],
+                            background: performanceViewMode === 'default' ? TYPE_COLOR[jobKey] : (onTimePct >= 80 ? 'var(--good)' : onTimePct >= 60 ? 'var(--warn)' : 'var(--danger)'),
                             borderRadius: 3,
                           }}
                         />

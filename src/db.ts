@@ -5276,6 +5276,7 @@ export interface BulkImportItem {
   warrantyStartDate?: string
   warrantyEndDate?: string
   planDate?: string
+  completionDate?: string
   woStatus?: string
   location?: string
   hm?: number
@@ -5671,11 +5672,13 @@ export function importBulkData(
       existingPlan.areaZone = actualSiteZone
       if (!existingPlan.branch) existingPlan.branch = uBranch
       if (customer?.name) existingPlan.customerName = customer.name
-      // PENTING: Jika status adalah 'done', selalu perbarui tanggal ke tanggal selesai aktual (item.planDate)!
+      // PENTING: Jika status adalah 'done', selalu simpan tanggal plan asli dan completion date!
       if (finalStatus === 'done') {
         if (item.planDate) existingPlan.plannedDate = item.planDate
+        if (item.completionDate) existingPlan.completionDate = item.completionDate
       } else if (existingPlan.status !== 'done') {
         if (item.planDate) existingPlan.plannedDate = item.planDate
+        if (item.completionDate) existingPlan.completionDate = item.completionDate
         if (item.partStatus) existingPlan.partStatus = item.partStatus
       }
       existingPlan.updatedAt = nowISO()
@@ -5735,6 +5738,7 @@ export function importBulkData(
       basisLabel: item.woStatus ? `WO ${item.woStatus}` : `${job} Plan`,
       baseDate: unit.deliveryDate || today,
       plannedDate,
+      completionDate: item.completionDate,
       mechanicIds: mecIds.length ? mecIds : undefined,
       areaZone: actualSiteZone,
       location: actualSiteLocation,

@@ -628,8 +628,8 @@ export function UploadDataView({
         } else {
           status = 'planned'
         }
-        // Jika done dan ada completion date, gunakan completion date sebagai planDate aktual
-        const planDate = (status === 'done' && parsedComp) ? parsedComp : (parsedPlan || parsedDel || today)
+        // Tanggal rencana tetap parsedPlan || parsedDel || today. Completion date disimpan terpisah.
+        const planDate = parsedPlan || parsedDel || (status === 'done' && parsedComp ? parsedComp : today)
         items.push({
           serial,
           model: model || 'Unit',
@@ -642,6 +642,7 @@ export function UploadDataView({
           warrantyStartDate: eqWStart || undefined,
           warrantyEndDate: eqWEnd || undefined,
           planDate,
+          completionDate: parsedComp || undefined,
           woStatus: woStatus || undefined,
           status,
           location: location || undefined,
@@ -1243,9 +1244,8 @@ export function UploadDataView({
           status = 'planned'
         }
 
-        // KETIKA STATUS DONE / TECO: Tanggal yang dipakai adalah TANGGAL AKTUAL SELESAI (completion date).
-        // Tanggal rencana awal (rawPlanDate) hanya dipakai jika status belum done atau completion date kosong.
-        const effectiveDate = (status === 'done' && completion) ? completion : (rawPlanDate || completion)
+        // Tanggal rencana adalah rawPlanDate. Completion date disimpan terpisah sebagai tanggal aktual selesai.
+        const planDate = rawPlanDate || completion
 
         const item: BulkImportItem = {
                   serial,
@@ -1258,7 +1258,8 @@ export function UploadDataView({
                   deliveryDate: delivery || undefined,
                   warrantyStartDate: warrantyStartDate || undefined,
                   warrantyEndDate: warrantyEndDate || undefined,
-                  planDate: effectiveDate,
+                  planDate,
+                  completionDate: completion || undefined,
                   woStatus: woStatus || undefined,
                   status,
                   location,

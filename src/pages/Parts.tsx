@@ -561,7 +561,7 @@ export default function Parts() {
     if (savedFilters.supportFilter !== undefined) {
       return savedFilters.supportFilter
     }
-    return ['bp'] // Default tampilan: By BP (tanggung jawab internal)
+    return ['bp', 'by-customer'] // Default: By BP + By Customer
   })
   const [searchChips, setSearchChips] = useState<string[]>(() => {
     const q = searchParams.get('search') || searchParams.get('q')
@@ -725,7 +725,7 @@ export default function Parts() {
       setServiceJobFilter(loaded.serviceJobFilter ?? [])
       setReadinessFilter(loaded.readinessFilter ?? [])
       setStatusFilter(loaded.statusFilter ?? [])
-      setSupportFilter(loaded.supportFilter ?? ['bp'])
+      setSupportFilter(loaded.supportFilter ?? ['bp', 'by-customer'])
       if (loaded.searchQuery) {
         setSearchChips(loaded.searchQuery.split(',').map((s) => s.trim()).filter(Boolean))
       } else {
@@ -1619,7 +1619,7 @@ export default function Parts() {
     setJobFilter([])
     setServiceJobFilter([])
     setReadinessFilter([])
-    setSupportFilter(['bp'])
+    setSupportFilter(['bp', 'by-customer'])
     setStatusFilter([])
     setMonthFilter('')
     setYearFilter('')

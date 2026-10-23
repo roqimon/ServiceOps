@@ -251,7 +251,7 @@ export default function Sourcing() {
 
     const planId = `plan-rpl-${proj.id}`
     const todayStr = new Date().toISOString().slice(0, 10)
-    const custName = (proj.customerName || '').trim() || 'REQ SERVICE'
+    const custName = (proj.customerName || '').trim() || (proj.name || '').trim() || 'PART REQ'
 
     const existingPlan = (db.servicePlans || []).find((p) => p.id === planId)
     const confirmMsg = existingPlan

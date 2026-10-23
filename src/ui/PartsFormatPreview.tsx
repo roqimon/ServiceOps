@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import type { PlanWithParts } from './PartsCopyDropdown'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
-import { upsert, updatePlansPartStatus, updatePlansStatus } from '../db'
+import { removeMany, upsert, updatePlansPartStatus, updatePlansStatus } from '../db'
 import { copyTsv, copyText, notify } from '../export'
 import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
@@ -20,6 +20,16 @@ export interface AggregatedPartItem {
   supports: string[]
   support: string
   remarks: string
+}
+
+const NON_PS_PLAN_TYPES = new Set(['NON-PS', 'NON PS', 'SVC', 'REQ SERVICE', 'REPAIR', 'PROJECT', 'OVERHAUL'])
+
+function isNonPsPlan(plan: PlanWithParts['plan'], customerDisplayName?: string): boolean {
+  if (plan.id.startsWith('plan-rpl-')) return true
+  return [plan.serviceType, plan.job].some((value) => {
+    const normalized = (value || '').trim().toUpperCase().replace(/\s+/g, ' ')
+    return NON_PS_PLAN_TYPES.has(normalized) || /^REQ SERVICE/.test(normalized)
+  }) || (customerDisplayName || '').toUpperCase().includes('REQ SERVICE')
 }
 
 function aggregatePartsByMaterial(
@@ -184,7 +194,57 @@ export function PartsFormatPreview({
 
   // Selection state untuk Multiple Choice / Bulk Edit pada Tampilan By Customer
   const [selectedPlanIds, setSelectedPlanIds] = useState<Set<string>>(new Set())
+  const [deleteCustomer, setDeleteCustomer] = useState('')
   const selectAllRef = useRef<HTMLInputElement | null>(null)
+
+  const nonPsPlans = useMemo(() => plans.filter((item) => isNonPsPlan(item.plan, item.customerDisplayName)), [plans])
+  const nonPsCustomerOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of nonPsPlans) {
+      const name = (item.customerDisplayName || item.plan.customerName || 'PART REQ').trim() || 'PART REQ'
+      counts.set(name, (counts.get(name) || 0) + 1)
+    }
+    return Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b))
+  }, [nonPsPlans])
+  const selectedNonPsIds = useMemo(() => {
+    const availableIds = new Set(nonPsPlans.map((item) => item.plan.id))
+    return [...selectedPlanIds].filter((id) => availableIds.has(id))
+  }, [nonPsPlans, selectedPlanIds])
+
+  const handleDeleteNonPs = (ids: string[], description: string) => {
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk menghapus data.', 'err')
+      return
+    }
+    const allowedIds = new Set(nonPsPlans.map((item) => item.plan.id))
+    const safeIds = [...new Set(ids)].filter((id) => allowedIds.has(id))
+    if (safeIds.length === 0) {
+      notify('Tidak ada plan Non-PS yang dapat dihapus dari daftar saat ini.', 'err')
+      return
+    }
+    if (!window.confirm(`Hapus ${safeIds.length} plan Non-PS ${description}? Kebutuhan part dan riwayat terkait plan ini juga akan dihapus. Data PS tetap aman.`)) return
+
+    const removed = removeMany('servicePlans', safeIds)
+    notify(`${removed} plan Non-PS berhasil dihapus beserta kebutuhan part terkait.`, 'ok')
+    setSelectedPlanIds((previous) => {
+      const next = new Set(previous)
+      safeIds.forEach((id) => next.delete(id))
+      return next
+    })
+    setDeleteCustomer('')
+  }
+
+  const handleDeleteSelectedNonPs = () => {
+    handleDeleteNonPs(selectedNonPsIds, 'yang dipilih')
+  }
+
+  const handleDeleteCustomerNonPs = () => {
+    if (!deleteCustomer) return
+    const ids = nonPsPlans
+      .filter((item) => (item.customerDisplayName || item.plan.customerName || 'PART REQ').trim() === deleteCustomer)
+      .map((item) => item.plan.id)
+    handleDeleteNonPs(ids, `untuk customer/RPL "${deleteCustomer}" pada daftar saat ini`)
+  }
 
   // Fallback data Support & Remarks langsung dari Matrix Part (db.serviceMatrix)
   const matrixGlobalMap = useMemo(() => {
@@ -1254,6 +1314,17 @@ export function PartsFormatPreview({
 
               {/* Sisi Kanan: Bulk Edit Part Readiness Buttons */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                {selectedNonPsIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteSelectedNonPs}
+                    disabled={canEdit === false}
+                    style={{ background: canEdit === false ? '#475569' : '#B91C1C', border: '1px solid #EF4444', color: '#FFFFFF', padding: '4px 10px', borderRadius: '5px', fontSize: '11px', cursor: canEdit === false ? 'not-allowed' : 'pointer', fontWeight: 700 }}
+                    title="Hapus hanya plan Non-PS yang terpilih; plan PS yang ikut tercentang tidak akan dihapus"
+                  >
+                    🗑 Hapus Non-PS Terpilih ({selectedNonPsIds.length})
+                  </button>
+                )}
                 <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600, marginRight: '2px' }}>
                   Ubah Massal Part Readiness:
                 </span>
@@ -1424,6 +1495,33 @@ export function PartsFormatPreview({
                   <span>Copy</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {nonPsPlans.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+              <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                Hapus hanya plan Non-PS dari daftar yang sedang tampil ({nonPsPlans.length} plan):
+              </span>
+              <select
+                value={deleteCustomer}
+                onChange={(event) => setDeleteCustomer(event.target.value)}
+                aria-label="Pilih customer atau RPL Non-PS untuk dihapus"
+                style={{ minHeight: '30px', padding: '4px 8px', border: '1px solid #CBD5E1', borderRadius: '6px', background: 'var(--panel, #fff)', color: 'var(--text, #111827)', fontSize: '11px' }}
+              >
+                <option value="">— Pilih Customer / RPL —</option>
+                {nonPsCustomerOptions.map(([name, count]) => (
+                  <option key={name} value={name}>{name} ({count} plan Non-PS)</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleDeleteCustomerNonPs}
+                disabled={!deleteCustomer || canEdit === false}
+                style={{ minHeight: '30px', padding: '4px 10px', border: '1px solid #DC2626', borderRadius: '6px', background: !deleteCustomer || canEdit === false ? '#F1F5F9' : '#FEF2F2', color: !deleteCustomer || canEdit === false ? '#94A3B8' : '#B91C1C', fontSize: '11px', fontWeight: 700, cursor: !deleteCustomer || canEdit === false ? 'not-allowed' : 'pointer' }}
+              >
+                🗑 Hapus Customer / RPL
+              </button>
             </div>
           )}
 
@@ -1669,6 +1767,7 @@ export function PartsFormatPreview({
                     {renderCustSortIndicator('readiness', 'readiness')}
                   </div>
                 </th>
+                <th style={{ ...excelHeaderStyle, textAlign: 'center', width: '90px' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -1992,6 +2091,22 @@ export function PartsFormatPreview({
                           </select>
                         </td>
                       )}
+
+                      {pIdx === 0 && (
+                        <td rowSpan={rowSpan} style={{ ...excelCellStyle, textAlign: 'center', background: unitBg }}>
+                          {isNonPsPlan(it.plan, it.customerDisplayName) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteNonPs([it.plan.id], `"${it.customerDisplayName}"`)}
+                              disabled={canEdit === false}
+                              title="Hapus plan Non-PS ini beserta kebutuhan part terkait"
+                              style={{ padding: '4px 8px', border: '1px solid #FCA5A5', borderRadius: '5px', background: canEdit === false ? '#F1F5F9' : '#FEF2F2', color: canEdit === false ? '#94A3B8' : '#B91C1C', fontSize: '11px', fontWeight: 700, cursor: canEdit === false ? 'not-allowed' : 'pointer' }}
+                            >
+                              🗑 Hapus
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   )
                 })
@@ -2030,7 +2145,7 @@ export function PartsFormatPreview({
                   {totalCustomerQty.toLocaleString()} pcs
                 </td>
                 <td
-                  colSpan={3}
+                  colSpan={4}
                   style={{
                     ...excelCellStyle,
                     background: '#E9EEF4',

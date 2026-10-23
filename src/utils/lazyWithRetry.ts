@@ -35,10 +35,14 @@ export function lazyWithRetry<T extends ComponentType<any>>(
           } catch {
             /* ignore */
           }
-          // Force reload to get latest application bundle
-          window.location.reload()
-          // Return a pending promise so React waits for reload
-          return new Promise(() => {})
+          // Replace the current entry with a cache-busted URL to fetch the
+          // latest HTML and hashed chunks after a deployment. Unlike a never-
+          // settling promise, this still lets the error boundary render if the
+          // browser blocks or fails to perform the navigation.
+          const freshUrl = new URL(window.location.href)
+          freshUrl.searchParams.set('_chunk_retry', Date.now().toString())
+          window.location.replace(freshUrl.toString())
+          throw secondErr
         }
 
         // Already refreshed once, clear key and throw

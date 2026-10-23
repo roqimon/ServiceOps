@@ -4874,17 +4874,27 @@ export function removeMany(table: Table, ids: ID[]): number {
   }
   if (!ids || ids.length === 0) return 0
   const idSet = new Set(ids)
+  const linkedPartIds = table === 'servicePlans'
+    ? (db.partRequirements || []).filter((item) => idSet.has(item.servicePlanId)).map((item) => item.id).filter(Boolean)
+    : []
+  const linkedExecutionIds = table === 'servicePlans'
+    ? (db.serviceExecutions || []).filter((item) => idSet.has(item.servicePlanId)).map((item) => item.id).filter(Boolean)
+    : []
   for (const id of ids) sessionDeletedIds.add(id)
   cascadeDeleteRelational(table, idSet)
   const prevLen = (db[table] as unknown as { id: ID }[]).length
   const arr = (db[table] as unknown as { id: ID }[]).filter((x) => !idSet.has(x.id))
   ;(db as unknown as Record<string, unknown>)[table] = arr
   persist(true)
-  pushDeltaMutation({
-    table,
-    op: 'delete',
-    ids,
-  }).catch(() => {})
+  void (async () => {
+    await pushDeltaMutation({ table, op: 'delete', ids })
+    if (linkedPartIds.length > 0) {
+      await pushDeltaMutation({ table: 'partRequirements', op: 'delete', ids: linkedPartIds })
+    }
+    if (linkedExecutionIds.length > 0) {
+      await pushDeltaMutation({ table: 'serviceExecutions', op: 'delete', ids: linkedExecutionIds })
+    }
+  })().catch(() => {})
   return prevLen - arr.length
 }
 

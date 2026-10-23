@@ -293,10 +293,29 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
     }
   }
 
-  // 12. Serial Number Unit
+  // 12. Serial Number Unit (dari units & servicePlans)
   for (const u of units) {
     if (u.serial?.trim()) {
-      addSuggestion({ value: u.serial.trim(), label: u.serial.trim(), sublabel: `Serial SN · ${u.model || ''}`, category: 'unit' })
+      const sn = u.serial.trim()
+      addSuggestion({
+        value: sn,
+        label: sn,
+        sublabel: `Serial SN · ${u.model || ''}`,
+        category: 'unit',
+        keywords: [sn, sn.toLowerCase(), u.model || ''],
+      })
+    }
+  }
+  for (const p of servicePlans) {
+    if (p.serial?.trim()) {
+      const sn = p.serial.trim()
+      addSuggestion({
+        value: sn,
+        label: sn,
+        sublabel: `Serial SN (Plan) · ${p.unitModel || ''}`,
+        category: 'unit',
+        keywords: [sn, sn.toLowerCase(), p.unitModel || ''],
+      })
     }
   }
 
@@ -493,15 +512,31 @@ export const ExpandableSearchFilter: React.FC<ExpandableSearchFilterProps> = ({
       return picked.slice(0, 10)
     }
 
+    // Scoring relevansi pencarian agar saran yang paling relevan (misal prefix match atau serial number match) muncul di atas
     return allSuggestions
-      .filter((item) => {
-        if (chips.some((c) => c.toLowerCase() === item.value.toLowerCase())) return false
+      .map((item) => {
+        if (chips.some((c) => c.toLowerCase() === item.value.toLowerCase())) return null
         const val = item.value.toLowerCase()
         const lab = item.label.toLowerCase()
         const sub = (item.sublabel || '').toLowerCase()
         const kw = (item.keywords || []).map((k) => k.toLowerCase()).join(' ')
-        return val.includes(q) || lab.includes(q) || sub.includes(q) || kw.includes(q)
+
+        let score = 0
+        if (val === q || lab === q) score += 100
+        else if (val.startsWith(q) || lab.startsWith(q)) score += 50
+        else if (val.includes(q) || lab.includes(q)) {
+          score += 30
+          // Prioritas ekstra untuk serial number jika sebagian substring cocok di tengah/akhir
+          if (item.category === 'unit') score += 15
+        } else if (kw.includes(q)) score += 20
+        else if (sub.includes(q)) score += 10
+
+        if (score === 0) return null
+        return { item, score }
       })
+      .filter((entry): entry is { item: SearchSuggestion; score: number } => entry !== null)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item)
       .slice(0, 12)
   }, [allSuggestions, pendingText, chips])
 

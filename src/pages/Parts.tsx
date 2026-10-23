@@ -5,7 +5,7 @@ import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } fro
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, cleanZoneName, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
-import { updatePlansPartStatus, updatePlansPartStatusMap, updatePlansStatus, saveStockPplb, type StockItem, getStockPplb } from '../db'
+import { updatePlansPartStatus, updatePlansPartStatusMap, updatePlansStatus, saveStockPplb, saveInTransitSnapshot, type StockItem, getStockPplb } from '../db'
 import { useAuth } from '../auth'
 import { Badge, type Tone } from '../ui/Badge'
 import { getCustomerTheme, getCustomerInitials, getCustomerAliases } from '../customerColors'
@@ -27,8 +27,10 @@ import { useIsMobile } from '../utils/useIsMobile'
 import { buildStockAliasMap, poolKeyFor, stockQtyFor } from '../utils/stockAlias'
 import { IconUpload } from '../ui/Icons'
 import { PartsStockUploadModal, type SimulationSummary, type SimulationPlanResult, type SimulationShortage } from '../ui/PartsStockUploadModal'
-import { syncTargetedUploadToCentral, syncPplbToNationalStock } from '../services/stockSyncService'
+import { syncBranchStockToLocal } from '../services/stockSyncService'
 import { parseSapStockFile } from '../services/stockSapParser'
+import { parseInTransitFile } from '../services/inTransitParser'
+import { saveBranchStock } from '../services/stockDb'
 
 
 type SortField = 'customer' | 'date' | 'route' | 'model' | 'qty' | 'readiness'
@@ -591,8 +593,11 @@ export default function Parts() {
   const [stockUploadModalOpen, setStockUploadModalOpen] = useState(false)
   const [stockUploadFileName, setStockUploadFileName] = useState('')
   const [isProcessingStockFile, setIsProcessingStockFile] = useState(false)
+  const [isProcessingTransitFile, setIsProcessingTransitFile] = useState(false)
   const [stockSimulationSummary, setStockSimulationSummary] = useState<SimulationSummary | null>(null)
   const stockFileInputRef = useRef<HTMLInputElement>(null)
+  const transitFileInputRef = useRef<HTMLInputElement>(null)
+  const stockSnapshotMeta = Object.values(db.stockPplb || {})[0]
 
   // Toggle Tampilan Dashboard Visual (default tampil, bisa ditutup manual)
   const [showDashboard, setShowDashboard] = useState<boolean>(() => {
@@ -1364,6 +1369,10 @@ export default function Parts() {
       }
 
       const uploadPlant = (parsed.plant || currentBranch || 'PLB').trim().toUpperCase()
+      if (!['PLB', 'PPLB'].includes(uploadPlant)) {
+        notify(`File stok ini untuk plant ${uploadPlant}; Upload Stok di Spare Part hanya menerima PLB/PPLB.`, 'err')
+        return
+      }
 
       // 1. Ekstrak stok per part number untuk simulasi alokasi ke plan servis
       const stockMap = new Map<string, { qty: number; description: string; uom: string; sLoc: string; sBin: string }>()
@@ -1583,13 +1592,9 @@ export default function Parts() {
         if (totalNeededPerMaterial.has(mat)) matchedSkus.add(mat)
       }
 
-      // 1. Simpan ke Central Stock DB via Targeted PN Upsert & sinkronkan ke local DB & RPL Tracker
-      const syncResult = await syncTargetedUploadToCentral(
-        uploadPlant,
-        parsed.records,
-        file.name,
-        currentBranch || 'PLB'
-      )
+      // Replace the complete branch stock snapshot in national stock and local plan data.
+      await saveBranchStock(uploadPlant, parsed.summary, parsed.records)
+      await syncBranchStockToLocal(uploadPlant, parsed.records, file.name, currentBranch || 'PLB')
 
       // 2. Terapkan otomatis status part readiness ke service plans di database
       let updatedPlanCount = 0
@@ -1616,13 +1621,40 @@ export default function Parts() {
       setStockUploadModalOpen(true)
 
       notify(
-        `✅ Berhasil memperbarui ${syncResult.updatedSkuCount} PN di Plant ${uploadPlant} (Total ${syncResult.totalBranchSku} SKU di gudang) & kesiapan ${updatedPlanCount} plan!`,
+        `✅ Snapshot stok Plant ${uploadPlant} diganti (${parsed.summary.skuCount} SKU) & kesiapan ${updatedPlanCount} plan diperbarui!`,
         'ok'
       )
     } catch (err: any) {
       notify(`Gagal memproses file Excel: ${err.message}`, 'err')
     } finally {
       setIsProcessingStockFile(false)
+    }
+  }
+
+  const handleTransitFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengunggah data In Transit.', 'err')
+      return
+    }
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    if (!file.name.match(/\.(xlsx|xls)$/i)) {
+      notify('Format file tidak didukung. Harap pilih file Excel (.xlsx atau .xls).', 'err')
+      return
+    }
+
+    setIsProcessingTransitFile(true)
+    try {
+      const snapshot = await parseInTransitFile(file)
+      const saved = saveInTransitSnapshot(snapshot)
+      if (!saved) return
+      const count = snapshot.records.length
+      notify(`✅ Snapshot In Transit diganti: ${count} PN, ${snapshot.records.reduce((sum, item) => sum + item.deliveries.length, 0)} Delivery No.`, 'ok')
+    } catch (err: any) {
+      notify(`Gagal memproses file In Transit: ${err?.message || String(err)}`, 'err')
+    } finally {
+      setIsProcessingTransitFile(false)
     }
   }
 
@@ -2288,10 +2320,43 @@ export default function Parts() {
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
                   }}
-                  title="Upload file stok SAP (PartSer.XLSX) untuk otomatis mengupdate data stok gudang PPLB dan kesiapan part"
+                  title={stockSnapshotMeta
+                    ? `Ganti seluruh snapshot Stock. Terakhir: ${stockSnapshotMeta.sourceFile || 'file stok'} · ${stockSnapshotMeta.lastUpdated ? new Date(stockSnapshotMeta.lastUpdated).toLocaleString('id-ID') : 'tanggal tidak tercatat'}`
+                    : 'Upload file stok SAP untuk mengganti snapshot stok gudang PPLB dan memperbarui kesiapan part'}
                 >
                   <IconUpload size={13} />
                   <span>{isProcessingStockFile ? 'Memproses…' : (isMobile ? 'Upload' : 'Upload Stok')}</span>
+                </button>
+                <input
+                  ref={transitFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  style={{ display: 'none' }}
+                  onChange={handleTransitFileUpload}
+                />
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={isProcessingTransitFile}
+                  onClick={() => transitFileInputRef.current?.click()}
+                  style={{
+                    padding: '5px 9px',
+                    fontSize: '12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontWeight: 700,
+                    color: '#047857',
+                    borderColor: '#10B981',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                  }}
+                  title={db.inTransitSnapshot
+                    ? `Ganti seluruh snapshot In Transit. Terakhir: ${db.inTransitSnapshot.sourceFile} · ${new Date(db.inTransitSnapshot.uploadedAt).toLocaleString('id-ID')}`
+                    : 'Upload file SAP In Transit; snapshot transit lama akan diganti.'}
+                >
+                  <IconUpload size={13} />
+                  <span>{isProcessingTransitFile ? 'Memproses…' : (isMobile ? 'Transit' : 'Upload In Transit')}</span>
                 </button>
               </>
             )}

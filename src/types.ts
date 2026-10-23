@@ -254,6 +254,29 @@ export interface StockItem {
   sourceFile?: string
 }
 
+export interface InTransitDelivery {
+  deliveryNo: string
+  qty: number
+  uom: string
+  eta?: string
+  shipmentNo?: string
+}
+
+export interface InTransitPart {
+  material: string
+  normalizedMaterial: string
+  description: string
+  totalQty: number
+  uom: string
+  deliveries: InTransitDelivery[]
+}
+
+export interface InTransitSnapshot {
+  sourceFile: string
+  uploadedAt: string
+  records: InTransitPart[]
+}
+
 export interface DB {
   version: number
   seededAt: string
@@ -272,6 +295,7 @@ export interface DB {
   waTemplates?: any
   serviceExecutions: ServiceExecution[]
   stockPplb?: Record<string, StockItem>
+  inTransitSnapshot?: InTransitSnapshot | null
 
   // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>

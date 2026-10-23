@@ -1,5 +1,5 @@
 // Single localStorage-backed store — one source of truth for every menu.
-import type { DB, ID, PartRequirement, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem } from './types'
+import type { DB, ID, PartRequirement, PartStatus, PlanStatus, ServicePlan, ServiceExecution, PendingPart, Unit, Customer, Mechanic, PlanBasis, ServiceMatrixEntry, StockItem, InTransitSnapshot } from './types'
 export type { StockItem } from './types'
 import { DB_VERSION } from './types'
 import { seedDB, SEED_EMPLOYEES } from './seed'
@@ -1752,6 +1752,7 @@ function emptyDb(): DB {
     serviceMatrix: [],
     serviceExecutions: [],
     stockPplb: {},
+    inTransitSnapshot: null,
     waSentMap: {},
   } as unknown as DB
 }
@@ -2935,6 +2936,7 @@ function normalizeLoadedBranchDb(data: any): DB {
     serviceExecutions: Array.isArray(data.serviceExecutions) ? data.serviceExecutions : [],
     pendingParts: Array.isArray(data.pendingParts) ? data.pendingParts : [],
     stockPplb: data.stockPplb && typeof data.stockPplb === 'object' ? data.stockPplb : {},
+    inTransitSnapshot: data.inTransitSnapshot && typeof data.inTransitSnapshot === 'object' ? data.inTransitSnapshot : null,
   }
   deduplicatePartRequirements(norm)
   return norm
@@ -5292,6 +5294,23 @@ export function saveStockPplb(
 /** Mengambil seluruh data stok fisik PPLB yang tersimpan di sistem. */
 export function getStockPplb(): Record<string, StockItem> {
   return db.stockPplb || {}
+}
+
+/** Replaces the complete incoming-transit snapshot without changing physical PLB stock. */
+export function saveInTransitSnapshot(snapshot: InTransitSnapshot): boolean {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat memperbarui data In Transit. Silakan login sebagai Editor.', 'err')
+    return false
+  }
+  db.inTransitSnapshot = {
+    ...snapshot,
+    records: snapshot.records.map((record) => ({
+      ...record,
+      deliveries: record.deliveries.map((delivery) => ({ ...delivery })),
+    })),
+  }
+  persist()
+  return true
 }
 
 /**

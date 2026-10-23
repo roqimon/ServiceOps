@@ -2436,11 +2436,17 @@ export function purgeDeletedFromDb(d: DB): number {
 export const sessionMutatedIds = new Set<string>()
 
 export function markMutatedIds(ids: string[] | Set<string>): void {
+  let changed = false
   for (const id of ids) {
     if (id) {
       sessionMutatedIds.add(id)
-      sessionDeletedIds.delete(id)
+      if (sessionDeletedIds.delete(id)) {
+        changed = true
+      }
     }
+  }
+  if (changed) {
+    persistDeletedIds(sessionDeletedIds)
   }
 }
 
@@ -5148,6 +5154,7 @@ export function savePlanParts(
     .filter((p) => p.material.length > 0)
 
   db.partRequirements = [...remainingReqs, ...newReqs]
+  markMutatedIds([planId, ...newReqs.map((r) => r.id)])
 
   persist()
   pushDeltaMutation({

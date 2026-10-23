@@ -1154,7 +1154,7 @@ export default function Master() {
     })
     const headers = ['No', 'Unit Model', 'Material', 'ITC', 'Material Description', 'Qty', ...psHeaders, 'Support', 'Remarks']
     const rows = group.items.map((row, idx) => {
-      const psVals = group.intervals.map((hm) => (row.intervals.includes(hm) ? '1' : ''))
+      const psVals = group.intervals.map((hm) => (row.intervals.includes(hm) ? (row.qty > 1 ? String(row.qty) : '1') : ''))
       return [
         String(idx + 1),
         group.unitModel,
@@ -1191,7 +1191,7 @@ export default function Master() {
         for (let i = 0; i < maxIntervals; i++) {
           const hm = group.intervals[i]
           if (hm !== undefined) {
-            psVals.push(row.intervals.includes(hm) ? '1' : '')
+            psVals.push(row.intervals.includes(hm) ? (row.qty > 1 ? String(row.qty) : '1') : '')
           } else {
             psVals.push('')
           }
@@ -2687,6 +2687,7 @@ export default function Master() {
                                   {/* PS Check / Value Columns matching Excel file */}
                                   {group.intervals.map((hmVal, idx) => {
                                     const isRequired = row.intervals.includes(hmVal)
+                                    const displayVal = isRequired ? (row.qty > 1 ? String(row.qty) : '1') : ''
                                     return (
                                       <td
                                         key={idx}
@@ -2701,7 +2702,7 @@ export default function Master() {
                                           whiteSpace: 'nowrap',
                                         }}
                                       >
-                                        {isRequired ? '1' : ''}
+                                        {displayVal}
                                       </td>
                                     )
                                   })}

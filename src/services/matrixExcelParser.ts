@@ -248,9 +248,9 @@ export function parseMatrixSheet(
       const row = rawRows[r]
       if (!row || row.length === 0) continue
 
-      // Bila ada baris Product Header lain yang belum terdeteksi, hentikan loop section ini
-      const firstCell = String(row[0] || '').trim().toLowerCase()
-      if (firstCell.startsWith('product :')) break
+      // Bila ada baris Product Header lain di baris ini, hentikan loop section ini
+      const fullRowText = row.map((x: any) => String(x || '').trim().toLowerCase()).join(' ')
+      if (fullRowText.includes('product :') || fullRowText.includes('product:')) break
 
       const rawU = unitCol >= 0 ? String(row[unitCol] || '').trim() : ''
       if (

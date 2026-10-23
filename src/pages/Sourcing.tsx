@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { upsert, upsertMany } from '../db'
+import { upsert, savePlanParts } from '../db'
 import type { ServicePlan, PartRequirement } from '../types'
 import { useAuth } from '../auth'
 import { useApp } from '../useApp'
@@ -291,12 +291,23 @@ export default function Sourcing() {
       qty: it.neededQty || 1,
       uom: it.uom || 'PC',
       support: 'Support By Bina Pertiwi',
-      note: it.section || it.remarks || `RPL: ${proj.name}`,
+      note: it.section || it.remarks || ('RPL: ' + proj.name),
       status: 'pending',
     }))
 
     upsert('servicePlans', newPlan)
-    upsertMany('partRequirements', partReqs)
+    savePlanParts(
+      planId,
+      newPlan.partStatus as any,
+      proj.items.map((it) => ({
+        material: it.partNumber.trim().toUpperCase(),
+        description: it.description || it.partNumber,
+        qty: it.neededQty || 1,
+        uom: it.uom || 'PC',
+        support: 'Support By Bina Pertiwi',
+        note: it.section || it.remarks || ('RPL: ' + proj.name),
+      }))
+    )
 
     notify(`✅ Sukses menerbitkan ${partReqs.length} kebutuhan part ke menu Spare Part!`, 'ok')
     if (window.confirm('Buka halaman Spare Part (/parts) sekarang untuk melihat data?')) {

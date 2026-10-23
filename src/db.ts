@@ -1079,9 +1079,10 @@ export function sanitizeBranchDatabase(d: DB, branchCode: string): boolean {
     d.servicePlans = d.servicePlans.filter((p) => {
       const pb = normalizeBranchCode(p.branch) || (p.branch ? p.branch.trim().toUpperCase() : undefined)
       if (pb && pb !== code) return false
-      if (p.unitId && !validUnitIds.has(p.unitId)) return false
-      const sn = (p.serial || '').trim().toUpperCase()
-      if (sn && !validSerials.has(sn)) return false
+      const isRplOrNonPs = Boolean(p.id && p.id.startsWith('plan-rpl-')) || ['NON-PS', 'SVC', 'REQ SERVICE', 'REPAIR', 'PROJECT', 'OVERHAUL'].includes((p.serviceType || p.job || '').trim().toUpperCase()) || (p.customerName || '').toUpperCase().includes('REQ SERVICE');
+      if (p.unitId && !validUnitIds.has(p.unitId) && !isRplOrNonPs) return false;
+      const sn = (p.serial || '').trim().toUpperCase();
+      if (sn && sn !== '-' && !validSerials.has(sn) && !isRplOrNonPs) return false
       // Seed plan p1 s/d p204 milik Palembang jika di luar PLB
       if (/^p\d+$/i.test(p.id) && code !== 'PLB') return false
 
@@ -5141,6 +5142,39 @@ export function savePlanParts(
     parts,
     partStatus,
   }).catch(() => {})
+}
+
+/** Perbarui status pengerjaan plan (misal done / selesai) untuk banyak plan sekaligus — satu kali persist. */
+export function updatePlansStatus(planIds: ID[], status: PlanStatus): number {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengubah status plan. Silakan login sebagai Editor.', 'err');
+    return 0;
+  }
+  if (!planIds || planIds.length === 0) return 0;
+  const idSet = new Set(planIds);
+  const now = new Date().toISOString();
+  let count = 0;
+  db.servicePlans = db.servicePlans.map((p) => {
+    if (idSet.has(p.id)) {
+      count++;
+      return {
+        ...p,
+        status,
+        completionDate: status === 'done' ? (p.completionDate || now.slice(0, 10)) : p.completionDate,
+        updatedAt: now,
+      };
+    }
+    return p;
+  });
+  if (count > 0) {
+    persist();
+    pushDeltaMutation({
+      table: 'servicePlans',
+      op: 'upsertMany',
+      items: db.servicePlans.filter((p) => idSet.has(p.id)),
+    }).catch(() => {});
+  }
+  return count;
 }
 
 /** Perbarui status kesiapan part (partStatus) untuk banyak plan sekaligus — satu kali persist. */

@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import type { PlanWithParts } from './PartsCopyDropdown'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
-import { upsert, updatePlansPartStatus } from '../db'
+import { upsert, updatePlansPartStatus, updatePlansStatus } from '../db'
 import { copyTsv, copyText, notify } from '../export'
 import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
@@ -671,6 +671,18 @@ export function PartsFormatPreview({
     setSelectedPlanIds(new Set())
   }
 
+  const handleBulkDone = () => {
+    if (selectedPlanIds.size === 0) return
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
+      return
+    }
+    if (!window.confirm(`Tandai ${selectedPlanIds.size} unit/RPL terpilih sebagai SELESAI (Done)? Item akan keluar dari daftar kebutuhan spare part aktif.`)) return
+    const count = updatePlansStatus([...selectedPlanIds], 'done')
+    notify(`🏁 ${count} unit/RPL berhasil diselesaikan (Done) dan diarsipkan!`, 'ok')
+    setSelectedPlanIds(new Set())
+  }
+
   const handleBulkReadiness = (targetStatus: PartStatus) => {
     if (selectedPlanIds.size === 0) return
     if (canEdit === false) {
@@ -1245,6 +1257,28 @@ export function PartsFormatPreview({
                 <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600, marginRight: '2px' }}>
                   Ubah Massal Part Readiness:
                 </span>
+
+                <button
+                  type="button"
+                  onClick={handleBulkDone}
+                  style={{
+                    background: '#10B981',
+                    border: 'none',
+                    color: '#ffffff',
+                    padding: '4px 10px',
+                    borderRadius: '5px',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    marginRight: '6px',
+                  }}
+                  title="Tandai seluruh unit/plan terpilih sebagai Done (Selesai dipasang/dikeluarkan gudang)"
+                >
+                  🏁 Tandai Selesai (Done)
+                </button>
 
                 {/* Dropdown Pilihan Status Part Readiness */}
                 <select

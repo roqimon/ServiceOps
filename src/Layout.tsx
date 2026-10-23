@@ -13,6 +13,7 @@ import { MaintenanceScreen } from './ui/MaintenanceScreen'
 import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
 import { safeGetItem, safeSetItem } from './utils/storage'
+import { preloadRoute } from './utils/routePreloader'
 import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
 
 const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
@@ -67,6 +68,18 @@ export function Layout() {
   useEffect(() => {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
+
+  // Siapkan halaman navigasi utama setelah dashboard mulai stabil agar URL dan konten
+  // tidak tertinggal satu sama lain pada kunjungan pertama, terutama di navigasi ponsel.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      preloadRoute('/plans')
+      preloadRoute('/parts')
+      preloadRoute('/sourcing')
+      preloadRoute('/units')
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [])
 
 
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
@@ -261,6 +274,9 @@ export function Layout() {
                 key={i.to}
                 to={i.to}
                 end={i.to === '/'}
+                onMouseEnter={() => preloadRoute(i.to)}
+                onFocus={() => preloadRoute(i.to)}
+                onTouchStart={() => preloadRoute(i.to)}
                 className={({ isActive }) => `nav-link has-tip${isActive ? ' active' : ''}`}
                 data-tip={i.label}
               >
@@ -338,6 +354,9 @@ export function Layout() {
 
           <NavLink
             to="/settings"
+            onMouseEnter={() => preloadRoute('/settings')}
+            onFocus={() => preloadRoute('/settings')}
+            onTouchStart={() => preloadRoute('/settings')}
             className={({ isActive }) => `btn ghost small has-tip sidebar-settings-btn${isActive ? ' active' : ''}`}
             data-tip={canEdit ? 'Pengaturan Aplikasi (Auto-Backup, WhatsApps, Keamanan PIN, Tema, Barcode HP)' : 'Pengaturan Aplikasi (Tema Tampilan, Barcode WiFi, Kotak Saran)'}
             style={{
@@ -389,6 +408,8 @@ export function Layout() {
         <NavLink
           to="/"
           end
+          onTouchStart={() => preloadRoute('/')}
+          onFocus={() => preloadRoute('/')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconGrid size={17} /></div>
@@ -396,6 +417,8 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/plans"
+          onTouchStart={() => preloadRoute('/plans')}
+          onFocus={() => preloadRoute('/plans')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap">
@@ -406,6 +429,8 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/parts"
+          onTouchStart={() => preloadRoute('/parts')}
+          onFocus={() => preloadRoute('/parts')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconBox size={17} /></div>
@@ -413,6 +438,8 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/sourcing"
+          onTouchStart={() => preloadRoute('/sourcing')}
+          onFocus={() => preloadRoute('/sourcing')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconZap size={17} /></div>
@@ -420,6 +447,8 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/master"
+          onTouchStart={() => preloadRoute('/master')}
+          onFocus={() => preloadRoute('/master')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconBook size={17} /></div>
@@ -427,6 +456,8 @@ export function Layout() {
         </NavLink>
         <NavLink
           to="/settings"
+          onTouchStart={() => preloadRoute('/settings')}
+          onFocus={() => preloadRoute('/settings')}
           className={({ isActive }) => `mobile-nav-item${isActive ? ' active' : ''}`}
         >
           <div className="mobile-nav-icon-wrap"><IconSettings size={17} /></div>

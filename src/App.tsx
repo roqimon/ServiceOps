@@ -21,16 +21,6 @@ const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'))
 const Master = lazyWithRetry(() => import('./pages/Master'))
 const Settings = lazyWithRetry(() => import('./pages/Settings'))
 
-export function preloadRoute(path: string): void {
-  const p = (path || '').toLowerCase()
-  if (p.includes('plan')) import('./pages/Plans')
-  else if (p.includes('unit')) import('./pages/Units')
-  else if (p.includes('part')) import('./pages/Parts')
-  else if (p.includes('master')) import('./pages/Master')
-  else if (p.includes('setting')) import('./pages/Settings')
-  else if (p.includes('sourcing')) import('./pages/Sourcing')
-}
-
 function DemoReseed() {
   useDemoReseed()
   return null

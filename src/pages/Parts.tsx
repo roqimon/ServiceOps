@@ -5,7 +5,7 @@ import type { PartRequirement, ServicePlan, Unit, Customer, PartStatus, DB } fro
 import { horizonFor, aggregateLines, getAreaZoneOfPlan, getMatrixPartsForPlan, cleanModel, cleanZoneName, matrixFor, inferProductFamily, JOB_SEQUENCE, effDate, standardJobKey, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { fmt, todayISO, diffDays, addDays, startOfWeek } from '../dates'
 import { customerName, resolvePlanUnit, resolvePlanCustomer } from '../selectors'
-import { updatePlansPartStatus, updatePlansPartStatusMap, saveStockPplb, type StockItem, getStockPplb } from '../db'
+import { updatePlansPartStatus, updatePlansPartStatusMap, updatePlansStatus, saveStockPplb, type StockItem, getStockPplb } from '../db'
 import { useAuth } from '../auth'
 import { Badge, type Tone } from '../ui/Badge'
 import { getCustomerTheme, getCustomerInitials, getCustomerAliases } from '../customerColors'
@@ -540,7 +540,8 @@ export default function Parts() {
   const [serviceJobFilter, setServiceJobFilter] = useState<string[]>(() => {
     const sj = searchParams.get('serviceJob')
     if (sj !== null) return sj ? sj.split(',').map((x) => x.trim()).filter(Boolean) : []
-    return savedFilters.serviceJobFilter ?? []
+    if (Array.isArray(savedFilters.serviceJobFilter)) return savedFilters.serviceJobFilter
+    return []
   })
   const [readinessFilter, setReadinessFilter] = useState<string[]>(() => {
     const r = searchParams.get('readiness') || searchParams.get('partStatus')
@@ -561,7 +562,7 @@ export default function Parts() {
     if (savedFilters.supportFilter !== undefined) {
       return savedFilters.supportFilter
     }
-    return ['bp', 'by-customer'] // Default: By BP + By Customer
+    return [] // Default murni: semua support
   })
   const [searchChips, setSearchChips] = useState<string[]>(() => {
     const q = searchParams.get('search') || searchParams.get('q')
@@ -605,10 +606,14 @@ export default function Parts() {
     return savedFilters.viewMode ?? 'customer'
   })
 
+    const lastSyncedQueryRef = useRef<string>('')
+
   // Sync state if URL query params change dynamically
   useEffect(() => {
-    const hasAnyParam = Array.from(searchParams.keys()).length > 0
-    if (!hasAnyParam) return
+    const currentQuery = searchParams.toString()
+    if (!currentQuery) return
+    if (lastSyncedQueryRef.current === currentQuery) return
+    lastSyncedQueryRef.current = currentQuery
 
     const p = searchParams.get('period')
     if (p !== null) {
@@ -675,7 +680,7 @@ export default function Parts() {
     if (vm === 'pn' || vm === 'customer') {
       setViewMode(vm)
     }
-  }, [searchParams, db.customers])
+  }, [searchParams])
 
   // Simpan filter ke localStorage setiap kali ada perubahan sehingga filter tetap terjaga
   // sebelum dilepas manual oleh user atau di-reset
@@ -725,7 +730,7 @@ export default function Parts() {
       setServiceJobFilter(loaded.serviceJobFilter ?? [])
       setReadinessFilter(loaded.readinessFilter ?? [])
       setStatusFilter(loaded.statusFilter ?? [])
-      setSupportFilter(loaded.supportFilter ?? ['bp', 'by-customer'])
+      setSupportFilter(loaded.supportFilter ?? [])
       if (loaded.searchQuery) {
         setSearchChips(loaded.searchQuery.split(',').map((s) => s.trim()).filter(Boolean))
       } else {
@@ -769,6 +774,19 @@ export default function Parts() {
   }, [])
 
   /** Terapkan status part terpilih ke semua plan yang dicentang — satu kali persist. */
+  const applyBulkDone = useCallback(() => {
+    const ids = [...selectedPlanIds]
+    if (ids.length === 0) return
+    if (canEdit === false) {
+      notify('Mode hanya baca: tidak memiliki izin untuk mengubah data.', 'err')
+      return
+    }
+    if (!window.confirm(`Tandai ${ids.length} plan/proyek terpilih sebagai SELESAI (Done)? Item akan keluar dari daftar kebutuhan aktif.`)) return
+    const n = updatePlansStatus(ids, 'done')
+    notify(`🏁 ${n} plan berhasil ditandai selesai (Done) dan diarsipkan!`, 'ok')
+    clearPlanSelection()
+  }, [selectedPlanIds, clearPlanSelection, canEdit])
+
   const applyBulkStatus = useCallback(
     (status: PartStatus) => {
       const ids = [...selectedPlanIds]
@@ -838,7 +856,14 @@ export default function Parts() {
       const { unit, customerDisplayName } = item
 
       if (exclude !== 'period' && periodFilter.length > 0) {
-        if (!matchPeriodFilter(item.effectiveDate, periodFilter, today, item.plan.status, urgentPlanIds, item.plan.id)) return false
+        const rawJ = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
+        const isNonPs = rawJ === 'NON-PS' || rawJ === 'SVC' || rawJ === 'REQ SERVICE' || rawJ === 'REPAIR' || rawJ === 'PROJECT' || rawJ === 'OVERHAUL' || (item.customerDisplayName || '').toUpperCase().includes('REQ SERVICE')
+        // Jika filter period aktif memfilter done:
+        if (item.plan.status === 'done' && !periodFilter.includes('done')) return false
+        // Jika bukan filter done dan plan bertipe Non-PS, jangan blokir (karena RPL tidak mengikuti bucket kalender mingguan W1-W4 PS)
+        if (!isNonPs) {
+          if (!matchPeriodFilter(item.effectiveDate, periodFilter, today, item.plan.status, urgentPlanIds, item.plan.id)) return false
+        }
       }
 
       if (exclude !== 'customer' && customerFilter.length > 0) {
@@ -1642,7 +1667,7 @@ export default function Parts() {
     setJobFilter([])
     setServiceJobFilter([])
     setReadinessFilter([])
-    setSupportFilter(['bp', 'by-customer'])
+    setSupportFilter([])
     setStatusFilter([])
     setMonthFilter('')
     setYearFilter('')
@@ -2345,6 +2370,27 @@ export default function Parts() {
               <option value="not-ready">🔴 Not Ready (Belum Siap)</option>
               <option value="by-customer">🔵 By Customer (Disediakan Cust)</option>
             </select>
+            <button
+              type="button"
+              className="btn small"
+              onClick={applyBulkDone}
+              style={{
+                fontSize: '11px',
+                background: '#10B981',
+                color: '#ffffff',
+                border: 'none',
+                fontWeight: 700,
+                padding: '4px 10px',
+                borderRadius: '6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+              }}
+              title="Tandai seluruh plan/RPL terpilih sebagai Done (Selesai dipasang/dikeluarkan gudang)"
+            >
+              🏁 Tandai Selesai (Done)
+            </button>
             <button
               type="button"
               className="btn small ghost"

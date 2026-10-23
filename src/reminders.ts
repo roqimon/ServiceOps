@@ -76,6 +76,13 @@ export interface ReminderSummary {
 export function getReminders(db: DB, today: string = todayISO()): ReminderSummary {
   // 1. PLAN SERVICE REMINDERS
   const plans = (db.servicePlans || []).filter((p) => p && p.status !== 'done')
+    // Index once instead of scanning every part requirement for every plan.
+    const partsByPlanId = new Map<string, PartRequirement[]>()
+    for (const requirement of db.partRequirements || []) {
+      const list = partsByPlanId.get(requirement.servicePlanId)
+      if (list) list.push(requirement)
+      else partsByPlanId.set(requirement.servicePlanId, [requirement])
+    }
     const unitsById = new Map((db.units || []).map((u) => [u.id, u]))
     const custsById = new Map((db.customers || []).map((c) => [c.id, c]))
     const mechsById = new Map((db.mechanics || []).map((m) => [m.id, m]))
@@ -108,9 +115,6 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
     const mechanics = (plan.mechanicIds ?? [])
       .map((id) => mechsById.get(id))
       .filter((m): m is Mechanic => !!m && isMechanic(m))
-    const parts = (db.partRequirements || []).filter((r) => r.servicePlanId === plan.id)
-    const matrixParts = getMatrixPartsForPlan(db, plan, unit)
-
     const d = plan.plannedDate
     const diff = diffDays(today, d)
 
@@ -124,8 +128,8 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         unit,
         customer,
         mechanics,
-        parts,
-        matrixParts,
+        parts: partsByPlanId.get(plan.id) || [],
+        matrixParts: getMatrixPartsForPlan(db, plan, unit),
         category: 'overdue',
         diffDays: diff,
         urgencyLabel: `Terlambat ${daysLate} hari`,
@@ -141,8 +145,8 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         unit,
         customer,
         mechanics,
-        parts,
-        matrixParts,
+        parts: partsByPlanId.get(plan.id) || [],
+        matrixParts: getMatrixPartsForPlan(db, plan, unit),
         category: isHariIni ? 'today' : 'upcoming_7d',
         diffDays: diff,
         urgencyLabel: isHariIni ? 'Hari Ini' : `${diff} hari lagi`,
@@ -161,8 +165,8 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
         unit,
         customer,
         mechanics,
-        parts,
-        matrixParts,
+        parts: partsByPlanId.get(plan.id) || [],
+        matrixParts: getMatrixPartsForPlan(db, plan, unit),
         category: 'upcoming_30d',
         diffDays: diff,
         urgencyLabel: `${diff} hari lagi`,

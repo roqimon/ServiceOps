@@ -162,7 +162,10 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
     .map((plan) => {
       const unit = resolvePlanUnit(db, plan)
       const customer = resolvePlanCustomer(db, plan)
-      const custDisplayName = customer?.name || (unit ? customerName(db, unit.customerId) : (plan.customerName || 'Customer Umum'))
+      const isRplSourcingPlan = plan.id.startsWith('plan-rpl-')
+      const custDisplayName = isRplSourcingPlan
+        ? (plan.customerName?.trim() || 'PART REQ')
+        : (customer?.name || (unit ? customerName(db, unit.customerId) : (plan.customerName || 'Customer Umum')))
       const zone = getAreaZoneOfPlan(db, plan)
       const isRental = unit?.customerId === RENTAL_CUSTOMER_ID || customer?.id === RENTAL_CUSTOMER_ID
       const partsUnit = isRental && unit ? { ...unit, productFamily: 'Rental Fleet' } : unit

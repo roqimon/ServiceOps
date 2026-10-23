@@ -1436,6 +1436,7 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
 
 
   for (const p of d.servicePlans) {
+    const isRplSourcingPlan = p.id.startsWith('plan-rpl-')
     let u = p.unitId ? unitById.get(p.unitId) : undefined
     if (!u && p.serial && p.serial.trim()) {
       u = unitBySerial.get(p.serial.trim().toUpperCase())
@@ -1446,17 +1447,19 @@ export function syncPlansWithUnitsAndCustomers(d: DB): boolean {
     }
 
     // Resolusi Customer kanonikal
-    let c = u?.customerId ? customerById.get(u.customerId) : undefined
+    let c = isRplSourcingPlan && p.customerName
+      ? findCustomer(d, p.customerName)
+      : (u?.customerId ? customerById.get(u.customerId) : undefined)
     if (!c && p.customerName) {
       c = findCustomer(d, p.customerName)
     }
 
     if (c) {
-      if (p.customerName !== c.name) {
+      if (!isRplSourcingPlan && p.customerName !== c.name) {
         p.customerName = c.name
         changed = true
       }
-      if (u && (!u.customerId || u.customerId !== c.id)) {
+      if (!isRplSourcingPlan && u && (!u.customerId || u.customerId !== c.id)) {
         u.customerId = c.id
         changed = true
       }

@@ -921,7 +921,7 @@ export default function Parts() {
         const allPartsText = item.parts
           .map((pt) => `${pt.material || ''} ${pt.description || ''} ${pt.remarks || ''} ${pt.support || ''} ${pt.uom || ''} ${pt.qty ? pt.qty + ' ' + (pt.uom || 'pc') : ''}`)
           .join(' ')
-        const custAliases = getCustomerAliases(item.customer?.name || item.customerDisplayName || '')
+        const custAliases = getCustomerAliases(item.customerDisplayName || item.customer?.name || '')
         const mechNames = (item.plan.mechanicIds || (item.plan.mechanicId ? [item.plan.mechanicId] : []))
           .map((mid) => db.mechanics.find((m) => m.id === mid)?.name || mid)
         const isUrgent = urgentPlanIds.has(item.plan.id)
@@ -1005,7 +1005,7 @@ export default function Parts() {
           basis: item.plan.basis,
           customerId: item.customer?.id || item.unit?.customerId,
           customerCodes: [item.customer?.code].filter(Boolean) as string[],
-          customerName: item.customer?.name || item.customerDisplayName,
+          customerName: item.customerDisplayName || item.customer?.name,
           model: item.unit?.model || item.plan.unitModel,
           cleanModel: cleanModel(item.unit?.model || item.plan.unitModel || ''),
           productFamily: item.unit?.productFamily,

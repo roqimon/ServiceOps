@@ -173,9 +173,8 @@ export function resolvePlanUnit(db: DB, plan: ServicePlan): Unit | undefined {
 
 /**
  * Menyelesaikan customer resmi (master data) untuk sebuah ServicePlan:
- * 1. Dari unit.customerId (jika unit terhubung)
- * 2. Dari plan.customerName via findCustomer (fuzzy/normalized match)
- * 3. Dari unit.customerName (jika ada)
+ * - Plan RPL memakai customerName yang eksplisit sebelum customer unit hasil pencocokan serial.
+ * - Plan biasa tetap memakai unit.customerId, lalu plan.customerName, lalu unit.customerName.
  * Menggunakan cache O(1).
  */
 export function resolvePlanCustomer(db: DB, plan: ServicePlan): Customer | undefined {
@@ -186,13 +185,17 @@ export function resolvePlanCustomer(db: DB, plan: ServicePlan): Customer | undef
 
   let cust: Customer | undefined
   const u = resolvePlanUnit(db, plan)
-  if (u?.customerId) {
+  const isRplSourcingPlan = plan.id.startsWith('plan-rpl-')
+  if (isRplSourcingPlan && plan.customerName) {
+    cust = findCustomer(db, plan.customerName)
+  }
+  if (!cust && !isRplSourcingPlan && u?.customerId) {
     cust = cache.customerById.get(u.customerId)
   }
   if (!cust && plan.customerName) {
     cust = findCustomer(db, plan.customerName)
   }
-  if (!cust && u && (u as { customerName?: string }).customerName) {
+  if (!cust && !isRplSourcingPlan && u && (u as { customerName?: string }).customerName) {
     cust = findCustomer(db, (u as { customerName?: string }).customerName)
   }
 

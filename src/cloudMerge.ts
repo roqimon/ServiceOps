@@ -19,7 +19,7 @@
 
 export const MERGE_TABLES = [
   'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
-  'materials', 'mechanics', 'serviceMatrix',
+  'materials', 'mechanics',
   'serviceExecutions',
 ] as const
 

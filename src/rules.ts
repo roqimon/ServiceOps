@@ -46,6 +46,7 @@ export const JOB_SEQUENCE = ['FGC', 'PS1', 'PS2', 'PS3']
 export function standardJobKey(job?: string | null): string {
   if (!job) return ''
   const up = job.trim().toUpperCase()
+  if (/^(NON-PS|NON\s*PS|REQ\s*SERVICE|SVC)/i.test(up)) return 'Non-PS'
   const m = up.match(/^(FGC|PS\s*\d+)/)
   if (m) return m[1].replace(/\s+/g, '')
   return up

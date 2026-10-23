@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
+import { upsert, upsertMany } from '../db'
+import type { ServicePlan, PartRequirement } from '../types'
 import { useAuth } from '../auth'
 import { useApp } from '../useApp'
 import { useIsMobile } from '../utils/useIsMobile'
@@ -22,6 +24,7 @@ export default function Sourcing() {
   const { currentBranch, canEdit } = useAuth()
   const { db } = useApp()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
 
   // Branch asal yang aktif otomatis dari akun login
   const originBranch = currentBranch || 'PLB'
@@ -236,6 +239,68 @@ export default function Sourcing() {
       notify('Gagal mengevaluasi stok proyek', 'err')
     } finally {
       setIsEvaluating(false)
+    }
+  }
+
+  // Handler kirim kebutuhan project/RPL ke Spare Part (/parts) sebagai Plan bertipe Non-PS / REQ SERVICE
+  const handlePublishToParts = (proj: SourcingProject) => {
+    if (!canEdit) {
+      notify('Aksi ditolak: Hanya Editor yang dapat menerbitkan kebutuhan ke Spare Part.', 'err')
+      return
+    }
+
+    const planId = `plan-rpl-${proj.id}`
+    const todayStr = new Date().toISOString().slice(0, 10)
+    const custName = (proj.customerName || '').trim() || 'REQ SERVICE'
+
+    const existingPlan = (db.servicePlans || []).find((p) => p.id === planId)
+    const confirmMsg = existingPlan
+      ? `Kebutuhan proyek "${proj.name}" sudah pernah diterbitkan. Apakah ingin memperbarui daftar spare part di menu /parts?`
+      : `Terbitkan seluruh kebutuhan part (${proj.items.length} item) dari proyek "${proj.name}" ke menu Spare Part (/parts)?`
+
+    if (!window.confirm(confirmMsg)) return
+
+    // 1. Buat ServicePlan bertipe Non-PS
+    const newPlan: ServicePlan = {
+      id: planId,
+      customerName: custName,
+      unitModel: proj.model || 'Fleet Multi-Unit',
+      serial: proj.serialNo || '-',
+      plannedDate: proj.createdAt ? proj.createdAt.slice(0, 10) : todayStr,
+      baseDate: proj.createdAt ? proj.createdAt.slice(0, 10) : todayStr,
+      serviceType: 'Non-PS',
+      job: 'Non-PS',
+      basis: 'manual',
+      status: proj.status === 'completed' ? 'done' : 'planned',
+      partStatus: proj.status === 'ready' ? 'ready' : (proj.summary?.readyLocalSku ? 'partial' : 'not-ready'),
+      partReady: proj.status === 'ready',
+      location: proj.originBranch || originBranch,
+      branch: proj.originBranch || originBranch,
+      workOrderNo: proj.name,
+      notes: `Diterbitkan dari RPL Sourcing: ${proj.name}. File: ${proj.fileName || '-'}`,
+      createdAt: proj.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }
+
+    // 2. Buat PartRequirement untuk masing-masing item RPL
+    const partReqs: PartRequirement[] = proj.items.map((it, idx) => ({
+      id: `pr-${planId}-${idx + 1}`,
+      servicePlanId: planId,
+      material: it.partNumber.trim().toUpperCase(),
+      description: it.description || it.partNumber,
+      qty: it.neededQty || 1,
+      uom: it.uom || 'PC',
+      support: 'Support By Bina Pertiwi',
+      note: it.section || it.remarks || `RPL: ${proj.name}`,
+      status: 'pending',
+    }))
+
+    upsert('servicePlans', newPlan)
+    upsertMany('partRequirements', partReqs)
+
+    notify(`✅ Sukses menerbitkan ${partReqs.length} kebutuhan part ke menu Spare Part!`, 'ok')
+    if (window.confirm('Buka halaman Spare Part (/parts) sekarang untuk melihat data?')) {
+      navigate('/parts?serviceJob=Non-PS')
     }
   }
 
@@ -796,6 +861,24 @@ export default function Sourcing() {
                       🔄 {isEvaluating ? 'Evaluasi…' : 'Evaluasi Stok'}
                     </button>
 
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={() => handlePublishToParts(selectedProject)}
+                      style={{
+                        flex: isMobile ? '1 1 100%' : 'none',
+                        fontSize: '11.5px',
+                        padding: '6px 12px',
+                        fontWeight: 800,
+                        justifyContent: 'center',
+                        background: '#7c3aed',
+                        color: '#ffffff',
+                        border: 'none',
+                      }}
+                      title="Kirim dan sinkronkan daftar part RPL ini ke menu Spare Part (/parts) dengan kategori Non-PS / REQ SERVICE"
+                    >
+                      📦 Kirim ke Spare Part (/parts)
+                    </button>
                     <button
                       type="button"
                       className="btn small primary"

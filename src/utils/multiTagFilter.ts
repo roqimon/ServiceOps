@@ -154,7 +154,7 @@ export function isOrOperator(word: string): boolean {
 
 export function isKnownJobString(text: string): boolean {
   const up = text.trim().toUpperCase()
-  return /^(PS\s*\d+|FGC|PERIODIC\s*SERVICE|OVERHAUL|GENERAL\s*CHECK)/i.test(up)
+  return /^(PS\s*\d+|FGC|PERIODIC\s*SERVICE|OVERHAUL|GENERAL\s*CHECK|NON-PS|NON\s*PS|SVC|REQ\s*SERVICE|SERVICE\s*REQUEST|REPAIR|PROJECT)/i.test(up)
 }
 
 export function isLikelyModelString(text: string): boolean {

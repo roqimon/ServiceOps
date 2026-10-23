@@ -855,10 +855,17 @@ export default function Parts() {
         if (loc && !jobFilter.includes(loc)) return false
       }
 
-      // Filter JENIS PEKERJAAN (serviceType) — dari tab breakdown "Job" di diagram
+      // Filter JENIS PEKERJAAN (serviceType) — dari tab breakdown "Job" di diagram atau filter Kategori PS vs Non-PS
       if (exclude !== 'serviceJob' && serviceJobFilter.length > 0) {
-        const j = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
-        if (!serviceJobFilter.includes(j)) return false
+        const rawJ = (item.plan.serviceType || item.plan.job || 'PS').trim().toUpperCase()
+        const isNonPs = rawJ === 'NON-PS' || rawJ === 'SVC' || rawJ === 'REQ SERVICE' || rawJ === 'REPAIR' || rawJ === 'PROJECT' || rawJ === 'OVERHAUL' || (item.customerDisplayName || '').toUpperCase().includes('REQ SERVICE')
+        const matches = serviceJobFilter.some((filterVal) => {
+          const upFilter = filterVal.toUpperCase()
+          if (upFilter === 'NON-PS' || upFilter === 'SVC') return isNonPs
+          if (upFilter === 'PS' || upFilter === 'PS RUTIN') return !isNonPs
+          return rawJ === upFilter
+        })
+        if (!matches) return false
       }
 
       if (exclude !== 'readiness' && readinessFilter.length > 0) {
@@ -1266,6 +1273,22 @@ export default function Parts() {
     return [
       { value: 'bp', label: '🛡️ Support By BP / Principal', sublabel: `${bpCount} plan`, keywords: 'bina pertiwi bp principal pricipal prinsipal' },
       { value: 'by-customer', label: '🤝 By Customer', sublabel: `${custCount} plan`, keywords: 'by customer customer cust' },
+    ]
+  }, [plansExcluding])
+
+  const serviceJobOptions = useMemo<DropdownOption[]>(() => {
+    const plans = plansExcluding('serviceJob')
+    let psCount = 0
+    let nonPsCount = 0
+    for (const p of plans) {
+      const rawJ = (p.plan.serviceType || p.plan.job || 'PS').trim().toUpperCase()
+      const isNonPs = rawJ === 'NON-PS' || rawJ === 'SVC' || rawJ === 'REQ SERVICE' || rawJ === 'REPAIR' || rawJ === 'PROJECT' || rawJ === 'OVERHAUL' || (p.customerDisplayName || '').toUpperCase().includes('REQ SERVICE')
+      if (isNonPs) nonPsCount++
+      else psCount++
+    }
+    return [
+      { value: 'PS', label: 'PS Rutin (Periodic Service)', sublabel: `${psCount} plan`, keywords: 'ps ps1 ps2 ps3 fgc rutin berkala' },
+      { value: 'Non-PS', label: 'Non-PS (RPL / SVC / Proyek)', sublabel: `${nonPsCount} plan`, keywords: 'non-ps non ps svc req service repair proyek overhaul' },
     ]
   }, [plansExcluding])
 
@@ -2409,6 +2432,14 @@ export default function Parts() {
                   minWidth="100%"
                 />
                 <SearchableDropdown
+                  label="🔧 Kategori"
+                  value={serviceJobFilter}
+                  onChange={(vals) => setServiceJobFilter(vals as string[])}
+                  options={serviceJobOptions}
+                  placeholder="🔧 Kategori (PS / Non-PS)"
+                  minWidth="100%"
+                />
+                <SearchableDropdown
                   label="📍 Lokasi"
                   value={jobFilter}
                   onChange={(vals) => setJobFilter(vals as string[])}
@@ -2481,6 +2512,16 @@ export default function Parts() {
                 options={modelOptions}
                 placeholder="🚜 Unit"
                 minWidth="85px"
+              />
+
+              {/* Filter: 🔧 Kategori (PS vs Non-PS / SVC) */}
+              <SearchableDropdown
+                label="🔧 Kategori"
+                value={serviceJobFilter}
+                onChange={(vals) => setServiceJobFilter(vals as string[])}
+                options={serviceJobOptions}
+                placeholder="🔧 Kategori (PS / Non-PS)"
+                minWidth="110px"
               />
 
               {/* Filter: 📍 Lokasi */}

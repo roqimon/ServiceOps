@@ -120,6 +120,8 @@ export function buildDefaultSuggestions(dbOrCustomers?: any, fallbackCustomers: 
   addSuggestion({ value: 'FGC', label: 'FGC', sublabel: 'Final General Check (50H)', category: 'job' })
   addSuggestion({ value: 'General Check', label: 'General Check', sublabel: 'Pemeriksaan Umum', category: 'job' })
   addSuggestion({ value: 'Overhaul', label: 'Overhaul', sublabel: 'Pekerjaan Overhaul', category: 'job' })
+  addSuggestion({ value: 'Non-PS', label: 'Non-PS', sublabel: 'Kebutuhan Part Selain PS (RPL / Proyek / SVC / Repair)', category: 'job', keywords: ['non-ps', 'non ps', 'svc', 'req service', 'service request', 'repair', 'proyek'] })
+  addSuggestion({ value: 'REQ SERVICE', label: 'REQ SERVICE', sublabel: 'Customer / Kebutuhan Borongan RPL (Non-PS)', category: 'customer', keywords: ['req service', 'req', 'request service', 'service request'] })
   for (const p of servicePlans) {
     if (p.job?.trim()) {
       const j = p.job.trim()

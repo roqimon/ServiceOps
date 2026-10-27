@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import type { Unit, ServicePlan, Customer, PlanBasis } from '../types'
 import { upsert, upsertMany, remove, removeMany, newId, updateUnitsServiceBasis } from '../db'
 import { fmt, todayISO, addMonths, diffDays } from '../dates'
-import { cleanModel, inferProductFamily, standardJobKey, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP, buildLocationSuggestions, FAMILY_WORK_PROFILES, getFamilyWorkProfile, type FamilyWorkProfile } from '../rules'
+import { cleanModel, inferProductFamily, standardJobKey, getSapDeadline, getCustomerSiteGeo, cleanZoneName, normalizeAreaZone, normalizeBranchCode, BRANCH_HUB_MAP, buildLocationSuggestions, FAMILY_WORK_PROFILES, getFamilyWorkProfile, type FamilyWorkProfile } from '../rules'
 import { getCustomerCode, getCustomerTheme, getCustomerAliases } from '../customerColors'
 import { Modal } from '../ui/Modal'
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
@@ -4502,7 +4502,21 @@ export default function Units() {
                       </thead>
                       <tbody>
                         {selectedUnitDetails.plans.map((p, idx) => {
-                          const isOver = p.status !== 'done' && p.plannedDate < today
+                          const isPeriodic = /^(FGC|PS1|PS2|PS3)\b/i.test(p.job || '')
+                          const sapDeadline = isPeriodic ? getSapDeadline(p, selectedUnit) : ''
+                          const actualEnd = (p.completionDate || p.plannedDate || '').slice(0, 10)
+                          
+                          // Evaluasi warna:
+                          // Done -> Hijau jika <= sapDeadline + 7h, Merah jika lewat batas
+                          // Planned -> Merah jika target > sapDeadline atau > today, Biru jika aman
+                          let isLate = false
+                          if (sapDeadline && actualEnd) {
+                            const diffDays = Math.round((new Date(actualEnd).getTime() - new Date(sapDeadline).getTime()) / (1000 * 60 * 60 * 24))
+                            if (diffDays > 7) isLate = true
+                          }
+                          const isPlannedExceeded = p.status !== 'done' && ((sapDeadline && p.plannedDate > sapDeadline) || p.plannedDate < today)
+                          const isOver = isPlannedExceeded
+
                           return (
                             <tr key={p.id}>
                               <td style={{ textAlign: 'center', color: 'var(--muted)' }}>{idx + 1}</td>
@@ -4511,20 +4525,38 @@ export default function Units() {
                                   style={{
                                     padding: '2px 8px',
                                     borderRadius: 4,
-                                    background: 'var(--accent-soft, rgba(37, 99, 235, 0.12))',
-                                    color: 'var(--accent, #2563eb)',
+                                    background: isPeriodic ? 'var(--accent-soft, rgba(37, 99, 235, 0.12))' : 'rgba(255,255,255,0.06)',
+                                    color: isPeriodic ? 'var(--accent, #2563eb)' : 'var(--muted)',
+                                    fontWeight: 700
                                   }}
                                 >
                                   {p.job}
                                 </span>
                               </td>
-                              <td
-                                style={{
-                                  color: isOver ? 'var(--danger, #ef4444)' : 'inherit',
-                                }}
-                              >
-                                {fmt(p.plannedDate)}
-                                {isOver && <span style={{ marginLeft: 4 }}>⚠️</span>}
+                              <td>
+                                {p.status === 'done' ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ color: isLate ? 'var(--danger, #ef4444)' : 'var(--good, #22c55e)', fontWeight: 800, fontSize: 13 }}>
+                                      {isLate ? '❌ Selesai: ' : '✅ Selesai: '}{fmt(actualEnd)}
+                                    </span>
+                                    {sapDeadline && (
+                                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                                        SLA SAP: {fmt(sapDeadline)} {isLate ? '(Telat)' : '(Tepat)'}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <span style={{ color: isPlannedExceeded ? 'var(--danger, #ef4444)' : 'var(--accent, #2563eb)', fontWeight: 700, fontSize: 13 }}>
+                                      🎯 {fmt(p.plannedDate)} {isPlannedExceeded && '⚠️'}
+                                    </span>
+                                    {sapDeadline && (
+                                      <span style={{ fontSize: 10.5, color: isPlannedExceeded ? 'var(--danger, #ef4444)' : 'var(--muted)' }}>
+                                        Batas SAP: {fmt(sapDeadline)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                               <td style={{ textTransform: 'capitalize', color: 'var(--muted)' }}>
                                 {p.basis === 'time' ? 'Bulan' : p.basis === 'hm' ? 'Jam (HM)' : 'Manual'}

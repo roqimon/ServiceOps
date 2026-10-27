@@ -1524,7 +1524,7 @@ app.post('/api/auth/token', async (req, reply) => {
     Body: {
       branch?: string
       table: string
-      op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution'
+      op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects'
       item?: any
       items?: any[]
       ids?: string[]
@@ -1590,6 +1590,8 @@ app.post('/api/auth/token', async (req, reply) => {
       const arr = Array.isArray(diskDb[table]) ? diskDb[table] : []
       const idSet = new Set(ids)
       diskDb[table] = arr.filter((x: any) => !idSet.has(x.id))
+    } else if (op === 'saveSourcingProjects' && Array.isArray(items)) {
+      diskDb.sourcingProjects = items
     } else if (op === 'savePlanParts' && planId) {
       const plans = Array.isArray(diskDb.servicePlans) ? [...diskDb.servicePlans] : []
       const pIdx = plans.findIndex((p: any) => p.id === planId)

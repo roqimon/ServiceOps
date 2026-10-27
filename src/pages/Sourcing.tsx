@@ -88,6 +88,10 @@ export default function Sourcing() {
 
   // Sinkronisasi otomatis dua arah: ketika stok diupdate di menu Spare Part atau Update Stock, refresh project tracker
   useEffect(() => {
+    setProjects(getAllProjects())
+  }, [db.sourcingProjects])
+
+  useEffect(() => {
     initializeStockSync(originBranch)
 
     const handleSync = (e: any) => {
@@ -299,13 +303,14 @@ export default function Sourcing() {
     savePlanParts(
       planId,
       newPlan.partStatus as any,
-      proj.items.map((it) => ({
-        material: it.partNumber.trim().toUpperCase(),
-        description: it.description || it.partNumber,
-        qty: it.neededQty || 1,
-        uom: it.uom || 'PC',
-        support: 'Support By Bina Pertiwi',
-        note: it.section || it.remarks || ('RPL: ' + proj.name),
+      partReqs.map((it) => ({
+        id: it.id,
+        material: it.material,
+        description: it.description,
+        qty: it.qty,
+        uom: it.uom,
+        support: it.support,
+        note: it.note,
       }))
     )
 

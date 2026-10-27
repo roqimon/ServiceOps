@@ -20,6 +20,7 @@ const Parts = lazyWithRetry(() => import('./pages/Parts'))
 const Sourcing = lazyWithRetry(() => import('./pages/Sourcing'))
 const Master = lazyWithRetry(() => import('./pages/Master'))
 const Settings = lazyWithRetry(() => import('./pages/Settings'))
+const Performance = lazyWithRetry(() => import('./pages/Performance'))
 
 function DemoReseed() {
   useDemoReseed()
@@ -59,6 +60,7 @@ export default function App() {
                 <Route element={<Layout />}>
                   <Route index element={<Dashboard />} />
                   <Route path="plans" element={<Plans />} />
+                  <Route path="performance" element={<Performance />} />
                   <Route path="units" element={<Units />} />
                   <Route path="pending-parts" element={<Navigate to="/units" replace />} />
                   <Route path="data-unit" element={<Navigate to="/units" replace />} />

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { WA_ADMIN } from '../../src/waAdmin'
+import { buildDailyDigestMessage } from '../../src/dailyDigestAlert'
 
 export const maxDuration = 60
 
@@ -752,6 +753,50 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
       const dbData = record.data && typeof record.data === 'object' ? record.data : {}
       const cfg = dbData.waAlertConfig || dbData.waAlertSettings
       const waTpl = dbData.waTemplates && typeof dbData.waTemplates === 'object' ? dbData.waTemplates : undefined
+
+      // =========================================================================
+      // FITUR KHUSUS: DAILY DIGEST ALERT (Pesan Ringkasan Terpadu Harian)
+      // =========================================================================
+      if (cfg && cfg.dailyDigestEnabled && cfg.dailyDigestPhone) {
+        const digestSendTime = cfg.dailyDigestSendTime || '08:00'
+        const digestScheduleDays = cfg.dailyDigestScheduleDays || 'workdays'
+        const isDigestDayMatch = digestScheduleDays === 'daily' || (wibDay >= 1 && wibDay <= 5)
+
+        const [dH, dM] = digestSendTime.split(':').map(Number)
+        const dTargetMin = (isNaN(dH) ? 8 : dH) * 60 + (isNaN(dM) ? 0 : dM)
+        const dDiffMin = currentTotalMinutes - dTargetMin
+
+        const isDigestTimeMatch = isForce || (dDiffMin >= 0 && dDiffMin <= 30)
+        const digestScheduleKey = `${todayYMD}_${digestSendTime}`
+
+        if (isDigestDayMatch && isDigestTimeMatch && (isForce || cfg.lastDailyDigestSentDate !== digestScheduleKey)) {
+          console.log(`[WA-CRON] 📋 Memproses Daily Digest Alert untuk Cabang ${branchCode} (Target: ${cfg.dailyDigestPhone})`)
+          try {
+            const digestData = buildDailyDigestMessage(dbData as any, todayYMD, {
+              includeOverdue: cfg.dailyDigestCategories?.overdue ?? true,
+              includeH7: cfg.dailyDigestCategories?.h7 ?? true,
+              includeH30: cfg.dailyDigestCategories?.h30 ?? true,
+              includeWarranty: cfg.dailyDigestCategories?.warranty ?? true,
+            })
+
+            if (digestData.totalItems > 0 || isForce) {
+              // Kirim via waOutbox
+              const { enqueueWaOutbox } = await import('../../server/waOutbox.js')
+              await enqueueWaOutbox(
+                branchCode,
+                cfg.dailyDigestPhone,
+                digestData.messageText,
+                `daily_digest_${digestScheduleKey}`,
+                'high'
+              )
+              cfg.lastDailyDigestSentDate = digestScheduleKey
+              console.log(`[WA-CRON] ✅ Daily Digest Alert cabang ${branchCode} berhasil dimasukkan ke antrean!`)
+            }
+          } catch (dErr: any) {
+            console.error(`[WA-CRON] ❌ Gagal dispatch Daily Digest cabang ${branchCode}:`, dErr)
+          }
+        }
+      }
 
       // 1. Cek apakah auto-alert diaktifkan (terkunci)
       if (!cfg || (!cfg.isLocked && !isForce)) {

@@ -5,6 +5,7 @@ import { SERVICEOPS_BRANCHES } from '../data/branches'
 import type { SearchResultItem } from '../types/stock'
 import { isUnitMetadataRow } from '../utils/stockNormalizer'
 import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
+import { getSourcingProjects, saveSourcingProjects } from '../db'
 
 export interface SourcingProjectItem {
   id: string
@@ -66,11 +67,19 @@ function sanitizeProject(project: SourcingProject): SourcingProject {
 }
 
 export function getAllProjects(): SourcingProject[] {
+  const dbProjects = getSourcingProjects()
+  if (Array.isArray(dbProjects) && dbProjects.length > 0) {
+    return dbProjects.map(sanitizeProject)
+  }
   try {
     const raw = safeStorage.getItem(STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(sanitizeProject) : []
+    const localList = Array.isArray(parsed) ? parsed.map(sanitizeProject) : []
+    if (localList.length > 0) {
+      saveSourcingProjects(localList)
+    }
+    return localList
   } catch (err) {
     console.warn('[projectStorage] Gagal memuat proyek:', err)
     return []
@@ -102,6 +111,7 @@ export function saveProject(project: SourcingProject): SourcingProject {
   } catch (err) {
     console.error('[projectStorage] Gagal menyimpan proyek:', err)
   }
+  saveSourcingProjects(list)
 
   return updatedProject
 }
@@ -113,11 +123,11 @@ export function deleteProject(id: string): boolean {
 
   try {
     safeStorage.setItem(STORAGE_KEY, JSON.stringify(filtered))
-    return true
   } catch (err) {
     console.error('[projectStorage] Gagal menghapus proyek:', err)
-    return false
   }
+  saveSourcingProjects(filtered)
+  return true
 }
 
 /**

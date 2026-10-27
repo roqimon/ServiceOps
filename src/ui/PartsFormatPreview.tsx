@@ -8,6 +8,7 @@ import { IconCopy, IconCheckCircle } from './Icons'
 import type { PartStatus } from '../types'
 import { cleanModel, isBpOrPrincipalSupport, isCustomerSupport } from '../rules'
 import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
+import { normalizePartNumber } from '../utils/stockNormalizer'
 import { fmt } from '../dates'
 import { PaginationBar } from './PaginationBar'
 
@@ -268,6 +269,9 @@ export function PartsFormatPreview({
 
   // Peta alias PN pengganti (OLD/ITC) → pool stok asli, dipakai badge PPLB per baris
   const stockAliasMap = useMemo(() => buildStockAliasMap(db.stockPplb), [db.stockPplb])
+  const transitByMaterial = useMemo(() => new Map(
+    (db.inTransitSnapshot?.records || []).map((record) => [record.normalizedMaterial || normalizePartNumber(record.material), record])
+  ), [db.inTransitSnapshot])
 
   // Data teragregasi By Part Number
   const aggPn = useMemo(() => {
@@ -1713,6 +1717,9 @@ export function PartsFormatPreview({
                     {renderCustSortIndicator('qty', 'num')}
                   </div>
                 </th>
+                <th style={{ ...excelHeaderStyle, textAlign: 'left', paddingLeft: '8px', whiteSpace: 'nowrap' }}>
+                  Delivery No
+                </th>
                 <th
                   style={{
                     ...excelHeaderStyle,
@@ -1975,7 +1982,6 @@ export function PartsFormatPreview({
                             const matKey = (p.material || '').trim().toUpperCase()
                             const stockItem = db.stockPplb?.[matKey]
                             const sq = stockQtyFor(db.stockPplb, stockAliasMap, p.material || '')
-                            if (!stockItem && sq === 0) return null
                             const needed = p.qty || 1
                             const isEnough = sq >= needed
                             return (
@@ -2024,7 +2030,51 @@ export function PartsFormatPreview({
                         {p.qty > 0 ? `${p.qty} ${p.uom || 'PC'}` : '—'}
                       </td>
 
-                      {/* 10. SUPPORT */}
+                      {/* 10. DELIVERY NO / IN TRANSIT */}
+                      <td style={{ ...excelCellStyle, textAlign: 'left', paddingLeft: '8px', minWidth: '140px' }}>
+                        {(() => {
+                          const transit = transitByMaterial.get(normalizePartNumber(p.material || ''))
+                          if (!transit?.deliveries.length) return <span style={{ color: '#9CA3AF' }}>—</span>
+                          const uom = (p.uom || 'PC').trim().toUpperCase()
+                          const matchingTransitQty = transit.deliveries
+                            .filter((delivery) => (delivery.uom || 'PC').trim().toUpperCase() === uom)
+                            .reduce((sum, delivery) => sum + delivery.qty, 0)
+                          const required = p.qty || 1
+                          const stockQty = stockQtyFor(db.stockPplb, stockAliasMap, p.material || '')
+                          const enoughTogether = stockQty + matchingTransitQty >= required
+                          const tone = enoughTogether
+                            ? { bg: 'rgba(16, 185, 129, 0.15)', color: '#15803D', border: '#86EFAC' }
+                            : { bg: 'rgba(245, 158, 11, 0.15)', color: '#B45309', border: '#FDE68A' }
+                          return (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px' }}>
+                              {transit.deliveries.map((delivery) => (
+                                <span
+                                  key={`${delivery.deliveryNo}-${delivery.uom}`}
+                                  title={`${delivery.deliveryNo}${delivery.eta ? ` · ETA ${delivery.eta}` : ''}`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    gap: '4px',
+                                    alignItems: 'center',
+                                    padding: '1px 5px',
+                                    borderRadius: '3px',
+                                    background: tone.bg,
+                                    color: tone.color,
+                                    border: `1px solid ${tone.border}`,
+                                    fontWeight: 700,
+                                    fontSize: '10px',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  <span>{delivery.deliveryNo}</span>
+                                  <span>{delivery.qty.toLocaleString('id-ID')} {delivery.uom}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )
+                        })()}
+                      </td>
+
+                      {/* 11. SUPPORT */}
                       <td style={{ ...excelCellStyle, textAlign: 'left', paddingLeft: '8px', fontSize: '11px', whiteSpace: 'nowrap' }}>
                         {sup !== '—' ? (
                           <span

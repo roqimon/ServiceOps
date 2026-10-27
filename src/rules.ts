@@ -158,6 +158,33 @@ export function nextPlanTemplate(db: DB, unit: Unit): Partial<ServicePlan> {
  * Mengecek apakah tanggal rencana servis melewati batas masa garansi pabrik / prinsipal.
  * Standar garansi free service (FGC, PS1, PS2, PS3) = 12 bulan (365 hari) sejak Delivery Date.
  */
+/**
+ * Mendapatkan batas akhir resmi SLA SAP untuk sebuah paket service plan.
+ * Prioritas:
+ * 1. plan.sapPlanDate (resmi dari Excel SAP)
+ * 2. Formula baku garansi pabrikan berdasarkan deliveryDate unit:
+ *    - FGC: deliveryDate
+ *    - PS1: deliveryDate + 1 bulan
+ *    - PS2: deliveryDate + 4 bulan
+ *    - PS3: deliveryDate + 10 bulan
+ * 3. Fallback: plan.baseDate || plan.plannedDate
+ */
+export function getSapDeadline(plan: Partial<ServicePlan>, unit?: Partial<Unit> | null): string {
+  if (plan.sapPlanDate && plan.sapPlanDate.trim()) return plan.sapPlanDate.trim().slice(0, 10);
+  // Prioritaskan tanggal rencana resmi yang terjadwal di plan
+  if (plan.plannedDate && plan.plannedDate.trim()) return plan.plannedDate.trim().slice(0, 10);
+  if (plan.baseDate && plan.baseDate.trim()) return plan.baseDate.trim().slice(0, 10);
+  const jobKey = (plan.job || plan.serviceType || '').trim().toUpperCase();
+  if (unit?.deliveryDate) {
+    const del = unit.deliveryDate.slice(0, 10);
+    if (jobKey === 'FGC') return del;
+    if (jobKey === 'PS1') return addMonths(del, 1);
+    if (jobKey === 'PS2') return addMonths(del, 4);
+    if (jobKey === 'PS3') return addMonths(del, 10);
+  }
+  return '';
+}
+
 export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePlan> | null): {
   isWarrantyJob: boolean
   isExceeded: boolean

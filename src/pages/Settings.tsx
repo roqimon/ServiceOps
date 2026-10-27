@@ -68,6 +68,7 @@ import {
   type WaQueueItem,
 } from '../waAlertQueue'
 import { WhatsAppTemplateView } from './WhatsAppTemplateView'
+import { DailyDigestAlertView } from './DailyDigestAlertView'
 import {
   loadWATemplates,
   saveWATemplates,
@@ -482,14 +483,16 @@ export default function Settings() {
     setSearchParams({ tab })
   }
 
-  type WaSubTab = 'gateway' | 'templates'
+  type WaSubTab = 'digest' | 'gateway' | 'templates'
   const subParam = searchParams.get('sub')
   const [waSubTab, setWaSubTab] = useState<WaSubTab>(() => {
-    return subParam === 'templates' ? 'templates' : 'gateway'
+    if (subParam === 'gateway') return 'gateway'
+    if (subParam === 'templates') return 'templates'
+    return 'digest'
   })
 
   useEffect(() => {
-    if (subParam === 'templates' || subParam === 'gateway') {
+    if (subParam === 'templates' || subParam === 'gateway' || subParam === 'digest') {
       setWaSubTab(subParam)
     }
   }, [subParam])
@@ -499,7 +502,9 @@ export default function Settings() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set('tab', 'whatsapp')
-      if (sub === 'templates') {
+      if (sub === 'gateway') {
+        next.set('sub', 'gateway')
+      } else if (sub === 'templates') {
         next.set('sub', 'templates')
       } else {
         next.delete('sub')
@@ -3108,6 +3113,40 @@ export default function Settings() {
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button
                     type="button"
+                    onClick={() => handleSelectWaSubTab('digest')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '8px 16px',
+                      borderRadius: 8,
+                      border: waSubTab === 'digest' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      background: waSubTab === 'digest' ? 'var(--accent-soft)' : 'var(--panel-2)',
+                      color: waSubTab === 'digest' ? 'var(--accent)' : 'var(--text)',
+                      fontWeight: waSubTab === 'digest' ? 800 : 650,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <span>📋</span>
+                    <span>Alert Servis Harian</span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 6px',
+                        borderRadius: 99,
+                        background: 'rgba(37, 99, 235, 0.15)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      Utama
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleSelectWaSubTab('gateway')}
                     style={{
                       display: 'inline-flex',
@@ -3171,7 +3210,33 @@ export default function Settings() {
                 </div>
               </div>
 
-              {waSubTab === 'templates' ? (
+              {waSubTab === 'digest' ? (
+                <DailyDigestAlertView
+                  cloudConfig={((db as any)?.waAlertConfig || (db as any)?.waAlertSettings || null) as CloudWaAlertConfig | null}
+                  onSaveCloudConfig={async (patch) => {
+                    try {
+                      const cur = ((db as any)?.waAlertConfig || (db as any)?.waAlertSettings || {}) as Partial<CloudWaAlertConfig>
+                      const merged: Partial<CloudWaAlertConfig> & { isLocked: boolean } = {
+                        ...cur,
+                        ...patch,
+                        isLocked: isSettingsLocked,
+                        updatedAt: new Date().toISOString(),
+                      }
+                      if (db && typeof db === 'object') {
+                        ;(db as any).waAlertConfig = merged
+                        ;(db as any).waAlertSettings = merged
+                      }
+                      const ok = await saveWaAlertConfigToSupabase(currentBranch, merged, db)
+                      return Boolean(ok)
+                    } catch (e) {
+                      console.error('Error saving digest config:', e)
+                      return false
+                    }
+                  }}
+                  onSwitchToGateway={() => handleSelectWaSubTab('gateway')}
+                  waBotConnected={waStatusData.status === 'connected'}
+                />
+              ) : waSubTab === 'templates' ? (
                 <WhatsAppTemplateView onSwitchToGateway={() => handleSelectWaSubTab('gateway')} />
               ) : (
                 <>

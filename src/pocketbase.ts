@@ -804,6 +804,18 @@ export interface CloudWaAlertConfig {
   dailyDispatchedCounts?: Record<string, Record<string, number>>
   categoryLimits?: Record<string, number>
   onlyPendingAlerts?: boolean
+  // Daily Digest Alert Configuration
+  dailyDigestEnabled?: boolean
+  dailyDigestSendTime?: string
+  dailyDigestPhone?: string
+  dailyDigestScheduleDays?: 'daily' | 'workdays'
+  dailyDigestCategories?: {
+    overdue: boolean
+    h7: boolean
+    h30: boolean
+    warranty: boolean
+  }
+  lastDailyDigestSentDate?: string
   updatedAt: string
 }
 

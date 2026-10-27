@@ -1752,6 +1752,7 @@ function emptyDb(): DB {
     serviceMatrix: [],
     serviceExecutions: [],
     stockPplb: {},
+    sourcingProjects: [],
     inTransitSnapshot: null,
     waSentMap: {},
   } as unknown as DB
@@ -2457,7 +2458,7 @@ export function markMutatedIds(ids: string[] | Set<string>): void {
 export async function pushDeltaMutation(params: {
   branch?: string
   table: string
-  op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution'
+  op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects'
   item?: any
   items?: any[]
   ids?: string[]
@@ -2549,6 +2550,8 @@ export function applyDeltaMutationLocally(payload: any): void {
     const currentArr = Array.isArray(db[t]) ? [...(db[t] as any[])] : []
     const idSet = new Set(ids)
     ;(db as any)[t] = currentArr.filter((x: any) => !idSet.has(x.id))
+  } else if (op === 'saveSourcingProjects' && Array.isArray(items)) {
+    db.sourcingProjects = items
   } else if (op === 'savePlanParts' && planId) {
     if (Array.isArray(db.servicePlans)) {
       const plans = [...db.servicePlans]
@@ -2942,6 +2945,7 @@ function normalizeLoadedBranchDb(data: any): DB {
     serviceExecutions: Array.isArray(data.serviceExecutions) ? data.serviceExecutions : [],
     pendingParts: Array.isArray(data.pendingParts) ? data.pendingParts : [],
     stockPplb: data.stockPplb && typeof data.stockPplb === 'object' ? data.stockPplb : {},
+    sourcingProjects: Array.isArray(data.sourcingProjects) ? data.sourcingProjects : [],
     inTransitSnapshot: data.inTransitSnapshot && typeof data.inTransitSnapshot === 'object' ? data.inTransitSnapshot : null,
   }
   deduplicatePartRequirements(norm)
@@ -3372,6 +3376,56 @@ export async function initDiskSync(): Promise<void> {
       console.warn('[ServiceOps Persistence] Gagal memuat agregasi seluruh cabang saat startup:', e)
     }
     return
+  }
+
+  // AUTO SYNC DARI EXCEL RESMI SAP (sap_sync_data.json)
+  try {
+    const sapRes = await fetch('/sap_sync_data.json', { cache: 'no-store' })
+    if (sapRes.ok) {
+      const sapItems = await sapRes.json()
+      if (Array.isArray(sapItems) && sapItems.length > 0 && db && Array.isArray(db.servicePlans)) {
+        const lookup = new Map<string, any>()
+        sapItems.forEach((it: any) => {
+          if (it.sn && it.job) {
+            lookup.set(`${it.sn.toUpperCase()}__${it.job.toUpperCase()}`, it)
+          }
+        })
+
+        let hasUpdates = false
+        db.servicePlans.forEach((p) => {
+          const u = p.unitId ? db.units.find((x) => x.id === p.unitId) : null
+          const sn = String(u ? u.serial : p.serial || '').trim().toUpperCase()
+          const job = (p.job || p.serviceType || 'PS1').trim().toUpperCase()
+          const key = `${sn}__${job}`
+          if (lookup.has(key)) {
+            const item = lookup.get(key)
+            if (item.planDate && p.plannedDate !== item.planDate) {
+              p.plannedDate = item.planDate
+              hasUpdates = true
+            }
+            if (item.compDate && p.completionDate !== item.compDate) {
+              p.completionDate = item.compDate
+              hasUpdates = true
+            }
+            if (item.planDate && p.sapPlanDate !== item.planDate) {
+              p.sapPlanDate = item.planDate
+              hasUpdates = true
+            }
+          }
+        })
+
+        if (hasUpdates) {
+          console.info('[ServiceOps SAP Auto-Sync] Berhasil menyinkronkan data Plan & Completion Date dari SAP Excel.')
+          safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
+          idbSet(KEY, db).catch(() => {})
+          listeners.forEach((l) => {
+            try { l() } catch {}
+          })
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[ServiceOps SAP Auto-Sync] Gagal memeriksa sap_sync_data.json:', err)
   }
 
   if (isLocalServer) {
@@ -5299,6 +5353,25 @@ export function saveStockPplb(
 }
 
 /** Mengambil seluruh data stok fisik PPLB yang tersimpan di sistem. */
+export function getSourcingProjects(): any[] {
+  return Array.isArray(db.sourcingProjects) ? db.sourcingProjects : []
+}
+
+export function saveSourcingProjects(projects: any[]): boolean {
+  if (!isEditAllowed()) {
+    notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyimpan proyek. Silakan login sebagai Editor.', 'err')
+    return false
+  }
+  db.sourcingProjects = Array.isArray(projects) ? projects : []
+  persist()
+  pushDeltaMutation({
+    table: 'sourcingProjects',
+    op: 'saveSourcingProjects',
+    items: db.sourcingProjects,
+  }).catch(() => {})
+  return true
+}
+
 export function getStockPplb(): Record<string, StockItem> {
   return db.stockPplb || {}
 }
@@ -5349,6 +5422,7 @@ export interface BulkImportItem {
   warrantyStartDate?: string
   warrantyEndDate?: string
   planDate?: string
+  sapPlanDate?: string
   completionDate?: string
   woStatus?: string
   location?: string
@@ -5746,13 +5820,21 @@ export function importBulkData(
       if (!existingPlan.branch) existingPlan.branch = uBranch
       if (customer?.name) existingPlan.customerName = customer.name
       // PENTING: Jika status adalah 'done', selalu simpan tanggal plan asli dan completion date!
+      if (item.sapPlanDate || item.planDate) {
+        existingPlan.sapPlanDate = (item.sapPlanDate || item.planDate)
+      }
       if (finalStatus === 'done') {
-        if (item.planDate) existingPlan.plannedDate = item.planDate
+        // Jangan timpa jika user sudah atur manual atau sudah ada completionDate asli
         if (item.completionDate) existingPlan.completionDate = item.completionDate
+        if (!existingPlan.plannedDateManual && existingPlan.basis !== 'hm' && item.planDate) {
+          existingPlan.plannedDate = item.planDate
+        }
       } else if (existingPlan.status !== 'done') {
-        if (item.planDate) existingPlan.plannedDate = item.planDate
         if (item.completionDate) existingPlan.completionDate = item.completionDate
         if (item.partStatus) existingPlan.partStatus = item.partStatus
+        if (!existingPlan.plannedDateManual && existingPlan.basis !== 'hm' && item.planDate) {
+          existingPlan.plannedDate = item.planDate
+        }
       }
       existingPlan.updatedAt = nowISO()
       plansCreated++
@@ -5802,6 +5884,7 @@ export function importBulkData(
       if (mMatch) mecIds.push(mMatch.id)
     }
 
+    const sapPlan = (item.sapPlanDate || item.planDate || '').slice(0, 10)
     const plan: ServicePlan = {
       id: planId,
       unitId: unit.id,
@@ -5811,6 +5894,7 @@ export function importBulkData(
       basisLabel: item.woStatus ? `WO ${item.woStatus}` : `${job} Plan`,
       baseDate: unit.deliveryDate || today,
       plannedDate,
+      sapPlanDate: sapPlan || undefined,
       completionDate: item.completionDate,
       mechanicIds: mecIds.length ? mecIds : undefined,
       areaZone: actualSiteZone,

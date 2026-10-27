@@ -88,6 +88,10 @@ export default function Sourcing() {
 
   // Sinkronisasi otomatis dua arah: ketika stok diupdate di menu Spare Part atau Update Stock, refresh project tracker
   useEffect(() => {
+    setProjects(getAllProjects())
+  }, [db.sourcingProjects])
+
+  useEffect(() => {
     initializeStockSync(originBranch)
 
     const handleSync = (e: any) => {

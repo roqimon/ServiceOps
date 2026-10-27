@@ -79,6 +79,7 @@ export interface ServicePlan {
   createdAt: string
   updatedAt: string
   importedFrom?: string // 'sap' bila plan dibuat dari import file SAP
+  sapPlanDate?: string // Tanggal batas akhir resmi dari SAP (Locked, acuan KPI SLA & audit)
   autoFilled?: boolean // true bila plan diisi otomatis oleh ensureFullChain (bukan dari data asli)
   branch?: string // Cabang / Plant (e.g. PLB, BJM, SDP, TBT)
 }
@@ -296,6 +297,7 @@ export interface DB {
   serviceExecutions: ServiceExecution[]
   stockPplb?: Record<string, StockItem>
   inTransitSnapshot?: InTransitSnapshot | null
+  sourcingProjects?: any[]
 
   // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>

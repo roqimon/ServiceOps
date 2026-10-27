@@ -15,6 +15,9 @@ import {
   IconCal,
   IconNote,
   IconGrid,
+  IconCheckCircle,
+  IconAlertCircle,
+  IconClock,
 } from '../ui/Icons'
 import { getReminders } from '../reminders'
 import { ReminderModal, type ReminderTab } from '../ui/ReminderModal'
@@ -588,7 +591,7 @@ export default function DashboardV2() {
     return counts
   }, [timeframePlans])
 
-  // ON-TIME VS ACTUAL EXECUTION STATS (Plan vs Aktual Ketepatan Waktu)
+    // ON-TIME VS ACTUAL EXECUTION STATS (Plan vs Aktual Ketepatan Waktu)
   const onTimeStats = useMemo(() => {
     const execMap = new Map<string, string>()
     ;(activeDb.serviceExecutions || []).forEach((e) => {
@@ -597,12 +600,20 @@ export default function DashboardV2() {
       }
     })
 
-    const donePlans = (timeframePlans || []).filter((p) => p.status === 'done')
+    const unitMap = new Map<string, any>()
+    ;(activeDb.units || []).forEach((u) => {
+      unitMap.set(u.id, u)
+    })
+
+    const allInScope = timeframePlans || []
+    const totalPlans = allInScope.length
+    const donePlans = allInScope.filter((p) => p.status === 'done')
     const totalDone = donePlans.length
 
     let onTimeCount = 0
     let lateCount = 0
     let totalDelayDays = 0
+    let pendingCount = 0
 
     const jobBreakdown: Record<string, { totalDone: number; onTime: number; late: number }> = {
       FGC: { totalDone: 0, onTime: 0, late: 0 },
@@ -611,82 +622,77 @@ export default function DashboardV2() {
       PS3: { totalDone: 0, onTime: 0, late: 0 },
     }
 
-    const unitMap = new Map<string, any>()
-    ;(activeDb.units || []).forEach((u) => {
-      unitMap.set(u.id, u)
-    })
-
-    donePlans.forEach((p) => {
+    allInScope.forEach((p) => {
       const u = p.unitId ? unitMap.get(p.unitId) : undefined
-      const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
       const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
 
-      // Tentukan tanggal rencana target (baseline plan):
-      // 1. Jika ada completionDate yang berbeda dari plannedDate, maka plannedDate adalah plan asli
-      // 2. Jika completionDate tidak ada / sama dengan plannedDate (akibat import lama yang menimpa planDate),
-      //    hitung tanggal rencana baku dari deliveryDate unit:
-      //    - FGC: deliveryDate
-      //    - PS1: deliveryDate + 1 bulan
-      //    - PS2: deliveryDate + 4 bulan (atau baseDate + 3 bulan)
-      //    - PS3: deliveryDate + 10 bulan (atau baseDate + 6 bulan)
+      // Prioritaskan tanggal target yang dijadwalkan pada plan
       let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
-      if (p.completionDate && p.plannedDate && p.completionDate !== p.plannedDate) {
-        baselinePlanDate = p.plannedDate.slice(0, 10)
-      } else if (u?.deliveryDate) {
-        const del = u.deliveryDate.slice(0, 10)
-        if (jobKey === 'FGC') {
-          baselinePlanDate = del
-        } else if (jobKey === 'PS1') {
-          baselinePlanDate = addMonths(del, 1)
-        } else if (jobKey === 'PS2') {
-          baselinePlanDate = addMonths(del, 4)
-        } else if (jobKey === 'PS3') {
-          baselinePlanDate = addMonths(del, 10)
-        }
-      }
 
       if (!jobBreakdown[jobKey]) {
         jobBreakdown[jobKey] = { totalDone: 0, onTime: 0, late: 0 }
       }
-      jobBreakdown[jobKey].totalDone += 1
 
-      // Toleransi 7 hari dari baseline plan date: jika selesai melebihi baselinePlanDate + 7 hari, baru dihitung telat
-      let isLate = false
-      let diffDays = 0
-      if (actualEnd && baselinePlanDate) {
-        const pDateObj = new Date(baselinePlanDate)
-        const aDateObj = new Date(actualEnd)
-        const diffMs = aDateObj.getTime() - pDateObj.getTime()
-        diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
-        if (diffDays > 7) {
-          isLate = true
+      if (p.status === 'done') {
+        jobBreakdown[jobKey].totalDone += 1
+        const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
+        let isLate = false
+        let diffDays = 0
+        if (actualEnd && baselinePlanDate) {
+          const pDateObj = new Date(baselinePlanDate)
+          const aDateObj = new Date(actualEnd)
+          const diffMs = aDateObj.getTime() - pDateObj.getTime()
+          diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
+          if (diffDays > 7) {
+            isLate = true
+          }
         }
-      }
 
-      if (isLate) {
-        lateCount += 1
-        jobBreakdown[jobKey].late += 1
-        totalDelayDays += Math.max(1, diffDays)
+        if (isLate) {
+          lateCount += 1
+          jobBreakdown[jobKey].late += 1
+          totalDelayDays += Math.max(1, diffDays)
+        } else {
+          onTimeCount += 1
+          jobBreakdown[jobKey].onTime += 1
+        }
       } else {
-        onTimeCount += 1
-        jobBreakdown[jobKey].onTime += 1
+        // Belum selesai: evaluasi apakah tanggal plan sudah lewat dari hari ini
+        const pEff = effDate(activeDb, p, today)
+        if (pEff < today) {
+          // Lewat dari hari ini / bulan lalu -> Terlambat / Gagal SLA
+          lateCount += 1
+          jobBreakdown[jobKey].late += 1
+          const pDateObj = new Date(baselinePlanDate || pEff)
+          const tDateObj = new Date(today)
+          const diffMs = tDateObj.getTime() - pDateObj.getTime()
+          const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)))
+          totalDelayDays += diffDays
+        } else {
+          pendingCount += 1
+        }
       }
     })
 
-    const onTimeRate = totalDone > 0 ? Math.round((onTimeCount / totalDone) * 100) : 100
-    const lateRate = totalDone > 0 ? Math.round((lateCount / totalDone) * 100) : 0
+    // Rasio ketepatan waktu terhadap Total Plan yang dievaluasi
+    const onTimeRate = totalPlans > 0 ? Math.round((onTimeCount / totalPlans) * 100) : 0
+    const lateRate = totalPlans > 0 ? Math.round((lateCount / totalPlans) * 100) : 0
+    const pendingRate = totalPlans > 0 ? Math.max(0, 100 - onTimeRate - lateRate) : 0
     const avgDelayDays = lateCount > 0 ? (totalDelayDays / lateCount).toFixed(1) : '0'
 
     return {
+      totalPlans,
       totalDone,
       onTimeCount,
       lateCount,
+      pendingCount,
       onTimeRate,
       lateRate,
+      pendingRate,
       avgDelayDays,
       jobBreakdown,
     }
-  }, [timeframePlans, activeDb.serviceExecutions])
+  }, [timeframePlans, activeDb, today])
 
   // PIPELINE STATUS DISTRIBUTION (Funnel Servis) - fokus kesiapan spare part
   const servicePipeline = useMemo(() => {
@@ -759,6 +765,9 @@ export default function DashboardV2() {
       const done = donePlans.length
       const overdue = mPlans.filter((p) => p.status !== 'done' && effDate(activeDb, p, today) < today).length
 
+      // Evaluasi apakah bulan ini sudah terlewati (< bulan berjalan saat ini)
+      const isPastMonth = selectedYear < currentYear || (selectedYear === currentYear && i < currentMonthIdx)
+
       let onTime = 0
       let late = 0
       donePlans.forEach((p) => {
@@ -766,21 +775,8 @@ export default function DashboardV2() {
         const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
         const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
 
+        // Prioritaskan tanggal target yang dijadwalkan pada plan
         let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
-        if (p.completionDate && p.plannedDate && p.completionDate !== p.plannedDate) {
-          baselinePlanDate = p.plannedDate.slice(0, 10)
-        } else if (u?.deliveryDate) {
-          const del = u.deliveryDate.slice(0, 10)
-          if (jobKey === 'FGC') {
-            baselinePlanDate = del
-          } else if (jobKey === 'PS1') {
-            baselinePlanDate = addMonths(del, 1)
-          } else if (jobKey === 'PS2') {
-            baselinePlanDate = addMonths(del, 4)
-          } else if (jobKey === 'PS3') {
-            baselinePlanDate = addMonths(del, 10)
-          }
-        }
 
         let isLate = false
         if (actualEnd && baselinePlanDate) {
@@ -797,6 +793,11 @@ export default function DashboardV2() {
         }
       })
 
+      // Untuk bulan yang sudah terlewati (misal Agustus, September):
+      // Seluruh plan yang belum selesai (total - done) otomatis dihitung Gagal / Terlambat (Merah)
+      const openPlans = Math.max(0, total - done)
+      const effectiveLate = isPastMonth ? (late + openPlans) : late
+
       return {
         monthIdx: i,
         monthName: MONTHS[i],
@@ -806,7 +807,9 @@ export default function DashboardV2() {
         done,
         overdue,
         onTime,
-        late,
+        late: effectiveLate,
+        isPastMonth,
+        openPlans,
       }
     })
     const maxTotal = Math.max(1, ...months.map((m) => m.total))
@@ -1075,24 +1078,31 @@ export default function DashboardV2() {
       let total = 0
       let done = 0
       let overdue = 0
+      let onTime = 0
+      let late = 0
       ;(q.months || []).forEach((mIdx) => {
         const mData = monthlyTrend.months[mIdx]
         if (mData) {
           total += mData.total
           done += mData.done
           overdue += mData.overdue
+          onTime += mData.onTime
+          late += mData.late
         }
       })
-      const rate = total > 0 ? Math.round((done / total) * 100) : 0
+      const defaultRate = total > 0 ? Math.round((done / total) * 100) : 0
+      const onTimeRate = total > 0 ? Math.round((onTime / total) * 100) : 0
       return {
         ...q,
         total,
         done,
         overdue,
-        rate,
+        onTime,
+        late,
+        rate: performanceViewMode === 'ontime' ? onTimeRate : defaultRate,
       }
     })
-  }, [monthlyTrend])
+  }, [monthlyTrend, performanceViewMode])
 
   // RISK PROFILE & MITIGATION RADAR (SLIDE 2)
   const riskProfile = useMemo(() => {
@@ -1248,11 +1258,17 @@ export default function DashboardV2() {
             <span style={{ fontSize: 11, color: 'var(--faint)' }}>Klik kartu untuk melihat detail data</span>
           </div>
 
+          {performanceViewMode === 'default' ? (
           <div className="kpi-row kpi-row-5">
             <div
               className="kpi-card k-tone-blue has-tip"
               data-tip="Klik untuk membuka semua plan"
-              onClick={() => handleDrillDownPeriod('all')}
+              onClick={() => {
+                const params = new URLSearchParams()
+                if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                if (timeframe === 'year') params.set('year', targetYearPrefix)
+                nav(`/performance?${params.toString()}`)
+              }}
               style={{ cursor: 'pointer' }}
             >
               <div className="kpi-icon"><IconWrench size={19} /></div>
@@ -1286,8 +1302,8 @@ export default function DashboardV2() {
               <div className="kpi-icon"><IconCal size={19} /></div>
               <div className="kpi-body">
                 <div className="kpi-label">Terjadwal</div>
-                              <div className="kpi-value">{kpiData.terjadwal}</div>
-                              <div className="kpi-sub">Plan dijadwalkan {kpiData.total > 0 ? Math.round((kpiData.terjadwal / kpiData.total) * 100) : 0}%</div>
+                <div className="kpi-value">{kpiData.terjadwal}</div>
+                <div className="kpi-sub">Plan dijadwalkan {kpiData.total > 0 ? Math.round((kpiData.terjadwal / kpiData.total) * 100) : 0}%</div>
               </div>
             </div>
 
@@ -1300,8 +1316,8 @@ export default function DashboardV2() {
               <div className="kpi-icon"><IconNote size={19} /></div>
               <div className="kpi-body">
                 <div className="kpi-label">Terlambat</div>
-                              <div className="kpi-value">{kpiData.overdue}</div>
-                              <div className="kpi-sub">Plan Prior {kpiData.total > 0 ? Math.round((kpiData.overdue / kpiData.total) * 100) : 0}%</div>
+                <div className="kpi-value">{kpiData.overdue}</div>
+                <div className="kpi-sub">Plan Prior {kpiData.total > 0 ? Math.round((kpiData.overdue / kpiData.total) * 100) : 0}%</div>
               </div>
             </div>
 
@@ -1324,6 +1340,101 @@ export default function DashboardV2() {
               </div>
             </div>
           </div>
+        ) : (
+          <div className="kpi-row kpi-row-5">
+            <div
+              className="kpi-card k-tone-blue has-tip"
+              data-tip="Klik untuk membuka semua plan pada periode ini"
+              onClick={() => handleDrillDownPeriod('all')}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="kpi-icon"><IconWrench size={19} /></div>
+              <div className="kpi-body">
+                <div className="kpi-label">Total Plan Periode</div>
+                <div className="kpi-value">{onTimeStats.totalPlans}</div>
+                <div className="kpi-sub">target pekerjaan</div>
+              </div>
+            </div>
+
+            <div
+              className="kpi-card k-tone-green has-tip"
+              data-tip={`Klik untuk melihat plan tepat waktu (${onTimeStats.onTimeCount} dari ${onTimeStats.totalPlans} target, ${onTimeStats.onTimeRate}%)`}
+              onClick={() => {
+                const params = new URLSearchParams({ status: 'ontime' })
+                if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                if (timeframe === 'year') params.set('year', targetYearPrefix)
+                nav(`/performance?${params.toString()}`)
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="kpi-icon"><IconCheckCircle size={19} /></div>
+              <div className="kpi-body">
+                <div className="kpi-label">Tepat Waktu</div>
+                <div className="kpi-value">{onTimeStats.onTimeCount}</div>
+                <div className="kpi-sub">SLA: {onTimeStats.onTimeRate}% dari target</div>
+              </div>
+            </div>
+
+            <div
+              className={`kpi-card ${onTimeStats.lateCount > 0 ? 'k-tone-red' : 'k-tone-green'} has-tip`}
+              data-tip={`Klik untuk melihat plan terlambat / gagal SLA (${onTimeStats.lateCount} dari ${onTimeStats.totalPlans} target, ${onTimeStats.lateRate}%)`}
+              onClick={() => {
+                const params = new URLSearchParams({ status: 'late' })
+                if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                if (timeframe === 'year') params.set('year', targetYearPrefix)
+                nav(`/performance?${params.toString()}`)
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="kpi-icon"><IconAlertCircle size={19} /></div>
+              <div className="kpi-body">
+                <div className="kpi-label">Terlambat / Gagal SLA</div>
+                <div className="kpi-value">{onTimeStats.lateCount}</div>
+                <div className="kpi-sub">Penyimpangan: {onTimeStats.lateRate}%</div>
+              </div>
+            </div>
+
+            <div
+              className="kpi-card k-tone-amber has-tip"
+              data-tip="Rata-rata selisih hari pengerjaan unit yang telat melebihi toleransi 7 hari"
+              onClick={() => {
+                if (onTimeStats.lateCount > 0) {
+                  const params = new URLSearchParams({ status: 'late' })
+                  if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                  if (timeframe === 'year') params.set('year', targetYearPrefix)
+                  nav(`/performance?${params.toString()}`)
+                }
+              }}
+              style={{ cursor: onTimeStats.lateCount > 0 ? 'pointer' : 'default' }}
+            >
+              <div className="kpi-icon"><IconClock size={19} /></div>
+              <div className="kpi-body">
+                <div className="kpi-label">Rata Keterlambatan</div>
+                <div className="kpi-value">{onTimeStats.lateCount > 0 ? `+${onTimeStats.avgDelayDays}h` : '0h'}</div>
+                <div className="kpi-sub">{onTimeStats.lateCount > 0 ? `dari ${onTimeStats.lateCount} unit telat` : 'Disiplin 100%'}</div>
+              </div>
+            </div>
+
+            <div
+              className="kpi-card k-tone-purple has-tip"
+              data-tip="Klik untuk melihat plan berjalan atau yang masih menunggu jadwal"
+              onClick={() => {
+                const params = new URLSearchParams()
+                if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                if (timeframe === 'year') params.set('year', targetYearPrefix)
+                nav(`/performance?${params.toString()}`)
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="kpi-icon"><IconCal size={19} /></div>
+              <div className="kpi-body">
+                <div className="kpi-label">Belum Selesai</div>
+                <div className="kpi-value">{onTimeStats.pendingCount}</div>
+                <div className="kpi-sub">{onTimeStats.pendingRate}% target sisa</div>
+              </div>
+            </div>
+          </div>
+        )}
         </div>
 
         {/* ROW 1: MONTHLY TREND + PROMINENT PERFORMA SERVIS DUAL-GAUGE */}
@@ -1400,12 +1511,15 @@ export default function DashboardV2() {
                 // Mode Ketepatan Waktu Rasio
                 const onTimePct = m.total > 0 ? (m.onTime / m.total) * 100 : 0
                 const latePct = m.total > 0 ? (m.late / m.total) * 100 : 0
-                const onTimeRateOfDone = m.done > 0 ? Math.round((m.onTime / m.done) * 100) : 100
+                const evaluatedBase = m.isPastMonth ? m.total : m.done
+                const onTimeRateOfDone = evaluatedBase > 0 ? Math.round((m.onTime / evaluatedBase) * 100) : (m.isPastMonth ? 0 : 100)
 
                 const labelColor = isSelected
                   ? 'var(--accent)'
                   : performanceViewMode === 'ontime'
-                  ? (m.done > 0 && m.late > 0 ? 'var(--warn)' : m.done > 0 ? 'var(--good)' : 'var(--muted)')
+                  ? (m.isPastMonth
+                      ? (m.total === 0 ? 'var(--muted)' : m.onTime === m.total ? 'var(--good)' : m.onTime === 0 ? 'var(--danger)' : 'var(--warn)')
+                      : (m.done > 0 && m.late > 0 ? 'var(--warn)' : m.done > 0 ? 'var(--good)' : 'var(--muted)'))
                   : isCompleted
                   ? 'var(--good)'
                   : m.done === 0 && m.overdue > 0
@@ -1416,12 +1530,14 @@ export default function DashboardV2() {
 
                 const tooltipText = performanceViewMode === 'default'
                   ? `${m.fullName} ${selectedYear}:\n• Total Target: ${m.total} Plan\n• Selesai (Done): ${m.done} (${Math.round(donePct)}%)\n• Terlambat (Overdue): ${m.overdue}\n• Terjadwal: ${m.total - m.done - m.overdue}\nKlik untuk memfilter bulan ini`
+                  : m.isPastMonth
+                  ? `${m.fullName} ${selectedYear} (Bulan Terlewati):\n• Total Target: ${m.total} Plan\n• 🟢 Tepat Waktu: ${m.onTime} (${onTimeRateOfDone}%)\n• 🔴 Terlambat / Gagal SLA: ${m.late} (${100 - onTimeRateOfDone}%)\nKlik untuk memfilter bulan ini`
                   : `${m.fullName} ${selectedYear} (Ketepatan Waktu):\n• Total Selesai: ${m.done} Plan\n• 🟢 Tepat Waktu: ${m.onTime} (${onTimeRateOfDone}%)\n• 🔴 Selesai Telat: ${m.late}\n• ⚪ Belum Selesai: ${m.total - m.done}\nKlik untuk memfilter bulan ini`
 
                 return (
                   <div
                     key={m.prefix}
-                    onClick={() => handleSelectMonthFromTrend(m.monthIdx)}
+                    onClick={() => nav(performanceViewMode === 'ontime' ? `/performance?month=${m.prefix}` : `/plans?month=${m.prefix}`)}
                     style={{
                       flex: isMobile ? '0 0 auto' : 1,
                       minWidth: isMobile ? 24 : 'auto',
@@ -1448,7 +1564,13 @@ export default function DashboardV2() {
                       }}
                     >
                       {performanceViewMode === 'ontime' ? (
-                        m.done > 0 ? `${m.onTime}/${m.done}` : '-'
+                        m.total > 0 ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                            <span style={{ color: 'var(--good)' }}>{m.onTime}</span>
+                            <span style={{ color: 'var(--muted)', fontSize: isTvMode ? 10 : 8 }}>/</span>
+                            <span style={{ color: m.late > 0 ? 'var(--danger)' : 'var(--text)' }}>{m.total}</span>
+                          </span>
+                        ) : '-'
                       ) : (
                         <>
                           {isCompleted && <span style={{ fontSize: isTvMode ? 10 : 8.5 }}>✓</span>}
@@ -1513,57 +1635,94 @@ export default function DashboardV2() {
                             )}
                           </>
                         ) : (
-                          /* DIAGRAM BATANG MODE KETEPATAN WAKTU: BELUM SELESAI + TELAT + TEPAT WAKTU */
-                          <>
-                            {pendingPct + overduePct > 0 && (
-                              <div
-                                style={{
-                                  height: `${pendingPct + overduePct}%`,
-                                  width: '100%',
-                                  background: 'rgba(148, 163, 184, 0.2)',
-                                  transition: 'height 0.4s ease',
-                                  cursor: 'pointer',
-                                }}
-                                title={`${m.fullName}: Belum Selesai (${m.total - m.done} unit). Klik untuk melihat di Plan Service.`}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  nav(`/plans?month=${m.prefix}`)
-                                }}
-                              />
-                            )}
-                            {latePct > 0 && (
-                              <div
-                                style={{
-                                  height: `${latePct}%`,
-                                  width: '100%',
-                                  background: 'var(--danger)',
-                                  transition: 'height 0.4s ease',
-                                  cursor: 'pointer',
-                                }}
-                                title={`${m.fullName}: 🔴 Selesai Telat (${m.late} unit). Klik untuk melihat detail unit telat!`}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  nav(`/plans?month=${m.prefix}&status=late`)
-                                }}
-                              />
-                            )}
-                            {onTimePct > 0 && (
-                              <div
-                                style={{
-                                  height: `${onTimePct}%`,
-                                  width: '100%',
-                                  background: 'var(--good)',
-                                  transition: 'height 0.4s ease',
-                                  cursor: 'pointer',
-                                }}
-                                title={`${m.fullName}: 🟢 Tepat Waktu (${m.onTime} unit). Klik untuk melihat detail unit tepat waktu!`}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  nav(`/plans?month=${m.prefix}&status=ontime`)
-                                }}
-                              />
-                            )}
-                          </>
+                          /* DIAGRAM BATANG MODE KETEPATAN WAKTU: BULAN LALU (HANYA HIJAU & MERAH) VS BULAN BERJALAN/MENDATANG */
+                          m.isPastMonth ? (
+                            <>
+                              {latePct > 0 && (
+                                <div
+                                  style={{
+                                    height: `${latePct}%`,
+                                    width: '100%',
+                                    background: 'var(--danger)',
+                                    transition: 'height 0.4s ease',
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`${m.fullName}: 🔴 Terlambat / Gagal SLA (${m.late} dari ${m.total} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    nav(`/performance?month=${m.prefix}&status=late`)
+                                  }}
+                                />
+                              )}
+                              {onTimePct > 0 && (
+                                <div
+                                  style={{
+                                    height: `${onTimePct}%`,
+                                    width: '100%',
+                                    background: 'var(--good)',
+                                    transition: 'height 0.4s ease',
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`${m.fullName}: 🟢 Tepat Waktu (${m.onTime} dari ${m.total} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    nav(`/performance?month=${m.prefix}&status=ontime`)
+                                  }}
+                                />
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {pendingPct + overduePct > 0 && (
+                                <div
+                                  style={{
+                                    height: `${pendingPct + overduePct}%`,
+                                    width: '100%',
+                                    background: 'rgba(148, 163, 184, 0.2)',
+                                    transition: 'height 0.4s ease',
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`${m.fullName}: Belum Selesai (${m.total - m.done} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    nav(`/performance?month=${m.prefix}`)
+                                  }}
+                                />
+                              )}
+                              {latePct > 0 && (
+                                <div
+                                  style={{
+                                    height: `${latePct}%`,
+                                    width: '100%',
+                                    background: 'var(--danger)',
+                                    transition: 'height 0.4s ease',
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`${m.fullName}: 🔴 Selesai Telat (${m.late} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    nav(`/performance?month=${m.prefix}&status=late`)
+                                  }}
+                                />
+                              )}
+                              {onTimePct > 0 && (
+                                <div
+                                  style={{
+                                    height: `${onTimePct}%`,
+                                    width: '100%',
+                                    background: 'var(--good)',
+                                    transition: 'height 0.4s ease',
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`${m.fullName}: 🟢 Tepat Waktu (${m.onTime} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    nav(`/performance?month=${m.prefix}&status=ontime`)
+                                  }}
+                                />
+                              )}
+                            </>
+                          )
                         )
                       )}
                     </div>
@@ -1614,10 +1773,10 @@ export default function DashboardV2() {
               <button
                 type="button"
                 className="btn ghost small"
-                onClick={() => nav('/plans')}
+                onClick={() => nav(performanceViewMode === 'ontime' ? (timeframe === 'month' ? `/performance?month=${targetMonthPrefix}` : `/performance?year=${targetYearPrefix}`) : '/plans')}
                 style={{ fontSize: isTvMode ? 11 : 10.5, padding: isTvMode ? '2px 8px' : '1px 6px' }}
               >
-                Lihat di Plan Service →
+                {performanceViewMode === 'ontime' ? 'Buka Laporan Performance →' : 'Lihat di Plan Service →'}
               </button>
             </div>
 
@@ -1650,7 +1809,7 @@ export default function DashboardV2() {
                 {quarterlyStats.map((q) => (
                   <div
                     key={q.name}
-                    onClick={() => nav(`/plans?quarter=${q.name}&year=${selectedYear}`)}
+                    onClick={() => nav(performanceViewMode === 'ontime' ? `/performance?quarter=${q.name}&year=${selectedYear}` : `/plans?quarter=${q.name}&year=${selectedYear}`)}
                     style={{
                       background: 'var(--panel-2)',
                       border: '1px solid var(--border)',
@@ -1671,11 +1830,19 @@ export default function DashboardV2() {
                       <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>{q.label}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 1 }}>
-                      <span style={{ fontSize: isTvMode ? 13 : 11.5, fontWeight: 850, color: q.rate >= 80 ? 'var(--good)' : q.rate >= 50 ? 'var(--warn)' : 'var(--text)' }}>
+                      <span style={{ fontSize: isTvMode ? 13 : 11.5, fontWeight: 850, color: q.rate >= 80 ? 'var(--good)' : q.rate >= 50 ? 'var(--warn)' : 'var(--danger)' }}>
                         {q.rate}%
                       </span>
-                      <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)' }}>
-                        {q.done}/{q.total}
+                      <span style={{ fontSize: isTvMode ? 10 : 9.5 }}>
+                        {performanceViewMode === 'ontime' ? (
+                          <>
+                            <span style={{ color: 'var(--good)', fontWeight: 700 }}>{q.onTime}</span>
+                            <span style={{ color: 'var(--muted)' }}>/</span>
+                            <span style={{ color: q.late > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: q.late > 0 ? 700 : 400 }}>{q.total}</span>
+                          </>
+                        ) : (
+                          <span style={{ color: 'var(--muted)' }}>{q.done}/{q.total}</span>
+                        )}
                       </span>
                     </div>
                     <div style={{ height: isTvMode ? 4 : 3, background: 'var(--border)', borderRadius: 2, overflow: 'hidden', marginTop: 2 }}>
@@ -2061,7 +2228,7 @@ export default function DashboardV2() {
                         {onTimeStats.lateCount > 0 ? `⚠️ ${onTimeStats.lateCount} selesai telat (${onTimeStats.lateRate}%)` : '✨ 0 selesai telat (100% disiplin)'}
                       </span>
                       <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                        Dari {onTimeStats.totalDone} unit tuntas dikerjakan
+                        Dari {onTimeStats.totalPlans} target plan dievaluasi
                       </span>
                     </div>
                   </div>
@@ -2100,7 +2267,7 @@ export default function DashboardV2() {
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      Selesai: {onTimeStats.totalDone} Unit
+                      Target: {onTimeStats.totalPlans} Unit
                     </span>
                   </div>
 
@@ -2148,7 +2315,7 @@ export default function DashboardV2() {
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTvMode ? 10.5 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
                       <span
-                        onClick={() => nav(`/plans?status=ontime${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)}
+                        onClick={() => nav(`/performance?status=ontime${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)}
                         style={{ color: 'var(--good)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
                         title="Klik untuk melihat daftar unit tepat waktu di Plan Service"
                       >
@@ -2157,7 +2324,7 @@ export default function DashboardV2() {
                       <span
                         onClick={() => {
                           if (onTimeStats.lateCount > 0) {
-                            nav(`/plans?status=late${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)
+                            nav(`/performance?status=late${timeframe === 'month' ? `&month=${targetMonthPrefix}` : timeframe === 'year' ? `&year=${targetYearPrefix}` : ''}`)
                           }
                         }}
                         style={{ color: onTimeStats.lateCount > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: 700, cursor: onTimeStats.lateCount > 0 ? 'pointer' : 'default', textDecoration: onTimeStats.lateCount > 0 ? 'underline' : 'none' }}
@@ -2192,7 +2359,16 @@ export default function DashboardV2() {
                   return (
                     <div
                       key={jobKey}
-                      onClick={() => handleDrillDownJob(jobKey)}
+                      onClick={() => {
+                        if (performanceViewMode === 'ontime') {
+                          const params = new URLSearchParams({ job: jobKey })
+                          if (timeframe === 'month') params.set('month', targetMonthPrefix)
+                          if (timeframe === 'year') params.set('year', targetYearPrefix)
+                          nav(`/performance?${params.toString()}`)
+                        } else {
+                          handleDrillDownJob(jobKey)
+                        }
+                      }}
                       style={{
                         padding: isTvMode ? '7px 10px' : '5px 8px',
                         borderRadius: isTvMode ? 8 : 6,
@@ -2216,10 +2392,13 @@ export default function DashboardV2() {
                             <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', marginLeft: 3 }}>({pct}%)</span>
                           </span>
                         ) : (
-                          <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700 }}>
-                            <span style={{ color: 'var(--good)' }}>{onTimeJob.onTime} Tepat</span>
-                            {onTimeJob.late > 0 && <span style={{ color: 'var(--danger)', marginLeft: 4 }}>• {onTimeJob.late} Telat</span>}
-                            <span style={{ fontSize: isTvMode ? 9.5 : 9, color: 'var(--muted)', marginLeft: 3 }}>({onTimePct}%)</span>
+                          <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                            <span style={{ color: 'var(--good)' }}>{onTimeJob.onTime}</span>
+                            <span style={{ color: 'var(--muted)' }}>/</span>
+                            <span style={{ color: onTimeJob.late > 0 ? 'var(--danger)' : 'var(--text)' }}>{stat.total || (onTimeJob.onTime + onTimeJob.late)}</span>
+                            <span style={{ fontSize: isTvMode ? 9.5 : 9, color: onTimePct >= 80 ? 'var(--good)' : onTimePct >= 60 ? 'var(--warn)' : 'var(--danger)', marginLeft: 2 }}>
+                              ({onTimePct}%)
+                            </span>
                           </span>
                         )}
                       </div>
@@ -2433,25 +2612,6 @@ export default function DashboardV2() {
           </button>
           <button
             type="button"
-            className={`btn small ${alertTab === 'upcoming_7d' ? 'primary' : 'ghost'}`}
-            onClick={() => setAlertTab('upcoming_7d')}
-            style={{
-              fontSize: isMobile ? 11 : 11.5,
-              padding: isMobile ? '5px 4px' : '4px 8px',
-              fontWeight: 750,
-              justifyContent: 'center',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              minWidth: 0,
-            }}
-            title={`📅 Service H-7 (${reminders.upcoming7d.length})`}
-          >
-            <span>📅</span>
-            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-7</span>}
-            <span style={{ marginLeft: 2 }}>({reminders.upcoming7d.length})</span>
-          </button>
-          <button
-            type="button"
             className={`btn small ${alertTab === 'upcoming_30d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_30d')}
             style={{
@@ -2468,6 +2628,25 @@ export default function DashboardV2() {
             <span>📆</span>
             {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-30</span>}
             <span style={{ marginLeft: 2 }}>({reminders.upcoming30d.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`btn small ${alertTab === 'upcoming_7d' ? 'primary' : 'ghost'}`}
+            onClick={() => setAlertTab('upcoming_7d')}
+            style={{
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
+              fontWeight: 750,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
+            }}
+            title={`📅 Service H-7 (${reminders.upcoming7d.length})`}
+          >
+            <span>📅</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-7</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.upcoming7d.length})</span>
           </button>
           <button
             type="button"
@@ -2732,9 +2911,32 @@ export default function DashboardV2() {
                               <span>🟢</span> <span>Part Ready</span>
                             </span>
                           ) : (
-                            <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                const serialNum = (u?.serial || p.serial || '').trim()
+                                if (serialNum) {
+                                  e.stopPropagation()
+                                  nav(`/parts?sn=${encodeURIComponent(serialNum)}`)
+                                }
+                              }}
+                              title={u?.serial || p.serial ? `Klik untuk buka Spare Part (Filter SN: ${u?.serial || p.serial})` : undefined}
+                              style={{
+                                background: 'rgba(239, 68, 68, 0.12)',
+                                border: 'none',
+                                borderRadius: 4,
+                                padding: '2px 7px',
+                                color: 'var(--danger)',
+                                fontSize: 10,
+                                fontWeight: 750,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                cursor: (u?.serial || p.serial) ? 'pointer' : 'default',
+                              }}
+                            >
                               <span>📦</span> <span>Part Pending</span>
-                            </span>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -2766,9 +2968,30 @@ export default function DashboardV2() {
                             🟢 Part Ready
                           </span>
                         ) : (
-                          <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger)', fontWeight: 750, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              const serialNum = (u?.serial || p.serial || '').trim()
+                              if (serialNum) {
+                                e.stopPropagation()
+                                nav(`/parts?sn=${encodeURIComponent(serialNum)}`)
+                              }
+                            }}
+                            title={u?.serial || p.serial ? `Klik untuk buka Spare Part (Filter SN: ${u?.serial || p.serial})` : undefined}
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.12)',
+                              border: 'none',
+                              borderRadius: 4,
+                              padding: '2px 7px',
+                              color: 'var(--danger)',
+                              fontSize: 10,
+                              fontWeight: 750,
+                              cursor: (u?.serial || p.serial) ? 'pointer' : 'default',
+                              flexShrink: 0,
+                            }}
+                          >
                             📦 Part Pending
-                          </span>
+                          </button>
                         )}
                       </div>
 

@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import {
   getReminders,
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }: Props) {
+  const navigate = useNavigate()
   const isMobile = useIsMobile(768)
   const { db } = useApp()
   const today = todayISO()
@@ -46,8 +48,8 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
       return initialCategory as ReminderTab
     }
     if (reminders.overdue.length > 0) return 'overdue'
-    if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
     if (reminders.upcoming30d.length > 0) return 'upcoming_30d'
+    if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
     if (reminders.endWarrantyCount > 0) return 'end_warranty'
     return 'overdue'
   })
@@ -293,19 +295,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             </button>
 
             <button
-              className={activeTab === 'upcoming_7d' ? 'on' : ''}
-              onClick={() => handleTabChange('upcoming_7d')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
-              title="Service H-7"
-            >
-              <span>⏰</span>
-              {!isMobile && <span>Service H-7</span>}
-              <span className="count-pill" style={{ background: activeTab === 'upcoming_7d' ? 'rgba(255,255,255,0.3)' : 'var(--warn-soft)', color: activeTab === 'upcoming_7d' ? '#fff' : 'var(--warn)' }}>
-                {reminders.upcoming7d.length}
-              </span>
-            </button>
-
-            <button
               className={activeTab === 'upcoming_30d' ? 'on' : ''}
               onClick={() => handleTabChange('upcoming_30d')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
@@ -315,6 +304,19 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
               {!isMobile && <span>Service H-30</span>}
               <span className="count-pill" style={{ background: activeTab === 'upcoming_30d' ? 'rgba(255,255,255,0.3)' : 'var(--info-soft, rgba(6, 182, 212, 0.15))', color: activeTab === 'upcoming_30d' ? '#fff' : 'var(--info, #0891b2)' }}>
                 {reminders.upcoming30d.length}
+              </span>
+            </button>
+
+            <button
+              className={activeTab === 'upcoming_7d' ? 'on' : ''}
+              onClick={() => handleTabChange('upcoming_7d')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Service H-7"
+            >
+              <span>⏰</span>
+              {!isMobile && <span>Service H-7</span>}
+              <span className="count-pill" style={{ background: activeTab === 'upcoming_7d' ? 'rgba(255,255,255,0.3)' : 'var(--warn-soft)', color: activeTab === 'upcoming_7d' ? '#fff' : 'var(--warn)' }}>
+                {reminders.upcoming7d.length}
               </span>
             </button>
 
@@ -683,26 +685,59 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                       </div>
 
                       {/* Part Status Badge */}
-                      <Badge
-                        tone={
-                          item.plan.partStatus === 'ready'
-                            ? 'green'
-                            : item.plan.partStatus === 'partial'
-                              ? 'amber'
-                              : item.plan.partStatus === 'by-customer'
-                                ? 'blue'
-                                : 'red'
+                      {(() => {
+                        const serialNum = (item.unit?.serial || item.plan.serial || '').trim()
+                        const isNotReady = item.plan.partStatus !== 'ready' && item.plan.partStatus !== 'by-customer'
+                        const badgeContent = (
+                          <Badge
+                            tone={
+                              item.plan.partStatus === 'ready'
+                                ? 'green'
+                                : item.plan.partStatus === 'partial'
+                                  ? 'amber'
+                                  : item.plan.partStatus === 'by-customer'
+                                    ? 'blue'
+                                    : 'red'
+                            }
+                            dot
+                          >
+                            {item.plan.partStatus === 'ready'
+                              ? 'Part Ready'
+                              : item.plan.partStatus === 'partial'
+                                ? 'Part Sebagian'
+                                : item.plan.partStatus === 'by-customer'
+                                  ? 'By Customer'
+                                  : 'Part Belum Ready'}
+                          </Badge>
+                        )
+
+                        if (isNotReady && serialNum) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onClose()
+                                navigate(`/parts?sn=${encodeURIComponent(serialNum)}`)
+                              }}
+                              title={`Klik untuk buka menu Spare Part dengan filter SN: ${serialNum}`}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                textDecoration: 'none',
+                              }}
+                            >
+                              {badgeContent}
+                            </button>
+                          )
                         }
-                        dot
-                      >
-                        {item.plan.partStatus === 'ready'
-                          ? 'Part Ready'
-                          : item.plan.partStatus === 'partial'
-                            ? 'Part Sebagian'
-                            : item.plan.partStatus === 'by-customer'
-                              ? 'By Customer'
-                              : 'Part Belum Ready'}
-                      </Badge>
+
+                        return badgeContent
+                      })()}
                     </div>
 
                     {/* Unit & Customer Info */}

@@ -567,7 +567,7 @@ export default function Parts() {
     return [] // Default murni: semua support
   })
   const [searchChips, setSearchChips] = useState<string[]>(() => {
-    const q = searchParams.get('search') || searchParams.get('q')
+    const q = searchParams.get('search') || searchParams.get('q') || searchParams.get('sn')
     if (q !== null) return q ? parseQueryString(q).map((t) => t.raw) : []
     return savedFilters.searchQuery ? parseQueryString(savedFilters.searchQuery).map((t) => t.raw) : []
   })
@@ -668,7 +668,7 @@ export default function Parts() {
         setSupportFilter(sp.split(',').map((x) => x.trim()).filter(Boolean))
       }
     }
-    const q = searchParams.get('search') || searchParams.get('q')
+    const q = searchParams.get('search') || searchParams.get('q') || searchParams.get('sn')
     if (q !== null) {
       setSearchChips(q ? q.split(',').map((s) => s.trim()).filter(Boolean) : [])
       setSearchPending('')

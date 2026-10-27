@@ -297,7 +297,7 @@ export function Layout() {
           <button
             type="button"
             className={`reminder-nav-btn has-tip ${reminders.overdue.length > 0 ? 'has-overdue' : reminders.totalCount > 0 ? 'has-pending' : ''}${showReminders ? ' active' : ''}`}
-            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.overdue.length} Overdue, ${reminders.upcoming7d.length} H-7, ${reminders.upcoming30d.length} H-30${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
+            data-tip={`Pusat Alert & Pengingat: ${reminders.totalCount} pendingan (${reminders.overdue.length} Overdue, ${reminders.upcoming30d.length} H-30, ${reminders.upcoming7d.length} H-7${reminders.endWarrantyCount ? `, ${reminders.endWarrantyCount} End Warranty` : ''})`}
             onClick={() => setShowReminders(true)}
             aria-label="Buka Pengingat Garansi & Servis"
             style={{ marginTop: 4 }}

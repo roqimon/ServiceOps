@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { BranchSummary, SearchResultItem, SearchQueryItem } from '../../types/stock'
-import { getAllBranchSummaries, searchStockBatch } from '../../services/stockDb'
+import { searchStockBatch } from '../../services/stockDb'
+import { synchronizeStockSnapshotsFromServer } from '../../services/stockSnapshotSync'
 import { parseSmartInput, isUnitMetadataRow } from '../../utils/stockNormalizer'
 import { SERVICEOPS_BRANCHES } from '../../data/branches'
 import { BatchSearch } from './BatchSearch'
@@ -16,6 +17,7 @@ interface NationalStockViewProps {
   forcedSubTab?: 'checker' | 'database'
   hideSubTabSwitcher?: boolean
   canEdit?: boolean
+  canClearAll?: boolean
 }
 
 export const NationalStockView: React.FC<NationalStockViewProps> = ({
@@ -25,6 +27,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   forcedSubTab,
   hideSubTabSwitcher = false,
   canEdit = true,
+  canClearAll = false,
 }) => {
   const isMobile = useIsMobile(768)
   const [activeSubTab, setActiveSubTab] = useState<'checker' | 'database'>('checker')
@@ -34,6 +37,9 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   const [lastSearchItems, setLastSearchItems] = useState<SearchQueryItem[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([])
+  const [snapshotSyncStatus, setSnapshotSyncStatus] = useState<'loading' | 'online' | 'offline' | 'stale' | 'cache-error'>('loading')
+  const [snapshotSyncError, setSnapshotSyncError] = useState('')
+  const [missingOnServerPlants, setMissingOnServerPlants] = useState<string[]>([])
   const executedInitialRef = useRef(false)
 
   // Update originBranch jika prop defaultOriginBranch berubah
@@ -43,33 +49,26 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     }
   }, [defaultOriginBranch])
 
-  // Muat ringkasan cabang dari IndexedDB (tanpa auto-seed: data sampel tidak boleh
-  // menimpa database cabang yang sengaja dihapus user)
-  const seededRef = useRef(false)
-  useEffect(() => {
-    if (seededRef.current) return
-    seededRef.current = true
-
-    const init = async () => {
-      try {
-        const data = await getAllBranchSummaries()
-        setBranches(data)
-      } catch (err) {
-        console.error('Failed to load branches:', err)
-      }
-    }
-
-    init()
-  }, [])
-
   const refreshBranches = useCallback(async () => {
-    try {
-      const data = await getAllBranchSummaries()
-      setBranches(data)
-    } catch (err) {
-      console.error('Failed to refresh branches:', err)
-    }
+    setSnapshotSyncStatus('loading')
+    const result = await synchronizeStockSnapshotsFromServer()
+    setBranches(result.summaries)
+    setSnapshotSyncStatus(result.status)
+    setSnapshotSyncError(result.error || '')
+    setMissingOnServerPlants(result.missingOnServerPlants || [])
+    return result
   }, [])
+
+  useEffect(() => {
+    void refreshBranches()
+    const onReconnectOrFocus = () => { void refreshBranches() }
+    window.addEventListener('focus', onReconnectOrFocus)
+    window.addEventListener('online', onReconnectOrFocus)
+    return () => {
+      window.removeEventListener('focus', onReconnectOrFocus)
+      window.removeEventListener('online', onReconnectOrFocus)
+    }
+  }, [refreshBranches])
 
   // Pastikan daftar kode cabang selalu terisi minimal 12 cabang resmi ServiceOps
   const activeBranchCodes = useMemo(() => {
@@ -89,6 +88,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     setIsSearching(true)
 
     try {
+      if (snapshotSyncStatus === 'loading') await refreshBranches()
       const results = await searchStockBatch(validItems, activeBranchCodes, originBranch)
       setSearchResults(results)
     } catch (err) {
@@ -97,7 +97,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     } finally {
       setIsSearching(false)
     }
-  }, [activeBranchCodes, originBranch])
+  }, [activeBranchCodes, originBranch, refreshBranches, snapshotSyncStatus])
 
   const searchFnRef = useRef(handleExecuteSearch)
   searchFnRef.current = handleExecuteSearch
@@ -130,9 +130,53 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   }
 
   const effectiveBranchCount = branches.length > 0 ? branches.length : 12
+  const serverBranchCount = branches.filter((branch) => !branch.isLocalOnlySnapshot).length
+  const localOnlyCount = branches.filter((branch) => branch.isLocalOnlySnapshot).length
 
   return (
     <div className="stock-container">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+        <span style={{ fontSize: '11.5px', color: 'var(--muted)' }}>
+          {snapshotSyncStatus === 'loading'
+            ? 'Memeriksa snapshot stok bersama…'
+            : snapshotSyncStatus === 'offline'
+              ? `Server stok tidak dapat dibaca; menampilkan cache lokal${snapshotSyncError ? `: ${snapshotSyncError}` : '.'}`
+              : snapshotSyncStatus === 'cache-error'
+                ? `Server stok dapat dibaca, tetapi cache lokal gagal diselaraskan${snapshotSyncError ? `: ${snapshotSyncError}` : '.'}`
+              : snapshotSyncStatus === 'stale'
+              ? `Cache dipertahankan; ${missingOnServerPlants.join(', ')} tidak memiliki snapshot aktif atau penanda penghapusan server yang lebih baru.`
+              : `Server menyimpan ${serverBranchCount} snapshot cabang.`}
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => { void refreshBranches() }}
+          disabled={snapshotSyncStatus === 'loading'}
+          title="Muat ulang manifest dan snapshot stok dari server"
+        >
+          ↻ Perbarui data
+        </button>
+      </div>
+      {snapshotSyncStatus === 'online' && localOnlyCount > 0 && (
+        <div style={{ marginBottom: '12px', padding: '9px 11px', border: '1px solid rgba(180, 83, 9, 0.35)', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', color: 'var(--text)', fontSize: '12px' }}>
+          {localOnlyCount} snapshot lama hanya ada di cache perangkat ini dan belum tersimpan di server. Datanya dipertahankan di perangkat ini; unggah ulang file yang benar untuk membagikannya.
+        </div>
+      )}
+      {snapshotSyncStatus === 'offline' && (
+        <div style={{ marginBottom: '12px', padding: '9px 11px', border: '1px solid rgba(180, 83, 9, 0.35)', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', color: 'var(--text)', fontSize: '12px' }}>
+          Data yang terlihat berasal dari cache dan mungkin sudah usang. Upload atau penghapusan tetap memerlukan konfirmasi server.
+        </div>
+      )}
+      {snapshotSyncStatus === 'cache-error' && (
+        <div style={{ marginBottom: '12px', padding: '9px 11px', border: '1px solid rgba(180, 83, 9, 0.35)', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', color: 'var(--text)', fontSize: '12px' }}>
+          Server bisa dibaca, tetapi cache perangkat gagal diperbarui. Data cache sebelumnya dipertahankan; coba muat ulang atau periksa ruang penyimpanan browser.{snapshotSyncError ? ` Detail: ${snapshotSyncError}` : ''}
+        </div>
+      )}
+      {snapshotSyncStatus === 'stale' && (
+        <div style={{ marginBottom: '12px', padding: '9px 11px', border: '1px solid rgba(180, 83, 9, 0.35)', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', color: 'var(--text)', fontSize: '12px' }}>
+          Snapshot {missingOnServerPlants.join(', ')} masih disimpan di cache karena manifest server tidak membuktikan penghapusan yang lebih baru. Periksa konfigurasi atau data server sebelum menghapus cache ini.
+        </div>
+      )}
       {/* Sub-Navigasi Terpadu: Cek Stok vs Kelola Database Stok (Sembunyikan jika dikontrol dari halaman Sourcing) */}
       {!hideSubTabSwitcher && (
         <div
@@ -231,6 +275,7 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
           onRefreshBranches={refreshBranches}
           originBranch={originBranch}
           canEdit={canEdit}
+          canClearAll={canClearAll}
         />
       )}
     </div>

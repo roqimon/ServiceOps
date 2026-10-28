@@ -1,0 +1,47 @@
+export interface StockSnapshotCollectionField {
+  name: string
+  type: string
+  required: boolean
+  unique?: boolean
+  options: Record<string, unknown>
+}
+
+export const STOCK_SNAPSHOT_COLLECTION_SCHEMA = {
+  name: 'stock_branch_snapshots',
+  type: 'base',
+  fields: [
+    { name: 'branch_code', type: 'text', required: true, unique: true, options: { min: 2, max: 8, pattern: '^[A-Z0-9]+$' } },
+    { name: 'summary', type: 'json', required: true, options: { maxSize: 256_000 } },
+    { name: 'records', type: 'json', required: true, options: { maxSize: 31_000_000 } },
+    { name: 'revision', type: 'number', required: true, options: { min: 1, max: null } },
+    { name: 'deleted', type: 'bool', required: true, options: {} },
+    { name: 'uploaded_by', type: 'text', required: true, options: { min: 1, max: 255, pattern: '' } },
+    { name: 'uploaded_at', type: 'text', required: true, options: { min: 20, max: 40, pattern: '' } },
+  ] satisfies StockSnapshotCollectionField[],
+  listRule: null,
+  viewRule: null,
+  createRule: null,
+  updateRule: null,
+  deleteRule: null,
+}
+
+export function isCompatibleStockSnapshotCollection(value: any): boolean {
+  if (!value || value.name !== STOCK_SNAPSHOT_COLLECTION_SCHEMA.name || value.type !== 'base' || !Array.isArray(value.fields)) {
+    return false
+  }
+
+  const fields = new Map<string, any>(value.fields.map((field: any) => [field?.name, field]))
+  for (const expected of STOCK_SNAPSHOT_COLLECTION_SCHEMA.fields) {
+    const actual = fields.get(expected.name)
+    if (!actual || actual.type !== expected.type || actual.required !== true) return false
+    if (expected.unique && actual.unique !== true) return false
+  }
+
+  const allowedNames = new Set([...STOCK_SNAPSHOT_COLLECTION_SCHEMA.fields.map((field) => field.name), 'created', 'updated'])
+  return [...fields.keys()].every((name) => allowedNames.has(name))
+}
+
+export function hasPrivateStockSnapshotRules(value: any): boolean {
+  return Boolean(value) && ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule']
+    .every((rule) => value[rule] === null)
+}

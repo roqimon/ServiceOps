@@ -28,6 +28,10 @@ export interface BranchSummary {
   totalQty: number
   binsCount: number
   uploadedAt: string
+  /** Client-only cache markers. These are never trusted as server metadata. */
+  snapshotVersion?: string
+  snapshotRevision?: number
+  isLocalOnlySnapshot?: boolean
 }
 
 export interface SearchQueryItem {

@@ -21,7 +21,7 @@ import { initializeStockSync, STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateA
 
 export default function Sourcing() {
   const isMobile = useIsMobile(768)
-  const { currentBranch, canEdit } = useAuth()
+  const { currentBranch, canEdit, isSuperAdmin } = useAuth()
   const { db } = useApp()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -673,6 +673,7 @@ export default function Sourcing() {
               hideSubTabSwitcher={true}
               defaultOriginBranch={originBranch}
               canEdit={canEdit}
+              canClearAll={isSuperAdmin}
             />
           </div>
         )}

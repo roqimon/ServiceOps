@@ -37,6 +37,8 @@ import {
   cleanupExpiredBranchSessionsDb,
 } from './db.js'
 import { getSystemMetrics, setSseClientsCount } from './metrics.js'
+import { registerStockSnapshotsApi } from './stockSnapshotsApi.js'
+import { createPocketBaseStockSnapshotStore } from './stockSnapshotsPocketBase.js'
 
 const PB_URL = (process.env.POCKETBASE_URL || 'https://bpservice.biz.id/pb').replace(/\/$/, '')
 
@@ -172,6 +174,11 @@ async function getPbSuperuserToken(): Promise<string | null> {
     return null
   }
 }
+
+const pocketBaseStockSnapshotStore = createPocketBaseStockSnapshotStore({
+  baseUrl: PB_URL,
+  getToken: getPbSuperuserToken,
+})
 
 /**
  * Verifikasi JWT token PocketBase secara OTORITATIF ke PB.
@@ -771,6 +778,17 @@ function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', 
 }
 
 export async function registerApiRoutes(app: FastifyInstance) {
+  await registerStockSnapshotsApi(app, {
+    authenticateRead: async (req, reply) => {
+      if (isSuperSessionValid((req.headers['x-super-session'] as string) || '')) {
+        return { identity: 'superuser', branchCode: 'HO', isSuperUser: true, viaSession: true }
+      }
+      return requireDbMutationAuth(req, reply)
+    },
+    authenticateWrite: requireWriteAuth,
+    store: pocketBaseStockSnapshotStore,
+  })
+
   // 1. Health & Status
   app.get('/api/health', async (req, reply) => {
     const mem = process.memoryUsage()

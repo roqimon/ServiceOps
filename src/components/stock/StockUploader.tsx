@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react'
 import type { BranchSummary } from '../../types/stock'
 import { parseSapStockFile } from '../../services/stockSapParser'
-import { saveBranchStock, deleteBranchStock, clearAllStock } from '../../services/stockDb'
+import { clearStockSnapshots, deleteStockSnapshot, saveStockSnapshot } from '../../services/stockSnapshotSync'
 import { fmtNumber } from '../../utils/stockNormalizer'
 import { syncBatchBranchStockToLocal, reEvaluateAllProjects, dispatchStockUpdatedEvent } from '../../services/stockSyncService'
 import { clearStockPplb } from '../../db'
@@ -33,9 +33,10 @@ export interface BatchFileItem {
 
 interface StockUploaderProps {
   branches: BranchSummary[]
-  onRefreshBranches: () => Promise<void>
+  onRefreshBranches: () => Promise<unknown>
   originBranch?: string
   canEdit?: boolean
+  canClearAll?: boolean
 }
 
 interface DeleteConfirmation {
@@ -50,6 +51,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   onRefreshBranches,
   originBranch = 'PLB',
   canEdit = true,
+  canClearAll = false,
 }) => {
   const isMobile = useIsMobile(768)
   const [isDragging, setIsDragging] = useState(false)
@@ -67,7 +69,10 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   const [pendingDelete, setPendingDelete] = useState<DeleteConfirmation | null>(null)
   const [showResetAllModal, setShowResetAllModal] = useState(false)
 
-  const allSelected = branches.length > 0 && branches.every((b) => selectedPlants.has(b.plant))
+  const canManagePlant = (plant: string) =>
+    canEdit && (canClearAll || String(plant).trim().toUpperCase() === String(originBranch).trim().toUpperCase())
+  const manageablePlants = branches.filter((branch) => canManagePlant(branch.plant)).map((branch) => branch.plant)
+  const allSelected = manageablePlants.length > 0 && manageablePlants.every((plant) => selectedPlants.has(plant))
 
   const togglePlant = (plant: string) => {
     setSelectedPlants((prev) => {
@@ -79,7 +84,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
   }
 
   const toggleAll = () => {
-    setSelectedPlants(allSelected ? new Set() : new Set(branches.map((b) => b.plant)))
+    setSelectedPlants(allSelected ? new Set() : new Set(manageablePlants))
   }
 
   const requestDelete = (plants: string[]) => {
@@ -87,11 +92,15 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       notify('Mode hanya baca: Anda tidak memiliki izin untuk menghapus file stok cabang.', 'err')
       return
     }
-    if (plants.length === 0) return
+    const permittedPlants = plants.filter(canManagePlant)
+    if (permittedPlants.length === 0) {
+      notify('Editor hanya dapat menghapus snapshot cabangnya sendiri.', 'err')
+      return
+    }
     const includePlb = plants.some(
       (p) => p.toUpperCase() === 'PLB' || p.toUpperCase() === 'PPLB'
     )
-    setPendingDelete({ plants, includePlb, clearLocalStock: includePlb, clearRpl: true })
+    setPendingDelete({ plants: permittedPlants, includePlb, clearLocalStock: includePlb, clearRpl: true })
   }
 
   const executeDelete = async () => {
@@ -100,32 +109,39 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       return
     }
     if (!pendingDelete) return
-    const { plants, clearLocalStock, clearRpl } = pendingDelete
+    const { plants, clearRpl } = pendingDelete
     setPendingDelete(null)
     setSelectedPlants(new Set())
     setSuccessMessage(null)
     setErrorMessage(null)
-    try {
-      for (const plant of plants) {
-        await deleteBranchStock(plant)
+    const deletedPlants: string[] = []
+    const errors: string[] = []
+    let cacheWarning = false
+    for (const plant of plants) {
+      try {
+        const result = await deleteStockSnapshot(plant)
+        deletedPlants.push(plant)
+        if (!result.cacheUpdated) cacheWarning = true
+      } catch (err: any) {
+        errors.push(`${plant}: ${err?.message || err}`)
       }
-      if (clearLocalStock) {
-        clearStockPplb(true)
-      }
-      if (clearRpl) {
-        await reEvaluateAllProjects('PLB')
-      }
-      dispatchStockUpdatedEvent({ branch: plants.join(','), source: 'delete' })
+    }
+
+    if (deletedPlants.length > 0) {
+      const clearLocalStock = deletedPlants.some((plant) => ['PLB', 'PPLB'].includes(plant.toUpperCase()))
+      if (clearLocalStock) clearStockPplb(true)
+      if (clearRpl) await reEvaluateAllProjects('PLB')
+      dispatchStockUpdatedEvent({ branch: deletedPlants.join(','), source: 'delete' })
       await onRefreshBranches()
       notify(
-        `🗑️ ${plants.length} file stok cabang dihapus` +
+        `🗑️ ${deletedPlants.length} snapshot stok berhasil dihapus` +
           (clearLocalStock ? ' — stok menu Spare Part & Plan Service dikosongkan' : '') +
-          (clearRpl ? ', RPL Tracker diperbarui' : ''),
-        'ok'
+          (clearRpl ? ', RPL Tracker diperbarui' : '') +
+          (cacheWarning ? '. Cache lokal akan diselaraskan kembali.' : ''),
+        'ok',
       )
-    } catch (err: any) {
-      notify('Gagal menghapus file stok: ' + (err?.message || err), 'err')
     }
+    if (errors.length > 0) notify(`Sebagian penghapusan gagal: ${errors.slice(0, 3).join(' | ')}`, 'err')
   }
 
   const executeResetAll = async () => {
@@ -140,12 +156,16 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     setSuccessMessage(null)
     setErrorMessage(null)
     try {
-      await clearAllStock()
+      const result = await clearStockSnapshots()
       clearStockPplb(true)
       await reEvaluateAllProjects('PLB', {})
       dispatchStockUpdatedEvent({ branch: 'ALL', source: 'reset-all' })
       await onRefreshBranches()
-      notify('🗑️ Seluruh database stok part berhasil dikosongkan. Seluruh menu (Cek Stok, RPL Tracker, Spare Part) kini berstatus stok kosong (0 pcs).', 'ok')
+      notify(
+        '🗑️ Seluruh snapshot stok bersama berhasil dikosongkan.' +
+          (result.cacheUpdated ? '' : ' Cache lokal akan diselaraskan kembali.'),
+        'ok',
+      )
     } catch (err: any) {
       notify('Gagal mengosongkan database stok: ' + (err?.message || err), 'err')
     } finally {
@@ -179,6 +199,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
     let successCount = 0
     let totalSkuAdded = 0
     let totalQtyAdded = 0
+    let cacheWarningCount = 0
     const successfulBatches: { plant: string; records: any[]; fileName: string }[] = []
     const errors: string[] = []
 
@@ -204,7 +225,8 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
 
       try {
         const parsed = await parseSapStockFile(file)
-        await saveBranchStock(parsed.plant, parsed.summary, parsed.records)
+        const saved = await saveStockSnapshot(parsed.plant, parsed.summary, parsed.records)
+        if (!saved.cacheUpdated) cacheWarningCount++
 
         successfulBatches.push({
           plant: parsed.plant,
@@ -213,7 +235,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
         })
 
         successCount++
-        totalSkuAdded += parsed.records.length
+        totalSkuAdded += parsed.summary.skuCount
         totalQtyAdded += parsed.summary.totalQty || 0
 
         setBatchItems((prev) =>
@@ -243,14 +265,15 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       setProcessStatus('Menyinkronkan status plan servis & RPL Tracker...')
       try {
         await syncBatchBranchStockToLocal(successfulBatches, originBranch)
-        await onRefreshBranches()
       } catch (err) {
         console.warn('Batch sync post-process warning:', err)
       }
+      await onRefreshBranches()
 
       const distinctPlants = Array.from(new Set(successfulBatches.map((b) => b.plant))).join(', ')
       setSuccessMessage(
-        `✅ Berhasil mengunggah ${successCount} dari ${files.length} file cabang [${distinctPlants}] (${fmtNumber(totalSkuAdded)} baris SKU, ${fmtNumber(totalQtyAdded)} total stok fisik)! Database dan status plan servis telah diperbarui.`
+        `✅ ${successCount} dari ${files.length} file cabang [${distinctPlants}] tersimpan di server (${fmtNumber(totalSkuAdded)} SKU, ${fmtNumber(totalQtyAdded)} total stok fisik).` +
+          (cacheWarningCount ? ` Cache lokal ${cacheWarningCount} cabang belum tersinkron; muat ulang data saat online.` : '')
       )
     }
 
@@ -688,6 +711,11 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
       <div className="card" style={{ padding: isMobile ? '12px' : '16px' }}>
         <div style={{ fontWeight: 700, fontSize: isMobile ? '13px' : '14px', marginBottom: '12px' }}>
           Cabang Terdaftar ({branches.length})
+          {branches.some((branch) => branch.isLocalOnlySnapshot) && (
+            <span style={{ marginLeft: '8px', fontSize: '11px', color: 'var(--muted)', fontWeight: 400 }}>
+              termasuk cache lokal perangkat
+            </span>
+          )}
         </div>
 
         {branches.length === 0 ? (
@@ -697,7 +725,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
         ) : (
           <>
             {/* Toolbar: Pilih Semua + Hapus Terpilih (multi-select) + Reset Total (Editor Only) */}
-            {canEdit && (
+            {canEdit && manageablePlants.length > 0 && (
               <div
                 style={{
                   display: 'flex',
@@ -726,7 +754,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                   )}
                 </div>
 
-                <button
+                {canClearAll && <button
                   type="button"
                   className="btn small"
                   style={{
@@ -743,7 +771,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                   title="Hapus seluruh database stok dan kosongkan semua part di semua menu"
                 >
                   <span>⚠️</span> Kosongkan Seluruh Database Stok
-                </button>
+                </button>}
               </div>
             )}
 
@@ -763,7 +791,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                       gap: '8px',
                     }}
                   >
-                    {canEdit && (
+                    {canManagePlant(b.plant) && (
                       <input
                         type="checkbox"
                         checked={selectedPlants.has(b.plant)}
@@ -774,6 +802,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px', flexWrap: 'wrap' }}>
                         <span className="badge badge-blue" style={{ fontWeight: 800 }}>{b.plant}</span>
+                        {b.isLocalOnlySnapshot && <span className="badge" style={{ color: '#b45309', fontSize: '10px' }}>Lokal perangkat</span>}
                         <span style={{ fontSize: '12px', color: 'var(--good)', fontWeight: 800 }}>
                           {fmtNumber(b.totalQty)} qty
                         </span>
@@ -788,7 +817,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                         📍 {fmtNumber(b.binsCount)} Bin · {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </div>
                     </div>
-                    {canEdit && (
+                    {canManagePlant(b.plant) && (
                       <button
                         className="btn small"
                         style={{ color: 'var(--danger)', padding: '6px 10px', minWidth: '36px', minHeight: '36px' }}
@@ -806,7 +835,7 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                 <table className="data-table">
                   <thead>
                     <tr>
-                      {canEdit && (
+                      {manageablePlants.length > 0 && (
                         <th style={{ width: 36, textAlign: 'center' }}>
                           <input
                             type="checkbox"
@@ -823,24 +852,25 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                       <th style={{ textAlign: 'right' }}>Total Stok</th>
                       <th style={{ textAlign: 'center' }}>Rak (Bin)</th>
                       <th style={{ textAlign: 'right' }}>Update</th>
-                      {canEdit && <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>}
+                      {manageablePlants.length > 0 && <th style={{ textAlign: 'center', width: '60px' }}>Aksi</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {branches.map((b) => (
                       <tr key={b.plant}>
-                        {canEdit && (
+                        {manageablePlants.length > 0 && (
                           <td style={{ textAlign: 'center' }}>
-                            <input
-                              type="checkbox"
-                              checked={selectedPlants.has(b.plant)}
-                              onChange={() => togglePlant(b.plant)}
-                              style={{ cursor: 'pointer' }}
-                            />
+                            {canManagePlant(b.plant) && <input
+                                type="checkbox"
+                                checked={selectedPlants.has(b.plant)}
+                                onChange={() => togglePlant(b.plant)}
+                                style={{ cursor: 'pointer' }}
+                              />}
                           </td>
                         )}
                         <td>
                           <span className="badge badge-blue">{b.plant}</span>
+                          {b.isLocalOnlySnapshot && <span style={{ marginLeft: '6px', color: '#b45309', fontSize: '10px' }}>Lokal perangkat</span>}
                         </td>
                         <td>
                           <code style={{ fontSize: '12px' }}>{b.fileName}</code>
@@ -859,16 +889,16 @@ export const StockUploader: React.FC<StockUploaderProps> = ({
                         <td style={{ textAlign: 'right', fontSize: '12px', color: isStale(b.uploadedAt) ? 'var(--danger)' : 'var(--muted)', fontWeight: isStale(b.uploadedAt) ? 800 : 400 }}>
                           {new Date(b.uploadedAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </td>
-                        {canEdit && (
+                        {manageablePlants.length > 0 && (
                           <td style={{ textAlign: 'center' }}>
-                            <button
-                              className="btn small"
-                              style={{ color: 'var(--danger)', padding: '2px 6px' }}
-                              onClick={() => requestDelete([b.plant])}
-                              title="Hapus cabang"
-                            >
-                              ✕
-                            </button>
+                            {canManagePlant(b.plant) && <button
+                                className="btn small"
+                                style={{ color: 'var(--danger)', padding: '2px 6px' }}
+                                onClick={() => requestDelete([b.plant])}
+                                title="Hapus cabang"
+                              >
+                                ✕
+                              </button>}
                           </td>
                         )}
                       </tr>

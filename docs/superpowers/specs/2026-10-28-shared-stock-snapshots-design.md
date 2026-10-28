@@ -1,7 +1,7 @@
 # Shared Stock Snapshots Design
 
 **Date:** 2026-10-28  
-**Status:** Draft for user review
+**Status:** Approved for implementation; local code complete, production rollout pending
 
 ## Goal
 
@@ -44,6 +44,7 @@ Add a private PocketBase collection, `stock_branch_snapshots`, with one record p
 - `records`: complete `StockRecord[]` JSON for that plant.
 - `revision`: monotonically increasing version used for stale-write protection.
 - `uploaded_by` and `updated_at`: server-derived audit metadata.
+- `deleted`: a server-only tombstone flag. An explicit delete clears the stock payload and leaves only branch, revision, and deletion metadata so clients can distinguish a user deletion from a missing server row.
 
 The Node server remains the only writer to this collection. Collection rules deny direct client writes. The Excel workbook is parsed in the browser as it is today; only the validated snapshot and source filename are sent to the server.
 
@@ -51,23 +52,23 @@ Each upload fully replaces only the snapshot for its detected plant, matching th
 
 ### API and authorization
 
-Add authenticated server routes to list summaries, fetch a plant snapshot, save a snapshot, delete a plant snapshot, and clear all snapshots. Reads require a valid app or branch session. Writes require the existing verified branch or superuser session; a normal branch editor may change that branch's snapshot, while a superuser may manage any branch. Multi-file uploads remain available to superusers when the files span branches.
+Add authenticated server routes to list active summaries plus deletion tombstones, fetch a plant snapshot, save a snapshot, delete a plant snapshot, and clear all snapshots. Reads require a valid app or branch session. Writes require the existing verified branch or superuser session; a normal branch editor may change that branch's snapshot, while a superuser may manage any branch. Multi-file uploads remain available to superusers when the files span branches.
 
 The server validates the target plant, record count, summary consistency, and that records belong to the target plant before writing. It derives uploader identity and time on the server rather than trusting those values from the browser. A write includes the snapshot revision it was based on; a stale revision is rejected so an older browser cache cannot silently overwrite a newer upload.
 
 ### Client read and write flow
 
 1. On opening the database view, the client requests the authoritative branch summary and revision manifest from the server.
-2. Before stock search, the client compares each server revision with its IndexedDB cache and downloads changed snapshots. The cache is complete enough for the existing national stock search to work across all registered branches.
+2. Before stock search, the client compares each server revision with its IndexedDB cache and downloads changed snapshots. A deletion tombstone removes a previously shared cache copy; a missing row without a tombstone preserves the cache and is flagged for review. The cache is complete enough for the existing national stock search to work across all registered branches.
 3. Stock search continues to use IndexedDB for local lookup speed after revisions are synchronized.
 4. Upload sends a complete plant snapshot to the server. Only after server confirmation does the UI report success and update the local cache.
 5. The summary list refreshes from the server after upload or deletion. Other devices see the same data after opening, focusing, reconnecting, or refreshing the view.
 
 ### Failure behavior and deletion
 
-- If a server read fails, the client may show cached data with a clear stale/offline indicator. A failed read must never be interpreted as an authoritative empty database or clear the cache.
+- If a server read fails, the client may show cached data with a clear stale/offline indicator. A failed read must never be interpreted as an authoritative empty database or clear the cache. If the server read succeeds but IndexedDB cannot be updated, show a distinct cache-sync error rather than claiming the server is unavailable.
 - Uploads and deletes require a server connection. A failed server write leaves the prior server snapshot and local cache intact and is reported as a failure.
-- Deleting a plant removes that plant from the server first, then updates the cache. Clearing all data follows the same server-first rule.
+- Deleting a plant clears its stock payload on the server first, then records a tombstone and updates the cache. Clearing all data follows the same server-first rule. The tombstone contains no stock rows and prevents stale clients from resurrecting deleted data.
 - No upload or refresh silently deletes a snapshot. Re-upload replaces only the same plant; explicit delete is the only removal path.
 - Batch upload failures are reported per file and do not turn an unconfirmed server write into a success.
 

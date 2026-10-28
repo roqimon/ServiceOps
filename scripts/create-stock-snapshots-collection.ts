@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   STOCK_SNAPSHOT_COLLECTION_SCHEMA,
+  buildStockSnapshotCollectionRepair,
   hasPrivateStockSnapshotRules,
   isCompatibleStockSnapshotCollection,
 } from '../server/stockSnapshotsSchema.ts'
@@ -55,10 +56,26 @@ async function main() {
     return
   }
 
-  const existing = existingItems[0]
+  let existing = existingItems[0]
   if (!isCompatibleStockSnapshotCollection(existing)) {
-    throw new Error('Koleksi stock_branch_snapshots sudah ada dengan skema berbeda; tidak ada perubahan yang dilakukan.')
+    const repair = buildStockSnapshotCollectionRepair(existing)
+    if (!repair) {
+      throw new Error('Koleksi stock_branch_snapshots memiliki struktur field berbeda; tidak ada perubahan yang dilakukan.')
+    }
+
+    const repaired = await fetch(`${PB_URL}/api/collections/${encodeURIComponent(existing.id)}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(repair),
+    })
+    if (!repaired.ok) throw new Error(`Gagal memperbaiki batas field snapshot stok: ${await readError(repaired)}`)
+    existing = await repaired.json() as any
+    if (!isCompatibleStockSnapshotCollection(existing)) {
+      throw new Error('PocketBase belum menerapkan konfigurasi batas field snapshot stok yang diharapkan.')
+    }
+    console.log('PocketBase collection stock_branch_snapshots field limits repaired in place; existing records preserved.')
   }
+
   if (hasPrivateStockSnapshotRules(existing)) {
     console.log('PocketBase collection stock_branch_snapshots already exists and is compatible.')
     return

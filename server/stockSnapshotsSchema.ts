@@ -16,7 +16,7 @@ export const STOCK_SNAPSHOT_COLLECTION_SCHEMA = {
     { name: 'summary', type: 'json', required: true, maxSize: 256_000 },
     { name: 'records', type: 'json', required: true, maxSize: 31_000_000 },
     { name: 'revision', type: 'number', required: true, min: 1, max: null },
-    { name: 'deleted', type: 'bool', required: true },
+    { name: 'deleted', type: 'bool', required: false },
     { name: 'uploaded_by', type: 'text', required: true, min: 1, max: 255, pattern: '' },
     { name: 'uploaded_at', type: 'text', required: true, min: 20, max: 40, pattern: '' },
   ] satisfies StockSnapshotCollectionField[],

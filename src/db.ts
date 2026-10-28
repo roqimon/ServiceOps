@@ -7343,8 +7343,11 @@ export function importServiceMatrixData(
     finalFamilies.push(existingRentalFleet)
   }
 
-  // Terapkan ke db.serviceMatrix
+  // Terapkan ke db.serviceMatrix (MODE GANTI TOTAL: seluruh matrix diganti dengan data file baru)
   db.serviceMatrix = finalFamilies
+
+  // Catat waktu mutasi aktif agar perbandingan lokal vs cloud memenangkan data ini
+  lastLocalMutationAt = Date.now()
 
   // Pastikan Rental Matrix dan id unik baris terpasang aman
   ensureRentalMatrix(db)

@@ -478,6 +478,11 @@ export async function saveBranchDbToPocketBase(
     if (cloudData && typeof cloudData === 'object' && !blockedStale) {
       const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds, _options?.mutatedIds)
       finalData = r.merged
+      // Jika forceOverwrite aktif (misal saat upload / ganti seluruh Service Matrix),
+      // pastikan serviceMatrix lokal yang baru tidak ditimpa kembali oleh snapshot cloud lama.
+      if (_options?.forceOverwrite && Array.isArray(dataToSave.serviceMatrix)) {
+        finalData.serviceMatrix = dataToSave.serviceMatrix
+      }
       diselamatkan = r.totalDiselamatkan
       mergedFromCloud = diselamatkan > 0
       if (mergedFromCloud) {
@@ -490,6 +495,9 @@ export async function saveBranchDbToPocketBase(
       // lalu tetap merge supaya perubahan device ini juga ikut tersimpan.
       const r = mergeBranchData(cloudData, dataToSave, _options?.deletedIds, _options?.mutatedIds)
       finalData = r.merged
+      if (_options?.forceOverwrite && Array.isArray(dataToSave.serviceMatrix)) {
+        finalData.serviceMatrix = dataToSave.serviceMatrix
+      }
       diselamatkan = r.totalDiselamatkan
       mergedFromCloud = true
       console.warn(

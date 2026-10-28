@@ -202,35 +202,17 @@ export async function processOutboxItem(item: WaOutboxRecord): Promise<void> {
   }
 
   // 2. Best-effort sliding-window deduplication check
+  // Pengecekan deduplikasi 15 menit hanya berlaku jika pesan yang sama sudah benar-benar BERHASIL terkirim (status = 'sent')
   if (isDuplicateRecentlySent(cleanPhone, item.text_hash)) {
-    console.info(`[WA Outbox] ⏭️ Duplikat terdeteksi dalam jendela 15m untuk ${cleanPhone}. Dilewati.`)
+    console.info(`[WA Outbox] ⏭️ Pesan serupa telah berhasil terkirim dalam 15m untuk ${cleanPhone}. Dilewati.`)
     withBusyRetry(() => {
       sysDb
         .prepare(
           `UPDATE wa_outbox
-           SET status = 'skipped', last_error = 'Skipped: Duplicate within sliding window', sent_at = ?
+           SET status = 'skipped', last_error = 'Skipped: Duplicate already sent within 15m', sent_at = ?
            WHERE id = ?`
         )
         .run(now, item.id)
-
-      sysDb
-        .prepare(
-          `INSERT INTO wa_history_records (
-            id, branch, recipient_phone, recipient_name, text, text_hash, status, error, correlation_id, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          'hist_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-          item.branch,
-          item.recipient_phone,
-          item.recipient_name,
-          item.text,
-          item.text_hash,
-          'skipped_duplicate',
-          'Skipped by deduplication window',
-          item.correlation_id,
-          now
-        )
     })
     return
   }

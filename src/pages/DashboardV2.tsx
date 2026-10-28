@@ -2593,26 +2593,6 @@ export default function DashboardV2() {
         >
           <button
             type="button"
-            className={`btn small ${alertTab === 'overdue' ? 'primary' : 'ghost'}`}
-            onClick={() => setAlertTab('overdue')}
-            style={{
-              fontSize: isMobile ? 11 : 11.5,
-              padding: isMobile ? '5px 4px' : '4px 8px',
-              color: alertTab === 'overdue' ? '#fff' : reminders.overdue.length > 0 ? 'var(--danger)' : undefined,
-              fontWeight: 750,
-              justifyContent: 'center',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              minWidth: 0,
-            }}
-            title={`⚡ Service Overdue (${reminders.overdue.length})`}
-          >
-            <span>⚡</span>
-            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>Overdue</span>}
-            <span style={{ marginLeft: 2 }}>({reminders.overdue.length})</span>
-          </button>
-          <button
-            type="button"
             className={`btn small ${alertTab === 'upcoming_30d' ? 'primary' : 'ghost'}`}
             onClick={() => setAlertTab('upcoming_30d')}
             style={{
@@ -2648,6 +2628,26 @@ export default function DashboardV2() {
             <span>📅</span>
             {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>H-7</span>}
             <span style={{ marginLeft: 2 }}>({reminders.upcoming7d.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`btn small ${alertTab === 'overdue' ? 'primary' : 'ghost'}`}
+            onClick={() => setAlertTab('overdue')}
+            style={{
+              fontSize: isMobile ? 11 : 11.5,
+              padding: isMobile ? '5px 4px' : '4px 8px',
+              color: alertTab === 'overdue' ? '#fff' : reminders.overdue.length > 0 ? 'var(--danger)' : undefined,
+              fontWeight: 750,
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              minWidth: 0,
+            }}
+            title={`⚡ Service Overdue (${reminders.overdue.length})`}
+          >
+            <span>⚡</span>
+            {!isMobile && <span className="desktop-only" style={{ marginLeft: 3 }}>Overdue</span>}
+            <span style={{ marginLeft: 2 }}>({reminders.overdue.length})</span>
           </button>
           <button
             type="button"

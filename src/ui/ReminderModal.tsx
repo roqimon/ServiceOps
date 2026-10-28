@@ -47,11 +47,11 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
     if (initialCategory && initialCategory !== 'all' && (initialCategory as string) !== 'today') {
       return initialCategory as ReminderTab
     }
-    if (reminders.overdue.length > 0) return 'overdue'
     if (reminders.upcoming30d.length > 0) return 'upcoming_30d'
     if (reminders.upcoming7d.length > 0) return 'upcoming_7d'
+    if (reminders.overdue.length > 0) return 'overdue'
     if (reminders.endWarrantyCount > 0) return 'end_warranty'
-    return 'overdue'
+    return 'upcoming_30d'
   })
 
   const [search, setSearch] = useState('')
@@ -282,19 +282,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
           {/* Categorized Tabs */}
           <div className="seg" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flexShrink: 0 }}>
             <button
-              className={activeTab === 'overdue' ? 'on' : ''}
-              onClick={() => handleTabChange('overdue')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
-              title="Service Overdue"
-            >
-              <span>🚨</span>
-              {!isMobile && <span>Service Overdue</span>}
-              <span className="count-pill" style={{ background: activeTab === 'overdue' ? 'rgba(255,255,255,0.3)' : 'var(--danger-soft)', color: activeTab === 'overdue' ? '#fff' : 'var(--danger)' }}>
-                {reminders.overdue.length}
-              </span>
-            </button>
-
-            <button
               className={activeTab === 'upcoming_30d' ? 'on' : ''}
               onClick={() => handleTabChange('upcoming_30d')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
@@ -321,6 +308,19 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
             </button>
 
             <button
+              className={activeTab === 'overdue' ? 'on' : ''}
+              onClick={() => handleTabChange('overdue')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
+              title="Service Overdue"
+            >
+              <span>🚨</span>
+              {!isMobile && <span>Service Overdue</span>}
+              <span className="count-pill" style={{ background: activeTab === 'overdue' ? 'rgba(255,255,255,0.3)' : 'var(--danger-soft)', color: activeTab === 'overdue' ? '#fff' : 'var(--danger)' }}>
+                {reminders.overdue.length}
+              </span>
+            </button>
+
+            <button
               className={activeTab === 'end_warranty' ? 'on' : ''}
               onClick={() => handleTabChange('end_warranty')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 6, padding: isMobile ? '6px 8px' : undefined }}
@@ -338,7 +338,6 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
                 {reminders.endWarrantyCount}
               </span>
             </button>
-
           </div>
 
           {/* Quick Search */}

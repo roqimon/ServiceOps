@@ -499,24 +499,197 @@ export function DailyDigestAlertView({
             </span>
           </div>
 
-          {/* TAMPILAN KOTAK PESAN WA */}
+          {/* TAMPILAN PHONE MOCKUP / CHAT WHATSAPP ASLI */}
           <div
             style={{
-              background: '#0c1317',
-              color: '#e9edef',
-              padding: '16px 18px',
-              borderRadius: 10,
-              fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-              fontSize: 12.5,
-              lineHeight: 1.5,
-              whiteSpace: 'pre-wrap',
-              overflowY: 'auto',
-              maxHeight: 420,
-              border: '1px solid rgba(255,255,255,0.08)',
-              boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)',
+              background: '#0b141a',
+              borderRadius: 12,
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
             }}
           >
-            {digestData.messageText}
+            {/* Header WhatsApp Bar */}
+            <div
+              style={{
+                background: '#1f2c34',
+                padding: '10px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              {/* Avatar Bot */}
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: '50%',
+                  background: '#25d366',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 16,
+                  fontWeight: 800,
+                  flexShrink: 0,
+                  boxShadow: '0 2px 6px rgba(37, 211, 102, 0.35)',
+                }}
+              >
+                BP
+              </div>
+
+              {/* Info Kontak Penerima */}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ color: '#e9edef', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <span>ServiceOps Alert Bot</span>
+                  <span style={{ fontSize: 10, background: 'rgba(37, 211, 102, 0.2)', color: '#25d366', padding: '1px 6px', borderRadius: 10, fontWeight: 700 }}>
+                    Official
+                  </span>
+                </div>
+                <div style={{ color: '#8696a0', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {targetPhone ? `Kepada: ${targetPhone} • Cabang ${currentBranch}` : `Cabang ${currentBranch} • Auto Alert`}
+                </div>
+              </div>
+
+              {/* Indikator Online */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: '#25d366',
+                    boxShadow: '0 0 6px #25d366',
+                  }}
+                  title="Bot Active"
+                />
+                <span style={{ fontSize: 11, color: '#8696a0', fontWeight: 600 }}>online</span>
+              </div>
+            </div>
+
+            {/* Chat Body dengan Wallpaper WhatsApp Asli */}
+            <div
+              style={{
+                flex: 1,
+                padding: '16px 14px',
+                background: '#0b141a',
+                backgroundColor: '#0b141a',
+                backgroundImage: `radial-gradient(rgba(37, 211, 102, 0.05) 1px, transparent 1px), radial-gradient(rgba(255, 255, 255, 0.03) 1px, #0b141a 1px)`,
+                backgroundSize: '24px 24px',
+                backgroundPosition: '0 0, 12px 12px',
+                overflowY: 'auto',
+                maxHeight: 440,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              {/* Badge Tanggal */}
+              <div style={{ textAlign: 'center', margin: '2px 0 6px 0' }}>
+                <span
+                  style={{
+                    background: '#182229',
+                    color: '#8696a0',
+                    fontSize: 10.5,
+                    padding: '3px 12px',
+                    borderRadius: 6,
+                    fontWeight: 700,
+                    letterSpacing: 0.3,
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.3)',
+                  }}
+                >
+                  HARI INI
+                </span>
+              </div>
+
+              {/* Chat Bubble Hijau WhatsApp (#005c4b) */}
+              <div
+                style={{
+                  background: '#005c4b',
+                  color: '#e9edef',
+                  padding: '11px 14px 8px 14px',
+                  borderRadius: '12px 12px 2px 12px',
+                  maxWidth: '92%',
+                  alignSelf: 'flex-end',
+                  fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+                  fontSize: 12.5,
+                  lineHeight: 1.55,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.4)',
+                  position: 'relative',
+                }}
+              >
+                {digestData.messageText}
+
+                {/* Bubble Footer: Waktu & Double Centang Biru */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 4,
+                    marginTop: 6,
+                    fontSize: 10.5,
+                    color: 'rgba(233, 237, 239, 0.65)',
+                  }}
+                >
+                  <span>{sendTime || '08:00'}</span>
+                  <span style={{ color: '#53bdeb', fontWeight: 800, fontSize: 12 }}>✓✓</span>
+                </div>
+              </div>
+            </div>
+
+            {/* WhatsApp Chat Input Bar Footer */}
+            <div
+              style={{
+                background: '#1f2c34',
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              }}
+            >
+              <span style={{ fontSize: 18, cursor: 'default', opacity: 0.7 }}>😊</span>
+              <span style={{ fontSize: 18, cursor: 'default', opacity: 0.7 }}>📎</span>
+              <div
+                style={{
+                  flex: 1,
+                  background: '#2a3942',
+                  color: '#8696a0',
+                  padding: '7px 14px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  userSelect: 'none',
+                }}
+              >
+                Pesan WhatsApp otomatis terjadwal...
+              </div>
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: '50%',
+                  background: '#00a884',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 14,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+                onClick={handleSendNow}
+                title="Kirim pesan ini sekarang"
+              >
+                ➤
+              </div>
+            </div>
           </div>
 
           {/* AKSI CEPAT PREVIEW */}

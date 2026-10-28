@@ -8,6 +8,7 @@ import { serviceStats, effDate, cleanModel } from '../rules'
 import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO, addMonths } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
+import { getPlanOnTimeStatus } from './Plans'
 import { copyText } from '../notify'
 import {
   IconWrench,
@@ -770,33 +771,30 @@ export default function DashboardV2() {
 
       let onTime = 0
       let late = 0
-      donePlans.forEach((p) => {
-        const u = p.unitId ? unitMap.get(p.unitId) : undefined
-        const actualEnd = (p.completionDate || execMap.get(p.id) || p.plannedDate || '').slice(0, 10)
-        const jobKey = (p.serviceType || p.job || 'PS1').trim().toUpperCase()
+      let pending = 0
 
-        // Prioritaskan tanggal target yang dijadwalkan pada plan
-        let baselinePlanDate = (p.plannedDate || p.baseDate || '').slice(0, 10)
-
-        let isLate = false
-        if (actualEnd && baselinePlanDate) {
-          const diffMs = new Date(actualEnd).getTime() - new Date(baselinePlanDate).getTime()
-          const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
-          if (diffDays > 7) {
-            isLate = true
+      mPlans.forEach((p) => {
+        const ots = getPlanOnTimeStatus(p, activeDb, today)
+        if (ots) {
+          if (ots.isOnTime) {
+            onTime += 1
+          } else {
+            late += 1
           }
-        }
-        if (isLate) {
-          late += 1
         } else {
-          onTime += 1
+          if (p.status === 'done') {
+            onTime += 1
+          } else {
+            if (isPastMonth) {
+              late += 1
+            } else {
+              pending += 1
+            }
+          }
         }
       })
 
-      // Untuk bulan yang sudah terlewati (misal Agustus, September):
-      // Seluruh plan yang belum selesai (total - done) otomatis dihitung Gagal / Terlambat (Merah)
       const openPlans = Math.max(0, total - done)
-      const effectiveLate = isPastMonth ? (late + openPlans) : late
 
       return {
         monthIdx: i,
@@ -807,7 +805,8 @@ export default function DashboardV2() {
         done,
         overdue,
         onTime,
-        late: effectiveLate,
+        late,
+        pending,
         isPastMonth,
         openPlans,
       }
@@ -1506,7 +1505,9 @@ export default function DashboardV2() {
                 const isCompleted = m.total > 0 && m.done === m.total
                 const donePct = m.total > 0 ? (m.done / m.total) * 100 : 0
                 const overduePct = m.total > 0 ? (m.overdue / m.total) * 100 : 0
-                const pendingPct = m.total > 0 ? Math.max(0, 100 - donePct - overduePct) : 0
+                const pendingPct = performanceViewMode === 'ontime'
+                  ? (m.total > 0 ? (m.pending / m.total) * 100 : 0)
+                  : (m.total > 0 ? Math.max(0, 100 - donePct - overduePct) : 0)
 
                 // Mode Ketepatan Waktu Rasio
                 const onTimePct = m.total > 0 ? (m.onTime / m.total) * 100 : 0
@@ -1673,16 +1674,16 @@ export default function DashboardV2() {
                             </>
                           ) : (
                             <>
-                              {pendingPct + overduePct > 0 && (
+                              {pendingPct > 0 && (
                                 <div
                                   style={{
-                                    height: `${pendingPct + overduePct}%`,
+                                    height: `${pendingPct}%`,
                                     width: '100%',
-                                    background: 'rgba(148, 163, 184, 0.2)',
+                                    background: 'rgba(148, 163, 184, 0.25)',
                                     transition: 'height 0.4s ease',
                                     cursor: 'pointer',
                                   }}
-                                  title={`${m.fullName}: Belum Selesai (${m.total - m.done} unit). Klik untuk melihat detail di Laporan Kinerja!`}
+                                  title={`${m.fullName}: Menunggu Pengerjaan / Belum Tuntas (${m.pending} unit). Klik untuk melihat detail di Laporan Kinerja!`}
                                   onClick={(e) => {
                                     e.stopPropagation()
                                     nav(`/performance?month=${m.prefix}`)

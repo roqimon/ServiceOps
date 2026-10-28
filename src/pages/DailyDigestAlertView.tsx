@@ -8,6 +8,9 @@ import { authHeadersForApi } from '../db'
 import type { CloudWaAlertConfig } from '../pocketbase'
 import { sendDirectFonnteMessage, getClientFonnteToken } from '../fonnteClient'
 
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
+
 interface Props {
   cloudConfig: CloudWaAlertConfig | null
   onSaveCloudConfig: (patch: Partial<CloudWaAlertConfig>) => Promise<boolean>
@@ -343,30 +346,111 @@ export function DailyDigestAlertView({
             ⚙️ Parameter Pengiriman Otomatis
           </strong>
 
-          {/* 1. Jam Pengiriman */}
+          {/* 1. Jam Pengiriman (Format 24 Jam: 00:00 - 23:59) */}
           <div>
             <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>
-              ⏱️ Jam Pengiriman (WIB)
+              ⏱️ Jam Pengiriman (Format 24 Jam WIB)
             </label>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <input
-                type="time"
-                value={sendTime}
-                onChange={(e) => setSendTime(e.target.value)}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div
                 style={{
-                  padding: '7px 12px',
-                  borderRadius: 6,
-                  border: '1px solid var(--border)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 10px',
                   background: 'var(--panel-2)',
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  color: 'var(--text)',
+                  border: '1.5px solid var(--accent, #3b82f6)',
+                  borderRadius: 8,
                 }}
-              />
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Rekomendasi: <strong>07:30</strong> atau <strong>08:00</strong> WIB
-              </span>
+              >
+                <select
+                  value={(sendTime || '08:00').split(':')[0] || '08'}
+                  onChange={(e) => {
+                    const currentM = (sendTime || '08:00').split(':')[1] || '00'
+                    setSendTime(`${e.target.value}:${currentM}`)
+                  }}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 800,
+                    padding: '4px 6px',
+                    width: 58,
+                    height: 32,
+                    background: 'var(--panel, #0f172a)',
+                    color: 'var(--text, #f8fafc)',
+                    WebkitTextFillColor: 'var(--text, #f8fafc)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                  }}
+                  title="Pilih Jam (00 - 23 WIB)"
+                >
+                  {HOURS_24.map((h) => (
+                    <option key={h} value={h} style={{ background: 'var(--panel, #1e293b)', color: 'var(--text, #f8fafc)' }}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+                <span style={{ fontWeight: 900, fontSize: 16, color: 'var(--text, #f8fafc)' }}>:</span>
+                <select
+                  value={(sendTime || '08:00').split(':')[1] || '00'}
+                  onChange={(e) => {
+                    const currentH = (sendTime || '08:00').split(':')[0] || '08'
+                    setSendTime(`${currentH}:${e.target.value}`)
+                  }}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 800,
+                    padding: '4px 6px',
+                    width: 58,
+                    height: 32,
+                    background: 'var(--panel, #0f172a)',
+                    color: 'var(--text, #f8fafc)',
+                    WebkitTextFillColor: 'var(--text, #f8fafc)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                  }}
+                  title="Pilih Menit (00 - 59)"
+                >
+                  {MINUTES_60.map((m) => (
+                    <option key={m} value={m} style={{ background: 'var(--panel, #1e293b)', color: 'var(--text, #f8fafc)' }}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent, #3b82f6)', marginLeft: 4 }}>
+                  WIB
+                </span>
+              </div>
+
+              {/* Quick Preset Buttons */}
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {['06:00', '07:30', '08:00', '09:00', '10:00', '12:00', '14:00', '17:00'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSendTime(preset)}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: sendTime === preset ? 800 : 600,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      border: sendTime === preset ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      background: sendTime === preset ? 'var(--accent)' : 'var(--panel-2)',
+                      color: sendTime === preset ? '#ffffff' : 'var(--muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
+            <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 0' }}>
+              Dapat disetel jam berapa pun (00:00 s.d. 23:59). Cron server berjalan tiap menit untuk mengecek jadwal ini.
+            </p>
           </div>
 
           {/* 2. Hari Operasional */}

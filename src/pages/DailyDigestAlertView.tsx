@@ -384,17 +384,18 @@ export function DailyDigestAlertView({
                   borderRadius: 8,
                 }}
               >
-                <select
-                  value={(sendTime || '08:00').split(':')[0] || '08'}
+                <input
+                  type="time"
+                  value={sendTime || '08:00'}
                   onChange={(e) => {
-                    const currentM = (sendTime || '08:00').split(':')[1] || '00'
-                    handleSendTimeChange(`${e.target.value}:${currentM}`)
+                    if (e.target.value) {
+                      handleSendTimeChange(e.target.value)
+                    }
                   }}
                   style={{
                     fontSize: 14,
                     fontWeight: 800,
-                    padding: '4px 6px',
-                    width: 58,
+                    padding: '4px 8px',
                     height: 32,
                     background: 'var(--panel, #0f172a)',
                     color: 'var(--text, #f8fafc)',
@@ -404,43 +405,8 @@ export function DailyDigestAlertView({
                     cursor: 'pointer',
                     textAlign: 'center',
                   }}
-                  title="Pilih Jam (00 - 23 WIB)"
-                >
-                  {HOURS_24.map((h) => (
-                    <option key={h} value={h} style={{ background: 'var(--panel, #1e293b)', color: 'var(--text, #f8fafc)' }}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-                <span style={{ fontWeight: 900, fontSize: 16, color: 'var(--text, #f8fafc)' }}>:</span>
-                <select
-                  value={(sendTime || '08:00').split(':')[1] || '00'}
-                  onChange={(e) => {
-                    const currentH = (sendTime || '08:00').split(':')[0] || '08'
-                    handleSendTimeChange(`${currentH}:${e.target.value}`)
-                  }}
-                  style={{
-                    fontSize: 14,
-                    fontWeight: 800,
-                    padding: '4px 6px',
-                    width: 58,
-                    height: 32,
-                    background: 'var(--panel, #0f172a)',
-                    color: 'var(--text, #f8fafc)',
-                    WebkitTextFillColor: 'var(--text, #f8fafc)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                  }}
-                  title="Pilih Menit (00 - 59)"
-                >
-                  {MINUTES_60.map((m) => (
-                    <option key={m} value={m} style={{ background: 'var(--panel, #1e293b)', color: 'var(--text, #f8fafc)' }}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  title="Ketik jam manual atau gunakan pemilih waktu (00:00 - 23:59 WIB)"
+                />
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent, #3b82f6)', marginLeft: 4 }}>
                   WIB
                 </span>

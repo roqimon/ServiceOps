@@ -1390,8 +1390,15 @@ export default function Settings() {
     } catch {}
   }
 
-  const handleTimeChange = async (newHour: string, newMinute: string) => {
-    const newTime = `${newHour}:${newMinute}`
+  const handleTimeChange = async (newHour: string, newMinute?: string) => {
+    let newTime = ''
+    if (newMinute !== undefined) {
+      newTime = `${newHour.padStart(2, '0')}:${newMinute.padStart(2, '0')}`
+    } else {
+      // input langsung format "HH:MM"
+      newTime = newHour
+    }
+    if (!/^\d{2}:\d{2}$/.test(newTime)) return
     setDailySendTime(newTime)
     setIsSettingsLocked(true)
     localStorage.setItem(`serviceops_daily_send_time_${currentBranch}`, newTime)
@@ -4161,18 +4168,19 @@ export default function Settings() {
                         </strong>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                        <select
-                          value={dailySendTime.split(':')[0] || '08'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <input
+                          type="time"
+                          value={dailySendTime || '08:30'}
                           onChange={(e) => {
-                            const m = dailySendTime.split(':')[1] || '30'
-                            handleTimeChange(e.target.value, m)
+                            if (e.target.value) {
+                              handleTimeChange(e.target.value)
+                            }
                           }}
                           style={{
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight: 800,
-                            padding: '3px 6px',
-                            width: 56,
+                            padding: '3px 8px',
                             height: 32,
                             background: 'var(--panel, #0f172a)',
                             color: 'var(--text, #f8fafc)',
@@ -4182,62 +4190,9 @@ export default function Settings() {
                             cursor: 'pointer',
                             textAlign: 'center',
                           }}
-                          title="Pilih Jam (00 - 23 WIB) - Langsung tersimpan otomatis"
-                        >
-                          {HOURS_24.map((h) => (
-                            <option
-                              key={h}
-                              value={h}
-                              style={{
-                                background: 'var(--panel, #1e293b)',
-                                color: 'var(--text, #f8fafc)',
-                                fontSize: 13,
-                                fontWeight: 700,
-                              }}
-                            >
-                              {h}
-                            </option>
-                          ))}
-                        </select>
-                        <span style={{ fontWeight: 900, fontSize: 15, color: 'var(--text, #f8fafc)' }}>:</span>
-                        <select
-                          value={dailySendTime.split(':')[1] || '30'}
-                          onChange={(e) => {
-                            const h = dailySendTime.split(':')[0] || '08'
-                            handleTimeChange(h, e.target.value)
-                          }}
-                          style={{
-                            fontSize: 13,
-                            fontWeight: 800,
-                            padding: '3px 6px',
-                            width: 56,
-                            height: 32,
-                            background: 'var(--panel, #0f172a)',
-                            color: 'var(--text, #f8fafc)',
-                            WebkitTextFillColor: 'var(--text, #f8fafc)',
-                            border: '1.5px solid var(--accent, #3b82f6)',
-                            borderRadius: 6,
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                          }}
-                          title="Pilih Menit (00 - 59) - Langsung tersimpan otomatis"
-                        >
-                          {MINUTES_60.map((m) => (
-                            <option
-                              key={m}
-                              value={m}
-                              style={{
-                                background: 'var(--panel, #1e293b)',
-                                color: 'var(--text, #f8fafc)',
-                                fontSize: 13,
-                                fontWeight: 700,
-                              }}
-                            >
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                        <span style={{ fontSize: 11.5, color: 'var(--accent, #3b82f6)', fontWeight: 800, marginLeft: 2 }}>WIB</span>
+                          title="Ketik jam manual atau gunakan pemilih waktu (00:00 - 23:59 WIB) - Langsung tersimpan otomatis"
+                        />
+                        <span style={{ fontSize: 11.5, color: 'var(--accent, #3b82f6)', fontWeight: 800 }}>WIB</span>
                       </div>
                     </div>
 

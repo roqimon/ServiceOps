@@ -670,6 +670,8 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
   const currentHour = String(wibTime.getUTCHours()).padStart(2, '0')
   const currentMin = String(wibTime.getUTCMinutes()).padStart(2, '0')
   const currentHM = `${currentHour}:${currentMin}`
+  const wibDay = wibTime.getUTCDay() // 0 = Minggu, 6 = Sabtu (wibTime = UTC+7)
+  const currentTotalMinutes = wibTime.getUTCHours() * 60 + wibTime.getUTCMinutes()
   const salam = getTimeGreeting()
 
   try {
@@ -810,7 +812,6 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
 
       // 2. Cek frekuensi hari pengiriman (Hari Kerja Senin–Jumat vs Setiap Hari)
       const scheduleDays: 'daily' | 'workdays' = cfg.scheduleDays || 'workdays'
-      const wibDay = wibTime.getUTCDay() // 0 = Minggu, 6 = Sabtu (wibTime = UTC+7)
       if (!isForce && scheduleDays === 'workdays' && (wibDay === 0 || wibDay === 6)) {
         results.push({
           branch: branchCode,
@@ -824,7 +825,6 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
       const targetSendTime = cfg.dailySendTime || '06:00'
       const [targetH, targetM] = targetSendTime.split(':').map(Number)
       const targetTotalMinutes = (isNaN(targetH) ? 6 : targetH) * 60 + (isNaN(targetM) ? 0 : targetM)
-      const currentTotalMinutes = wibTime.getUTCHours() * 60 + wibTime.getUTCMinutes()
       const diffMinutes = currentTotalMinutes - targetTotalMinutes
 
       if (!isForce && diffMinutes < 0) {

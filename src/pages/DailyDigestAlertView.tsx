@@ -377,7 +377,7 @@ export function DailyDigestAlertView({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 6,
+                  gap: 5,
                   padding: '5px 10px',
                   background: 'var(--panel-2)',
                   border: '1.5px solid var(--accent, #3b82f6)',
@@ -385,27 +385,75 @@ export function DailyDigestAlertView({
                 }}
               >
                 <input
-                  type="time"
-                  value={sendTime || '08:00'}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  placeholder="08"
+                  value={(sendTime || '08:00').split(':')[0] || '08'}
                   onChange={(e) => {
-                    if (e.target.value) {
-                      handleSendTimeChange(e.target.value)
-                    }
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 2)
+                    const currentM = (sendTime || '08:00').split(':')[1] || '00'
+                    setSendTime(`${val}:${currentM}`)
+                  }}
+                  onBlur={(e) => {
+                    let h = parseInt(e.target.value, 10)
+                    if (isNaN(h) || h < 0) h = 0
+                    if (h > 23) h = 23
+                    const formattedH = String(h).padStart(2, '0')
+                    const currentM = (sendTime || '08:00').split(':')[1] || '00'
+                    handleSendTimeChange(`${formattedH}:${currentM}`)
                   }}
                   style={{
                     fontSize: 14,
                     fontWeight: 800,
-                    padding: '4px 8px',
+                    padding: '3px 4px',
+                    width: 44,
                     height: 32,
                     background: 'var(--panel, #0f172a)',
                     color: 'var(--text, #f8fafc)',
                     WebkitTextFillColor: 'var(--text, #f8fafc)',
                     border: '1px solid var(--border)',
                     borderRadius: 6,
-                    cursor: 'pointer',
                     textAlign: 'center',
                   }}
-                  title="Ketik jam manual atau gunakan pemilih waktu (00:00 - 23:59 WIB)"
+                  title="Ketik Jam (00 - 23 WIB)"
+                />
+                <span style={{ fontWeight: 900, fontSize: 16, color: 'var(--text, #f8fafc)' }}>:</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  placeholder="00"
+                  value={(sendTime || '08:00').split(':')[1] || '00'}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 2)
+                    const currentH = (sendTime || '08:00').split(':')[0] || '08'
+                    setSendTime(`${currentH}:${val}`)
+                  }}
+                  onBlur={(e) => {
+                    let m = parseInt(e.target.value, 10)
+                    if (isNaN(m) || m < 0) m = 0
+                    if (m > 59) m = 59
+                    const formattedM = String(m).padStart(2, '0')
+                    const currentH = (sendTime || '08:00').split(':')[0] || '08'
+                    handleSendTimeChange(`${currentH}:${formattedM}`)
+                  }}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 800,
+                    padding: '3px 4px',
+                    width: 44,
+                    height: 32,
+                    background: 'var(--panel, #0f172a)',
+                    color: 'var(--text, #f8fafc)',
+                    WebkitTextFillColor: 'var(--text, #f8fafc)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 6,
+                    textAlign: 'center',
+                  }}
+                  title="Ketik Menit (00 - 59)"
                 />
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent, #3b82f6)', marginLeft: 4 }}>
                   WIB

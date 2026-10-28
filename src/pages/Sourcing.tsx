@@ -23,19 +23,30 @@ export default function Sourcing() {
   const isMobile = useIsMobile(768)
   const { currentBranch, canEdit } = useAuth()
   const { db } = useApp()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
 
   // Branch asal yang aktif otomatis dari akun login
   const originBranch = currentBranch || 'PLB'
 
   // Sub Tab Switcher: 'checker' (Cek Stok) | 'projects' (Project & RPL Tracker) | 'update-stock' (Update Stock)
-  const [activeTab, setActiveTab] = useState<'checker' | 'projects' | 'update-stock'>(() => {
-    const tabParam = searchParams.get('tab')
+  const tabParam = searchParams.get('tab')
+  const activeTab: 'checker' | 'projects' | 'update-stock' = useMemo(() => {
     if (tabParam === 'projects') return 'projects'
     if (tabParam === 'update-stock' || tabParam === 'database') return 'update-stock'
     return 'checker'
-  })
+  }, [tabParam])
+
+  const handleTabChange = (newTab: 'checker' | 'projects' | 'update-stock') => {
+    if (newTab === 'checker' || newTab === 'update-stock') {
+      setSelectedProjectId(null)
+    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', newTab)
+      return next
+    })
+  }
 
   // URL query prefill jika diarahkan dari Spare Part shortage button
   const initialQuery = useMemo(() => searchParams.get('query') || searchParams.get('q') || '', [searchParams])
@@ -228,7 +239,7 @@ export default function Sourcing() {
     const evaluated = await evaluateProjectReadiness(newProj, originBranch, db.stockPplb || {})
     refreshProjects()
     setSelectedProjectId(evaluated.id)
-    setActiveTab('projects')
+    handleTabChange('projects')
     notify(`Proyek "${evaluated.name}" berhasil dibuat & dievaluasi!`, 'ok')
   }
 
@@ -540,10 +551,7 @@ export default function Sourcing() {
               {/* Tab 1: Cek Stok */}
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('checker')
-                  setSelectedProjectId(null)
-                }}
+                onClick={() => handleTabChange('checker')}
                 style={{
                   flex: isMobile ? '1 1 auto' : 'none',
                   justifyContent: 'center',
@@ -571,7 +579,7 @@ export default function Sourcing() {
               {/* Tab 2: Project & RPL Tracker */}
               <button
                 type="button"
-                onClick={() => setActiveTab('projects')}
+                onClick={() => handleTabChange('projects')}
                 style={{
                   flex: isMobile ? '1 1 auto' : 'none',
                   justifyContent: 'center',
@@ -613,10 +621,7 @@ export default function Sourcing() {
               {/* Tab 3: Update Stock (Database Cabang) */}
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('update-stock')
-                  setSelectedProjectId(null)
-                }}
+                onClick={() => handleTabChange('update-stock')}
                 style={{
                   flex: isMobile ? '1 1 auto' : 'none',
                   justifyContent: 'center',

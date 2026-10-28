@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { todayISO } from '../dates'
@@ -27,6 +27,9 @@ export function DailyDigestAlertView({
   const { db } = useApp()
   const { currentBranch, canEdit } = useAuth()
   const today = todayISO()
+
+  // Track branch changes to only re-initialize when switching branch
+  const lastBranchRef = useRef<string>(currentBranch)
 
   // State pengaturan dengan fallback multi-tier (cloudConfig -> localStorage -> default)
   const [enabled, setEnabled] = useState<boolean>(() => {
@@ -84,40 +87,58 @@ export function DailyDigestAlertView({
     return { overdue: true, h7: true, h30: true, warranty: true }
   })
 
-  // Sinkronkan state saat cloudConfig berubah dari backend
+  // Sinkronkan state saat pergantian cabang (currentBranch) atau saat cloudConfig pertama kali termuat
+  const isInitialSyncDoneRef = useRef(false)
+
   useEffect(() => {
     if (!cloudConfig) return
-    if (cloudConfig.dailyDigestEnabled !== undefined) {
-      setEnabled(cloudConfig.dailyDigestEnabled)
-      try { localStorage.setItem(`serviceops_digest_enabled_${currentBranch}`, String(cloudConfig.dailyDigestEnabled)) } catch {}
+    const isBranchSwitched = lastBranchRef.current !== currentBranch
+    if (isBranchSwitched) {
+      lastBranchRef.current = currentBranch
+      isInitialSyncDoneRef.current = false
     }
-    if (cloudConfig.dailyDigestSendTime) {
-      setSendTime(cloudConfig.dailyDigestSendTime)
-      try { localStorage.setItem(`serviceops_digest_send_time_${currentBranch}`, cloudConfig.dailyDigestSendTime) } catch {}
-    }
-    if (cloudConfig.dailyDigestScheduleDays) {
-      setScheduleDays(cloudConfig.dailyDigestScheduleDays)
-      try { localStorage.setItem(`serviceops_digest_schedule_days_${currentBranch}`, cloudConfig.dailyDigestScheduleDays) } catch {}
-    }
-    if (cloudConfig.dailyDigestPhone) {
-      setTargetPhone(cloudConfig.dailyDigestPhone)
-      try { localStorage.setItem(`serviceops_digest_phone_${currentBranch}`, cloudConfig.dailyDigestPhone) } catch {}
-    } else if (cloudConfig.testPhone) {
-      setTargetPhone(cloudConfig.testPhone)
-    }
-    if (cloudConfig.dailyDigestCategories) {
-      setCategories({
-        overdue: cloudConfig.dailyDigestCategories.overdue ?? true,
-        h7: cloudConfig.dailyDigestCategories.h7 ?? true,
-        h30: cloudConfig.dailyDigestCategories.h30 ?? true,
-        warranty: cloudConfig.dailyDigestCategories.warranty ?? true,
-      })
-      try { localStorage.setItem(`serviceops_digest_categories_${currentBranch}`, JSON.stringify(cloudConfig.dailyDigestCategories)) } catch {}
+
+    // Hanya overwrite state lokal jika belum pernah sinkron atau jika user ganti cabang
+    if (!isInitialSyncDoneRef.current) {
+      isInitialSyncDoneRef.current = true
+      if (cloudConfig.dailyDigestEnabled !== undefined) {
+        setEnabled(cloudConfig.dailyDigestEnabled)
+      }
+      if (cloudConfig.dailyDigestSendTime) {
+        setSendTime(cloudConfig.dailyDigestSendTime)
+      }
+      if (cloudConfig.dailyDigestScheduleDays) {
+        setScheduleDays(cloudConfig.dailyDigestScheduleDays)
+      }
+      if (cloudConfig.dailyDigestPhone) {
+        setTargetPhone(cloudConfig.dailyDigestPhone)
+      } else if (cloudConfig.testPhone) {
+        setTargetPhone(cloudConfig.testPhone)
+      }
+      if (cloudConfig.dailyDigestCategories) {
+        setCategories({
+          overdue: cloudConfig.dailyDigestCategories.overdue ?? true,
+          h7: cloudConfig.dailyDigestCategories.h7 ?? true,
+          h30: cloudConfig.dailyDigestCategories.h30 ?? true,
+          warranty: cloudConfig.dailyDigestCategories.warranty ?? true,
+        })
+      }
     }
   }, [cloudConfig, currentBranch])
 
   const [saving, setSaving] = useState(false)
   const [sendingTest, setSendingTest] = useState(false)
+
+  const handleSendTimeChange = (newTime: string) => {
+    setSendTime(newTime)
+    try {
+      localStorage.setItem(`serviceops_digest_send_time_${currentBranch}`, newTime)
+    } catch {}
+    if (db && typeof db === 'object') {
+      if ((db as any).waAlertConfig) (db as any).waAlertConfig.dailyDigestSendTime = newTime
+      if ((db as any).waAlertSettings) (db as any).waAlertSettings.dailyDigestSendTime = newTime
+    }
+  }
 
   // Kalkulasi data digest secara real-time
   const digestData = useMemo(() => {
@@ -367,7 +388,7 @@ export function DailyDigestAlertView({
                   value={(sendTime || '08:00').split(':')[0] || '08'}
                   onChange={(e) => {
                     const currentM = (sendTime || '08:00').split(':')[1] || '00'
-                    setSendTime(`${e.target.value}:${currentM}`)
+                    handleSendTimeChange(`${e.target.value}:${currentM}`)
                   }}
                   style={{
                     fontSize: 14,
@@ -396,7 +417,7 @@ export function DailyDigestAlertView({
                   value={(sendTime || '08:00').split(':')[1] || '00'}
                   onChange={(e) => {
                     const currentH = (sendTime || '08:00').split(':')[0] || '08'
-                    setSendTime(`${currentH}:${e.target.value}`)
+                    handleSendTimeChange(`${currentH}:${e.target.value}`)
                   }}
                   style={{
                     fontSize: 14,
@@ -431,7 +452,7 @@ export function DailyDigestAlertView({
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setSendTime(preset)}
+                    onClick={() => handleSendTimeChange(preset)}
                     style={{
                       fontSize: 11,
                       fontWeight: sendTime === preset ? 800 : 600,

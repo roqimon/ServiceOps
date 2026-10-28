@@ -3384,6 +3384,9 @@ export default function Plans() {
                                               </span>
                                             </div>
                                           </td>
+                                          <td>
+                                            <Badge tone={jobTone(p.job)}>{p.job}</Badge>
+                                          </td>
                                           <td className="nowrap">
                                             <span style={{ fontWeight: 700, fontSize: '11.5px' }}>{fmt(effDate(db, p, today))}</span>
                                             {renderBasisBadge(p, u)}

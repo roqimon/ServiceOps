@@ -91,12 +91,14 @@ export function isDuplicateRecentlySent(
   windowMs = 15 * 60 * 1000
 ): boolean {
   const cutoff = Date.now() - windowMs
+  const cleanPhone = phone.replace(/\D/g, '')
   const row = sysDb
     .prepare(
       `SELECT COUNT(*) as cnt FROM wa_history_records
-       WHERE recipient_phone = ? AND text_hash = ? AND status = 'sent' AND created_at > ?`
+       WHERE (recipient_phone = ? OR REPLACE(REPLACE(recipient_phone, '+', ''), ' ', '') = ?)
+         AND text_hash = ? AND status = 'sent' AND created_at > ?`
     )
-    .get(phone, textHash, cutoff) as { cnt: number }
+    .get(phone, cleanPhone, textHash, cutoff) as { cnt: number }
 
   return Boolean(row && row.cnt > 0)
 }

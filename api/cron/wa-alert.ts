@@ -793,6 +793,15 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
               })
               cfg.lastDailyDigestSentDate = digestScheduleKey
               console.log(`[WA-CRON] ✅ Daily Digest Alert cabang ${branchCode} berhasil dimasukkan ke antrean!`)
+
+              // Langsung persist lastDailyDigestSentDate ke disk lokal VPS agar cron tidak terus memasukkan ke antrean tiap menit
+              try {
+                const localDataDir = path.resolve(process.cwd(), 'data')
+                const diskDbFile = path.join(localDataDir, `db_${branchCode}.json`)
+                if (fs.existsSync(diskDbFile)) {
+                  fs.writeFileSync(diskDbFile, JSON.stringify(dbData, null, 2), 'utf8')
+                }
+              } catch {}
             }
           } catch (dErr: any) {
             console.error(`[WA-CRON] ❌ Gagal dispatch Daily Digest cabang ${branchCode}:`, dErr)

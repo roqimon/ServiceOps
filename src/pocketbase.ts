@@ -906,6 +906,13 @@ export async function saveWaAlertConfigToPocketBase(
       dailyDispatchedCounts: incoming.dailyDispatchedCounts !== undefined ? incoming.dailyDispatchedCounts : (prevConfig.dailyDispatchedCounts || {}),
       categoryLimits: incoming.categoryLimits || prevConfig.categoryLimits || { overdue: 1, h7: 1, h30: 1, warranty30: 1 },
       onlyPendingAlerts: incoming.onlyPendingAlerts !== undefined ? incoming.onlyPendingAlerts : (prevConfig.onlyPendingAlerts !== undefined ? prevConfig.onlyPendingAlerts : true),
+      // Daily Digest Alert Configuration
+      dailyDigestEnabled: incoming.dailyDigestEnabled !== undefined ? incoming.dailyDigestEnabled : prevConfig.dailyDigestEnabled,
+      dailyDigestSendTime: incoming.dailyDigestSendTime || prevConfig.dailyDigestSendTime || '08:00',
+      dailyDigestPhone: incoming.dailyDigestPhone !== undefined ? incoming.dailyDigestPhone : prevConfig.dailyDigestPhone,
+      dailyDigestScheduleDays: incoming.dailyDigestScheduleDays || prevConfig.dailyDigestScheduleDays || 'workdays',
+      dailyDigestCategories: incoming.dailyDigestCategories || prevConfig.dailyDigestCategories,
+      lastDailyDigestSentDate: incoming.lastDailyDigestSentDate || prevConfig.lastDailyDigestSentDate,
       updatedAt: new Date().toISOString(),
     }
 

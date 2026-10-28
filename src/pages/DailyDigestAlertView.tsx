@@ -25,22 +25,60 @@ export function DailyDigestAlertView({
   const { currentBranch, canEdit } = useAuth()
   const today = todayISO()
 
-  // State pengaturan
-  const [enabled, setEnabled] = useState<boolean>(() => cloudConfig?.dailyDigestEnabled ?? true)
-  const [sendTime, setSendTime] = useState<string>(() => cloudConfig?.dailyDigestSendTime || '08:00')
-  const [scheduleDays, setScheduleDays] = useState<'daily' | 'workdays'>(
-    () => cloudConfig?.dailyDigestScheduleDays || 'workdays'
-  )
-  const [targetPhone, setTargetPhone] = useState<string>(
-    () => cloudConfig?.dailyDigestPhone || cloudConfig?.testPhone || ''
-  )
+  // State pengaturan dengan fallback multi-tier (cloudConfig -> localStorage -> default)
+  const [enabled, setEnabled] = useState<boolean>(() => {
+    if (cloudConfig?.dailyDigestEnabled !== undefined) return cloudConfig.dailyDigestEnabled
+    const saved = localStorage.getItem(`serviceops_digest_enabled_${currentBranch}`)
+    if (saved !== null) return saved !== 'false'
+    return true
+  })
+  const [sendTime, setSendTime] = useState<string>(() => {
+    if (cloudConfig?.dailyDigestSendTime && /^\d{2}:\d{2}$/.test(cloudConfig.dailyDigestSendTime)) {
+      return cloudConfig.dailyDigestSendTime
+    }
+    const saved = localStorage.getItem(`serviceops_digest_send_time_${currentBranch}`)
+    if (saved && /^\d{2}:\d{2}$/.test(saved)) return saved
+    return '08:00'
+  })
+  const [scheduleDays, setScheduleDays] = useState<'daily' | 'workdays'>(() => {
+    if (cloudConfig?.dailyDigestScheduleDays) return cloudConfig.dailyDigestScheduleDays
+    const saved = localStorage.getItem(`serviceops_digest_schedule_days_${currentBranch}`)
+    if (saved === 'daily' || saved === 'workdays') return saved
+    return 'workdays'
+  })
+  const [targetPhone, setTargetPhone] = useState<string>(() => {
+    if (cloudConfig?.dailyDigestPhone) return cloudConfig.dailyDigestPhone
+    if (cloudConfig?.testPhone) return cloudConfig.testPhone
+    const saved = localStorage.getItem(`serviceops_digest_phone_${currentBranch}`)
+    if (saved) return saved
+    return ''
+  })
 
   // Checklist Kategori
-  const [categories, setCategories] = useState({
-    overdue: cloudConfig?.dailyDigestCategories?.overdue ?? true,
-    h7: cloudConfig?.dailyDigestCategories?.h7 ?? true,
-    h30: cloudConfig?.dailyDigestCategories?.h30 ?? true,
-    warranty: cloudConfig?.dailyDigestCategories?.warranty ?? true,
+  const [categories, setCategories] = useState(() => {
+    if (cloudConfig?.dailyDigestCategories) {
+      return {
+        overdue: cloudConfig.dailyDigestCategories.overdue ?? true,
+        h7: cloudConfig.dailyDigestCategories.h7 ?? true,
+        h30: cloudConfig.dailyDigestCategories.h30 ?? true,
+        warranty: cloudConfig.dailyDigestCategories.warranty ?? true,
+      }
+    }
+    const saved = localStorage.getItem(`serviceops_digest_categories_${currentBranch}`)
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved)
+        if (parsed && typeof parsed === 'object') {
+          return {
+            overdue: parsed.overdue ?? true,
+            h7: parsed.h7 ?? true,
+            h30: parsed.h30 ?? true,
+            warranty: parsed.warranty ?? true,
+          }
+        }
+      } catch {}
+    }
+    return { overdue: true, h7: true, h30: true, warranty: true }
   })
 
   // Sinkronkan state saat cloudConfig berubah dari backend
@@ -48,15 +86,19 @@ export function DailyDigestAlertView({
     if (!cloudConfig) return
     if (cloudConfig.dailyDigestEnabled !== undefined) {
       setEnabled(cloudConfig.dailyDigestEnabled)
+      try { localStorage.setItem(`serviceops_digest_enabled_${currentBranch}`, String(cloudConfig.dailyDigestEnabled)) } catch {}
     }
     if (cloudConfig.dailyDigestSendTime) {
       setSendTime(cloudConfig.dailyDigestSendTime)
+      try { localStorage.setItem(`serviceops_digest_send_time_${currentBranch}`, cloudConfig.dailyDigestSendTime) } catch {}
     }
     if (cloudConfig.dailyDigestScheduleDays) {
       setScheduleDays(cloudConfig.dailyDigestScheduleDays)
+      try { localStorage.setItem(`serviceops_digest_schedule_days_${currentBranch}`, cloudConfig.dailyDigestScheduleDays) } catch {}
     }
     if (cloudConfig.dailyDigestPhone) {
       setTargetPhone(cloudConfig.dailyDigestPhone)
+      try { localStorage.setItem(`serviceops_digest_phone_${currentBranch}`, cloudConfig.dailyDigestPhone) } catch {}
     } else if (cloudConfig.testPhone) {
       setTargetPhone(cloudConfig.testPhone)
     }
@@ -67,8 +109,9 @@ export function DailyDigestAlertView({
         h30: cloudConfig.dailyDigestCategories.h30 ?? true,
         warranty: cloudConfig.dailyDigestCategories.warranty ?? true,
       })
+      try { localStorage.setItem(`serviceops_digest_categories_${currentBranch}`, JSON.stringify(cloudConfig.dailyDigestCategories)) } catch {}
     }
-  }, [cloudConfig])
+  }, [cloudConfig, currentBranch])
 
   const [saving, setSaving] = useState(false)
   const [sendingTest, setSendingTest] = useState(false)
@@ -92,6 +135,14 @@ export function DailyDigestAlertView({
     }
     setSaving(true)
     try {
+      try {
+        localStorage.setItem(`serviceops_digest_enabled_${currentBranch}`, String(enabled))
+        localStorage.setItem(`serviceops_digest_send_time_${currentBranch}`, sendTime)
+        localStorage.setItem(`serviceops_digest_schedule_days_${currentBranch}`, scheduleDays)
+        localStorage.setItem(`serviceops_digest_phone_${currentBranch}`, targetPhone)
+        localStorage.setItem(`serviceops_digest_categories_${currentBranch}`, JSON.stringify(categories))
+      } catch {}
+
       const ok = await onSaveCloudConfig({
         dailyDigestEnabled: enabled,
         dailyDigestSendTime: sendTime,

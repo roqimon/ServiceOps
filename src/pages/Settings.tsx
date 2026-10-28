@@ -1273,6 +1273,21 @@ export default function Settings() {
           setScheduleDays(cloudCfg.scheduleDays)
           localStorage.setItem(`serviceops_schedule_days_${currentBranch}`, cloudCfg.scheduleDays)
         }
+        if (cloudCfg.dailyDigestSendTime) {
+          try { localStorage.setItem(`serviceops_digest_send_time_${currentBranch}`, cloudCfg.dailyDigestSendTime) } catch {}
+        }
+        if (cloudCfg.dailyDigestEnabled !== undefined) {
+          try { localStorage.setItem(`serviceops_digest_enabled_${currentBranch}`, String(cloudCfg.dailyDigestEnabled)) } catch {}
+        }
+        if (cloudCfg.dailyDigestScheduleDays) {
+          try { localStorage.setItem(`serviceops_digest_schedule_days_${currentBranch}`, cloudCfg.dailyDigestScheduleDays) } catch {}
+        }
+        if (cloudCfg.dailyDigestPhone) {
+          try { localStorage.setItem(`serviceops_digest_phone_${currentBranch}`, cloudCfg.dailyDigestPhone) } catch {}
+        }
+        if (cloudCfg.dailyDigestCategories) {
+          try { localStorage.setItem(`serviceops_digest_categories_${currentBranch}`, JSON.stringify(cloudCfg.dailyDigestCategories)) } catch {}
+        }
         localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, String(cloudCfg.isLocked !== false))
         if (cloudCfg.alertMode) localStorage.setItem(`serviceops_alert_mode_${currentBranch}`, cloudCfg.alertMode)
         if (cloudCfg.targetRouting) localStorage.setItem(`serviceops_target_routing_${currentBranch}`, cloudCfg.targetRouting)

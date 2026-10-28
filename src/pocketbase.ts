@@ -834,7 +834,7 @@ export async function loadWaAlertConfigFromPocketBase(branchCode: string): Promi
         : null
     if (bData && typeof bData === 'object') {
       if (cfg && typeof cfg === 'object') {
-        if (!Array.isArray(cfg.selectedCategories) || cfg.selectedCategories.length === 0) {
+        if (!Array.isArray(cfg.selectedCategories)) {
           cfg.selectedCategories = ['overdue', 'h7', 'h30', 'warranty30']
         }
         return cfg

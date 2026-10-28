@@ -913,7 +913,7 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
         continue
       }
 
-      const selectedCats: string[] = Array.isArray(cfg.selectedCategories) && cfg.selectedCategories.length > 0
+      const selectedCats: string[] = Array.isArray(cfg.selectedCategories)
         ? cfg.selectedCategories
         : ['overdue', 'h7', 'h30', 'warranty30']
 

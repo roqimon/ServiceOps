@@ -769,6 +769,10 @@ export default function Settings() {
     return 'test'
   })
   const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>(() => {
+    try {
+      const saved = localStorage.getItem(`serviceops_selected_categories_${currentBranch}`)
+      if (saved !== null) return JSON.parse(saved)
+    } catch {}
     const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
     if (Array.isArray(dbCats)) return dbCats
     return ['overdue', 'h7', 'h30', 'warranty30']
@@ -1105,20 +1109,27 @@ export default function Settings() {
 
   const toggleCategory = (key: AlertCategoryKey) => {
     setSelectedCategories((prev) => {
-      if (prev.includes(key)) {
-        return prev.filter((k) => k !== key)
-      } else {
-        return [...prev, key]
-      }
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+      try {
+        localStorage.setItem(`serviceops_selected_categories_${currentBranch}`, JSON.stringify(next))
+      } catch {}
+      return next
     })
   }
 
   const selectAllCategories = () => {
-    setSelectedCategories(['overdue', 'h7', 'h30', 'warranty30'])
+    const all: AlertCategoryKey[] = ['overdue', 'h7', 'h30', 'warranty30']
+    setSelectedCategories(all)
+    try {
+      localStorage.setItem(`serviceops_selected_categories_${currentBranch}`, JSON.stringify(all))
+    } catch {}
   }
 
   const clearAllCategories = () => {
     setSelectedCategories([])
+    try {
+      localStorage.setItem(`serviceops_selected_categories_${currentBranch}`, JSON.stringify([]))
+    } catch {}
   }
 
   const [isSettingsLocked, setIsSettingsLocked] = useState<boolean>(() => {
@@ -1159,9 +1170,16 @@ export default function Settings() {
       setTargetRouting(dbRouting)
     }
 
-    const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
-    if (Array.isArray(dbCats)) {
-      setSelectedCategories(dbCats)
+    const savedCats = localStorage.getItem(`serviceops_selected_categories_${currentBranch}`)
+    if (savedCats !== null) {
+      try {
+        setSelectedCategories(JSON.parse(savedCats))
+      } catch {}
+    } else {
+      const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
+      if (Array.isArray(dbCats)) {
+        setSelectedCategories(dbCats)
+      }
     }
   }, [currentBranch, db])
 
@@ -1241,6 +1259,9 @@ export default function Settings() {
         }
         if (Array.isArray(cloudCfg.selectedCategories)) {
           setSelectedCategories(cloudCfg.selectedCategories as AlertCategoryKey[])
+          try {
+            localStorage.setItem(`serviceops_selected_categories_${currentBranch}`, JSON.stringify(cloudCfg.selectedCategories))
+          } catch {}
         }
         if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
         if (cloudCfg.categoryLimits) {
@@ -1493,6 +1514,7 @@ export default function Settings() {
       localStorage.setItem(`serviceops_cat_limits_${currentBranch}`, JSON.stringify(categoryLimits))
       localStorage.setItem(`serviceops_wa_test_phone_${currentBranch}`, waTestPhone)
       localStorage.setItem(`serviceops_wa_test_name_${currentBranch}`, selectedEmpName || '')
+      localStorage.setItem(`serviceops_selected_categories_${currentBranch}`, JSON.stringify(safeCategories))
       setClientFonnteToken(fonnteToken, currentBranch)
       localStorage.setItem(`serviceops_alert_locked_${currentBranch}`, 'true')
       localStorage.removeItem(`serviceops_last_auto_dispatched_${currentBranch}`)

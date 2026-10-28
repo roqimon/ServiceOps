@@ -770,7 +770,7 @@ export default function Settings() {
   })
   const [selectedCategories, setSelectedCategories] = useState<AlertCategoryKey[]>(() => {
     const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
-    if (Array.isArray(dbCats) && dbCats.length > 0) return dbCats
+    if (Array.isArray(dbCats)) return dbCats
     return ['overdue', 'h7', 'h30', 'warranty30']
   })
   const [dailySendTime, setDailySendTime] = useState<string>(() => {
@@ -1160,7 +1160,7 @@ export default function Settings() {
     }
 
     const dbCats = (db as any)?.waAlertConfig?.selectedCategories ?? (db as any)?.waAlertSettings?.selectedCategories
-    if (Array.isArray(dbCats) && dbCats.length > 0) {
+    if (Array.isArray(dbCats)) {
       setSelectedCategories(dbCats)
     }
   }, [currentBranch, db])
@@ -1240,10 +1240,7 @@ export default function Settings() {
           fetchFonnteStatus(tok)
         }
         if (Array.isArray(cloudCfg.selectedCategories)) {
-          const cats = cloudCfg.selectedCategories.length > 0
-            ? (cloudCfg.selectedCategories as AlertCategoryKey[])
-            : (['overdue', 'h7', 'h30', 'warranty30'] as AlertCategoryKey[])
-          setSelectedCategories(cats)
+          setSelectedCategories(cloudCfg.selectedCategories as AlertCategoryKey[])
         }
         if (cloudCfg.waSentMap) setWaSentMap(cloudCfg.waSentMap)
         if (cloudCfg.categoryLimits) {
@@ -1469,8 +1466,7 @@ export default function Settings() {
     setSavingAlertSettings(true)
     setWaFeedback(null)
     try {
-      const safeCategories = selectedCategories.length > 0 ? selectedCategories : (['overdue', 'h7', 'h30', 'warranty30'] as AlertCategoryKey[])
-      if (selectedCategories.length === 0) setSelectedCategories(safeCategories)
+      const safeCategories = selectedCategories
 
       const effectiveDelay = manualDelayInput.trim() === '' ? 0 : dispatchDelaySecs
 

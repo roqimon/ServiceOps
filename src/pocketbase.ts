@@ -881,9 +881,9 @@ export async function saveWaAlertConfigToPocketBase(
 
     const cleanPrevToken = prevConfig.fonnteToken && !isPlb && prevConfig.fonnteToken === 'njaQKQZrMSkQ6P2YxgUN' ? '' : prevConfig.fonnteToken
     const safeSelectedCategories =
-      Array.isArray(incoming.selectedCategories) && incoming.selectedCategories.length > 0
+      Array.isArray(incoming.selectedCategories)
         ? incoming.selectedCategories
-        : Array.isArray(prevConfig.selectedCategories) && prevConfig.selectedCategories.length > 0
+        : Array.isArray(prevConfig.selectedCategories)
         ? prevConfig.selectedCategories
         : ['overdue', 'h7', 'h30', 'warranty30']
     const isTimeChanged = Boolean(incoming.dailySendTime && prevConfig.dailySendTime && incoming.dailySendTime !== prevConfig.dailySendTime)

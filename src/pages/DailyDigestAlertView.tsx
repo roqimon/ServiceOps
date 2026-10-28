@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useApp } from '../useApp'
 import { useAuth } from '../auth'
 import { todayISO } from '../dates'
@@ -6,6 +6,7 @@ import { buildDailyDigestMessage, type DailyDigestOptions } from '../dailyDigest
 import { notify, copyText } from '../export'
 import { authHeadersForApi } from '../db'
 import type { CloudWaAlertConfig } from '../pocketbase'
+import { sendDirectFonnteMessage, getClientFonnteToken } from '../fonnteClient'
 
 interface Props {
   cloudConfig: CloudWaAlertConfig | null
@@ -41,6 +42,33 @@ export function DailyDigestAlertView({
     h30: cloudConfig?.dailyDigestCategories?.h30 ?? true,
     warranty: cloudConfig?.dailyDigestCategories?.warranty ?? true,
   })
+
+  // Sinkronkan state saat cloudConfig berubah dari backend
+  useEffect(() => {
+    if (!cloudConfig) return
+    if (cloudConfig.dailyDigestEnabled !== undefined) {
+      setEnabled(cloudConfig.dailyDigestEnabled)
+    }
+    if (cloudConfig.dailyDigestSendTime) {
+      setSendTime(cloudConfig.dailyDigestSendTime)
+    }
+    if (cloudConfig.dailyDigestScheduleDays) {
+      setScheduleDays(cloudConfig.dailyDigestScheduleDays)
+    }
+    if (cloudConfig.dailyDigestPhone) {
+      setTargetPhone(cloudConfig.dailyDigestPhone)
+    } else if (cloudConfig.testPhone) {
+      setTargetPhone(cloudConfig.testPhone)
+    }
+    if (cloudConfig.dailyDigestCategories) {
+      setCategories({
+        overdue: cloudConfig.dailyDigestCategories.overdue ?? true,
+        h7: cloudConfig.dailyDigestCategories.h7 ?? true,
+        h30: cloudConfig.dailyDigestCategories.h30 ?? true,
+        warranty: cloudConfig.dailyDigestCategories.warranty ?? true,
+      })
+    }
+  }, [cloudConfig])
 
   const [saving, setSaving] = useState(false)
   const [sendingTest, setSendingTest] = useState(false)
@@ -91,35 +119,76 @@ export function DailyDigestAlertView({
       return
     }
 
-    if (!waBotConnected) {
-      const confirmSend = window.confirm(
-        'WhatsApp Bot di server belum terhubung. Tetap coba kirim lewat antrean outbox/gateway?'
-      )
-      if (!confirmSend) return
-    }
-
     setSendingTest(true)
     try {
-      const apiHeaders = await authHeadersForApi()
-      const res = await fetch('/api/wa-send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-code': currentBranch || 'PLB',
-          ...apiHeaders,
-        },
-        body: JSON.stringify({
-          phone,
-          text: digestData.messageText,
-          forceImmediate: true,
-        }),
-      })
+      // 1. Coba kirim via server WhatsApp Bot / Baileys terlebih dahulu
+      let sentSuccess = false
+      try {
+        const apiHeaders = await authHeadersForApi()
+        const res = await fetch('/api/wa/send-test', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-branch-code': currentBranch || 'PLB',
+            ...apiHeaders,
+          },
+          body: JSON.stringify({
+            phone,
+            text: digestData.messageText,
+            branchCode: currentBranch || 'PLB',
+          }),
+        })
 
-      const data = await res.json()
-      if (res.ok && (data.ok || data.status === 'sent' || data.status === 'enqueued')) {
-        notify(`Berhasil dikirim / masuk antrean ke ${phone}!`)
-      } else {
-        notify(`Gagal mengirim: ${data?.error || 'Koneksi gateway gagal'}`, 'err')
+        if (res.ok) {
+          const data = await res.json()
+          if (data.ok || data.status === 'sent' || data.status === 'enqueued') {
+            sentSuccess = true
+            notify(`Berhasil dikirim via WhatsApp Bot ke ${phone}!`)
+          }
+        }
+      } catch {
+        // Fallback ke langkah 2 jika endpoint lokal gagal
+      }
+
+      // 2. Jika bot VPS belum tersambung / endpoint lokal gagal, kirim langsung via Fonnte Gateway
+      if (!sentSuccess) {
+        const fonnteToken = cloudConfig?.fonnteToken || getClientFonnteToken(currentBranch)
+        if (fonnteToken) {
+          const fRes = await sendDirectFonnteMessage(phone, digestData.messageText, fonnteToken, currentBranch)
+          if (fRes.ok) {
+            sentSuccess = true
+            notify(`Berhasil dikirim via Gateway Fonnte ke ${phone}!`)
+          } else {
+            notify(`Gagal mengirim via Fonnte: ${fRes.error || 'Periksa koneksi gateway'}`, 'err')
+          }
+        } else {
+          // 3. Fallback terakhir ke antrean /api/wa/send
+          try {
+            const apiHeaders = await authHeadersForApi()
+            const res = await fetch('/api/wa/send', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-branch-code': currentBranch || 'PLB',
+                ...apiHeaders,
+              },
+              body: JSON.stringify({
+                phone,
+                text: digestData.messageText,
+                immediate: true,
+              }),
+            })
+            const data = await res.json()
+            if (res.ok && (data.ok || data.queued)) {
+              sentSuccess = true
+              notify(`Pesan masuk antrean gateway ke ${phone}!`)
+            } else {
+              notify(`Gagal mengirim: ${data?.error || 'Koneksi gateway gagal'}`, 'err')
+            }
+          } catch (err: any) {
+            notify(`Gagal mengirim: ${err?.message || err}`, 'err')
+          }
+        }
       }
     } catch (err: any) {
       notify(`Gagal mengirim: ${err?.message || err}`, 'err')

@@ -1276,20 +1276,21 @@ app.post('/api/auth/token', async (req, reply) => {
     return { ok: true, items, count: items.length }
   })
 
-  // 4. WhatsApp Send (Transactional Outbox)
-  app.post('/api/wa/send', async (req: FastifyRequest<{ Body: { phone: string; text: string; taskTitle?: string; taskId?: string; branchCode?: string; immediate?: boolean } }>, reply) => {
+  // 4. WhatsApp Send (Transactional Outbox) & Direct Send
+  const handleWaSend = async (req: FastifyRequest<{ Body: { phone: string; text: string; taskTitle?: string; taskId?: string; branchCode?: string; branch?: string; immediate?: boolean; forceImmediate?: boolean } }>, reply: FastifyReply) => {
     const body = req.body || {}
     const phone = (body.phone || '').trim()
     const text = (body.text || '').trim()
-    const branchCode = (body.branchCode || 'PLB').toUpperCase()
+    const branchCode = (body.branchCode || body.branch || (req.headers['x-branch-code'] as string) || 'PLB').toUpperCase()
     const correlationId = (req as any).correlationId
+    const isImmediate = Boolean(body.immediate || body.forceImmediate)
 
     if (!phone || !text) {
       return reply.status(400).send({ ok: false, error: 'Phone number and text are required' })
     }
 
-    // Jika request meminta immediate (misal uji koneksi manual), kirim langsung
-    if (body.immediate) {
+    // Jika request meminta immediate (misal uji koneksi manual / tombol Kirim Sekarang), kirim langsung
+    if (isImmediate) {
       const res = await sendTextMessage(phone, text, body.taskTitle, body.taskId, branchCode)
       return res
     }
@@ -1310,7 +1311,9 @@ app.post('/api/auth/token', async (req, reply) => {
       message: 'Pesan telah dimasukkan ke outbox untuk pengiriman andal (at-least-once + dedup).',
       correlationId,
     })
-  })
+  }
+  app.post('/api/wa/send', handleWaSend)
+  app.post('/api/wa-send', handleWaSend)
 
   // 5. WhatsApp Bot Controls
   const handleWaStatus = async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply: FastifyReply) => {

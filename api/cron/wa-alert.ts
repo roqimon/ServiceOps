@@ -784,13 +784,13 @@ export async function executeWaAlertCron(params: { isForce?: boolean; isDryRun?:
             if (digestData.totalItems > 0 || isForce) {
               // Kirim via waOutbox
               const { enqueueWaOutbox } = await import('../../server/waOutbox.js')
-              await enqueueWaOutbox(
-                branchCode,
-                cfg.dailyDigestPhone,
-                digestData.messageText,
-                `daily_digest_${digestScheduleKey}`,
-                'high'
-              )
+              await enqueueWaOutbox({
+                branch: branchCode,
+                recipientPhone: cfg.dailyDigestPhone,
+                text: digestData.messageText,
+                correlationId: `daily_digest_${digestScheduleKey}`,
+                metadata: { type: 'daily_digest', scheduleKey: digestScheduleKey },
+              })
               cfg.lastDailyDigestSentDate = digestScheduleKey
               console.log(`[WA-CRON] ✅ Daily Digest Alert cabang ${branchCode} berhasil dimasukkan ke antrean!`)
             }

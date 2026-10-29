@@ -166,11 +166,23 @@ export function matchCustomerTokenValues(text: string, customers: Customer[] = [
   const q = text.trim().toLowerCase()
   if (!q) return null
 
+  const isWordMatch = (source: string, target: string): boolean => {
+    const s = source.toLowerCase()
+    const t = target.toLowerCase()
+    if (s === t) return true
+    if (t.length <= 3) {
+      // Alias pendek (<= 3 huruf seperti UT, UTT, AMM, SWP): hanya boleh cocok jika exact word
+      const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(s)
+    }
+    return s.includes(t)
+  }
+
   // 1. Cek KNOWN_CUSTOMER_ALIASES & KNOWN_CUSTOMER_CODES
   for (const [fullName, aliases] of Object.entries(KNOWN_CUSTOMER_ALIASES)) {
     const code = KNOWN_CUSTOMER_CODES[fullName] || aliases[0]
     const allMatches = [fullName, code, ...aliases].filter(Boolean)
-    if (allMatches.some((m) => m.toLowerCase() === q || m.toLowerCase().includes(q) || q.includes(m.toLowerCase()))) {
+    if (allMatches.some((m) => isWordMatch(m, q) || isWordMatch(q, m))) {
       return Array.from(new Set(allMatches.map((m) => m.toLowerCase())))
     }
   }
@@ -181,7 +193,7 @@ export function matchCustomerTokenValues(text: string, customers: Customer[] = [
     const names = [c.name, c.code, c.id].filter(Boolean)
     const aliases = getCustomerAliases(c.name)
     const combined = [...names, ...aliases]
-    if (combined.some((m) => m.toLowerCase() === q || m.toLowerCase().includes(q))) {
+    if (combined.some((m) => isWordMatch(m, q) || isWordMatch(q, m))) {
       return Array.from(new Set(combined.map((m) => m.toLowerCase())))
     }
   }
@@ -833,9 +845,39 @@ export function matchAtomAgainstItem(item: FilterableItem, atom: FilterAtom): bo
     case 'customer': {
       if (!atom.customerValues || atom.customerValues.length === 0) return false
       const targetValues = atom.customerValues.map((v) => v.toLowerCase())
+
+      // 1. Cocokkan ID customer (persis)
       if (item.customerId && targetValues.includes(item.customerId.toLowerCase())) return true
-      if (item.customerCodes && item.customerCodes.some((c) => targetValues.some((tv) => c.toLowerCase().includes(tv) || tv.includes(c.toLowerCase())))) return true
-      if (item.customerName && targetValues.some((tv) => item.customerName?.toLowerCase().includes(tv) || tv.includes(item.customerName?.toLowerCase() || ''))) return true
+
+      // 2. Cocokkan kode customer (misal UTT, AMM, SWP, dll.)
+      if (item.customerCodes && item.customerCodes.length > 0) {
+        const matchedCode = item.customerCodes.some((c) => {
+          if (!c) return false
+          const cLower = c.toLowerCase()
+          return targetValues.some((tv) => {
+            if (tv.length <= 3 || cLower.length <= 3) {
+              return cLower === tv
+            }
+            return cLower.includes(tv) || tv.includes(cLower)
+          })
+        })
+        if (matchedCode) return true
+      }
+
+      // 3. Cocokkan nama customer
+      if (item.customerName) {
+        const nameLower = item.customerName.toLowerCase()
+        const matchedName = targetValues.some((tv) => {
+          if (tv.length <= 3) {
+            // Singkatan pendek (<= 3 huruf seperti UT, UTT, AMM, SWP) hanya boleh cocok jika exact word di nama customer
+            const escaped = tv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(nameLower)
+          }
+          return nameLower.includes(tv) || tv.includes(nameLower)
+        })
+        if (matchedName) return true
+      }
+
       return false
     }
 

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
 import { effDate, getSapDeadline, cleanModel } from '../rules'
@@ -7,10 +7,19 @@ import { customerName, mechanicNames, getPlanMechanicIds } from '../selectors'
 import { Badge } from '../ui/Badge'
 import { IconWrench, IconCheckCircle, IconAlertCircle, IconClock } from '../ui/Icons'
 import { getPlanOnTimeStatus } from './Plans'
+import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
+import {
+  parseFilterTokens,
+  parseQueryString,
+  matchesFilterTokens,
+  buildSearchableText,
+  type FilterableItem,
+} from '../utils/multiTagFilter'
+import { getCustomerCode, KNOWN_CUSTOMER_ALIASES } from '../customerColors'
 
 export default function Performance() {
   const { db } = useApp()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const nav = useNavigate()
   const today = todayISO()
 
@@ -22,7 +31,30 @@ export default function Performance() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'ontime' | 'late'>(
     statusParam === 'ontime' ? 'ontime' : statusParam === 'late' ? 'late' : 'all'
   )
-  const [searchQuery, setSearchQuery] = useState('')
+  // Multi-Tag Search Filter (seperti Units & Parts)
+  const [searchChips, setSearchChips] = useState<string[]>(() => {
+    const q = searchParams.get('q') || searchParams.get('search')
+    if (q) return parseQueryString(q).map((t) => t.raw)
+    return []
+  })
+  const [searchPending, setSearchPending] = useState<string>('')
+  const filterTokens = useMemo(() => parseFilterTokens(searchChips, searchPending), [searchChips, searchPending])
+
+  // Sinkronisasi kata kunci pencarian ke URL query param ?q=
+  useEffect(() => {
+    const currentQ = searchParams.get('q') || ''
+    const newQ = searchChips.join(', ')
+    if (newQ !== currentQ) {
+      const nextParams = new URLSearchParams(searchParams)
+      if (newQ) {
+        nextParams.set('q', newQ)
+      } else {
+        nextParams.delete('q')
+        nextParams.delete('search')
+      }
+      setSearchParams(nextParams, { replace: true })
+    }
+  }, [searchChips, searchParams, setSearchParams])
 
   // State untuk Sorting tabel
   type SortField = 'sapDate' | 'actualEnd' | 'customer' | 'job' | 'model' | 'mechanic' | 'status'
@@ -99,20 +131,58 @@ export default function Performance() {
       if (statusFilter === 'ontime' && !isOnTime) return false
       if (statusFilter === 'late' && !isLate) return false
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
+      if (filterTokens.length > 0) {
         const u = db.units.find((x) => x.id === p.unitId)
-        const cName = (u?.customerId ? customerName(db, u.customerId) : p.customerName || '').toLowerCase()
-        const matchCust = cName.includes(q)
-        const matchSn = (u?.serial || p.serial || '').toLowerCase().includes(q)
-        const matchModel = (u?.model || p.unitModel || '').toLowerCase().includes(q)
-        const matchJob = (p.job || p.serviceType || '').toLowerCase().includes(q)
-        if (!matchCust && !matchSn && !matchModel && !matchJob) return false
+        const cName = u?.customerId ? customerName(db, u.customerId) : p.customerName || ''
+        const custObj = u?.customerId ? db.customers?.find((c) => c.id === u.customerId) : undefined
+        const cCode = custObj ? getCustomerCode(custObj.name, custObj.code) : ''
+        const cAliases = custObj ? (KNOWN_CUSTOMER_ALIASES[custObj.name] || []) : []
+        const mech = mechanicNames(db, getPlanMechanicIds(p)) || ''
+        const sn = u?.serial || p.serial || ''
+        const rawModel = u?.model || p.unitModel || ''
+        const cleanedModel = cleanModel(rawModel)
+        const job = p.job || p.serviceType || ''
+        const sapDate = getSapDeadline(p, u) || (p.plannedDate || p.baseDate || '').slice(0, 10)
+        const actEnd = p.status === 'done' ? (p.completionDate || p.plannedDate || '').slice(0, 10) : ''
+        const otsLabel = isOnTime ? 'Tepat Waktu ontime' : isLate ? 'Terlambat late overdue' : ''
+
+        const searchable = buildSearchableText(
+          cName,
+          cCode,
+          cAliases,
+          mech,
+          sn,
+          rawModel,
+          cleanedModel,
+          job,
+          sapDate,
+          actEnd,
+          otsLabel,
+          p.status,
+          p.notes
+        )
+
+        const itemTarget: FilterableItem = {
+          id: p.id,
+          date: sapDate,
+          year: sapDate ? sapDate.slice(0, 4) : null,
+          month: sapDate ? parseInt(sapDate.slice(5, 7), 10) : null,
+          status: p.status,
+          customerId: u?.customerId,
+          customerCodes: cCode ? [cCode] : [],
+          customerName: cName,
+          model: rawModel,
+          cleanModel: cleanedModel,
+          serial: sn,
+          fullText: searchable,
+        }
+
+        if (!matchesFilterTokens(itemTarget, filterTokens)) return false
       }
 
       return true
     })
-  }, [periodPlans, statusFilter, searchQuery, db, today])
+  }, [periodPlans, statusFilter, filterTokens, db, today])
 
   // Sort plans based on selected header
   const sortedPlans = useMemo(() => {
@@ -376,20 +446,17 @@ export default function Performance() {
           </button>
         </div>
 
-        <input
-          type="text"
-          placeholder="Cari customer, serial number, atau model..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          style={{
-            padding: '6px 12px',
-            fontSize: '12.5px',
-            borderRadius: '6px',
-            border: '1px solid var(--border)',
-            background: 'var(--panel)',
-            width: '280px',
-          }}
-        />
+        <div style={{ flex: 1, minWidth: '280px', maxWidth: '560px' }}>
+          <ExpandableSearchFilter
+            chips={searchChips}
+            onChipsChange={setSearchChips}
+            pendingText={searchPending}
+            onPendingTextChange={setSearchPending}
+            placeholder="Cari customer, model, serial, mekanik, PS1/PS2/PS3..."
+            customers={db.customers}
+            db={db}
+          />
+        </div>
       </div>
 
       {/* DEDICATED KPI DATA TABLE */}

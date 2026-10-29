@@ -1826,6 +1826,7 @@ function load(): DB {
     if (!Array.isArray(loadedDb.materials)) loadedDb.materials = []
     if (!Array.isArray(loadedDb.serviceExecutions)) loadedDb.serviceExecutions = []
     if (!Array.isArray(loadedDb.pendingParts)) loadedDb.pendingParts = []
+    if (!Array.isArray(loadedDb.sourcingProjects)) loadedDb.sourcingProjects = []
     if (!loadedDb.stockPplb || typeof loadedDb.stockPplb !== 'object') loadedDb.stockPplb = {}
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
@@ -2398,7 +2399,7 @@ export function purgeDeletedFromDb(d: DB): number {
   const del = sessionDeletedIds
   const tables: Array<keyof DB> = [
     'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
-    'materials', 'mechanics', 'serviceMatrix', 'serviceExecutions',
+    'materials', 'mechanics', 'serviceMatrix', 'serviceExecutions', 'sourcingProjects',
   ]
   for (const t of tables) {
     const arr = (d as any)[t]
@@ -2633,6 +2634,7 @@ export function applyDeltaMutationLocally(payload: any): void {
     mechanics: [...db.mechanics],
     serviceMatrix: [...db.serviceMatrix],
     serviceExecutions: [...(db.serviceExecutions || [])],
+    sourcingProjects: Array.isArray(db.sourcingProjects) ? [...db.sourcingProjects] : [],
   }
 
   try {
@@ -4098,6 +4100,7 @@ function persist(immediate = false, options?: { forceOverwrite?: boolean; skipCl
     mechanics: [...db.mechanics],
     serviceMatrix: [...db.serviceMatrix],
     serviceExecutions: [...(db.serviceExecutions || [])],
+    sourcingProjects: Array.isArray(db.sourcingProjects) ? [...db.sourcingProjects] : [],
     stockPplb: db.stockPplb ? { ...db.stockPplb } : {},
   }
 

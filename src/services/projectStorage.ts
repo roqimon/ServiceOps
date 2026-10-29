@@ -5,7 +5,7 @@ import { SERVICEOPS_BRANCHES } from '../data/branches'
 import type { SearchResultItem } from '../types/stock'
 import { isUnitMetadataRow } from '../utils/stockNormalizer'
 import { buildStockAliasMap, stockQtyFor } from '../utils/stockAlias'
-import { getSourcingProjects, saveSourcingProjects } from '../db'
+import { getSourcingProjects, saveSourcingProjects, markDeletedIds, markMutatedIds } from '../db'
 
 export interface SourcingProjectItem {
   id: string
@@ -111,6 +111,7 @@ export function saveProject(project: SourcingProject): SourcingProject {
   } catch (err) {
     console.error('[projectStorage] Gagal menyimpan proyek:', err)
   }
+  markMutatedIds([project.id])
   saveSourcingProjects(list)
 
   return updatedProject
@@ -126,6 +127,7 @@ export function deleteProject(id: string): boolean {
   } catch (err) {
     console.error('[projectStorage] Gagal menghapus proyek:', err)
   }
+  markDeletedIds([id])
   saveSourcingProjects(filtered)
   return true
 }

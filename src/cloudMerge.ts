@@ -21,12 +21,13 @@ export const MERGE_TABLES = [
   'customers', 'units', 'servicePlans', 'partRequirements', 'pendingParts',
   'materials', 'mechanics',
   'serviceExecutions',
+  'sourcingProjects',
 ] as const
 
 /** Field yang dikelola terpisah (bukan tabel array) — jangan hilang saat menyimpan. */
 export const MANAGED_FIELDS = [
   'accountLock', 'waTemplates', 'waAlertConfig', 'waAlertSettings',
-  'maintenanceMode', 'maintenanceMessage', 'sourcingProjects',
+  'maintenanceMode', 'maintenanceMessage',
 ] as const
 
 export interface MergeResult {

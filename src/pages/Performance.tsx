@@ -80,11 +80,13 @@ export default function Performance() {
     })
 
     const total = periodPlans.length
-    const onTimeRate = total > 0 ? Math.round((onTime / total) * 100) : 0
-    const lateRate = total > 0 ? Math.round((late / total) * 100) : 0
+    // SLA Due Date Fulfillment: Hanya mengevaluasi plan yang sudah jatuh tempo / dikerjakan
+    const evaluated = onTime + late
+    const onTimeRate = evaluated > 0 ? Math.round((onTime / evaluated) * 100) : 0
+    const lateRate = evaluated > 0 ? Math.round((late / evaluated) * 100) : 0
     const avgDelay = late > 0 ? (totalDelayDays / late).toFixed(1) : '0'
 
-    return { total, onTime, late, onTimeRate, lateRate, avgDelay }
+    return { total, evaluated, onTime, late, onTimeRate, lateRate, avgDelay }
   }, [periodPlans, db, today])
 
   // Filter by status & search

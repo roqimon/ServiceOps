@@ -675,14 +675,17 @@ export default function DashboardV2() {
       }
     })
 
-    // Rasio ketepatan waktu terhadap Total Plan yang dievaluasi
-    const onTimeRate = totalPlans > 0 ? Math.round((onTimeCount / totalPlans) * 100) : 0
-    const lateRate = totalPlans > 0 ? Math.round((lateCount / totalPlans) * 100) : 0
-    const pendingRate = totalPlans > 0 ? Math.max(0, 100 - onTimeRate - lateRate) : 0
+    // Rasio ketepatan waktu terhadap Total Plan yang sudah jatuh tempo / dievaluasi (SLA Due Date Fulfillment)
+    // Plan di masa depan (pendingCount) tidak dimasukkan ke pembagi agar tidak mendistorsi performa
+    const evaluatedPlansCount = onTimeCount + lateCount
+    const onTimeRate = evaluatedPlansCount > 0 ? Math.round((onTimeCount / evaluatedPlansCount) * 100) : 0
+    const lateRate = evaluatedPlansCount > 0 ? Math.round((lateCount / evaluatedPlansCount) * 100) : 0
+    const pendingRate = totalPlans > 0 ? Math.round((pendingCount / totalPlans) * 100) : 0
     const avgDelayDays = lateCount > 0 ? (totalDelayDays / lateCount).toFixed(1) : '0'
 
     return {
       totalPlans,
+      evaluatedPlansCount,
       totalDone,
       onTimeCount,
       lateCount,
@@ -2229,7 +2232,7 @@ export default function DashboardV2() {
                         {onTimeStats.lateCount > 0 ? `⚠️ ${onTimeStats.lateCount} selesai telat (${onTimeStats.lateRate}%)` : '✨ 0 selesai telat (100% disiplin)'}
                       </span>
                       <span style={{ fontSize: isTvMode ? 10 : 9.5, color: 'var(--muted)', lineHeight: 1.2 }}>
-                        Dari {onTimeStats.totalPlans} target plan dievaluasi
+                        Dari {onTimeStats.evaluatedPlansCount} plan jatuh tempo dievaluasi
                       </span>
                     </div>
                   </div>

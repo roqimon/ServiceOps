@@ -836,7 +836,7 @@ export default function DashboardV2() {
   }, [activeDb, today])
 
   const sparePartPlans = useMemo(() => {
-    const all = getPlansWithCalculatedParts(activeDb, today)
+    const all = getPlansWithCalculatedParts(activeDb, today).filter((p) => p.parts.length > 0)
     if (timeframe === 'all') return all
     return all.filter((p) => {
       const d = p.effectiveDate

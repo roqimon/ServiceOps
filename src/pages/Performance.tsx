@@ -1,12 +1,11 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../useApp'
-import { effDate, getSapDeadline, cleanModel } from '../rules'
+import { effDate, getSapDeadline, cleanModel, evaluatePlanOnTime } from '../rules'
 import { fmt, todayISO, MONTH_NAMES_ID } from '../dates'
 import { customerName, mechanicNames, getPlanMechanicIds } from '../selectors'
 import { Badge } from '../ui/Badge'
 import { IconWrench, IconCheckCircle, IconAlertCircle, IconClock } from '../ui/Icons'
-import { getPlanOnTimeStatus } from './Plans'
 import { ExpandableSearchFilter } from '../ui/ExpandableSearchFilter'
 import {
   parseFilterTokens,
@@ -28,7 +27,7 @@ export default function Performance() {
   const quarterParam = searchParams.get('quarter') // e.g. Q3
   const statusParam = searchParams.get('status') // ontime | late | all
 
-  const [statusFilter, setStatusFilter] = useState<'all' | 'ontime' | 'late'>(
+  const [statusFilter, setStatusFilter] = useState<'all' | 'ontime' | 'late' | 'done_late' | 'overdue'>(
     statusParam === 'ontime' ? 'ontime' : statusParam === 'late' ? 'late' : 'all'
   )
   // Multi-Tag Search Filter (seperti Units & Parts)
@@ -92,22 +91,25 @@ export default function Performance() {
   const summary = useMemo(() => {
     let onTime = 0
     let late = 0
+    let doneLate = 0
+    let overdue = 0
+    let scheduled = 0
     let totalDelayDays = 0
 
     periodPlans.forEach((p) => {
-      const ots = getPlanOnTimeStatus(p, db, today)
-      if (ots) {
-        if (ots.isOnTime) onTime += 1
-        else {
-          late += 1
-          totalDelayDays += ots.diffDays
-        }
+      const evalRes = evaluatePlanOnTime(p, db, today)
+      if (evalRes.category === 'ontime') {
+        onTime += 1
+      } else if (evalRes.category === 'done_late') {
+        late += 1
+        doneLate += 1
+        totalDelayDays += evalRes.diffDays
+      } else if (evalRes.category === 'overdue') {
+        late += 1
+        overdue += 1
+        totalDelayDays += evalRes.diffDays
       } else {
-        if (p.status === 'done') onTime += 1
-        else {
-          const d = effDate(db, p, today)
-          if (d < today) late += 1
-        }
+        scheduled += 1
       }
     })
 
@@ -118,18 +120,20 @@ export default function Performance() {
     const lateRate = evaluated > 0 ? Math.round((late / evaluated) * 100) : 0
     const avgDelay = late > 0 ? (totalDelayDays / late).toFixed(1) : '0'
 
-    return { total, evaluated, onTime, late, onTimeRate, lateRate, avgDelay }
+    return { total, evaluated, onTime, late, doneLate, overdue, scheduled, onTimeRate, lateRate, avgDelay }
   }, [periodPlans, db, today])
 
   // Filter by status & search
   const filteredPlans = useMemo(() => {
     return periodPlans.filter((p) => {
-      const ots = getPlanOnTimeStatus(p, db, today)
-      const isLate = ots ? !ots.isOnTime : (p.status !== 'done' && effDate(db, p, today) < today)
-      const isOnTime = ots ? ots.isOnTime : (p.status === 'done')
+      const evalRes = evaluatePlanOnTime(p, db, today)
+      const isLate = evalRes.category === 'done_late' || evalRes.category === 'overdue'
+      const isOnTime = evalRes.category === 'ontime'
 
       if (statusFilter === 'ontime' && !isOnTime) return false
       if (statusFilter === 'late' && !isLate) return false
+      if (statusFilter === 'done_late' && evalRes.category !== 'done_late') return false
+      if (statusFilter === 'overdue' && evalRes.category !== 'overdue') return false
 
       if (filterTokens.length > 0) {
         const u = db.units.find((x) => x.id === p.unitId)
@@ -142,7 +146,7 @@ export default function Performance() {
         const rawModel = u?.model || p.unitModel || ''
         const cleanedModel = cleanModel(rawModel)
         const job = p.job || p.serviceType || ''
-        const sapDate = getSapDeadline(p, u) || (p.plannedDate || p.baseDate || '').slice(0, 10)
+        const sapDate = evalRes.baselinePlanDate || getSapDeadline(p, u) || (p.plannedDate || p.baseDate || '').slice(0, 10)
         const actEnd = p.status === 'done' ? (p.completionDate || p.plannedDate || '').slice(0, 10) : ''
         const otsLabel = isOnTime ? 'Tepat Waktu ontime' : isLate ? 'Terlambat late overdue' : ''
 
@@ -382,21 +386,23 @@ export default function Performance() {
         <div
           onClick={() => setStatusFilter('late')}
           style={{
-            background: statusFilter === 'late' ? 'rgba(239, 68, 68, 0.08)' : 'var(--panel)',
-            border: `2px solid ${statusFilter === 'late' ? 'var(--danger)' : 'var(--border)'}`,
+            background: statusFilter === 'late' || statusFilter === 'done_late' || statusFilter === 'overdue' ? 'rgba(239, 68, 68, 0.08)' : 'var(--panel)',
+            border: `2px solid ${statusFilter === 'late' || statusFilter === 'done_late' || statusFilter === 'overdue' ? 'var(--danger)' : 'var(--border)'}`,
             borderRadius: '10px',
             padding: '14px 16px',
             cursor: 'pointer',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--danger)', textTransform: 'uppercase' }}>Terlambat / Gagal SLA</span>
+            <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--danger)', textTransform: 'uppercase' }}>Deviasi Terlambat</span>
             <IconAlertCircle size={18} />
           </div>
           <div style={{ fontSize: '26px', fontWeight: 900, color: 'var(--danger)', marginTop: '4px' }}>
             {summary.late} <span style={{ fontSize: '14px', fontWeight: 700 }}>({summary.lateRate}%)</span>
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--muted)' }}>Lewat toleransi / belum tuntas</div>
+          <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
+            {summary.doneLate} Selesai Telat · {summary.overdue} Overdue
+          </div>
         </div>
 
         <div
@@ -420,7 +426,7 @@ export default function Performance() {
 
       {/* FILTER & SEARCH BAR */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '6px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button
             type="button"
             className={`btn small ${statusFilter === 'all' ? 'primary' : 'ghost'}`}
@@ -442,7 +448,23 @@ export default function Performance() {
             onClick={() => setStatusFilter('late')}
             style={{ color: statusFilter === 'late' ? '#fff' : 'var(--danger)' }}
           >
-            🔴 Terlambat ({summary.late})
+            🔴 Terlambat Total ({summary.late})
+          </button>
+          <button
+            type="button"
+            className={`btn small ${statusFilter === 'done_late' ? 'primary' : 'ghost'}`}
+            onClick={() => setStatusFilter('done_late')}
+            style={{ color: statusFilter === 'done_late' ? '#fff' : 'var(--danger)', fontSize: '11px' }}
+          >
+            ✓ Selesai Telat ({summary.doneLate})
+          </button>
+          <button
+            type="button"
+            className={`btn small ${statusFilter === 'overdue' ? 'primary' : 'ghost'}`}
+            onClick={() => setStatusFilter('overdue')}
+            style={{ color: statusFilter === 'overdue' ? '#fff' : '#f97316', fontSize: '11px' }}
+          >
+            ⏳ Overdue Lapangan ({summary.overdue})
           </button>
         </div>
 
@@ -484,10 +506,10 @@ export default function Performance() {
               ) : (
                 sortedPlans.map((p) => {
                   const u = db.units.find((x) => x.id === p.unitId)
-                  const ots = getPlanOnTimeStatus(p, db, today)
-                  const sapDeadline = getSapDeadline(p, u) || (p.plannedDate || p.baseDate || '').slice(0, 10)
+                  const evalRes = evaluatePlanOnTime(p, db, today)
+                  const sapDeadline = evalRes.baselinePlanDate || getSapDeadline(p, u) || (p.plannedDate || p.baseDate || '').slice(0, 10)
                   const actualEnd = p.status === 'done' ? (p.completionDate || p.plannedDate || '').slice(0, 10) : ''
-                  const isLate = ots ? !ots.isOnTime : (p.status !== 'done' && effDate(db, p, today) < today)
+                  const isLate = evalRes.category === 'done_late' || evalRes.category === 'overdue'
                   const cName = u?.customerId ? customerName(db, u.customerId) : p.customerName || '—'
                   const mech = mechanicNames(db, getPlanMechanicIds(p)) || '—'
 
@@ -510,13 +532,13 @@ export default function Performance() {
                             </span>
                             {isLate && (
                               <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--danger)', background: 'rgba(239, 68, 68, 0.12)', padding: '1px 5px', borderRadius: '3px' }}>
-                                +{ots?.diffDays ?? 1}h
+                                +{evalRes.diffDays}h
                               </span>
                             )}
                           </div>
                         ) : (
                           <span style={{ fontSize: '11px', color: isLate ? 'var(--danger)' : 'var(--muted)', fontWeight: isLate ? 700 : 400 }}>
-                            {isLate && ots ? `Belum Selesai (+${ots.diffDays}h)` : 'Belum selesai'}
+                            {isLate ? `Belum Selesai (+${evalRes.diffDays}h)` : 'Belum selesai'}
                           </span>
                         )}
                       </td>

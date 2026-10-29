@@ -1843,6 +1843,108 @@ export function effDate(db: DB, plan: ServicePlan, today: string = todayISO()): 
   const ref = getRefSettings()
   return effectivePlanDate(db, plan, ref, today)
 }
+
+export interface PlanEvaluationResult {
+  category: 'ontime' | 'done_late' | 'overdue' | 'scheduled'
+  isLate: boolean
+  isOnTime: boolean
+  isEvaluated: boolean
+  diffDays: number
+  baselinePlanDate: string
+  actualEnd: string
+  label: string
+  tone: 'green' | 'red' | 'blue' | 'gray'
+  title: string
+}
+
+/**
+ * Standard Evaluasi Ketepatan Waktu Servis (Single Source of Truth untuk Dashboard, Performance, & Plan Service).
+ * Menyelaraskan logika toleransi 7 hari untuk Done, deteksi Overdue lapangan, dan jadwal operasional.
+ */
+export function evaluatePlanOnTime(
+  plan: ServicePlan,
+  db: DB,
+  today: string = todayISO()
+): PlanEvaluationResult {
+  const effectiveDate = effDate(db, plan, today)
+  const baselinePlanDate = (plan.plannedDate || plan.baseDate || effectiveDate || '').slice(0, 10)
+  const exec = db.serviceExecutions ? db.serviceExecutions.find((e) => e.servicePlanId === plan.id) : undefined
+  const actualEnd = plan.status === 'done' ? (plan.completionDate || exec?.actualEndDate || plan.plannedDate || '').slice(0, 10) : ''
+
+  if (plan.status === 'done') {
+    let diffDays = 0
+    if (actualEnd && baselinePlanDate) {
+      const pDateObj = new Date(baselinePlanDate)
+      const aDateObj = new Date(actualEnd)
+      const diffMs = aDateObj.getTime() - pDateObj.getTime()
+      diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
+    }
+
+    if (diffDays > 7) {
+      const delay = Math.max(1, diffDays)
+      return {
+        category: 'done_late',
+        isLate: true,
+        isOnTime: false,
+        isEvaluated: true,
+        diffDays: delay,
+        baselinePlanDate,
+        actualEnd,
+        label: `Telat +${delay}h`,
+        tone: 'red',
+        title: `Plan: ${baselinePlanDate} | Selesai: ${actualEnd} (Lewat toleransi 7 hari: selisih +${delay} hari)`,
+      }
+    }
+
+    return {
+      category: 'ontime',
+      isLate: false,
+      isOnTime: true,
+      isEvaluated: true,
+      diffDays,
+      baselinePlanDate,
+      actualEnd,
+      label: diffDays <= 0 ? 'Tepat Waktu' : `+${diffDays}h (Toleransi)`,
+      tone: 'green',
+      title: `Plan: ${baselinePlanDate} | Selesai: ${actualEnd} (Selesai tepat waktu / masih dalam toleransi 7 hari)`,
+    }
+  }
+
+  // Belum selesai: cek apakah tanggal rencana sudah lewat dari hari ini
+  if (effectiveDate && effectiveDate < today) {
+    const pDateObj = new Date(baselinePlanDate || effectiveDate)
+    const tDateObj = new Date(today)
+    const diffMs = tDateObj.getTime() - pDateObj.getTime()
+    const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)))
+    return {
+      category: 'overdue',
+      isLate: true,
+      isOnTime: false,
+      isEvaluated: true,
+      diffDays,
+      baselinePlanDate,
+      actualEnd: '',
+      label: `Belum Selesai (Telat +${diffDays}h)`,
+      tone: 'red',
+      title: `Plan: ${baselinePlanDate} | Hari Ini: ${today} (Belum selesai dikerjakan padahal jadwal sudah terlewati ${diffDays} hari)`,
+    }
+  }
+
+  // Jadwal di masa depan (belum jatuh tempo)
+  return {
+    category: 'scheduled',
+    isLate: false,
+    isOnTime: false,
+    isEvaluated: false,
+    diffDays: 0,
+    baselinePlanDate,
+    actualEnd: '',
+    label: 'Terjadwal',
+    tone: 'blue',
+    title: `Plan: ${baselinePlanDate} | Jadwal servis mendatang`,
+  }
+}
+
 export function formatMatrixPartsForWhatsApp(
   matrixParts?: { material: string; description: string; qty: number; uom?: string; support?: string }[],
   planParts?: { material?: string; description?: string; qty?: number; support?: string; uom?: string }[],

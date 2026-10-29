@@ -1401,9 +1401,15 @@ export default function DashboardV2() {
             >
               <div className="kpi-icon"><IconAlertCircle size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Terlambat</div>
+                <div className="kpi-label" title="Deviasi keterlambatan dari target due date: mencakup pekerjaan selesai telat (>H+7) dan unit belum selesai (overdue)">Deviasi Terlambat</div>
                 <div className="kpi-value">{onTimeStats.lateCount}</div>
-                <div className="kpi-sub"><strong>{onTimeStats.lateRate}%</strong> &bull; {onTimeStats.doneLateCount} telat + {onTimeStats.overdueCount} overdue</div>
+                <div className="kpi-sub" style={{ fontSize: '11px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 800 }}>{onTimeStats.lateRate}%</span>
+                  <span>&bull;</span>
+                  <span style={{ color: 'var(--danger)', fontWeight: 700 }} title="Selesai pengerjaan lapangan lewat batas toleransi 7 hari">{onTimeStats.doneLateCount} Selesai Telat</span>
+                  <span>+</span>
+                  <span style={{ color: '#b91c1c', fontWeight: 700 }} title="Jadwal sudah terlewati tapi pekerjaan belum selesai di lapangan">{onTimeStats.overdueCount} Overdue</span>
+                </div>
               </div>
             </div>
 

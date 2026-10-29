@@ -1101,7 +1101,9 @@ export default function DashboardV2() {
         }
       })
       const defaultRate = total > 0 ? Math.round((done / total) * 100) : 0
-      const onTimeRate = total > 0 ? Math.round((onTime / total) * 100) : 0
+      // Evaluasi hanya yang sudah jatuh tempo / dikerjakan di kuartal tersebut
+      const evaluated = onTime + late
+      const onTimeRate = evaluated > 0 ? Math.round((onTime / evaluated) * 100) : 0
       return {
         ...q,
         total,
@@ -1109,6 +1111,7 @@ export default function DashboardV2() {
         overdue,
         onTime,
         late,
+        evaluated,
         rate: performanceViewMode === 'ontime' ? onTimeRate : defaultRate,
       }
     })
@@ -1850,7 +1853,7 @@ export default function DashboardV2() {
                           <>
                             <span style={{ color: 'var(--good)', fontWeight: 700 }}>{q.onTime}</span>
                             <span style={{ color: 'var(--muted)' }}>/</span>
-                            <span style={{ color: q.late > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: q.late > 0 ? 700 : 400 }}>{q.total}</span>
+                            <span style={{ color: q.late > 0 ? 'var(--danger)' : 'var(--muted)', fontWeight: q.late > 0 ? 700 : 400 }} title={`Dari ${q.evaluated} jatuh tempo (total kuartal: ${q.total} plan)`}>{q.evaluated || q.total}</span>
                           </>
                         ) : (
                           <span style={{ color: 'var(--muted)' }}>{q.done}/{q.total}</span>
@@ -2366,7 +2369,9 @@ export default function DashboardV2() {
                   const stat = jobStats[jobKey] || { total: 0, done: 0 }
                   const onTimeJob = onTimeStats.jobBreakdown[jobKey] || { totalDone: 0, onTime: 0, late: 0 }
                   const pct = stat.total > 0 ? Math.round((stat.done / stat.total) * 100) : 0
-                  const onTimePct = onTimeJob.totalDone > 0 ? Math.round((onTimeJob.onTime / onTimeJob.totalDone) * 100) : 100
+                  // Evaluasi SLA: onTime terhadap seluruh yang sudah jatuh tempo (onTime + late)
+                  const jobEvaluated = onTimeJob.onTime + onTimeJob.late
+                  const onTimePct = jobEvaluated > 0 ? Math.round((onTimeJob.onTime / jobEvaluated) * 100) : 100
 
                   return (
                     <div
@@ -2392,7 +2397,7 @@ export default function DashboardV2() {
                       className="has-tip"
                       data-tip={performanceViewMode === 'default' 
                         ? `Klik untuk memfilter servis ${jobKey} (${stat.done} selesai dari ${stat.total} target)` 
-                        : `${jobKey}: ${onTimeJob.onTime} tepat waktu, ${onTimeJob.late} telat dari ${onTimeJob.totalDone} unit tuntas`}
+                        : `${jobKey}: ${onTimeJob.onTime} tepat waktu, ${onTimeJob.late} telat dari ${jobEvaluated} unit jatuh tempo (total target: ${stat.total})`}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isTvMode ? 4 : 3 }}>
                         <span style={{ fontSize: isTvMode ? 12 : 11, fontWeight: 800, color: TYPE_COLOR[jobKey] }}>
@@ -2407,7 +2412,7 @@ export default function DashboardV2() {
                           <span style={{ fontSize: isTvMode ? 11 : 10, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                             <span style={{ color: 'var(--good)' }}>{onTimeJob.onTime}</span>
                             <span style={{ color: 'var(--muted)' }}>/</span>
-                            <span style={{ color: onTimeJob.late > 0 ? 'var(--danger)' : 'var(--text)' }}>{stat.total || (onTimeJob.onTime + onTimeJob.late)}</span>
+                            <span style={{ color: onTimeJob.late > 0 ? 'var(--danger)' : 'var(--text)' }} title={`Dari ${jobEvaluated} jatuh tempo (total target: ${stat.total})`}>{jobEvaluated}</span>
                             <span style={{ fontSize: isTvMode ? 9.5 : 9, color: onTimePct >= 80 ? 'var(--good)' : onTimePct >= 60 ? 'var(--warn)' : 'var(--danger)', marginLeft: 2 }}>
                               ({onTimePct}%)
                             </span>

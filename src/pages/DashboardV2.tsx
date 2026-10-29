@@ -613,6 +613,8 @@ export default function DashboardV2() {
 
     let onTimeCount = 0
     let lateCount = 0
+    let doneLateCount = 0
+    let overdueCount = 0
     let totalDelayDays = 0
     let pendingCount = 0
 
@@ -651,6 +653,7 @@ export default function DashboardV2() {
 
         if (isLate) {
           lateCount += 1
+          doneLateCount += 1
           jobBreakdown[jobKey].late += 1
           totalDelayDays += Math.max(1, diffDays)
         } else {
@@ -663,6 +666,7 @@ export default function DashboardV2() {
         if (pEff < today) {
           // Lewat dari hari ini / bulan lalu -> Terlambat / Gagal SLA
           lateCount += 1
+          overdueCount += 1
           jobBreakdown[jobKey].late += 1
           const pDateObj = new Date(baselinePlanDate || pEff)
           const tDateObj = new Date(today)
@@ -689,6 +693,8 @@ export default function DashboardV2() {
       totalDone,
       onTimeCount,
       lateCount,
+      doneLateCount,
+      overdueCount,
       pendingCount,
       onTimeRate,
       lateRate,
@@ -1346,21 +1352,21 @@ export default function DashboardV2() {
           <div className="kpi-row kpi-row-5">
             <div
               className="kpi-card k-tone-blue has-tip"
-              data-tip="Klik untuk membuka semua plan pada periode ini"
+              data-tip={`Total rencana servis yang sudah jatuh tempo dievaluasi (${onTimeStats.evaluatedPlansCount} dari total ${onTimeStats.totalPlans} plan)`}
               onClick={() => handleDrillDownPeriod('all')}
               style={{ cursor: 'pointer' }}
             >
               <div className="kpi-icon"><IconWrench size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Total Plan Periode</div>
-                <div className="kpi-value">{onTimeStats.totalPlans}</div>
-                <div className="kpi-sub">target pekerjaan</div>
+                <div className="kpi-label">Plan Jatuh Tempo</div>
+                <div className="kpi-value">{onTimeStats.evaluatedPlansCount}</div>
+                <div className="kpi-sub">dari {onTimeStats.totalPlans} total target</div>
               </div>
             </div>
 
             <div
               className="kpi-card k-tone-green has-tip"
-              data-tip={`Klik untuk melihat plan tepat waktu (${onTimeStats.onTimeCount} dari ${onTimeStats.totalPlans} target, ${onTimeStats.onTimeRate}%)`}
+              data-tip={`Klik untuk melihat plan tepat waktu (${onTimeStats.onTimeCount} dari ${onTimeStats.evaluatedPlansCount} jatuh tempo, ${onTimeStats.onTimeRate}%)`}
               onClick={() => {
                 const params = new URLSearchParams({ status: 'ontime' })
                 if (timeframe === 'month') params.set('month', targetMonthPrefix)
@@ -1373,13 +1379,13 @@ export default function DashboardV2() {
               <div className="kpi-body">
                 <div className="kpi-label">Tepat Waktu</div>
                 <div className="kpi-value">{onTimeStats.onTimeCount}</div>
-                <div className="kpi-sub">SLA: {onTimeStats.onTimeRate}% dari target</div>
+                <div className="kpi-sub">SLA: {onTimeStats.onTimeRate}% terpenuhi</div>
               </div>
             </div>
 
             <div
               className={`kpi-card ${onTimeStats.lateCount > 0 ? 'k-tone-red' : 'k-tone-green'} has-tip`}
-              data-tip={`Klik untuk melihat plan terlambat / gagal SLA (${onTimeStats.lateCount} dari ${onTimeStats.totalPlans} target, ${onTimeStats.lateRate}%)`}
+              data-tip={`Klik untuk melihat unit terlambat: ${onTimeStats.doneLateCount} selesai telat + ${onTimeStats.overdueCount} overdue belum selesai`}
               onClick={() => {
                 const params = new URLSearchParams({ status: 'late' })
                 if (timeframe === 'month') params.set('month', targetMonthPrefix)
@@ -1390,15 +1396,15 @@ export default function DashboardV2() {
             >
               <div className="kpi-icon"><IconAlertCircle size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Terlambat / Gagal SLA</div>
+                <div className="kpi-label">Telat / Gagal SLA</div>
                 <div className="kpi-value">{onTimeStats.lateCount}</div>
-                <div className="kpi-sub">Penyimpangan: {onTimeStats.lateRate}%</div>
+                <div className="kpi-sub">{onTimeStats.doneLateCount} telat &bull; {onTimeStats.overdueCount} overdue</div>
               </div>
             </div>
 
             <div
               className="kpi-card k-tone-amber has-tip"
-              data-tip="Rata-rata selisih hari pengerjaan unit yang telat melebihi toleransi 7 hari"
+              data-tip="Rata-rata selisih hari pengerjaan unit yang telat melebihi batas toleransi 7 hari"
               onClick={() => {
                 if (onTimeStats.lateCount > 0) {
                   const params = new URLSearchParams({ status: 'late' })
@@ -1411,7 +1417,7 @@ export default function DashboardV2() {
             >
               <div className="kpi-icon"><IconClock size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Rata Keterlambatan</div>
+                <div className="kpi-label">Deviasi Rata-rata</div>
                 <div className="kpi-value">{onTimeStats.lateCount > 0 ? `+${onTimeStats.avgDelayDays}h` : '0h'}</div>
                 <div className="kpi-sub">{onTimeStats.lateCount > 0 ? `dari ${onTimeStats.lateCount} unit telat` : 'Disiplin 100%'}</div>
               </div>
@@ -1419,7 +1425,7 @@ export default function DashboardV2() {
 
             <div
               className="kpi-card k-tone-purple has-tip"
-              data-tip="Klik untuk melihat plan berjalan atau yang masih menunggu jadwal"
+              data-tip="Unit yang rencana servisnya masih di masa depan (belum masuk jadwal jatuh tempo)"
               onClick={() => {
                 const params = new URLSearchParams()
                 if (timeframe === 'month') params.set('month', targetMonthPrefix)
@@ -1430,9 +1436,9 @@ export default function DashboardV2() {
             >
               <div className="kpi-icon"><IconCal size={19} /></div>
               <div className="kpi-body">
-                <div className="kpi-label">Belum Selesai</div>
+                <div className="kpi-label">Jadwal Mendatang</div>
                 <div className="kpi-value">{onTimeStats.pendingCount}</div>
-                <div className="kpi-sub">{onTimeStats.pendingRate}% target sisa</div>
+                <div className="kpi-sub">belum jatuh tempo</div>
               </div>
             </div>
           </div>

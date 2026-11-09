@@ -255,4 +255,13 @@ export function IconImageUp({ size = 18, className }: P) {
     </svg>
   )
 }
-
+
+export function IconTarget({ size = 18, className }: P) {
+  return (
+    <svg {...base(size)} className={className} aria-hidden>
+      <circle cx="12" cy="12" r="10" />
+      <circle cx="12" cy="12" r="6" />
+      <circle cx="12" cy="12" r="2" />
+    </svg>
+  )
+}

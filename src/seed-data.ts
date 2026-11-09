@@ -429,7 +429,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "unitModel": "FD35AT-17",
     "material": "3EB-15-41510",
     "description": "TRANSMISI FILTER",
-    "qty": 1,
+    "qty": 2,
     "uom": "PC",
     "intervals": [
      1200
@@ -517,6 +517,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     200,
      600,
      1200
     ],
@@ -529,6 +530,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     600,
      1200
     ],
     "support": "PS2-PS3 Provide By Customer"
@@ -572,7 +574,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "unitModel": "FD70-10",
     "material": "3EA-15-11610",
     "description": "TRANS. FILTER",
-    "qty": 1,
+    "qty": 2,
     "uom": "PC",
     "intervals": [
      1200
@@ -664,7 +666,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "unitModel": "FD100-8",
     "material": "714-07-28712",
     "description": "TRANSMISSI FILTER",
-    "qty": 1,
+    "qty": 2,
     "uom": "PC",
     "intervals": [
      1200
@@ -1242,7 +1244,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 3,2 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 3,2 L"
    },
    {
     "unitModel": "B2420",
@@ -1251,7 +1253,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 14 L"
@@ -1371,7 +1375,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 3,2 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 3,2 L"
    },
    {
     "unitModel": "B2440",
@@ -1380,7 +1384,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 14 L"
@@ -1500,7 +1506,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 5,5 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 5,5 L"
    },
    {
     "unitModel": "L3608",
@@ -1509,7 +1515,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 2,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 28,5 L"
@@ -1618,7 +1626,14 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "KUBOTA ENGINE OIL (5 L)",
     "qty": 2,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
     "support": "Provide By Customer",
     "remarks": "Engine Oil 5,7 L"
    },
@@ -1628,9 +1643,13 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "KUBOTA OIL UDT13 (18 L)",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     400,
+     800,
+     2000
+    ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 5,5 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 5,5 L"
    },
    {
     "unitModel": "L3218",
@@ -1638,7 +1657,11 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "KUBOTA OIL UDT13 (18 L)",
     "qty": 2,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     400,
+     800,
+     2000
+    ],
     "support": "Provide By Customer",
     "remarks": "Transmission 28,5 L"
    },
@@ -1667,6 +1690,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     50,
      400,
      800,
      2000
@@ -1768,7 +1792,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 4,5 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 4,5 L"
    },
    {
     "unitModel": "L3800",
@@ -1777,7 +1801,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 2,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Trnasmission 27,5 L"
@@ -1886,6 +1912,11 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 2,
     "uom": "PC",
     "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
      2000
     ],
     "support": "Provide By Customer",
@@ -1898,10 +1929,12 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     400,
+     800,
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 5,5 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Axle (front) 5,5 L"
    },
    {
     "unitModel": "L4018",
@@ -1909,7 +1942,11 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "KUBOTA OIL UDT13 (18 L)",
     "qty": 2,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     400,
+     800,
+     2000
+    ],
     "support": "Provide By Customer",
     "remarks": "Trnasmission 28,5 L"
    },
@@ -2039,7 +2076,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Front Axle 6,5 L (Note : 1 Pail bisa di gunakan untuk 3x penggantian)"
+    "remarks": "Front Axle 6,5 L"
    },
    {
     "unitModel": "L4400",
@@ -2048,7 +2085,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 3,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Trnasmission 40 L"
@@ -2170,7 +2209,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Axle (front) 6,5 L (Note : 1 Pail bisa di gunakan untuk 2x penggantian)"
+    "remarks": "Axle (front) 6,5 L"
    },
    {
     "unitModel": "L5018",
@@ -2179,7 +2218,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 2,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 40 L"
@@ -2298,7 +2339,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Front Axle 8,5 L (Note : 1 Pail bisa di gunakan untuk 2x penggantian)"
+    "remarks": "Front Axle 8,5 L"
    },
    {
     "unitModel": "MX5100",
@@ -2307,7 +2348,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 3,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 44 L"
@@ -2439,7 +2482,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Front Axle 13 L (Note : 1 Pail bisa di gunakan untuk 2x penggantian)"
+    "remarks": "Front Axle 13 L"
    },
    {
     "unitModel": "MU5702",
@@ -2448,7 +2491,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 4,
     "uom": "PC",
     "intervals": [
-     800
+     400,
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 46 L"
@@ -2540,6 +2585,290 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "remarks": "Coolant 9 L"
    },
    {
+    "unitModel": "DC70",
+    "material": "W52SP-30037",
+    "description": "KUBOTA ENGINE OIL (5 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Engine Oil 9 L"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "W52SP-30016",
+    "description": "KUBOTA OIL UDT13 (18 L)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     400,
+     800,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Transmission 6,5 L, HST 0,14 L, Tresher 2,3 L"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "W52SP-30016",
+    "description": "KUBOTA OIL UDT13 (18 L)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     800,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Hydraulic 18 L"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "HH164-32430",
+    "description": "CARTRIDGE,OIL FILTER",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Oil filter per 200 Hm Ganti/Initial 50 Jam Diganti"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "HHTA0-59900",
+    "description": "ASSY FILTER (HYDRAULIC)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50,
+     400,
+     800,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Hydraulic Oil Filter per 400 Hm/Initial 50 Jam Diganti"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "TC422-43012",
+    "itc": "W9501-B1001",
+    "description": "ASSY.CARTRIDGE (FUEL)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Fuel Filter per 200 Hm"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "55231-26150",
+    "itc": "W9503-41021",
+    "description": "ASSY ELEMENT,INNER",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "59700-26112",
+    "itc": "W9503-41011",
+    "description": "ASSY ELEMENT,OUTER",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer"
+   },
+   {
+    "unitModel": "DC70",
+    "material": "W52SP-30038",
+    "description": "KUBOTA COOLANT (4 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Coolant 6 L"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "W52SP-30037",
+    "description": "KUBOTA ENGINE OIL (5 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Engine Oil 9 L"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "W52SP-30016",
+    "description": "KUBOTA OIL UDT13 (18 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     400,
+     800,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Transmission 6,5 L, HST 0,14 L, Tresher 2,3 L"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "W52SP-30016",
+    "description": "KUBOTA OIL UDT13 (18 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     800,
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Hydraulic 18 L"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "HH1C0-32430",
+    "description": "FILTER(CARTRIDGE,OIL)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Oil filter per 200 Hm Ganti/Initial 50 Jam Diganti"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "HH166-43560",
+    "description": "FILTER(FUEL CARTRIDGE)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     200,
+     400,
+     800,
+     1000,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Fuel Filter per 200 Hm"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "HHTA0-59900",
+    "description": "ASSY FILTER (HYDRAULIC)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50,
+     400,
+     800,
+     2000
+    ],
+    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
+    "remarks": "Hydraulic Oil Filter per 400 Hm/Initial 50 Jam Diganti"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "5T057-25610",
+    "description": "ELEMENT,FILTER",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "55231-26150",
+    "itc": "W9503-41021",
+    "description": "ELEMENT,INNER",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     1000,
+     2000
+    ],
+    "support": "Provide By Customer"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "59700-26112",
+    "itc": "W9503-41011",
+    "description": "ASSY ELEMENT,A/C",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     2000
+    ],
+    "support": "Provide By Customer"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "W52SP-30038",
+    "description": "KUBOTA COOLANT (4 L)",
+    "qty": 2,
+    "uom": "PC",
+    "intervals": [
+     2000
+    ],
+    "support": "Provide By Customer",
+    "remarks": "Coolant 6 L"
+   },
+   {
+    "unitModel": "DC93",
+    "material": "KUBOTA M-SERIES (PS: 50 - 250 - 500 - 750 - 1000 - 2000 HM)",
+    "description": "KUBOTA M-SERIES (PS: 50 - 250 - 500 - 750 - 1000 - 2000 HM)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50
+    ],
+    "support": "Support",
+    "remarks": "Remarks"
+   },
+   {
     "unitModel": "M108",
     "material": "W52SP-30037",
     "description": "KUBOTA ENGINE OIL (5 L)",
@@ -2577,7 +2906,8 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 4,
     "uom": "PC",
     "intervals": [
-     800
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 60 L"
@@ -2620,6 +2950,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     400,
      2000
     ],
     "support": "PS1-PS3 Support By Bina Pertiwi",
@@ -2668,7 +2999,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "unitModel": "M108",
     "material": "W52SP-30038",
     "description": "KUBOTA COOLANT (4 L)",
-    "qty": 1,
+    "qty": 3,
     "uom": "PC",
     "intervals": [
      2000
@@ -2691,7 +3022,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Engine Oil 7,2 L (Note : Unit akan tidak di produksi lagi)"
+    "remarks": "Engine Oil 7,2 L"
    },
    {
     "unitModel": "M6040",
@@ -2705,7 +3036,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Front Axle 8 L (Note : 1 Pail bisa di gunakan untuk 2x penggantian)"
+    "remarks": "Front Axle 8 L"
    },
    {
     "unitModel": "M6040",
@@ -2714,7 +3045,8 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 3,
     "uom": "PC",
     "intervals": [
-     800
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 40 L"
@@ -2817,7 +3149,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Engine Oil 10,2 L"
+    "remarks": "Engine Oil 10,7 L"
    },
    {
     "unitModel": "M704K",
@@ -2831,7 +3163,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Front Axle & Diff 9 L (Note : 1 Pail bisa di gunakan untuk 2x penggantian)"
+    "remarks": "Front Axle & Diff 9 L"
    },
    {
     "unitModel": "M704K",
@@ -2840,7 +3172,8 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 4,
     "uom": "PC",
     "intervals": [
-     800
+     800,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 57 L"
@@ -2896,7 +3229,10 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "ELEMENT,INNER",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     1000,
+     2000
+    ],
     "support": "Provide By Customer"
    },
    {
@@ -2925,6 +3261,18 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "remarks": "Coolant 10 L"
    },
    {
+    "unitModel": "M704K",
+    "material": "KUBOTA M9540 (OMM Standard: 50 - 300 - 600 - 900 - 1200 - 1800 HM)",
+    "description": "KUBOTA M9540 (OMM Standard: 50 - 300 - 600 - 900 - 1200 - 1800 HM)",
+    "qty": 1,
+    "uom": "PC",
+    "intervals": [
+     50
+    ],
+    "support": "Support",
+    "remarks": "Remarks"
+   },
+   {
     "unitModel": "M9540",
     "material": "W52SP-30037",
     "description": "KUBOTA ENGINE OIL (5 L)",
@@ -2948,8 +3296,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
+     50,
      400,
-     800,
+     1000,
      2000
     ],
     "support": "Provide By Customer",
@@ -2962,7 +3311,10 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 4,
     "uom": "PC",
     "intervals": [
-     800
+     50,
+     400,
+     1000,
+     2000
     ],
     "support": "Provide By Customer",
     "remarks": "Transmission 60 L"
@@ -2974,7 +3326,12 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 1,
     "uom": "PC",
     "intervals": [
-     50
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
     ],
     "support": "PS1-PS3 Support By Bina Pertiwi",
     "remarks": "Oil filter per 600 Hm Ganti dst /Initial 50 Jam Diganti"
@@ -2987,10 +3344,15 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 2,
     "uom": "PC",
     "intervals": [
-     50
+     50,
+     200,
+     400,
+     800,
+     1000,
+     2000
     ],
     "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 600 Hm dst/Initial 50 Jam Diganti"
+    "remarks": "Hydraulic Oil Filter per 300-600 Hm/Initial 50 Jam Diganti"
    },
    {
     "unitModel": "M9540",
@@ -2998,9 +3360,13 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "ASSY.CARTRIDGE (FUEL)",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     400,
+     1000,
+     2000
+    ],
     "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Fuel Filter per 400 Hm dst"
+    "remarks": "Fuel Filter per 400-600 Hm dst"
    },
    {
     "unitModel": "M9540",
@@ -3014,7 +3380,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
      2000
     ],
     "support": "Provide By Customer",
-    "remarks": "Element Fuel Sparator per 500 Hm dst"
+    "remarks": "Element Fuel Sparator per 500-600 Hm dst"
    },
    {
     "unitModel": "M9540",
@@ -3039,276 +3405,6 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     ],
     "support": "Provide By Customer",
     "remarks": "Collant 10 L"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Engine Oil 9 L"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 6,5 L, HST 0,14 L, Tresher 2,3 L"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     800
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Hydraulic 18 L"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "HH164-32430",
-    "description": "CARTRIDGE,OIL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Oil filter per 200 Hm Ganti/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "HHTA0-59900",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     800,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 400 Hm/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "TC422-43012",
-    "itc": "W9501-B1001",
-    "description": "ASSY.CARTRIDGE (FUEL)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Fuel Filter per 200 Hm"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "55231-26150",
-    "itc": "W9503-41021",
-    "description": "ASSY ELEMENT,INNER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "59700-26112",
-    "itc": "W9503-41011",
-    "description": "ASSY ELEMENT,OUTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "DC70",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Coolant 6 L"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Engine Oil 9 L"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     400,
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 6,5 L, HST 0,14 L, Tresher 2,3 L"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     800
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Hydraulic 18 L"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "HH1C0-32430",
-    "description": "FILTER(CARTRIDGE,OIL)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Oil filter per 200 Hm Ganti/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "HH166-43560",
-    "description": "FILTER(FUEL CARTRIDGE)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Fuel Filter per 200 Hm"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "HHTA0-59900",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     800,
-     2000
-    ],
-    "support": "PS1 by Principal, PS2-PS3 By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 400 Hm/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "5T057-25610",
-    "description": "ELEMENT,FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "55231-26150",
-    "itc": "W9503-41021",
-    "description": "ELEMENT,INNER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "59700-26112",
-    "itc": "W9503-41011",
-    "description": "ASSY ELEMENT,A/C",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Coolant 6 L"
    }
   ]
  },
@@ -3856,7 +3952,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "material": "600-311-8293",
     "itc": "600-311-8321",
     "description": "FUEL FILTER",
-    "qty": 1,
+    "qty": 2,
     "uom": "PC",
     "intervals": [
      250,
@@ -4119,7 +4215,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "material": "600-212-1511",
     "itc": "600-212-1511NR",
     "description": "BY PASS FILTER",
-    "qty": 1,
+    "qty": 2,
     "uom": "PC",
     "intervals": [
      1000
@@ -4950,7 +5046,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
    },
    {
     "unitModel": "KG100W",
-    "material": "s",
+    "material": "06.436.01.0.00",
     "description": "SPIN ON FILTER FOR LUBRICATING OIL",
     "qty": 2,
     "uom": "PC",
@@ -5346,8 +5442,8 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
    },
    {
     "unitModel": "KG320WS",
-    "material": "DV0.014.11.0.00 LUB OIL FILTER",
-    "description": "DV0.014.11.0.00 LUB OIL FILTER",
+    "material": "DV0.014.11.0.00",
+    "description": "LUB OIL FILTER",
     "qty": 1,
     "uom": "PC",
     "intervals": [
@@ -5401,8 +5497,8 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
    },
    {
     "unitModel": "KG500WS",
-    "material": "DV0.014.11.0.00 LUB OIL FILTER",
-    "description": "DV0.014.11.0.00 LUB OIL FILTER",
+    "material": "DV0.014.11.0.00",
+    "description": "LUB OIL FILTER",
     "qty": 1,
     "uom": "PC",
     "intervals": [
@@ -5492,7 +5588,14 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "SPIN ON FILTER",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     250,
+     500,
+     750,
+     1000,
+     1250,
+     1500
+    ],
     "support": "PS1 Support By Bina Pertiwi",
     "remarks": "Already Update by TO Kirloskar"
    },
@@ -5502,7 +5605,14 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "PRE FUEL FILTER CARTRIDGE",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     250,
+     500,
+     750,
+     1000,
+     1250,
+     1500
+    ],
     "support": "PS1 Support By Bina Pertiwi"
    },
    {
@@ -5511,7 +5621,14 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "MICRO FUEL FILTER CARTRIDGE",
     "qty": 1,
     "uom": "PC",
-    "intervals": [],
+    "intervals": [
+     250,
+     500,
+     750,
+     1000,
+     1250,
+     1500
+    ],
     "support": "PS1 Support By Bina Pertiwi"
    }
   ]
@@ -5586,9 +5703,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "PG PLUS PREMIX P20L",
     "qty": 8,
     "uom": "Liter",
-    "intervals": [
-     50
-    ],
+    "intervals": [],
     "remarks": "Periksa setiap 250 hours (ganti setiap 2000 hours )\r\n-Ganti setiap 4000 hours"
    },
    {
@@ -5598,7 +5713,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 5,
     "uom": "Liter",
     "intervals": [
-     50
+     250,
+     500,
+     1000
     ],
     "remarks": "Ganti setiap 250 hours"
    },
@@ -5671,9 +5788,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "PG PLUS PREMIX P20L",
     "qty": 8,
     "uom": "Liter",
-    "intervals": [
-     50
-    ],
+    "intervals": [],
     "remarks": "Periksa setiap 250 hours (ganti setiap 2000 hours )\r\n-Ganti setiap 4000 hours"
    },
    {
@@ -5682,9 +5797,7 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "description": "HYD OIL ISO VG 46 2",
     "qty": 100,
     "uom": "Liter",
-    "intervals": [
-     50
-    ],
+    "intervals": [],
     "remarks": "Periksa setiap 250 hours, ganti setiap 4000 hours"
    },
    {
@@ -5694,7 +5807,9 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     "qty": 5,
     "uom": "Liter",
     "intervals": [
-     50
+     250,
+     500,
+     1000
     ],
     "remarks": "Ganti setiap 250 hours"
    }

@@ -14,11 +14,12 @@ import { MaintenanceModal } from './ui/MaintenanceModal'
 import { useAuth } from './auth'
 import { safeGetItem, safeSetItem } from './utils/storage'
 import { preloadRoute } from './utils/routePreloader'
-import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare } from './ui/Icons'
+import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPanelRight, IconBell, IconSettings, IconClock, IconTruck, IconMessageSquare, IconTarget } from './ui/Icons'
 
 const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
   { to: '/units', label: 'Data Unit', icon: IconTruck },
+  { to: '/demand-finder', label: 'Demand Finder', icon: IconTarget },
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/parts', label: 'Spare Part', icon: IconBox },
   { to: '/sourcing', label: 'Sourcing', icon: IconZap },
@@ -36,6 +37,11 @@ function Logo() {
 }
 
 export function Layout() {
+  useEffect(() => {
+    const s = document.getElementById('app-splash')
+    if (s) s.remove()
+    ;(window as any).__hasAppLoaded = true
+  }, [])
   const navigate = useNavigate()
   const location = useLocation()
   const isParts = location.pathname === '/parts'
@@ -59,6 +65,7 @@ export function Layout() {
   const navItems = useMemo(() => [
     { to: '/', label: 'Dashboard', icon: IconGrid },
     { to: '/units', label: 'Data Unit', icon: IconTruck },
+    { to: '/demand-finder', label: 'Demand Finder', icon: IconTarget },
     { to: '/plans', label: 'Plan Service', icon: IconWrench },
     { to: '/parts', label: 'Spare Part', icon: IconBox },
     { to: '/sourcing', label: 'Sourcing', icon: IconZap },

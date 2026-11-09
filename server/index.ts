@@ -18,6 +18,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const distDir = path.join(projectRoot, 'dist')
 
+try {
+  if (typeof (process as any).loadEnvFile === 'function') {
+    const envPath = path.join(projectRoot, '.env')
+    if (fs.existsSync(envPath)) {
+      ;(process as any).loadEnvFile(envPath)
+    }
+  }
+} catch {
+  // Ignore error if .env cannot be read
+}
+
 const PORT = parseInt(process.env.PORT || '5174', 10)
 const HOST = process.env.HOST || '0.0.0.0'
 
@@ -170,7 +181,7 @@ export async function createServer() {
     await app.register(fastifyStatic, {
       root: distDir,
       prefix: '/',
-      wildcard: false,
+      wildcard: true,
     })
 
     // SPA fallback & Security traversal guard

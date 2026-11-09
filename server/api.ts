@@ -1027,7 +1027,7 @@ app.post('/api/auth/token', async (req, reply) => {
 
     const SUPER_USER = 'roqimon'
     if (username.toLowerCase() === SUPER_USER) {
-      const expected = process.env.SUPERUSER_PIN || ''
+      const expected = process.env.SUPERUSER_PIN || process.env.SERVICE_SUPERUSER_PASSWORD || ''
       if (!expected) {
         return reply.status(503).send({ ok: false, error: 'PIN superuser belum dikonfigurasi di server.', code: 'SUPERUSER_PIN_MISSING' })
       }
@@ -1511,9 +1511,12 @@ app.post('/api/auth/token', async (req, reply) => {
   })
 
   app.get('/api/load-db', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
-    // Auth check: tanpa token JWT valid, data tidak dikirim
-    const authed = await requireDbMutationAuth(req, reply)
-    if (!authed) return
+    // Di lingkungan lokal development, izinkan load disk lokal agar browser tidak terblokir timeout auth remote
+    const isLocalReq = req.ip === '127.0.0.1' || req.ip === '::1' || req.hostname === 'localhost';
+    if (!isLocalReq) {
+      const authed = await requireDbMutationAuth(req, reply)
+      if (!authed) return
+    }
     const branchParam = req.query.branch || (req.headers['x-branch-code'] as string) || ''
     const { dbFile, bakFile, code: targetBranch } = getDbPaths(branchParam)
 

@@ -1692,6 +1692,44 @@ export function ensureRentalMatrix(database: DB = db): boolean {
  * Menyelaraskan seluruh suku cadang pada plan servis terbuka (planned / in-progress)
  * dengan standar suku cadang terbaru dari Service Matrix.
  */
+
+/**
+ * Memastikan db.serviceMatrix selalu terisi dengan matrix resmi dari MATRIX_FAMILIES
+ * (termasuk update terkini dari Revis_Matrix_Parts_Support_Periodical_Service_Final.xlsx).
+ */
+export function ensureBaseServiceMatrix(database: DB = db): boolean {
+  if (!database) return false
+  if (!Array.isArray(database.serviceMatrix) || database.serviceMatrix.length === 0) {
+    const seed = seedDB()
+    database.serviceMatrix = seed.serviceMatrix
+    ensureRentalMatrix(database)
+    return true
+  }
+
+  // Cek apakah famili standar seperti Kubota sudah memiliki baris lengkap
+  const kubotaFam = database.serviceMatrix.find(f => (f.productFamily || '').toLowerCase() === 'kubota')
+  if (!kubotaFam || !kubotaFam.rows || kubotaFam.rows.length < 50) {
+    const seed = seedDB()
+    // Perbarui atau tambahkan family dari seed
+    for (const seedFam of seed.serviceMatrix) {
+      const idx = database.serviceMatrix.findIndex(
+        f => (f.productFamily || '').toLowerCase() === (seedFam.productFamily || '').toLowerCase()
+      )
+      if (idx >= 0) {
+        if (!database.serviceMatrix[idx].rows || database.serviceMatrix[idx].rows.length < (seedFam.rows?.length || 0)) {
+          database.serviceMatrix[idx] = seedFam
+        }
+      } else {
+        database.serviceMatrix.push(seedFam)
+      }
+    }
+    ensureRentalMatrix(database)
+    return true
+  }
+
+  return ensureRentalMatrix(database)
+}
+
 export function syncAllOpenPlansWithMatrix(): number {
   if (!isEditAllowed()) {
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat menyelaraskan data. Silakan login sebagai Editor.', 'err')
@@ -1831,7 +1869,7 @@ function load(): DB {
     if (!Array.isArray(loadedDb.serviceMatrix) || loadedDb.serviceMatrix.length === 0) {
       loadedDb.serviceMatrix = seedFresh().serviceMatrix
     }
-    ensureRentalMatrix(loadedDb)
+    ensureBaseServiceMatrix(loadedDb)
     // Sinkronkan versi ke DB_VERSION terbaru tanpa menghapus data user
     loadedDb.version = DB_VERSION
     let currentBranch = safeGetItem('serviceops:current_branch', '')
@@ -2459,7 +2497,7 @@ export function markMutatedIds(ids: string[] | Set<string>): void {
 export async function pushDeltaMutation(params: {
   branch?: string
   table: string
-  op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects'
+  op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects' | 'saveDemandSimulations'
   item?: any
   items?: any[]
   ids?: string[]
@@ -2951,6 +2989,7 @@ function normalizeLoadedBranchDb(data: any): DB {
     inTransitSnapshot: data.inTransitSnapshot && typeof data.inTransitSnapshot === 'object' ? data.inTransitSnapshot : null,
   }
   deduplicatePartRequirements(norm)
+  ensureBaseServiceMatrix(norm)
   return norm
 }
 
@@ -5358,6 +5397,18 @@ export function saveStockPplb(
 /** Mengambil seluruh data stok fisik PPLB yang tersimpan di sistem. */
 export function getSourcingProjects(): any[] {
   return Array.isArray(db.sourcingProjects) ? db.sourcingProjects : []
+}
+
+
+export function saveDemandSimulations(simulations: any[]): boolean {
+  db.demandSimulations = Array.isArray(simulations) ? simulations : []
+  persist()
+  pushDeltaMutation({
+    table: 'demandSimulations' as any,
+    op: 'saveDemandSimulations',
+    items: db.demandSimulations,
+  }).catch(() => {})
+  return true
 }
 
 export function saveSourcingProjects(projects: any[]): boolean {

@@ -102,14 +102,7 @@ export async function handleIncomingWaMessage(
   }
 
   if (!auth.isAuthorized) {
-    console.warn(`[WA-BOT-${branchCode}] ⛔ Nomor tidak terdaftar: ${senderJid} (${senderNumber})`)
-    // Balas santun jika pengirim mencoba mengirimkan pola perintah
-    const testCmd = parseWaMessage(rawText)
-    if (testCmd.type !== 'UNKNOWN' || /^(!help|help|hm\b)/i.test(rawText)) {
-      await sock.sendMessage(senderJid, {
-        text: `Nomor Anda (+${senderNumber || senderJid}) belum terdaftar di Cabang ${branchCode}.\n\nHubungi Admin Cabang untuk didaftarkan di Master Data Mekanik.`,
-      })
-    }
+    console.warn(`[WA-BOT-${branchCode}] ⛔ Nomor tidak terdaftar: ${senderJid} (${senderNumber}) - Mengabaikan pesan (silent).`)
     return false
   }
 

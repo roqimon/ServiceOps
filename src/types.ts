@@ -278,6 +278,38 @@ export interface InTransitSnapshot {
   records: InTransitPart[]
 }
 
+
+export interface DemandSimulation {
+  id: string
+  branch: string
+  customerName: string
+  title: string
+  serviceScope: 'part_only' | 'part_and_service'
+  discountPercent: number
+  targetHorizonDays: number
+  createdAt: string
+  updatedAt: string
+  createdBy?: string
+  totalPartNominal: number
+  totalLaborNominal: number
+  grandTotal: number
+  notes?: string
+  units: Array<{
+    unitId: string
+    model: string
+    serial: string
+    job: string
+    partCostNominal: number
+    laborCostNominal: number
+    parts: Array<{
+      material: string
+      description: string
+      qty: number
+      uom: string
+    }>
+  }>
+}
+
 export interface DB {
   version: number
   seededAt: string
@@ -298,6 +330,7 @@ export interface DB {
   stockPplb?: Record<string, StockItem>
   inTransitSnapshot?: InTransitSnapshot | null
   sourcingProjects?: any[]
+  demandSimulations?: DemandSimulation[]
 
   // Pengaturan Terpadu (WhatsApp, Koridor, Sistem)
   waSentMap?: Record<string, { sent: boolean; sentAt?: string }>

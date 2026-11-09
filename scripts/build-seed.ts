@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const FILES = {
-  matrix: 'D:/Bina Pertiwi/LLM/Data Tambahan/Revis_Matrix_Parts_Support_Periodical_Service_update26_05_2025.xlsx',
+  matrix: 'D:/Bina Pertiwi/LLM/Data Tambahan/Revis_Matrix_Parts_Support_Periodical_Service_Final.xlsx',
   plb: 'C:/Users/Workplus/Downloads/PLB_Performance Monitoring_FGC&PS_update31.08.2026.XLSX',
 }
 const read = (p: string) => XLSX.read(readFileSync(p), { type: 'buffer' })

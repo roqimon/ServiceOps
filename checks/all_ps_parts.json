@@ -1,0 +1,654 @@
+[
+  {
+    "pn": "02.320.02.0.00",
+    "name": "SPIN ON FILTER FOR LUBRICATING OIL"
+  },
+  {
+    "pn": "02.542.05.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "03.922.42.0.00",
+    "name": "FUEL FILTER ELEMENT"
+  },
+  {
+    "pn": "04.140.01.0.00",
+    "name": "V BELT"
+  },
+  {
+    "pn": "04.270.01.0.00",
+    "name": "SPIN ON FILTER FOR LUBRICATING OIL"
+  },
+  {
+    "pn": "04.465.01.0.00",
+    "name": "V BELT COGGED (AVX 10 - 1280L) BLOWER PULLEY"
+  },
+  {
+    "pn": "04.586.03.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "04.669.01.0.00",
+    "name": "V BELT COGGED( AVX 10 - 1136) FOR ALTERNATOR PULLEY"
+  },
+  {
+    "pn": "04811-50650",
+    "name": "O RING,FILTER (FUEL)"
+  },
+  {
+    "pn": "06.032.03.0.00",
+    "name": "V BELT"
+  },
+  {
+    "pn": "06.032.04.0.00",
+    "name": "BANDED COGGED BELT ( 2JAX52 - LP - 1352)"
+  },
+  {
+    "pn": "06.048.01.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "06.436.01.0.00",
+    "name": "SPIN ON FILTER FOR LUBRICATING OIL"
+  },
+  {
+    "pn": "06.757.03.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "114210-12590",
+    "name": "ELEMENT ASSY (AIR)"
+  },
+  {
+    "pn": "114250-55121",
+    "name": "FILTER ASSY, FUEL"
+  },
+  {
+    "pn": "114299-35110",
+    "name": "ENGINE OIL FILTER"
+  },
+  {
+    "pn": "15221-43170",
+    "name": "CARTRIDGE,FUEL FILTER"
+  },
+  {
+    "pn": "15521-43160",
+    "name": "ASSY.CARTRIDGE (FUEL)"
+  },
+  {
+    "pn": "15W40-DH1/B4",
+    "name": "KGO EO 15W40/4L ="
+  },
+  {
+    "pn": "1G311-43380",
+    "name": "ELEMENT (SEPARATOR)"
+  },
+  {
+    "pn": "1G311-43570",
+    "name": "O RING,FILTER (FUEL)"
+  },
+  {
+    "pn": "1T156-43561-1",
+    "name": "Element Fuel Filter"
+  },
+  {
+    "pn": "1T334-11081-1",
+    "name": "Element Air Cleaner"
+  },
+  {
+    "pn": "22L-60-22120",
+    "name": "HYD OIL FILTER ="
+  },
+  {
+    "pn": "22U-04-21260",
+    "name": "WATER SEPARATOR"
+  },
+  {
+    "pn": "30C-13-11520",
+    "name": "TRANSMISION FILTER"
+  },
+  {
+    "pn": "32721-58242",
+    "name": "ASSY ELEMENT,INNER"
+  },
+  {
+    "pn": "34A-66-11141",
+    "name": "STRAINER"
+  },
+  {
+    "pn": "37B-1PB-4080",
+    "name": "BREATHER"
+  },
+  {
+    "pn": "3A111-19130",
+    "name": "ASSY ELEMENT,INNER"
+  },
+  {
+    "pn": "3A155-11060",
+    "name": "ASSY CLEANER,AIR O.B"
+  },
+  {
+    "pn": "3BA-66-51190",
+    "name": "FILTER ASS'Y"
+  },
+  {
+    "pn": "3EA-15-11610",
+    "name": "TRANS. FILTER"
+  },
+  {
+    "pn": "3EA-66-33560",
+    "name": "STRAINER"
+  },
+  {
+    "pn": "3EB-01-38730",
+    "name": "AIR CLEANER"
+  },
+  {
+    "pn": "3EB-02-38730",
+    "name": "AIR CLEANER"
+  },
+  {
+    "pn": "3EB-02-63210",
+    "name": "ELEMENT ( OLD P.N 3EB-02-34750 ) ="
+  },
+  {
+    "pn": "3EB-15-41510",
+    "name": "FILTER TRANSMISI (OLD 30B-13-11390 ) ="
+  },
+  {
+    "pn": "3EB-15-51600",
+    "name": "STRAINER FD25 ="
+  },
+  {
+    "pn": "3EB-66-11711",
+    "name": "HYD.OIL FILTER"
+  },
+  {
+    "pn": "3EB-66-11711KA",
+    "name": "FILTER HYDRAULIC"
+  },
+  {
+    "pn": "3EB-K6-01010",
+    "name": "STRAINER"
+  },
+  {
+    "pn": "3EB-K6-02010",
+    "name": "[OS]FILTER ASSY ( OLD P/N 3EB-66-43630)"
+  },
+  {
+    "pn": "3EC-02-42230",
+    "name": "ELEMENT INNER ASSY ="
+  },
+  {
+    "pn": "3EC-02-42240",
+    "name": "AIR CLEANER, OUTER"
+  },
+  {
+    "pn": "3EC-02-55110",
+    "name": "AIR CLEANER OUTER (OLD 3EC-02-42240)"
+  },
+  {
+    "pn": "3EC-02-63680",
+    "name": "AIR CLEANER, OUTER"
+  },
+  {
+    "pn": "3EC-66-54170",
+    "name": "HYDRAULIC FILTER"
+  },
+  {
+    "pn": "3EC-66-64170",
+    "name": "ELEMENT RETURN HYD"
+  },
+  {
+    "pn": "3ED-66-11110",
+    "name": "STRAINER OIL HYD TANK"
+  },
+  {
+    "pn": "3ED-66-42411",
+    "name": "HYDRAULIC FILTER"
+  },
+  {
+    "pn": "3FE-02-45910",
+    "name": "AIR CLEANER, OUTER ELEMENT"
+  },
+  {
+    "pn": "3FE-02-45950",
+    "name": "AIR CLEANER, INNER ELEMENT"
+  },
+  {
+    "pn": "3FE-66-31530",
+    "name": "HYDRAULIC FILTER"
+  },
+  {
+    "pn": "3H.132.01.0.00",
+    "name": "PRIMARY ELEMENT"
+  },
+  {
+    "pn": "3H.132.02.0.00",
+    "name": "SECONDARY ELEMENT"
+  },
+  {
+    "pn": "3LA-66-31731",
+    "name": "BREATHER"
+  },
+  {
+    "pn": "418-18-34160",
+    "name": "HST OIL FILTER"
+  },
+  {
+    "pn": "47.305.01.0.00",
+    "name": "V BELT COGGED"
+  },
+  {
+    "pn": "48.117.04.0.00",
+    "name": "PRE FUEL FILTER CARTRIDGE"
+  },
+  {
+    "pn": "48.117.05.0.00",
+    "name": "MICRO FUEL FILTER CARTRIDGE"
+  },
+  {
+    "pn": "4H.1493.01.0.00",
+    "name": "V BELT ROULANDS (1250) MAKE"
+  },
+  {
+    "pn": "4H.1493.03.0.00",
+    "name": "POLY V BELT"
+  },
+  {
+    "pn": "4H.1531.01.0.00",
+    "name": "V BELT ROULANDS (1250) MAKE"
+  },
+  {
+    "pn": "55231-26150",
+    "name": "ASSY ELEMENT,INNER"
+  },
+  {
+    "pn": "561-02-62520",
+    "name": "ELEMENT INNER"
+  },
+  {
+    "pn": "561-02-62530",
+    "name": "ELEMENT OUTER"
+  },
+  {
+    "pn": "59700-26112",
+    "name": "ASSY CLEANER,AIR O.B"
+  },
+  {
+    "pn": "59800-26110",
+    "name": "ASSY ELEMENT,OUTER"
+  },
+  {
+    "pn": "5T057-25610",
+    "name": "ELEMENT,FILTER"
+  },
+  {
+    "pn": "60.139.01.0.00",
+    "name": "V BELT A-45"
+  },
+  {
+    "pn": "600-181-6050",
+    "name": "ELEMENT ASS'Y"
+  },
+  {
+    "pn": "600-181-9500",
+    "name": "AIR CLEANER"
+  },
+  {
+    "pn": "600-185-3100",
+    "name": "ELEMENT ASS'Y"
+  },
+  {
+    "pn": "600-185-6100",
+    "name": "ELEMENT AIR CLEANER"
+  },
+  {
+    "pn": "600-211-1231",
+    "name": "CARTRIDGE OIL"
+  },
+  {
+    "pn": "600-211-2110",
+    "name": "CARTRIDGE OIL"
+  },
+  {
+    "pn": "600-211-2111",
+    "name": "OIL FILTER (OLD 600-211-2110) ="
+  },
+  {
+    "pn": "600-212-1511",
+    "name": "BY PASS FILTER"
+  },
+  {
+    "pn": "600-311-2110",
+    "name": "FUEL FILTER.."
+  },
+  {
+    "pn": "600-311-3800",
+    "name": "FUEL FILTER ASSY"
+  },
+  {
+    "pn": "600-311-7132",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "600-311-7460",
+    "name": "CARTRIDGE FUEL"
+  },
+  {
+    "pn": "600-311-8293",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "600-311-8321",
+    "name": "FUEL, CARTRIDGE"
+  },
+  {
+    "pn": "600-319-3200",
+    "name": "CARTRIDGE FUEL"
+  },
+  {
+    "pn": "600-319-3530",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "600-319-3830",
+    "name": "FUEL PRE FILTER"
+  },
+  {
+    "pn": "600-319-3870",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "600-411-1120",
+    "name": "CORROSION RESSISTOR"
+  },
+  {
+    "pn": "600-411-1151",
+    "name": "CORROSION RESSISTOR"
+  },
+  {
+    "pn": "600-411-1161",
+    "name": "CORROTION,CARTRIDGE"
+  },
+  {
+    "pn": "600-411-1171",
+    "name": "CORROSION RESSISTOR"
+  },
+  {
+    "pn": "600-411-1191",
+    "name": "CORROSION RESSISTOR"
+  },
+  {
+    "pn": "6125-81-7032",
+    "name": "ELEMENT ASS'Y"
+  },
+  {
+    "pn": "6128-81-7051",
+    "name": "ELEMENT ASS'Y"
+  },
+  {
+    "pn": "6271-71-6201",
+    "name": "PRE FILTER ASSY"
+  },
+  {
+    "pn": "6732-71-6111",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "6732-71-6112",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "6735-51-5143",
+    "name": "OIL FILTER"
+  },
+  {
+    "pn": "6736-51-5141",
+    "name": "OIL FILTER"
+  },
+  {
+    "pn": "6736-51-5142",
+    "name": "OIL FILTER, MAIN"
+  },
+  {
+    "pn": "6754-71-6120",
+    "name": "FUEL FILTER EXTRA"
+  },
+  {
+    "pn": "6A320-59930",
+    "name": "ASSY.CARTRIDGE (FUEL)"
+  },
+  {
+    "pn": "6A320-59940",
+    "name": "O RING,FILTER (FUEL)"
+  },
+  {
+    "pn": "6C060-99410",
+    "name": "ASSY ELEMENT,OUTER"
+  },
+  {
+    "pn": "6H.411.02.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "714-07-28712",
+    "name": "TRANSMISSI FILTER"
+  },
+  {
+    "pn": "AF25550",
+    "name": "AIR FILTER"
+  },
+  {
+    "pn": "AIR-DEMINERAL",
+    "name": "Air Demineral (Aki Baterai Forklift)"
+  },
+  {
+    "pn": "ATEX TRANSPORTER WITH ENGINE KUBOTA RD 65",
+    "name": "ATEX TRANSPORTER WITH ENGINE KUBOTA RD 65"
+  },
+  {
+    "pn": "CC2869-P20",
+    "name": "PG PLUS PREMIX P20L"
+  },
+  {
+    "pn": "DV0.014.11.0.00 LUB OIL FILTER",
+    "name": "DV0.014.11.0.00 LUB OIL FILTER"
+  },
+  {
+    "pn": "DV0.014.27.0.00",
+    "name": "LUB OIL FILTER - WITH KIRLOSKAR LOGO REVERSAL"
+  },
+  {
+    "pn": "DV0.016.08.0.00",
+    "name": "BELT V SECTION (BX 58- PITCH LENGTH 1520)"
+  },
+  {
+    "pn": "DV0.020.03.0.00",
+    "name": "FUEL FILTER CARTRIDGE"
+  },
+  {
+    "pn": "DV2.016.01.0.00",
+    "name": "V’ WRAPPED BELT, SPB AR 1170 (3 NOS. SET)"
+  },
+  {
+    "pn": "DV8.040.23.0.00",
+    "name": "FUEL FILTER & WATER SEPERATOR"
+  },
+  {
+    "pn": "DV8.040.23.0.PR",
+    "name": "FUEL FILTER & WATER SEPERATOR-PARKER RACOR"
+  },
+  {
+    "pn": "F6.184.01.0.00",
+    "name": "POLY V BELT 4PK : 1570"
+  },
+  {
+    "pn": "F6.184.02.0.00",
+    "name": "POLY V BELT 8PK : 983"
+  },
+  {
+    "pn": "F6.184.03.0.00",
+    "name": "POLY V BELT 8 PK : 1065"
+  },
+  {
+    "pn": "F6.184.04.0.00",
+    "name": "POLY V BELT 4 PK : 1515"
+  },
+  {
+    "pn": "F6.404.27.0.00",
+    "name": "AIR FILTER PRIMARY"
+  },
+  {
+    "pn": "F6.404.28.0.00",
+    "name": "AIR FILTER SAFETY"
+  },
+  {
+    "pn": "F6.729.03.0.00",
+    "name": "MAIN ELEMENT FOR AIR CLEANER"
+  },
+  {
+    "pn": "F6.729.04.0.00",
+    "name": "AIR CLEANER SECONDARY ELEMENT"
+  },
+  {
+    "pn": "FF42003",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "FF5468",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "GO-80W90-P20",
+    "name": "KGO 80W90 GEAR OIL (PAIL)"
+  },
+  {
+    "pn": "HEO-10-CF-B4",
+    "name": "OLI HYDRAULIC"
+  },
+  {
+    "pn": "HEO-15W40-CI4-P18",
+    "name": "DIESEL OIL SAE 15W40 CI4 18 LTR"
+  },
+  {
+    "pn": "HEO-80W90-G5-B4",
+    "name": "TRANSFER GEAR OIL, 4,5 L"
+  },
+  {
+    "pn": "HEO-ISOVG-46-D200",
+    "name": "HYD OIL ISO VG 46 2"
+  },
+  {
+    "pn": "HH150-32094",
+    "name": "CARTRIDGE,OIL FILTER"
+  },
+  {
+    "pn": "HH164-32430",
+    "name": "CARTRIDGE,OIL FILTER"
+  },
+  {
+    "pn": "HH166-43560",
+    "name": "FILTER(FUEL CARTRIDGE)"
+  },
+  {
+    "pn": "HH1C0-32430",
+    "name": "FILTER(CARTRIDGE,OIL)"
+  },
+  {
+    "pn": "HH3A0-82623",
+    "name": "ASSY FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "HH670-37710",
+    "name": "FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "HHTA0-37710",
+    "name": "ASSY FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "HHTA0-59900",
+    "name": "ASSY FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "HO-46-HM-P20",
+    "name": "KGO Hydraulic Oil PAIL"
+  },
+  {
+    "pn": "LF3536",
+    "name": "LUBE FILTER"
+  },
+  {
+    "pn": "NJ15208-01B0B",
+    "name": "FILTER OLI ENGINE"
+  },
+  {
+    "pn": "NJ16404-78225",
+    "name": "FUEL FILTER.."
+  },
+  {
+    "pn": "R1401-42270",
+    "name": "ASSY ELEMENT,OUTER"
+  },
+  {
+    "pn": "R2401-42280",
+    "name": "ASSY ELEMENT,INNER"
+  },
+  {
+    "pn": "S",
+    "name": "SPIN ON FILTER FOR LUBRICATING OIL"
+  },
+  {
+    "pn": "SOLAR",
+    "name": "SOLAR"
+  },
+  {
+    "pn": "TA040-93220",
+    "name": "ASSY ELEMENT,INNER"
+  },
+  {
+    "pn": "TA040-93230",
+    "name": "ASSY ELEMENT,OUTER"
+  },
+  {
+    "pn": "TC403-37700",
+    "name": "ASSY FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "TC422-43012",
+    "name": "ASSY.CARTRIDGE (FUEL)"
+  },
+  {
+    "pn": "TC422-82620",
+    "name": "ASSY FILTER (HYDRAULIC)"
+  },
+  {
+    "pn": "TO-10-CF/B4",
+    "name": "KGO DIESEL ENGINE OIL SAE 10W CF (4L)"
+  },
+  {
+    "pn": "W52SP-30016",
+    "name": "KUBOTA OIL UDT13 (18 L)"
+  },
+  {
+    "pn": "W52SP-30037",
+    "name": "KUBOTA ENGINE OIL (5 L)"
+  },
+  {
+    "pn": "W52SP-30038",
+    "name": "KUBOTA COOLANT (4 L)"
+  },
+  {
+    "pn": "YM129052-55630",
+    "name": "FUEL FILTER"
+  },
+  {
+    "pn": "YM129150-35153",
+    "name": "CARTRIDGE ( OLD P.N YM129150-35152/1 ) ="
+  },
+  {
+    "pn": "YM129917-55850",
+    "name": "FILTER 8-94369-299-3"
+  }
+]

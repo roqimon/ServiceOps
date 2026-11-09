@@ -354,18 +354,8 @@ export async function initWaBot(
       }
     })
 
-    // Registrasi listener pesan masuk (Two-Way Interactive WhatsApp Bot)
-    sess.sock.ev.on('messages.upsert', async (m) => {
-      for (const msg of m.messages || []) {
-        try {
-          if (sess.sock) {
-            await handleIncomingWaMessage(sess.sock, msg, code)
-          }
-        } catch (err) {
-          console.error(`[WA-BOT-${code}] Error memproses pesan masuk:`, err)
-        }
-      }
-    })
+    // NOTE: Interactive auto-reply dinonaktifkan.
+    // WhatsApp bot hanya mengirim pesan template terjadwal/manual sesuai nomor setting.
 
     startAlertScheduler()
 

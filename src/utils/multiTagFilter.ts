@@ -664,7 +664,7 @@ export function classifyFilterToken(
 }
 
 /**
- * Mem-parse string query (dengan koma atau 'or') menjadi FilterToken[]
+ * Mem-parse string query (dengan koma, 'and', '&', atau 'or') menjadi FilterToken[]
  */
 export function parseQueryString(input: string, customers: Customer[] = []): FilterToken[] {
   if (!input || !input.trim()) return []
@@ -673,6 +673,7 @@ export function parseQueryString(input: string, customers: Customer[] = []): Fil
   let current = ''
   let inQuote: string | null = null
 
+  // 1. Pecah string berdasarkan koma (di luar tanda kutip)
   for (let i = 0; i < input.length; i++) {
     const c = input[i]
     if ((c === '"' || c === "'") && (inQuote === null || inQuote === c)) {
@@ -687,9 +688,30 @@ export function parseQueryString(input: string, customers: Customer[] = []): Fil
   }
   if (current.trim()) clauses.push(current.trim())
 
+  // 2. Di setiap clause, dukung pemisah multi-parameter AND: ' and ', ' dan ', ' & ', ' && '
+  const subClauses: string[] = []
+  for (const clause of clauses) {
+    const trimmedClause = clause.trim()
+    if (!trimmedClause) continue
+
+    // Jika seluruh clause berada dalam tanda kutip, jangan dipecah oleh AND / &
+    if ((trimmedClause.startsWith('"') && trimmedClause.endsWith('"')) || (trimmedClause.startsWith("'") && trimmedClause.endsWith("'"))) {
+      subClauses.push(trimmedClause)
+      continue
+    }
+
+    // Split berdasarkan ' and ', ' dan ', ' & ', ' && ' dengan spasi pembatas
+    const andParts = trimmedClause.split(/\s+(?:and|AND|dan|DAN|&{1,2})\s+/).map((p) => p.trim()).filter(Boolean)
+    if (andParts.length > 0) {
+      subClauses.push(...andParts)
+    } else {
+      subClauses.push(trimmedClause)
+    }
+  }
+
   const tokens: FilterToken[] = []
 
-  for (const clause of clauses) {
+  for (const clause of subClauses) {
     const trimmedClause = clause.trim()
     if (!trimmedClause) continue
 
@@ -936,14 +958,44 @@ export function matchTokenAgainstItem(item: FilterableItem, token: FilterToken):
 
 /**
  * Mencocokkan entitas (FilterableItem) atau string data dengan kumpulan token filter.
- * - Antar token: AND (setiap token wajib cocok)
+ * - Antar kategori berbeda: AND (setiap kategori wajib cocok)
+ * - Di dalam kategori yang sama (misal 2 customer token 'ama' & 'aks', atau 2 model token): OR (salah satu customer/model cukup cocok)
  * - Di dalam token (jika ada 'or'): OR (salah satu sub-token cukup cocok)
  */
 export function matchesFilterTokens(item: FilterableItem | string, tokens: FilterToken[]): boolean {
   if (!tokens || tokens.length === 0) return true
 
   if (typeof item === 'object' && item !== null) {
-    return tokens.every((token) => matchTokenAgainstItem(item, token))
+    // Kelompokkan token berdasarkan kategori semantik
+    // Kategori terstruktur spesifik yang bernilai diskrit (customer, model, status, job, area/location, priority)
+    // digabungkan secara OR di dalam grupnya, dan di-AND-kan antar grup yang berbeda.
+    const groupedByCategory = new Map<string, FilterToken[]>()
+    const unconstrainedTokens: FilterToken[] = []
+
+    for (const token of tokens) {
+      const cat = token.category || 'general'
+      if (cat !== 'general' && cat !== 'date' && cat !== 'date-range') {
+        const list = groupedByCategory.get(cat)
+        if (list) list.push(token)
+        else groupedByCategory.set(cat, [token])
+      } else {
+        unconstrainedTokens.push(token)
+      }
+    }
+
+    // 1. Setiap grup kategori semantik wajib lolos (AND antar kategori),
+    //    di mana di dalam grup cukup ada minimal SATU token yang cocok (OR intra-kategori).
+    for (const [_, tokenGroup] of groupedByCategory.entries()) {
+      const anyMatchedInGroup = tokenGroup.some((token) => matchTokenAgainstItem(item, token))
+      if (!anyMatchedInGroup) return false
+    }
+
+    // 2. Token umum / tanggal (unconstrained) wajib lolos seluruhnya (AND)
+    for (const token of unconstrainedTokens) {
+      if (!matchTokenAgainstItem(item, token)) return false
+    }
+
+    return true
   }
 
   const lower = String(item).toLowerCase()

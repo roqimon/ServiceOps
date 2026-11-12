@@ -679,11 +679,12 @@ export function deduplicatePartRequirements(d: DB): boolean {
     if (!pr || typeof pr !== 'object') continue
     const planId = String(pr.servicePlanId || '').trim()
     const mat = String(pr.material || '').trim().toUpperCase()
+    const note = String(pr.note || '').trim().toLowerCase()
     if (!planId || !mat) {
       nonKeyed.push(pr)
       continue
     }
-    const key = `${planId}|${mat}`
+    const key = `${planId}|${mat}|${note}`
     const existing = bestMap.get(key)
     if (!existing) {
       bestMap.set(key, pr)
@@ -5968,7 +5969,8 @@ export function importBulkData(
       const matrixParts = getMatrixPartsForPlan(db, plan, unit)
       for (const pr of matrixParts) {
         const prMat = (pr.material || '').trim().toUpperCase()
-        if (!db.partRequirements.some((existing) => existing.servicePlanId === planId && (existing.material || '').trim().toUpperCase() === prMat)) {
+        const prNote = String(pr.remarks || '').trim().toLowerCase()
+        if (!db.partRequirements.some((existing) => existing.servicePlanId === planId && (existing.material || '').trim().toUpperCase() === prMat && String(existing.note || '').trim().toLowerCase() === prNote)) {
           db.partRequirements.push({
             id: newId(),
             servicePlanId: planId,
@@ -6082,7 +6084,8 @@ export function importBulkData(
             const matrixParts = getMatrixPartsForPlan(db, plan, unit)
             for (const pr of matrixParts) {
               const prMat = (pr.material || '').trim().toUpperCase()
-              if (!db.partRequirements.some((existing) => existing.servicePlanId === plan.id && (existing.material || '').trim().toUpperCase() === prMat)) {
+              const prNote = String(pr.remarks || '').trim().toLowerCase()
+              if (!db.partRequirements.some((existing) => existing.servicePlanId === plan.id && (existing.material || '').trim().toUpperCase() === prMat && String(existing.note || '').trim().toLowerCase() === prNote)) {
                 db.partRequirements.push({
                   id: newId(),
                   servicePlanId: plan.id,

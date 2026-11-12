@@ -67,8 +67,9 @@ function getBusinessKey(r: any, table: string): string | null {
   if (table === 'partRequirements') {
     const planId = String(r.servicePlanId || '').trim()
     const mat = String(r.material || '').trim().toUpperCase()
+    const note = String(r.note || r.remarks || '').trim().toLowerCase()
     if (planId && mat) {
-      return `part_req:${planId}|${mat}`
+      return `part_req:${planId}|${mat}|${note}`
     }
     return null
   }

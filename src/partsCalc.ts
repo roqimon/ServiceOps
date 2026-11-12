@@ -172,54 +172,92 @@ export function getPlansWithCalculatedParts(db: DB, today: string): PlanWithPart
 
       const explicitParts = partsByPlanId.get(plan.id) || []
       const matrixParts = getMatrixPartsForPlan(db, plan, partsUnit)
-      const matrixByMat = new Map(matrixParts.map((mp) => [mp.material.trim().toUpperCase(), mp]))
+
+      // Index matrix parts per Material: kelompokkan seluruh baris (termasuk kompartemen berbeda seperti Front Axle & Transmission)
+      const matrixGroupedByMat = new Map<string, { totalQty: number; remarksList: string[]; supportList: string[]; first: typeof matrixParts[0] }>()
+      for (const mp of matrixParts) {
+        const key = (mp.material || '').trim().toUpperCase()
+        if (!key) continue
+        const existing = matrixGroupedByMat.get(key)
+        if (!existing) {
+          matrixGroupedByMat.set(key, {
+            totalQty: Number(mp.qty) || 1,
+            remarksList: mp.remarks ? [mp.remarks] : [],
+            supportList: mp.support ? [mp.support] : [],
+            first: mp,
+          })
+        } else {
+          existing.totalQty += (Number(mp.qty) || 1)
+          if (mp.remarks && !existing.remarksList.includes(mp.remarks)) {
+            existing.remarksList.push(mp.remarks)
+          }
+          if (mp.support && !existing.supportList.includes(mp.support)) {
+            existing.supportList.push(mp.support)
+          }
+        }
+      }
 
       let resolvedParts: { material: string; description: string; qty: number; uom?: string; id?: string; support?: string; remarks?: string }[] = []
 
       if (explicitParts.length > 0) {
-        // Defensive deduplication per Part Number (PN): jika di database ada baris ganda, utamakan yang memiliki support / note lengkap
-        const dedupedExplicit = new Map<string, PartRequirement>()
+        // Gabungkan baris eksplisit jika ada part number sama dalam satu plan: akumulasikan qty dan gabungkan notes
+        const mergedExplicit = new Map<string, PartRequirement & { accumulatedQty: number; combinedNotes: string[] }>()
         for (const r of explicitParts) {
           const matKey = (r.material || '').trim().toUpperCase()
           if (!matKey) continue
-          const existing = dedupedExplicit.get(matKey)
+          const existing = mergedExplicit.get(matKey)
+          const currentQty = Number(r.qty) || 1
           if (!existing) {
-            dedupedExplicit.set(matKey, r)
+            mergedExplicit.set(matKey, {
+              ...r,
+              accumulatedQty: currentQty,
+              combinedNotes: r.note ? [r.note] : [],
+            })
           } else {
-            const scoreCurr = (r.support ? 4 : 0) + (r.note ? 2 : 0) + (r.interval ? 1 : 0)
-            const scorePrev = (existing.support ? 4 : 0) + (existing.note ? 2 : 0) + (existing.interval ? 1 : 0)
-            if (scoreCurr > scorePrev) {
-              dedupedExplicit.set(matKey, r)
+            existing.accumulatedQty += currentQty
+            if (r.note && !existing.combinedNotes.includes(r.note)) {
+              existing.combinedNotes.push(r.note)
             }
+            if (!existing.support && r.support) existing.support = r.support
           }
         }
 
-        resolvedParts = Array.from(dedupedExplicit.values()).map((r) => {
+        resolvedParts = Array.from(mergedExplicit.values()).map((r) => {
           const matKey = (r.material || '').trim().toUpperCase()
-          const matched = matrixByMat.get(matKey)
+          const mGroup = matrixGroupedByMat.get(matKey)
           const fallback = matrixLookupByMaterial.get(matKey)
+
+          // Jika data di database tersimpan lebih sedikit dari master matrix (kasus kehilangan baris transmisi lama),
+          // gunakan kuantitas lengkap dari master matrix.
+          const effectiveQty = mGroup && mGroup.totalQty > r.accumulatedQty ? mGroup.totalQty : r.accumulatedQty
+          const effectiveRemarks = mGroup && mGroup.remarksList.length > 0
+            ? mGroup.remarksList.join(' + ')
+            : (r.combinedNotes.length > 0 ? r.combinedNotes.join(' + ') : (fallback?.remarks || ''))
+          const effectiveSupport = r.support || (mGroup && mGroup.supportList.length > 0 ? mGroup.supportList.join(' / ') : (fallback?.support || ''))
+
           return {
             id: r.id,
             material: r.material,
-            description: r.description || matched?.description || '',
-            qty: r.qty || 1,
-            uom: r.uom || (matched as any)?.uom || fallback?.uom || 'PC',
-            support: r.support || matched?.support || fallback?.support || '',
-            remarks: r.note || matched?.remarks || fallback?.remarks || '',
+            description: r.description || mGroup?.first?.description || '',
+            qty: effectiveQty,
+            uom: r.uom || (mGroup?.first as any)?.uom || fallback?.uom || 'PC',
+            support: effectiveSupport,
+            remarks: effectiveRemarks,
           }
         })
       } else {
-        resolvedParts = matrixParts.map((r, idx) => {
-          const matKey = (r.material || '').trim().toUpperCase()
+        resolvedParts = Array.from(matrixGroupedByMat.values()).map((group, idx) => {
+          const mp = group.first
+          const matKey = (mp.material || '').trim().toUpperCase()
           const fallback = matrixLookupByMaterial.get(matKey)
           return {
             id: `matrix-${plan.id}-${idx}`,
-            material: r.material,
-            description: r.description,
-            qty: r.qty,
-            uom: (r as any).uom || fallback?.uom || 'PC',
-            support: r.support || fallback?.support || '',
-            remarks: r.remarks || fallback?.remarks || '',
+            material: mp.material,
+            description: mp.description,
+            qty: group.totalQty,
+            uom: (mp as any).uom || fallback?.uom || 'PC',
+            support: group.supportList.length > 0 ? group.supportList.join(' / ') : (fallback?.support || ''),
+            remarks: group.remarksList.length > 0 ? group.remarksList.join(' + ') : (fallback?.remarks || ''),
           }
         })
       }

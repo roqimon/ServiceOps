@@ -709,7 +709,7 @@ export default function Master() {
     for (const m of db.serviceMatrix) {
       for (const r of (m.rows || [])) {
         const model = cleanModel(r.unitModel) || 'All Models'
-        const key = `${m.productFamily}__${model}`
+        const key = `${m.id}__${model}`
 
         if (!groupsMap.has(key)) {
           groupsMap.set(key, {

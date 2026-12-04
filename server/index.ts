@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import { registerApiRoutes } from './api.js'
+import { registerStIntegrationRoutes } from './stIntegrationApi.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { initWaBot, getBranchesWithSavedSessions } from './waBotService.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
@@ -52,6 +53,10 @@ export async function createServer() {
 
   // 1. CORS — whitelist origin yang dikenal
   const ALLOWED_ORIGINS = [
+    'https://bpservice.web.id',
+    'https://www.bpservice.web.id',
+    'http://bpservice.web.id',
+    'http://www.bpservice.web.id',
     'https://bpservice.biz.id',
     'http://bpservice.biz.id',
     'http://localhost:5173',
@@ -175,6 +180,7 @@ export async function createServer() {
 
   // 6. Daftarkan API routes
   await registerApiRoutes(app)
+  await registerStIntegrationRoutes(app)
 
   // 7. Sajikan Static Files (SPA) jika dist/ tersedia (Production)
   if (fs.existsSync(distDir)) {

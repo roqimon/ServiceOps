@@ -1707,21 +1707,25 @@ export function ensureBaseServiceMatrix(database: DB = db): boolean {
     return true
   }
 
-  // Cek apakah famili standar seperti Kubota sudah memiliki baris lengkap
-  const kubotaFam = database.serviceMatrix.find(f => (f.productFamily || '').toLowerCase() === 'kubota')
-  if (!kubotaFam || !kubotaFam.rows || kubotaFam.rows.length < 50) {
+  // Cek apakah famili standar seperti Kubota sudah memiliki baris lengkap (hitung gabungan seluruh section)
+  const kubotaTotalRows = database.serviceMatrix
+    .filter(f => (f.productFamily || '').toLowerCase() === 'kubota')
+    .reduce((sum, f) => sum + (f.rows?.length || 0), 0)
+  if (kubotaTotalRows < 50) {
     const seed = seedDB()
-    // Perbarui atau tambahkan family dari seed
+    // Tambahkan family dari seed jika belum ada atau masih kosong
     for (const seedFam of seed.serviceMatrix) {
-      const idx = database.serviceMatrix.findIndex(
-        f => (f.productFamily || '').toLowerCase() === (seedFam.productFamily || '').toLowerCase()
-      )
-      if (idx >= 0) {
-        if (!database.serviceMatrix[idx].rows || database.serviceMatrix[idx].rows.length < (seedFam.rows?.length || 0)) {
-          database.serviceMatrix[idx] = seedFam
-        }
-      } else {
+      const famLow = (seedFam.productFamily || '').toLowerCase()
+      const existingFamRows = database.serviceMatrix
+        .filter(f => (f.productFamily || '').toLowerCase() === famLow)
+        .reduce((sum, f) => sum + (f.rows?.length || 0), 0)
+      if (existingFamRows === 0) {
         database.serviceMatrix.push(seedFam)
+      } else if (existingFamRows < (seedFam.rows?.length || 0)) {
+        const idx = database.serviceMatrix.findIndex(
+          f => (f.productFamily || '').toLowerCase() === famLow
+        )
+        if (idx >= 0) database.serviceMatrix[idx] = seedFam
       }
     }
     ensureRentalMatrix(database)

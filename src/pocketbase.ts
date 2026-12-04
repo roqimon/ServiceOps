@@ -26,12 +26,16 @@ export const KNOWN_BRANCHES: BranchInfo[] = [
 ]
 
 export function getPocketBaseUrl(): string {
-  if (typeof window === 'undefined') return 'https://bpservice.biz.id/pb'
-  if (window.location.hostname === 'bpservice.biz.id') {
+  if (typeof window === 'undefined') return 'https://bpservice.web.id/pb'
+  if (
+    window.location.hostname === 'bpservice.web.id' ||
+    window.location.hostname === 'www.bpservice.web.id' ||
+    window.location.hostname === 'bpservice.biz.id'
+  ) {
     return `${window.location.origin}/pb`
   }
   // Saat akses via localhost / IP lokal laptop, tetap sambungkan ke backend PocketBase VPS
-  return 'https://bpservice.biz.id/pb'
+  return 'https://bpservice.web.id/pb'
 }
 
 export const pb = new PocketBase(getPocketBaseUrl())
@@ -949,7 +953,7 @@ export async function saveWaAlertConfigToPocketBase(
 }
 
 // Backward Compatibility Aliases so all other pages continue working seamlessly
-export const supabaseUrl = 'https://bpservice.biz.id/pb'
+export const supabaseUrl = 'https://bpservice.web.id/pb'
 export const supabaseAnonKey = 'pocketbase'
 export const supabase = null
 export const isSupabaseConfigured = true

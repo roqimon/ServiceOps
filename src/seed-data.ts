@@ -2855,559 +2855,591 @@ export const MATRIX_FAMILIES: SeedMatrixFamily[] = [
     ],
     "support": "Provide By Customer",
     "remarks": "Coolant 6 L"
-   },
-   {
-    "unitModel": "DC93",
-    "material": "KUBOTA M-SERIES (PS: 50 - 250 - 500 - 750 - 1000 - 2000 HM)",
-    "description": "KUBOTA M-SERIES (PS: 50 - 250 - 500 - 750 - 1000 - 2000 HM)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50
-    ],
-    "support": "Support",
-    "remarks": "Remarks"
-   },
-   {
-    "unitModel": "M108",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Engine Oil 10,7 L"
-   },
-   {
-    "unitModel": "M108",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Front Axle , Brake & Diff 10,8 L"
-   },
-   {
-    "unitModel": "M108",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 4,
-    "uom": "PC",
-    "intervals": [
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 60 L"
-   },
-   {
-    "unitModel": "M108",
-    "material": "HH1C0-32430",
-    "description": "CARTRIDGE,OIL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M108",
-    "material": "HHTA0-37710",
-    "itc": "W9501-45101",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 600 Hm dst/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M108",
-    "material": "HH166-43560",
-    "description": "ASSY.CARTRIDGE (FUEL)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Fuel Filter per 400 Hm dst"
-   },
-   {
-    "unitModel": "M108",
-    "material": "1G311-43380",
-    "description": "ELEMENT (SEPARATOR)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Element Fuel Sparator per 500 Hm dst"
-   },
-   {
-    "unitModel": "M108",
-    "material": "55231-26150",
-    "itc": "W9503-41021",
-    "description": "ELEMENT,INNER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M108",
-    "material": "59700-26112",
-    "itc": "W9503-41011",
-    "description": "ASSY CLEANER,AIR O.B",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M108",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Coolant 10,7 L"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Engine Oil 7,2 L"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Front Axle 8 L"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 40 L"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "HH164-32430",
-    "description": "CARTRIDGE,OIL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "HHTA0-37710",
-    "itc": "W9501-45101",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 500 Hm"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "15221-43170",
-    "itc": "W9501-21010B",
-    "description": "CARTRIDGE,FUEL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Fuel Filter per 500 Hm"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "3A111-19130",
-    "itc": "W9501-D1061",
-    "description": "ASSY ELEMENT,INNER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "59800-26110",
-    "itc": "W9503-31031",
-    "description": "ASSY ELEMENT,OUTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M6040",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Coolant 9 L"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Engine Oil 10,7 L"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Front Axle & Diff 9 L"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 4,
-    "uom": "PC",
-    "intervals": [
-     800,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 57 L"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "HH1C0-32430",
-    "description": "CARTRIDGE,OIL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "HHTA0-37710",
-    "itc": "W9501-45101",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 500 Hm"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "HH166-43560",
-    "description": "ASSY.CARTRIDGE (FUEL)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Fuel Filter per 500 Hm"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "55231-26150",
-    "itc": "W9503-41021",
-    "description": "ELEMENT,INNER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "59700-26112",
-    "itc": "W9503-41011",
-    "description": "ASSY CLEANER,AIR O.B",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Coolant 10 L"
-   },
-   {
-    "unitModel": "M704K",
-    "material": "KUBOTA M9540 (OMM Standard: 50 - 300 - 600 - 900 - 1200 - 1800 HM)",
-    "description": "KUBOTA M9540 (OMM Standard: 50 - 300 - 600 - 900 - 1200 - 1800 HM)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50
-    ],
-    "support": "Support",
-    "remarks": "Remarks"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "W52SP-30037",
-    "description": "KUBOTA ENGINE OIL (5 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Oil Engine 10,7 L (with Filter)"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Front Axle & Diff 9,5 L"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "W52SP-30016",
-    "description": "KUBOTA OIL UDT13 (18 L)",
-    "qty": 4,
-    "uom": "PC",
-    "intervals": [
-     50,
-     400,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Transmission 60 L"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "HH1C0-32430",
-    "description": "CARTRIDGE,OIL FILTER",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Oil filter per 600 Hm Ganti dst /Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "HHTA0-37710",
-    "itc": "W9501-45101",
-    "description": "ASSY FILTER (HYDRAULIC)",
-    "qty": 2,
-    "uom": "PC",
-    "intervals": [
-     50,
-     200,
-     400,
-     800,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Hydraulic Oil Filter per 300-600 Hm/Initial 50 Jam Diganti"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "HH166-43560",
-    "description": "ASSY.CARTRIDGE (FUEL)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "PS1-PS3 Support By Bina Pertiwi",
-    "remarks": "Fuel Filter per 400-600 Hm dst"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "1G311-43380",
-    "description": "ELEMENT (SEPARATOR)",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     400,
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Element Fuel Sparator per 500-600 Hm dst"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "3A155-11060",
-    "description": "ASSY CLEANER,AIR O.B",
-    "qty": 1,
-    "uom": "PC",
-    "intervals": [
-     1000,
-     2000
-    ],
-    "support": "Provide By Customer"
-   },
-   {
-    "unitModel": "M9540",
-    "material": "W52SP-30038",
-    "description": "KUBOTA COOLANT (4 L)",
-    "qty": 3,
-    "uom": "PC",
-    "intervals": [
-     2000
-    ],
-    "support": "Provide By Customer",
-    "remarks": "Collant 10 L"
    }
   ]
  },
+ {
+ "family": "Kubota",
+ "intervals": [
+  50,
+  250,
+  500,
+  750,
+  1000,
+  2000
+ ],
+ "months": [
+  3,
+  6,
+  9,
+  12,
+  15,
+  18
+ ],
+ "labels": [
+  "PS1 (50H)",
+  "PS2 (250H)",
+  "PS3 (500H)",
+  "PS4 (750H)",
+  "PS5 (1000H)",
+  "PS6 (2000H)"
+ ],
+ "rows": [
+  {
+   "unitModel": "M108",
+   "material": "W52SP-30037",
+   "description": "KUBOTA ENGINE OIL (5 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    50,
+    250,
+    500,
+    750,
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Engine Oil 10,7 L"
+  },
+  {
+   "unitModel": "M108",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Front Axle , Brake & Diff 10,8 L"
+  },
+  {
+   "unitModel": "M108",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 4,
+   "uom": "PC",
+   "intervals": [
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Transmission 60 L"
+  },
+  {
+   "unitModel": "M108",
+   "material": "HH1C0-32430",
+   "description": "CARTRIDGE,OIL FILTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M108",
+   "material": "HHTA0-37710",
+   "itc": "W9501-45101",
+   "description": "ASSY FILTER (HYDRAULIC)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Hydraulic Oil Filter per 600 Hm dst/Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M108",
+   "material": "HH166-43560",
+   "description": "ASSY.CARTRIDGE (FUEL)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Fuel Filter per 400 Hm dst"
+  },
+  {
+   "unitModel": "M108",
+   "material": "1G311-43380",
+   "description": "ELEMENT (SEPARATOR)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Element Fuel Sparator per 500 Hm dst"
+  },
+  {
+   "unitModel": "M108",
+   "material": "55231-26150",
+   "itc": "W9503-41021",
+   "description": "ELEMENT,INNER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M108",
+   "material": "59700-26112",
+   "itc": "W9503-41011",
+   "description": "ASSY CLEANER,AIR O.B",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M108",
+   "material": "W52SP-30038",
+   "description": "KUBOTA COOLANT (4 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Coolant 10,7 L"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "W52SP-30037",
+   "description": "KUBOTA ENGINE OIL (5 L)",
+   "qty": 2,
+   "uom": "PC",
+   "intervals": [
+    50,
+    250,
+    500,
+    750,
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Engine Oil 7,2 L"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Front Axle 8 L"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Transmission 40 L"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "HH164-32430",
+   "description": "CARTRIDGE,OIL FILTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "HHTA0-37710",
+   "itc": "W9501-45101",
+   "description": "ASSY FILTER (HYDRAULIC)",
+   "qty": 2,
+   "uom": "PC",
+   "intervals": [
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Hydraulic Oil Filter per 500 Hm"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "15221-43170",
+   "itc": "W9501-21010B",
+   "description": "CARTRIDGE,FUEL FILTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Fuel Filter per 500 Hm"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "3A111-19130",
+   "itc": "W9501-D1061",
+   "description": "ASSY ELEMENT,INNER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "59800-26110",
+   "itc": "W9503-31031",
+   "description": "ASSY ELEMENT,OUTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M6040",
+   "material": "W52SP-30038",
+   "description": "KUBOTA COOLANT (4 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Coolant 9 L"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "W52SP-30037",
+   "description": "KUBOTA ENGINE OIL (5 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    50,
+    250,
+    500,
+    750,
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Engine Oil 10,7 L"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Front Axle & Diff 9 L"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 4,
+   "uom": "PC",
+   "intervals": [
+    750,
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Transmission 57 L"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "HH1C0-32430",
+   "description": "CARTRIDGE,OIL FILTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Oil filter per 500 Hm Ganti/Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "HHTA0-37710",
+   "itc": "W9501-45101",
+   "description": "ASSY FILTER (HYDRAULIC)",
+   "qty": 2,
+   "uom": "PC",
+   "intervals": [
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Hydraulic Oil Filter per 500 Hm"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "HH166-43560",
+   "description": "ASSY.CARTRIDGE (FUEL)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    500,
+    1000,
+    2000
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Fuel Filter per 500 Hm"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "55231-26150",
+   "itc": "W9503-41021",
+   "description": "ELEMENT,INNER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "59700-26112",
+   "itc": "W9503-41011",
+   "description": "ASSY CLEANER,AIR O.B",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1000,
+    2000
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M704K",
+   "material": "W52SP-30038",
+   "description": "KUBOTA COOLANT (4 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    2000
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Coolant 10 L"
+  }
+ ]
+},
+ {
+ "family": "Kubota",
+ "intervals": [
+  50,
+  300,
+  600,
+  900,
+  1200,
+  1800
+ ],
+ "months": [
+  3,
+  6,
+  9,
+  12,
+  15,
+  18
+ ],
+ "labels": [
+  "PS1 (50H)",
+  "PS2 (300H)",
+  "PS3 (600H)",
+  "PS4 (900H)",
+  "PS5 (1200H)",
+  "PS6 (1800H)"
+ ],
+ "rows": [
+  {
+   "unitModel": "M9540",
+   "material": "W52SP-30037",
+   "description": "KUBOTA ENGINE OIL (5 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    50,
+    300,
+    600,
+    900,
+    1200,
+    1800
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Oil Engine 10,7 L (with Filter)"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    600,
+    1200,
+    1800
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Front Axle & Diff 9,5 L"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "W52SP-30016",
+   "description": "KUBOTA OIL UDT13 (18 L)",
+   "qty": 4,
+   "uom": "PC",
+   "intervals": [
+    50,
+    600,
+    1200,
+    1800
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Transmission 60 L"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "HH1C0-32430",
+   "description": "CARTRIDGE,OIL FILTER",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    50,
+    300,
+    600,
+    900,
+    1200,
+    1800
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Oil filter per 600 Hm Ganti dst /Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "HHTA0-37710",
+   "itc": "W9501-45101",
+   "description": "ASSY FILTER (HYDRAULIC)",
+   "qty": 2,
+   "uom": "PC",
+   "intervals": [
+    50,
+    600,
+    1200,
+    1800
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Hydraulic Oil Filter per 300-600 Hm/Initial 50 Jam Diganti"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "HH166-43560",
+   "description": "ASSY.CARTRIDGE (FUEL)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    600,
+    1200,
+    1800
+   ],
+   "support": "PS1-PS3 Support By Bina Pertiwi",
+   "remarks": "Fuel Filter per 400-600 Hm dst"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "1G311-43380",
+   "description": "ELEMENT (SEPARATOR)",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    600,
+    1200,
+    1800
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Element Fuel Sparator per 500-600 Hm dst"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "3A155-11060",
+   "description": "ASSY CLEANER,AIR O.B",
+   "qty": 1,
+   "uom": "PC",
+   "intervals": [
+    1200,
+    1800
+   ],
+   "support": "Provide By Customer"
+  },
+  {
+   "unitModel": "M9540",
+   "material": "W52SP-30038",
+   "description": "KUBOTA COOLANT (4 L)",
+   "qty": 3,
+   "uom": "PC",
+   "intervals": [
+    1800
+   ],
+   "support": "Provide By Customer",
+   "remarks": "Collant 10 L"
+  }
+ ]
+},
  {
   "family": "ATEX Transporter",
   "intervals": [

@@ -22,6 +22,7 @@ const Master = lazyWithRetry(() => import('./pages/Master'))
 const Settings = lazyWithRetry(() => import('./pages/Settings'))
 const Performance = lazyWithRetry(() => import('./pages/Performance'))
 const DemandFinder = lazyWithRetry(() => import('./pages/DemandFinder'))
+const MonitorWo = lazyWithRetry(() => import('./pages/MonitorWo'))
 
 function DemoReseed() {
   useDemoReseed()
@@ -68,6 +69,7 @@ export default function App() {
                   <Route path="data-unit" element={<Navigate to="/units" replace />} />
                   <Route path="parts" element={<Parts />} />
                   <Route path="sourcing" element={<Sourcing />} />
+                  <Route path="monitor-wo" element={<MonitorWo />} />
                   <Route path="master" element={<Master />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="*" element={<Dashboard />} />

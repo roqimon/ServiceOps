@@ -19,10 +19,10 @@ import { IconGrid, IconWrench, IconBox, IconZap, IconBook, IconPanelLeft, IconPa
 const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.JSX.Element }[] = [
   { to: '/', label: 'Dashboard', icon: IconGrid },
   { to: '/units', label: 'Data Unit', icon: IconTruck },
-  { to: '/demand-finder', label: 'Demand Finder', icon: IconTarget },
   { to: '/plans', label: 'Plan Service', icon: IconWrench },
   { to: '/parts', label: 'Spare Part', icon: IconBox },
-  { to: '/sourcing', label: 'Sourcing', icon: IconZap },
+  { to: '/sourcing', label: 'Project', icon: IconZap },
+  { to: '/monitor-wo', label: 'Monitor WO', icon: IconClock },
   { to: '/master', label: 'Raw Data', icon: IconBook },
 ]
 
@@ -65,10 +65,10 @@ export function Layout() {
   const navItems = useMemo(() => [
     { to: '/', label: 'Dashboard', icon: IconGrid },
     { to: '/units', label: 'Data Unit', icon: IconTruck },
-    { to: '/demand-finder', label: 'Demand Finder', icon: IconTarget },
     { to: '/plans', label: 'Plan Service', icon: IconWrench },
     { to: '/parts', label: 'Spare Part', icon: IconBox },
-    { to: '/sourcing', label: 'Sourcing', icon: IconZap },
+    { to: '/sourcing', label: 'Project', icon: IconZap },
+    { to: '/monitor-wo', label: 'Monitor WO', icon: IconClock },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
   ], [canEdit])
 

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { registerApiRoutes } from './api.js'
 import { registerStIntegrationRoutes } from './stIntegrationApi.js'
+import { startWoDigestScheduler, stopWoDigestScheduler } from './monitorWoService.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { initWaBot, getBranchesWithSavedSessions } from './waBotService.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
@@ -209,8 +210,9 @@ export async function createServer() {
 export async function start() {
   const app = await createServer()
 
-  // Mulai Background Outbox Worker
+  // Mulai Background Outbox Worker & Scheduler Digest WO Pagi (08:00 WIB)
   startWaOutboxWorker(4000)
+  startWoDigestScheduler()
 
   // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
   try {
@@ -243,6 +245,7 @@ export async function start() {
   const shutdown = async (signal: string) => {
     console.info(`[ServiceOps Server] Menerima ${signal}, memulai graceful shutdown...`)
     stopWaOutboxWorker()
+    stopWoDigestScheduler()
     await app.close()
     process.exit(0)
   }

@@ -117,6 +117,68 @@ try {
   sysDb.exec('CREATE INDEX IF NOT EXISTS idx_outbox_provider_id ON wa_outbox(provider_msg_id);')
 } catch {}
 
+// Skema tabel Monitor WO (Master Type WO Resolution, Prefix Mapping, Assignment Mekanik, & Config WA Digest 08:00)
+sysDb.exec(`
+CREATE TABLE IF NOT EXISTS wo_resolution_types (
+  type_wo TEXT PRIMARY KEY,
+  desc TEXT NOT NULL,
+  jenis_wo TEXT NOT NULL,
+  max_days INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wo_prefix_mappings (
+  prefix TEXT PRIMARY KEY,
+  type_wo TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wo_overrides (
+  wo_number TEXT PRIMARY KEY,
+  mechanic TEXT NOT NULL DEFAULT '',
+  type_wo TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  manual_status TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wo_overrides_mech ON wo_overrides(mechanic);
+
+CREATE TABLE IF NOT EXISTS wo_wa_digest_config (
+  id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  send_time TEXT NOT NULL DEFAULT '08:00',
+  target_phone TEXT NOT NULL DEFAULT '082189682825',
+  target_name TEXT NOT NULL DEFAULT 'Rohim',
+  scope TEXT NOT NULL DEFAULT 'PILOT_3',
+  sla_filter TEXT NOT NULL DEFAULT 'ACTIVE_ALL',
+  workdays_only INTEGER NOT NULL DEFAULT 1,
+  last_sent_date TEXT NOT NULL DEFAULT '',
+  last_sent_at INTEGER NOT NULL DEFAULT 0,
+  last_status TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bitrix_wo_cache (
+  wo_number TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL DEFAULT '',
+  detail_path TEXT NOT NULL DEFAULT '',
+  customer TEXT NOT NULL DEFAULT '',
+  customer_id TEXT NOT NULL DEFAULT '',
+  unit_model TEXT NOT NULL DEFAULT '',
+  serial_number TEXT NOT NULL DEFAULT '',
+  job_description TEXT NOT NULL DEFAULT '',
+  responsible_name TEXT NOT NULL DEFAULT '',
+  bitrix_status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
+  workflow_status TEXT NOT NULL DEFAULT '',
+  order_type TEXT NOT NULL DEFAULT '',
+  bp_created_at TEXT NOT NULL DEFAULT '',
+  detail_fetched_at INTEGER NOT NULL DEFAULT 0,
+  synced_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bitrix_wo_status ON bitrix_wo_cache(bitrix_status, responsible_name);
+`)
+
 /**
  * Bersihkan idempotency key yang sudah kedaluwarsa.
  * KENAPA: tabel ini tumbuh tanpa batas (setiap payload save menghasilkan key baru),

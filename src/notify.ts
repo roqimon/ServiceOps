@@ -73,22 +73,33 @@ export function copyTsv(headers: string[], rows: string[][], successMsg = 'Disal
 export type Toast = { id: number; message: string; tone: 'ok' | 'err'; actionLabel?: string; onAction?: () => void }
 let toasts: Toast[] = []
 let listeners = new Set<() => void>()
+let activeToastTimer: ReturnType<typeof setTimeout> | null = null
 
 export function notify(message: string, tone: 'ok' | 'err' = 'ok', action?: { label: string; onClick: () => void }) {
-  const id = Date.now() + Math.random()
+  if (activeToastTimer) {
+    clearTimeout(activeToastTimer)
+    activeToastTimer = null
+  }
+  const existing = toasts[0]
+  const id = existing && existing.message === message && existing.tone === tone ? existing.id : Date.now() + Math.random()
   const item: Toast = { id, message, tone, actionLabel: action?.label, onAction: action?.onClick }
-  // Toast beraksi (mis. tombol Batal) bertahan lebih lama agar sempat diklik.
-  const life = action ? 12000 : 3200
-  toasts = [...toasts, item]
+  // Maksimal hanya 1 toast tampil agar tidak spam; toast biasa bertahan 3 detik, toast aksi bertahan 12 detik.
+  const life = action ? 12000 : 3000
+  toasts = [item]
   listeners.forEach((l) => l())
-  setTimeout(() => {
+  activeToastTimer = setTimeout(() => {
     toasts = toasts.filter((t) => t.id !== id)
+    activeToastTimer = null
     listeners.forEach((l) => l())
   }, life)
 }
 
 /** Tutup satu toast (dipakai setelah tombol aksinya diklik). */
 export function dismissToast(id: number): void {
+  if (activeToastTimer) {
+    clearTimeout(activeToastTimer)
+    activeToastTimer = null
+  }
   toasts = toasts.filter((t) => t.id !== id)
   listeners.forEach((l) => l())
 }

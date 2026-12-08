@@ -1,3 +1,4 @@
+import './loadEnv.js'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
@@ -9,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 import { registerApiRoutes } from './api.js'
 import { registerStIntegrationRoutes } from './stIntegrationApi.js'
+import { registerAutoTicketRoutes } from './autoTicketApi.js'
+import { startBitrixKeepAlive, stopBitrixKeepAlive } from './bitrixSessionService.js'
 import { startWoDigestScheduler, stopWoDigestScheduler } from './monitorWoService.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { initWaBot, getBranchesWithSavedSessions } from './waBotService.js'
@@ -19,17 +22,6 @@ import { recordRequestMetric } from './metrics.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 const distDir = path.join(projectRoot, 'dist')
-
-try {
-  if (typeof (process as any).loadEnvFile === 'function') {
-    const envPath = path.join(projectRoot, '.env')
-    if (fs.existsSync(envPath)) {
-      ;(process as any).loadEnvFile(envPath)
-    }
-  }
-} catch {
-  // Ignore error if .env cannot be read
-}
 
 const PORT = parseInt(process.env.PORT || '5174', 10)
 const HOST = process.env.HOST || '0.0.0.0'
@@ -182,6 +174,7 @@ export async function createServer() {
   // 6. Daftarkan API routes
   await registerApiRoutes(app)
   await registerStIntegrationRoutes(app)
+  await registerAutoTicketRoutes(app)
 
   // 7. Sajikan Static Files (SPA) jika dist/ tersedia (Production)
   if (fs.existsSync(distDir)) {
@@ -213,6 +206,7 @@ export async function start() {
   // Mulai Background Outbox Worker & Scheduler Digest WO Pagi (08:00 WIB)
   startWaOutboxWorker(4000)
   startWoDigestScheduler()
+  startBitrixKeepAlive()
 
   // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
   try {
@@ -246,6 +240,7 @@ export async function start() {
     console.info(`[ServiceOps Server] Menerima ${signal}, memulai graceful shutdown...`)
     stopWaOutboxWorker()
     stopWoDigestScheduler()
+    stopBitrixKeepAlive()
     await app.close()
     process.exit(0)
   }

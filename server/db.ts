@@ -177,7 +177,63 @@ CREATE TABLE IF NOT EXISTS bitrix_wo_cache (
   synced_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bitrix_wo_status ON bitrix_wo_cache(bitrix_status, responsible_name);
+
+-- Skema Auto Input Tiket Customer Care Bitrix & Manajemen Cookie Sesi
+CREATE TABLE IF NOT EXISTS bitrix_sessions (
+  account_key TEXT PRIMARY KEY,
+  username TEXT NOT NULL DEFAULT '',
+  cookies TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  last_verified_at INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS auto_ticket_settings (
+  id TEXT PRIMARY KEY,
+  sheet_url TEXT NOT NULL,
+  sheet_gid TEXT NOT NULL,
+  branch_id TEXT NOT NULL DEFAULT '11',
+  customer_code TEXT NOT NULL DEFAULT '41328',
+  customer_name TEXT NOT NULL DEFAULT 'PT PUTRA PERKASA ABADI',
+  lokasi TEXT NOT NULL DEFAULT 'Tanjung Enim',
+  contact TEXT NOT NULL DEFAULT 'PT PUTRA PERKASA ABADI',
+  no_hp TEXT NOT NULL DEFAULT '0000000000',
+  email TEXT NOT NULL DEFAULT 'test@test',
+  invoice_number TEXT NOT NULL DEFAULT '00000',
+  description_unit TEXT NOT NULL DEFAULT 'COMMODITY OPTIONAL',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auto_ticket_submissions (
+  row_key TEXT PRIMARY KEY,
+  sheet_gid TEXT NOT NULL DEFAULT '',
+  sheet_row_no TEXT NOT NULL DEFAULT '',
+  plan_date TEXT NOT NULL DEFAULT '',
+  code_unit TEXT NOT NULL DEFAULT '',
+  material_group TEXT NOT NULL DEFAULT '',
+  unit_model TEXT NOT NULL DEFAULT '',
+  status_servis TEXT NOT NULL DEFAULT '',
+  job_category TEXT NOT NULL DEFAULT '',
+  hm_unit TEXT NOT NULL DEFAULT '',
+  kerusakan_1 TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  bitrix_id TEXT NOT NULL DEFAULT '',
+  ticket_number TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  error_message TEXT NOT NULL DEFAULT '',
+  submitted_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auto_ticket_date ON auto_ticket_submissions(plan_date, status);
 `)
+
+// Migrasi kolom Apps Script pada tabel auto_ticket (untuk DB yang sudah terlanjur dibuat)
+try { sysDb.exec("ALTER TABLE auto_ticket_settings ADD COLUMN apps_script_url TEXT NOT NULL DEFAULT '';") } catch {}
+try { sysDb.exec("ALTER TABLE auto_ticket_settings ADD COLUMN apps_script_secret TEXT NOT NULL DEFAULT '';") } catch {}
+try { sysDb.exec("ALTER TABLE auto_ticket_settings ADD COLUMN default_job_category_id TEXT NOT NULL DEFAULT '20304';") } catch {}
+try { sysDb.exec("ALTER TABLE auto_ticket_submissions ADD COLUMN sheet_write_status TEXT NOT NULL DEFAULT '';") } catch {}
+try { sysDb.exec("ALTER TABLE auto_ticket_submissions ADD COLUMN sheet_write_message TEXT NOT NULL DEFAULT '';") } catch {}
 
 /**
  * Bersihkan idempotency key yang sudah kedaluwarsa.

@@ -1,8 +1,8 @@
 import type { StockRecord, BranchSummary } from '../types/stock'
 import { normalizePartNumber, extractItcPartNumbers } from '../utils/stockNormalizer'
-import { saveBranchStock, getBranchSummary, getBranchStockRecords, upsertBranchStockPartNumbers, getAllBranchSummaries } from './stockDb'
+import { saveBranchStock, getBranchSummary, getBranchStockRecords, upsertBranchStockPartNumbers } from './stockDb'
 import { getAllProjects, evaluateProjectReadiness, saveProject } from './projectStorage'
-import { saveStockPplb, getStockPplb, clearStockPplb, type StockItem } from '../db'
+import { saveStockPplb, getStockPplb, type StockItem } from '../db'
 
 /**
  * Event Name untuk notifikasi realtime antar modul/halaman
@@ -268,75 +268,3 @@ export async function reEvaluateAllProjects(
     return 0
   }
 }
-
-/**
- * 4. Inisialisasi Sinkronisasi Otomatis saat Aplikasi Dimuat
- * Memastikan status stok konsisten di seluruh modul (Spare Part, Plan Service, Project & RPL Tracker):
- * - Jika Central Stock (IndexedDB) KOSONG (0 SKU nasional):
- *   Kosongkan stok fisik db.stockPplb, re-alokasikan seluruh plan service ke not-ready,
- *   dan evaluasi ulang seluruh project di RPL Tracker menjadi empty (0 pcs).
- * - Jika Central Stock BERISI stok:
- *   Sinkronkan stok cabang origin (PLB) ke db.stockPplb dan re-evaluasi project.
- */
-export async function initializeStockSync(originBranch: string = 'PLB'): Promise<void> {
-  try {
-    const normOrigin = originBranch.trim().toUpperCase()
-    const allSummaries = await getAllBranchSummaries()
-    const totalNationalSku = allSummaries.reduce((sum, b) => sum + (b.skuCount || 0), 0)
-    const originSummary = allSummaries.find((b) => (b.plant || '').toUpperCase() === normOrigin)
-
-    // KASUS 1: Central Stock KOSONG (tidak ada cabang yang memiliki file stock / 0 SKU)
-    if (totalNationalSku === 0) {
-      const localStock = getStockPplb()
-      const localCount = Object.keys(localStock).length
-      let didChange = false
-
-      if (localCount > 0) {
-        clearStockPplb(true)
-        didChange = true
-      }
-
-      const currentProjects = getAllProjects()
-      const hasNonEmpty = currentProjects.some(
-        (p) => (p.summary?.readyLocalSku || 0) > 0 || (p.summary?.sourcingSku || 0) > 0
-      )
-      if (hasNonEmpty) {
-        await reEvaluateAllProjects(normOrigin, {})
-        didChange = true
-      }
-
-      if (didChange) {
-        dispatchStockUpdatedEvent({ branch: 'ALL', source: 'empty-init' })
-      }
-      return
-    }
-
-    // KASUS 2: Central Stock memiliki data
-    const localStock = getStockPplb()
-    const localCount = Object.keys(localStock).length
-    let didSync = false
-
-    if (originSummary && originSummary.skuCount > 0) {
-      if (localCount === 0) {
-        console.log(`[stockSyncService] Memuat ${originSummary.skuCount} SKU dari database nasional ke stok lokal ${normOrigin}...`)
-        const records = await getBranchStockRecords(normOrigin)
-        if (records && records.length > 0) {
-          await syncBranchStockToLocalPplb(normOrigin, records, originSummary.fileName || 'National Stock DB')
-          didSync = true
-        }
-      }
-    } else {
-      if (localCount > 0) {
-        clearStockPplb(true)
-        didSync = true
-      }
-    }
-
-    if (didSync) {
-      await reEvaluateAllProjects(normOrigin)
-    }
-  } catch (err) {
-    console.warn('[stockSyncService] Inisialisasi sinkronisasi gagal:', err)
-  }
-}
-

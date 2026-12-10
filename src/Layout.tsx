@@ -78,19 +78,6 @@ export function Layout() {
     safeSetItem('serviceops:sidebar', collapsed ? '1' : '0')
   }, [collapsed])
 
-  // Siapkan halaman navigasi utama setelah dashboard mulai stabil agar URL dan konten
-  // tidak tertinggal satu sama lain pada kunjungan pertama, terutama di navigasi ponsel.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      preloadRoute('/plans')
-      preloadRoute('/parts')
-      preloadRoute('/sourcing')
-      preloadRoute('/units')
-    }, 1000)
-    return () => window.clearTimeout(timer)
-  }, [])
-
-
   // If maintenance mode is active and user is not Super Admin (HO), display Maintenance Screen
   if (maintenanceMode && !isSuperAdmin) {
     return (

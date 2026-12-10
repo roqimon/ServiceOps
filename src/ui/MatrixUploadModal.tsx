@@ -1,8 +1,7 @@
 import { useState, useRef, useMemo } from 'react'
-import * as XLSX from 'xlsx'
 import { Modal } from './Modal'
 import { Badge } from './Badge'
-import { parseMatrixWorkbook, type MatrixParseResult } from '../services/matrixExcelParser'
+import type { MatrixParseResult } from '../services/matrixExcelParser'
 import { importServiceMatrixData } from '../db'
 
 interface MatrixUploadModalProps {
@@ -28,7 +27,9 @@ export function MatrixUploadModal({ onClose, onSuccess }: MatrixUploadModalProps
     setParseResult(null)
 
     try {
-      const buffer = await file.arrayBuffer()
+      const [buffer, XLSX, { parseMatrixWorkbook }] = await Promise.all([
+        file.arrayBuffer(), import('xlsx'), import('../services/matrixExcelParser'),
+      ])
       const wb = XLSX.read(buffer, { type: 'array' })
       const result = parseMatrixWorkbook(wb)
       setParseResult(result)

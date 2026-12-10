@@ -17,7 +17,7 @@ import {
   type SourcingProject,
 } from '../services/projectStorage'
 import { notify } from '../notify'
-import { initializeStockSync, STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateAllProjects } from '../services/stockSyncService'
+import { STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateAllProjects } from '../services/stockSyncService'
 
 export default function Sourcing() {
   const isMobile = useIsMobile(768)
@@ -103,8 +103,6 @@ export default function Sourcing() {
   }, [db.sourcingProjects])
 
   useEffect(() => {
-    initializeStockSync(originBranch)
-
     const handleSync = (e: any) => {
       refreshProjects()
       if (e?.type === PROJECTS_SYNC_EVENT && e?.detail?.updatedCount) {

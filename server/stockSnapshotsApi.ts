@@ -57,6 +57,7 @@ export interface StockSnapshotStore {
 export interface StockSnapshotApiDependencies {
   authenticateRead(req: FastifyRequest, reply: FastifyReply): Promise<StockSnapshotCaller | null>
   authenticateWrite(req: FastifyRequest, reply: FastifyReply): Promise<StockSnapshotCaller | null>
+  onChanged?: () => void
   store: StockSnapshotStore
 }
 
@@ -218,6 +219,7 @@ export async function registerStockSnapshotsApi(
           uploadedBy: caller.identity,
         })
         if (!snapshot) return reply.status(409).send({ ok: false, error: 'Snapshot telah berubah di server. Muat ulang sebelum mengunggah lagi.', code: 'STOCK_SNAPSHOT_VERSION_CONFLICT' })
+        dependencies.onChanged?.()
         return reply.send({ ok: true, snapshot })
       } catch {
         return replyStoreUnavailable(reply)
@@ -244,6 +246,7 @@ export async function registerStockSnapshotsApi(
       try {
         const removed = await dependencies.store.remove(plant, expectedVersion, caller.identity)
         if (!removed) return reply.status(409).send({ ok: false, error: 'Snapshot telah berubah atau sudah dihapus. Muat ulang daftar stok.', code: 'STOCK_SNAPSHOT_VERSION_CONFLICT' })
+        dependencies.onChanged?.()
         return { ok: true, plant }
       } catch {
         return replyStoreUnavailable(reply)
@@ -258,6 +261,7 @@ export async function registerStockSnapshotsApi(
 
     try {
       const deletedCount = await dependencies.store.clear(caller.identity)
+      if (deletedCount > 0) dependencies.onChanged?.()
       return { ok: true, deletedCount }
     } catch {
       return replyStoreUnavailable(reply)

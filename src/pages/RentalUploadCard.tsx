@@ -1,13 +1,13 @@
 import React, { useState, useMemo } from 'react'
-import * as XLSX from 'xlsx'
+import type { WorkBook } from 'xlsx'
 import { useApp } from '../useApp'
 import { quickSyncRentalPalembang, importRentalExcelData } from '../db'
-import { parseRentalWorksheet, type RentalImportResult } from '../rentalImport'
+import type { RentalImportResult } from '../rentalImport'
 import { normalizeBranchCode } from '../rules'
 import { notify } from '../notify'
 import { useAuth } from '../auth'
 import { Badge } from '../ui/Badge'
-import { Modal } from '../ui'
+import { Modal } from '../ui/Modal'
 
 interface RentalUploadCardProps {
   currentBranch?: string
@@ -18,7 +18,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
   const { canEdit } = useAuth()
   const [isProcessing, setIsProcessing] = useState(false)
   const [previewResult, setPreviewResult] = useState<RentalImportResult | null>(null)
-  const [pendingWorkbook, setPendingWorkbook] = useState<XLSX.WorkBook | null>(null)
+  const [pendingWorkbook, setPendingWorkbook] = useState<WorkBook | null>(null)
   const [selectedBranch, setSelectedBranch] = useState<string>(() => normalizeBranchCode(currentBranch) || 'PLB')
   const [isDragging, setIsDragging] = useState(false)
 
@@ -60,7 +60,9 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
 
     try {
       setIsProcessing(true)
-      const buffer = await file.arrayBuffer()
+      const [buffer, XLSX, { parseRentalWorksheet }] = await Promise.all([
+        file.arrayBuffer(), import('xlsx'), import('../rentalWorksheet'),
+      ])
       const wb = XLSX.read(buffer, { type: 'array' })
 
       let targetWs = wb.Sheets['PLAN PS Rental 2026'] || wb.Sheets['Plan PS Rental 2026'] || wb.Sheets['Rental']
@@ -90,7 +92,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
     }
   }
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!canEdit) {
       notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor rental.', 'err')
       return
@@ -104,7 +106,7 @@ export const RentalUploadCard: React.FC<RentalUploadCardProps> = ({ currentBranc
     const wbToUse = pendingWorkbook ?? { Sheets: {}, SheetNames: [] }
     try {
       setIsProcessing(true)
-      const stats = importRentalExcelData(wbToUse, previewResult.branch)
+      const stats = await importRentalExcelData(wbToUse, previewResult.branch)
       if (stats.warning || !Array.isArray(stats.units) || stats.units.length === 0) {
         notify(stats.warning || 'Import dibatalkan karena tidak ada unit terbaca.', 'err')
         return

@@ -36,7 +36,7 @@ function hasCompatibleStockSnapshotCollectionShape(value: any): boolean {
   const fields = new Map<string, any>(value.fields.map((field: any) => [field?.name, field]))
   for (const expected of STOCK_SNAPSHOT_COLLECTION_SCHEMA.fields) {
     const actual = fields.get(expected.name)
-    if (!actual || actual.type !== expected.type || actual.required !== true) return false
+    if (!actual || actual.type !== expected.type) return false
   }
 
   const allowedNames = new Set([...STOCK_SNAPSHOT_COLLECTION_SCHEMA.fields.map((field) => field.name), 'id', 'created', 'updated'])
@@ -49,7 +49,7 @@ export function isCompatibleStockSnapshotCollection(value: any): boolean {
   const fields = new Map<string, any>(value.fields.map((field: any) => [field.name, field]))
   for (const expected of STOCK_SNAPSHOT_COLLECTION_SCHEMA.fields) {
     const actual = fields.get(expected.name)
-    for (const property of ['min', 'max', 'maxSize', 'pattern'] as const) {
+    for (const property of ['required', 'min', 'max', 'maxSize', 'pattern'] as const) {
       if (expected[property] !== undefined && actual[property] !== expected[property]) return false
     }
   }

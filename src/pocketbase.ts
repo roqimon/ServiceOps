@@ -605,51 +605,28 @@ export async function loadAllBranchMetaFromPocketBase(): Promise<Array<{ branch_
   }
 }
 
-export function subscribeBranchRealtime(
-  onBranchUpdate: (branchCode: string, remoteData: any, remoteUpdatedAt: string) => void
-): () => void {
-  let unsub: (() => void) | null = null
-  let isCancelled = false
+export function subscribeBranchRealtime(onBranchUpdate: (branchCode: string) => void): () => void {
+  let unsubscribe: (() => Promise<void>) | null = null
+  let cancelled = false
 
-  const init = async () => {
+  void (async () => {
     try {
-      // WAJIB: Pastikan otentikasi PB selesai dulu sebelum subscribe.
-      // Tanpa token, PocketBase menganggap koneksi ini tamu (guest).
-      // Aturan branch_databases menolak guest sehingga event realtime tidak pernah dikirim PB.
       await ensurePocketBaseAuth()
-      if (isCancelled) return
-
-      unsub = await pb.collection('branch_databases').subscribe('*', (e: any) => {
-        if (!e.record) return
-        const branchCode = (e.record.branch_code || '').toUpperCase()
-        const rawData = e.record.data
-        if (!rawData) return
-        const recordData = typeof rawData === 'string' ? JSON.parse(rawData) : rawData
-
-        // Abaikan jika update berasal dari sesi browser ini sendiri
-        if (recordData._lastSenderId && recordData._lastSenderId === CLIENT_SESSION_ID) {
-          return
-        }
-
-        const remoteUpdatedAt = e.record.updated_at || e.record.updated || ''
-        recordData._cloudUpdatedAt = remoteUpdatedAt
-        onBranchUpdate(branchCode, recordData, remoteUpdatedAt)
-      })
-      console.info('[PocketBase Realtime] Terhubung ke SSE broadcast sinkronisasi instan dengan autentikasi.')
+      if (cancelled) return
+      const stop = await pb.collection('branch_databases').subscribe('*', event => {
+        const branch = String(event.record?.branch_code || '').toUpperCase()
+        if (!cancelled && branch) onBranchUpdate(branch)
+      }, { fields: 'branch_code' })
+      if (cancelled) await stop()
+      else unsubscribe = stop
     } catch (err) {
-      console.warn('[PocketBase Realtime] Gagal subscribe:', err)
+      if (!cancelled) console.warn('[PocketBase Realtime] Gagal subscribe:', err)
     }
-  }
-
-  init()
+  })()
 
   return () => {
-    isCancelled = true
-    if (unsub) {
-      try { unsub() } catch {}
-    } else {
-      pb.collection('branch_databases').unsubscribe('*').catch(() => {})
-    }
+    cancelled = true
+    void unsubscribe?.().catch(() => {})
   }
 }
 

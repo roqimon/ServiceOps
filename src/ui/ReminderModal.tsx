@@ -242,7 +242,7 @@ export function ReminderModal({ onClose, initialCategory = 'all', onOpenWaBot }:
         status: 'done',
         updatedAt: new Date().toISOString(),
       })
-      scheduleDiskSync(db, true)
+      scheduleDiskSync(true)
       notify(`Pekerjaan ${item.plan.job} berhasil ditandai selesai!`, 'ok')
     }
   }

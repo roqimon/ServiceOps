@@ -8,7 +8,6 @@ import { Toasts } from './ui/Toasts'
 import { useDemoReseed, initDiskSync, startNetworkSync } from './db'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { lazyWithRetry } from './utils/lazyWithRetry'
-import { initializeStockSync } from './services/stockSyncService'
 import { ensurePocketBaseAuth } from './pocketbase'
 
 import { PageContentLoader } from './ui/PageContentLoader'
@@ -42,10 +41,6 @@ export default function App() {
 
     // Jalankan auto-sync realtime antar-perangkat (PocketBase SSE & WiFi LAN)
     const stopNetworkSync = startNetworkSync()
-
-    initializeStockSync().catch((err) => {
-      console.warn('[App] Inisialisasi sinkronisasi stok:', err)
-    })
 
     return () => {
       stopNetworkSync()

@@ -1,3 +1,4 @@
+import { broadcastRealtimeEvent } from './api.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
@@ -102,6 +103,7 @@ export async function registerStIntegrationRoutes(app: FastifyInstance) {
 
     try {
       const result = await syncBitrixListsWorkOrders({ maxDetailFetch: 200, includeCompletedPages: 2 })
+      if (result.ok) broadcastRealtimeEvent({ type: 'monitor_wo_changed' })
       return result
     } catch (err: any) {
       return reply.code(500).send({ ok: false, error: err?.message || 'Gagal sinkronisasi dari Bitrix lists.php' })
@@ -154,6 +156,7 @@ export async function registerStIntegrationRoutes(app: FastifyInstance) {
       const updatedTypes = Array.isArray(body.types) ? upsertWoResolutionTypes(body.types) : 0
       const updatedPrefixes = Array.isArray(body.prefixes) ? upsertWoPrefixMappings(body.prefixes) : 0
       const data = getMonitorWoCatalog()
+      if (updatedTypes || updatedPrefixes) broadcastRealtimeEvent({ type: 'monitor_wo_changed' })
       return { ok: true, updatedTypes, updatedPrefixes, ...data }
     } catch (err: any) {
       return reply.code(500).send({ ok: false, error: err?.message || 'Gagal menyimpan aturan resolution' })
@@ -181,6 +184,7 @@ export async function registerStIntegrationRoutes(app: FastifyInstance) {
 
     try {
       const updated = upsertWoOverrides(body.items, caller.identity)
+      if (updated) broadcastRealtimeEvent({ type: 'monitor_wo_changed' })
       return { ok: true, updated }
     } catch (err: any) {
       return reply.code(500).send({ ok: false, error: err?.message || 'Gagal menyimpan assignment WO' })

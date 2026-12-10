@@ -12,11 +12,11 @@ import { addMonths, getNextWorkingDay, addDays, diffDays } from './dates'
 import { getCustomerCode } from './customerColors'
 import { findCustomer, isMechanic } from './selectors'
 import { getEquipmentWarrantyEnd, getEquipmentWarrantyStart, getEquipmentDeliveryDate } from './warrantyData'
-import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteUpdatedAt, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime, ensurePocketBaseAuth } from './pocketbase'
+import { supabase, isSupabaseConfigured, loadBranchDbFromSupabase, saveBranchDbToSupabase, loadAllBranchDatabasesFromSupabase, lastSavedCloudTimestamp, syncBroadcastChannel, CLIENT_SESSION_ID, getBranchRemoteMeta, loadAllBranchMetaFromSupabase, subscribeBranchRealtime, ensurePocketBaseAuth } from './pocketbase'
 import { mergeBranchData } from './cloudMerge'
 import { safeStorage, safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage'
 import { idbGet, idbSet } from './utils/idbStorage'
-import { ensurePalembangRentalFleet, parseRentalWorksheet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
+import { ensurePalembangRentalFleet, applyRentalData, type RentalImportResult, PALEMBANG_RENTAL_RAW_DATA, buildRentalEntities, RENTAL_CUSTOMER_ID } from './rentalImport'
 import { reallocatePplbStockToAllPlans } from './partsCalc'
 export { reallocatePplbStockToAllPlans } from './partsCalc'
 import { isEditAllowed } from './utils/authCheck'
@@ -2357,9 +2357,12 @@ export const isLocalServer = typeof window !== 'undefined' && (
   window.location.hostname === '127.0.0.1' ||
   window.location.hostname.startsWith('192.168.') ||
   window.location.hostname.startsWith('10.') ||
-  window.location.hostname.startsWith('172.') ||
-  window.location.protocol.startsWith('http')
+  /^172\.(1[6-9]|2\d|3[01])\./.test(window.location.hostname) ||
+  window.location.hostname.endsWith('.local')
 )
+
+const hasServerApi = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
+const activeBranch = () => safeGetItem('serviceops:current_branch', 'PLB').trim().toUpperCase()
 
 let diskSyncTimer: ReturnType<typeof setTimeout> | null = null
 let lastLocalMutationAt = 0
@@ -2539,8 +2542,10 @@ export async function pushDeltaMutation(params: {
 
     if (res.ok) {
       const data = await res.json().catch(() => null)
-      if (typeof data?.dbVersion === 'number') {
-        diskVersion = data.dbVersion
+      if (currentBranch === activeBranch() && typeof data?.dbVersion === 'number'
+        && (diskVersion === null || data.dbVersion > diskVersion)) {
+        if (diskVersion !== null && data.dbVersion === diskVersion + 1) diskVersion = data.dbVersion
+        else void pullBranchFromCloud(currentBranch)
       }
       return true
     }
@@ -2596,6 +2601,8 @@ export function applyDeltaMutationLocally(payload: any): void {
     ;(db as any)[t] = currentArr.filter((x: any) => !idSet.has(x.id))
   } else if (op === 'saveSourcingProjects' && Array.isArray(items)) {
     db.sourcingProjects = items
+  } else if (op === 'saveDemandSimulations' && Array.isArray(items)) {
+    db.demandSimulations = items
   } else if (op === 'savePlanParts' && planId) {
     if (Array.isArray(db.servicePlans)) {
       const plans = [...db.servicePlans]
@@ -2605,6 +2612,7 @@ export function applyDeltaMutationLocally(payload: any): void {
           ...plans[pIdx],
           partStatus: partStatus || plans[pIdx].partStatus,
           partReady: partStatus === 'ready',
+          updatedAt: payload.timestamp || plans[pIdx].updatedAt,
         }
         db.servicePlans = plans
       }
@@ -2631,7 +2639,7 @@ export function applyDeltaMutationLocally(payload: any): void {
       const idSet = new Set(planIds)
       db.servicePlans = db.servicePlans.map((p) => {
         if (idSet.has(p.id)) {
-          return { ...p, partStatus, partReady: partStatus === 'ready' }
+          return { ...p, partStatus, partReady: partStatus === 'ready', updatedAt: payload.timestamp || p.updatedAt }
         }
         return p
       })
@@ -2641,7 +2649,7 @@ export function applyDeltaMutationLocally(payload: any): void {
       db.servicePlans = db.servicePlans.map((p) => {
         const st = planStatusMap[p.id]
         if (st && st !== p.partStatus) {
-          return { ...p, partStatus: st, partReady: st === 'ready' }
+          return { ...p, partStatus: st, partReady: st === 'ready', updatedAt: payload.timestamp || p.updatedAt }
         }
         return p
       })
@@ -2664,26 +2672,8 @@ export function applyDeltaMutationLocally(payload: any): void {
     }
   }
 
-  // Clone immutable agar React hooks (useSyncExternalStore) mendeteksi pembaruan
-  db = {
-    ...db,
-    updatedAt: payload.timestamp || new Date().toISOString(),
-    customers: [...db.customers],
-    units: [...db.units],
-    servicePlans: [...db.servicePlans],
-    partRequirements: [...db.partRequirements],
-    pendingParts: [...(db.pendingParts || [])],
-    materials: [...db.materials],
-    mechanics: [...db.mechanics],
-    serviceMatrix: [...db.serviceMatrix],
-    serviceExecutions: [...(db.serviceExecutions || [])],
-    sourcingProjects: Array.isArray(db.sourcingProjects) ? [...db.sourcingProjects] : [],
-  }
-
-  try {
-    const serialized = JSON.stringify(db)
-    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-  } catch {}
+  db = { ...db, updatedAt: payload.timestamp || new Date().toISOString() }
+  cacheRemoteDb()
 
   // Panggil semua subscriber UI
   listeners.forEach((l) => {
@@ -2692,7 +2682,6 @@ export function applyDeltaMutationLocally(payload: any): void {
 }
 
 export function scheduleDiskSync(
-  currentDb: DB,
   immediate = false,
   options?: { forceOverwrite?: boolean; skipCloud?: boolean }
 ): void {
@@ -2703,14 +2692,18 @@ export function scheduleDiskSync(
     diskSyncTimer = null
   }
 
+  const currentBranch = activeBranch()
   const syncFn = async () => {
+    diskSyncTimer = null
+    if (currentBranch !== activeBranch()) return
+    const currentDb = db
+    const savedIds = new Set(sessionMutatedIds)
     try {
-      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
       const snapshotMutationAt = lastLocalMutationAt
       // LINDUNGAN: data contoh dari seed fallback TIDAK BOLEH dikirim ke server.
       // Kalau tidak, browser dengan localStorage kosong akan menimpa data cabang asli.
       const seedFallbackBelumAdaAksi = loadedFromSeedFallback && lastLocalMutationAt === 0
-      if (isLocalServer && !seedFallbackBelumAdaAksi) {
+      if (hasServerApi && !seedFallbackBelumAdaAksi) {
         try {
           const sendForce = forceNextSave
           const payloadStr = JSON.stringify(currentDb)
@@ -2736,22 +2729,20 @@ export function scheduleDiskSync(
             },
             body: payloadStr,
           })
+          if (currentBranch !== activeBranch()) return
           if (res.ok) {
             forceNextSave = false
             if (saveBlocked) { saveBlocked = null; notifyListeners() }
             try {
               const meta = await res.json()
-              if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
-              if (meta?.lastSaved) {
-                lastSyncTimestamp = meta.lastSaved
-              } else {
-                lastSyncTimestamp = Date.now()
-              }
-            } catch {
-              lastSyncTimestamp = Date.now()
-            }
+              if (currentBranch !== activeBranch()) return
+              if (typeof meta?.dbVersion === 'number') diskVersion = Math.max(diskVersion ?? 0, meta.dbVersion)
+            } catch { /* old server response */ }
             lastCloudSyncTimestamp = Date.now()
-            lastCloudPersistedMutationAt = snapshotMutationAt
+            lastCloudPersistedMutationAt = Math.max(lastCloudPersistedMutationAt, snapshotMutationAt)
+            if (lastLocalMutationAt === snapshotMutationAt) {
+              for (const id of savedIds) sessionMutatedIds.delete(id)
+            }
             // Prune tombstones yang sudah sukses tersimpan di server
             if (sessionDeletedIds.size > 500) {
               const keep = new Set(Array.from(sessionDeletedIds).slice(-500))
@@ -2767,7 +2758,6 @@ export function scheduleDiskSync(
             // Konflik versi (bukan safety gate): user lain menyimpan lebih dulu.
             // Selamatkan perubahan mereka dengan merge, lalu coba sekali lagi.
             if (body?.code === 'STALE_WRITE') {
-              if (typeof body.serverVersion === 'number') diskVersion = body.serverVersion
               if (staleRetriedVersion !== body.serverVersion) {
                 staleRetriedVersion = body.serverVersion ?? null
                 try {
@@ -2778,13 +2768,15 @@ export function scheduleDiskSync(
                     const freshData = await fresh.json()
                     const merged = mergeBranchData(freshData, db, sessionDeletedIds, sessionMutatedIds)
                     if (merged?.merged) {
+                      const freshVersion = fresh.headers.get('x-db-version')
+                      diskVersion = freshVersion === null ? null : Number(freshVersion)
                       db = normalizeLoadedBranchDb(merged.merged)
                       purgeDeletedFromDb(db)
                       persist()
                     }
                   }
                 } catch { /* merge gagal -> laporkan konflik saja */ }
-                scheduleDiskSync(db)
+                scheduleDiskSync()
                 return
               }
               notify(
@@ -2906,7 +2898,7 @@ export function scheduleDiskSync(
 // Pastikan antrian sinkronisasi segera ditulis sebelum tab ditutup/di-refresh
 if (typeof window !== 'undefined') {
   const flushOnExit = () => {
-      if (!diskSyncTimer) return
+      if (!diskSyncTimer || !isEditAllowed()) return
       clearTimeout(diskSyncTimer)
       diskSyncTimer = null
       const currentBranch = safeStorage.getItem('serviceops:current_branch') || 'PLB'
@@ -2927,6 +2919,7 @@ if (typeof window !== 'undefined') {
             __payload: payload,
             __idempotencyKey: idemKey,
             __dbVersion: diskVersion,
+            __clientSessionId: CLIENT_SESSION_ID,
             __user: safeGetItem('serviceops:auth_user', ''),
             __branchSession: getBranchSession(),
           })
@@ -2972,10 +2965,15 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushOnExit)
 }
 
-let lastSyncTimestamp = Date.now()
 let lastCloudSyncTimestamp = Date.now()
 export let lastKnownCloudUpdatedAt: string | null = null
-let isPullingFromCloud = false
+let pullInFlight: Promise<boolean> | null = null
+let queuedPull = false
+let queuedForce = false
+let branchGeneration = 0
+export const STOCK_SNAPSHOTS_CHANGED_EVENT = 'serviceops:stock-snapshots-changed'
+export const MONITOR_WO_CHANGED_EVENT = 'serviceops:monitor-wo-changed'
+export const REALTIME_RECONNECTED_EVENT = 'serviceops:realtime-reconnected'
 
 function normalizeLoadedBranchDb(data: any): DB {
   const norm: DB = {
@@ -3024,56 +3022,16 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   syncPlansWithUnitsAndCustomers(db)
   // Pastikan alokasi stok part plan service selalu sinkron dengan db.stockPplb
   reallocatePplbStockToAllPlans(db)
-  // Sembuhkan rantai plan jika perlu dan simpan balik LOKAL saja (JANGAN kirim balik ke cloud!)
-  if (ensureFullChain(db, currentBranch)) scheduleDiskSync(db, false, { skipCloud: true })
+  ensureRentalMatrix(db)
+  ensureFullChain(db, currentBranch)
+  loadedFromSeedFallback = false
 
-  try {
-    const serialized = JSON.stringify(db)
-    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-    safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
-    idbSet(EMERGENCY_SNAPSHOT_KEY, {
-      timestamp: new Date().toISOString(),
-      db,
-    }).catch(() => {})
-    // FIX: cache IndexedDB WAJIB ikut ditulis. Sebelumnya hanya localStorage yang diperbarui,
-    // sehingga boot berikutnya memuat cache IDB lama (db.ts load path memprioritaskan IDB)
-    // dan mengembalikan angka usang -> dua device menampilkan data berbeda.
-    idbSet(KEY, db).catch(() => {})
-  } catch { /* non-fatal */ }
+  cacheRemoteDb()
 
   if (remoteData._cloudUpdatedAt) {
     lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
   } else if (remoteData.updatedAt) {
     lastKnownCloudUpdatedAt = remoteData.updatedAt
-  }
-
-  // Jika di server lokal, perbarui juga file disk fisik (data/db_CABANG.json)
-  if (isLocalServer) {
-    try {
-      // Optimistic lock + idempotency: jalur ini menerapkan data dari device lain,
-      // jadi wajib memakai versi terkini dan kunci idempoten yang sama polanya.
-      const payloadStr = JSON.stringify(db)
-      fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-branch-code': currentBranch,
-          'x-idempotency-key': `apply-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payloadStr)}`,
-          ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
-          ...getAuthHeader(),
-          ...getUserHeader(),
-          ...getBranchSessionHeader(),
-        },
-        body: payloadStr,
-      }).then(async (res) => {
-        if (res.ok) {
-          try {
-            const meta = await res.json()
-            if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
-          } catch { /* respons tanpa body */ }
-        }
-      }).catch(() => {})
-    } catch { /* non-fatal */ }
   }
 
   listeners.forEach((l) => {
@@ -3083,289 +3041,236 @@ export function applyRemoteBranchData(currentBranch: string, remoteData: any): b
   return true
 }
 
-export async function pullBranchFromCloud(branchCode?: string, force = false): Promise<boolean> {
-  if (isPullingFromCloud || typeof window === 'undefined') return false
-  if (diskSyncTimer !== null && !force) return false // Jangan timpa jika user sedang mengetik atau mengedit lokal
+function cacheRemoteDb() {
+  // Write the offline snapshot once per burst while the UI updates immediately.
+  if (remoteCacheTimer !== null) return
+  remoteCacheTimer = setTimeout(() => {
+    remoteCacheTimer = null
+    const serialized = JSON.stringify(db)
+    safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
+    safeStorage.removeItem(EMERGENCY_SNAPSHOT_KEY)
+    void idbSet(KEY, db).catch(() => {})
+  }, 250)
+}
 
-  const currentBranch = (branchCode || safeGetItem('serviceops:current_branch', 'PLB')).trim().toUpperCase()
-  if (currentBranch === 'HO') {
-    const ok = await loadAggregatedBranchesForSU()
-    return ok
+let remoteCacheTimer: ReturnType<typeof setTimeout> | null = null
+
+function applyServerDelta(delta: any): boolean {
+  if (!delta || !delta.table || !delta.op || delta.dbVersion !== (diskVersion ?? -2) + 1) {
+    return false
   }
-
-  // HEMAT EGRESS / DETEKSI CEPAT: Cek meta server sebelum mengunduh blob utuh bila bukan forced event.
-  if (!force) {
-    try {
-      const metaRes = await fetch(`/api/db-meta?branch=${encodeURIComponent(currentBranch)}`, {
-        headers: await authHeaderAsync(),
-        cache: 'no-store',
-      })
-      if (metaRes.ok) {
-        const meta = await metaRes.json()
-        const remoteVersion = meta?.dbVersion
-        const remoteLastSaved = meta?.lastSaved
-        if (
-          remoteVersion != null &&
-          diskVersion != null &&
-          remoteVersion <= diskVersion &&
-          (!remoteLastSaved || (lastSyncTimestamp && remoteLastSaved <= lastSyncTimestamp))
-        ) {
-          return false
-        }
-      } else {
-        const meta = await getBranchRemoteMeta(currentBranch)
-        const remoteUpdatedAt = meta?.updatedAt || null
-        const localTime = lastKnownCloudUpdatedAt || (db as any)?._cloudUpdatedAt
-        const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
-        const contentDiverged =
-          meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
-        if (!contentDiverged && remoteUpdatedAt && localTime && remoteUpdatedAt <= localTime) {
-          return false
-        }
-      }
-    } catch {}
+  if (delta.senderId === CLIENT_SESSION_ID) {
+    diskVersion = delta.dbVersion
+  } else {
+    applyDeltaMutationLocally(delta)
   }
+  return true
+}
 
-  isPullingFromCloud = true
+async function reconcileBranch(branch: string, generation: number, forceSnapshot: boolean): Promise<boolean> {
+  const stillActive = () => generation === branchGeneration && branch === activeBranch()
+  if (branch === 'HO') return loadAggregatedBranchesForSU()
+  const query = `branch=${encodeURIComponent(branch)}`
   try {
-    // 1. Coba jalur cepat server fisik (/api/load-db) — terkompresi gzip oleh Nginx, respon instan < 300ms
-    try {
-      const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, {
-        headers: await authHeaderAsync(),
-        cache: 'no-store',
-      })
-      if (loadRes.ok) {
-        const diskData = await loadRes.json()
-        if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
-          const vHeader = loadRes.headers.get('x-db-version')
-          if (vHeader) diskVersion = Number(vHeader)
-          const sHeader = loadRes.headers.get('x-last-saved')
-          if (sHeader) lastSyncTimestamp = Number(sHeader)
-          return applyRemoteBranchData(currentBranch, diskData)
+    const before = diskVersion
+    if (!forceSnapshot && before !== null) {
+      const metaResponse = await fetch(`/api/db-meta?${query}`, { cache: 'no-store' })
+      if (metaResponse.ok) {
+        const { dbVersion } = await metaResponse.json()
+        if (!stillActive()) return false
+        if (typeof dbVersion === 'number' && dbVersion === diskVersion) return false
+        if (typeof dbVersion === 'number' && dbVersion > before && diskVersion === before) {
+          const changes = await fetch(`/api/db-changes?${query}&after=${before}`, {
+            headers: { ...await authHeaderAsync(), ...getBranchSessionHeader() },
+            cache: 'no-store',
+          })
+          if (changes.ok) {
+            const { deltas, dbVersion: latest } = await changes.json()
+            if (!stillActive()) return false
+            if (Array.isArray(deltas) && diskVersion === before
+              && deltas.length === latest - before
+              && deltas.every((delta, i) => delta?.dbVersion === before + i + 1 && delta.table && delta.op)) {
+              for (const delta of deltas) applyServerDelta(delta)
+              return deltas.length > 0
+            }
+          }
         }
       }
-    } catch {
-      // Fallback ke PocketBase SDK jika jalur /api/load-db tidak merespon
     }
 
-    // 2. Fallback PocketBase SDK langsung
-    const remoteData = await loadBranchDbFromSupabase(currentBranch)
-    return applyRemoteBranchData(currentBranch, remoteData)
-  } catch (err) {
-    console.warn('[ServiceOps Cloud Realtime] Gagal memuat data dari cloud:', err)
-  } finally {
-    isPullingFromCloud = false
+    const loadSnapshot = (headers: Record<string, string>) => fetch(`/api/load-db?${query}`, {
+      headers: { ...headers, ...getBranchSessionHeader() },
+      cache: 'no-store',
+    })
+    let response = await loadSnapshot(getAuthHeader())
+    if (response.status === 401) response = await loadSnapshot(await authHeaderAsync())
+    if (response.ok) {
+      const snapshot = await response.json()
+      if (!stillActive()) return false
+      const versionHeader = response.headers.get('x-db-version')
+      const version = versionHeader === null ? null : Number(versionHeader)
+      if (version !== null && diskVersion !== null && version < diskVersion && !forceSnapshot) return false
+      if (applyRemoteBranchData(branch, snapshot)) {
+        diskVersion = version
+        return true
+      }
+    }
+  } catch {
+    // The disk API is unavailable in some offline and cloud-only setups.
   }
+
+  try {
+    if (!forceSnapshot && diskVersion === null && lastKnownCloudUpdatedAt) {
+      const remote = await getBranchRemoteMeta(branch)
+      if (!stillActive() || (remote?.updatedAt && remote.updatedAt <= lastKnownCloudUpdatedAt)) return false
+    }
+    const snapshot = await loadBranchDbFromSupabase(branch)
+    if (!stillActive() || !snapshot) return false
+    const timestamp = snapshot._cloudUpdatedAt || snapshot.updatedAt
+    if (!forceSnapshot && timestamp && lastKnownCloudUpdatedAt && timestamp <= lastKnownCloudUpdatedAt) return false
+    if (applyRemoteBranchData(branch, snapshot)) {
+      diskVersion = null
+      return true
+    }
+  } catch { /* offline */ }
   return false
 }
 
-/**
- * Sinkronisasi otomatis antar-perangkat secara real-time:
- * 1. Mode Lokal: Melalui WiFi kantor via /api/db-meta (saat offline / dev server)
- * 2. Mode Cloud / VPS: Melalui PocketBase Realtime (Server-Sent Events) instan tanpa reload browser
- */
+export function pullBranchFromCloud(branchCode?: string, forceSnapshot = false): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false)
+  if (branchCode && branchCode.trim().toUpperCase() !== activeBranch()) return Promise.resolve(false)
+  if (pullInFlight) {
+    queuedPull = true
+    queuedForce ||= forceSnapshot
+    return pullInFlight
+  }
+
+  pullInFlight = (async () => {
+    let changed = false
+    let force = forceSnapshot
+    do {
+      queuedPull = false
+      queuedForce = false
+      changed = await reconcileBranch(activeBranch(), branchGeneration, force) || changed
+      force = queuedForce
+    } while (queuedPull)
+    return changed
+  })().finally(() => { pullInFlight = null })
+  return pullInFlight
+}
+
 export function startNetworkSync(): () => void {
   if (typeof window === 'undefined') return () => {}
 
-  let localInterval: ReturnType<typeof setInterval> | null = null
-  let cloudInterval: ReturnType<typeof setInterval> | null = null
-  let unsubPocketBase: (() => void) | null = null
+  let source: EventSource | null = null
+  let reconnect: ReturnType<typeof setTimeout> | null = null
+  let retryMs = 1000
+  let opened = false
+  let stopped = false
+  let lastCheck = Date.now()
 
-  // 1. Realtime Multi-User Engine via Server-Sent Events (SSE)
-  // Berjalan di SEMUA lingkungan: lokal (WiFi LAN) maupun cloud VPS (bpservice.biz.id)
-  let sseSource: EventSource | null = null
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-
-  const connectRealtimeSSE = () => {
-    if (typeof EventSource === 'undefined') return
-    try {
-      if (sseSource) {
-        try { sseSource.close() } catch {}
-        sseSource = null
-      }
-
-      // Hubungkan tanpa filter spesifik agar mendengarkan event untuk cabang aktif
-      // dan tetap menerima notifikasi tanpa reconnect saat user berpindah cabang
-      sseSource = new EventSource('/api/realtime/events')
-
-      sseSource.onopen = () => {
-        if (reconnectTimer) {
-          clearTimeout(reconnectTimer)
-          reconnectTimer = null
-        }
-      }
-
-      sseSource.onmessage = async (e) => {
-        try {
-          const event = JSON.parse(e.data)
-          if (event.type === 'delta_mutation') {
-            const senderId = event.payload?.senderId || ''
-            if (senderId && senderId === CLIENT_SESSION_ID) {
-              return
-            }
-
-            const b = (event.branch || '').toUpperCase()
-            const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-
-            if (currentBranch === 'HO') {
-              if (b && b !== 'HO') {
-                await updateSingleBranchForSU(b)
-              } else {
-                await loadAggregatedBranchesForSU()
-              }
-              return
-            }
-
-            if (!b || b === currentBranch) {
-              applyDeltaMutationLocally(event.payload)
-            }
-            return
-          }
-
-          if (event.type === 'db_updated') {
-            // Hindari refleksi/echo dari mutasi yang dilakukan oleh sesi ini sendiri
-            const senderId = event.payload?.senderId || ''
-            if (senderId && senderId === CLIENT_SESSION_ID) {
-              return
-            }
-
-            const b = (event.branch || '').toUpperCase()
-            const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-
-            if (currentBranch === 'HO') {
-              if (b && b !== 'HO') {
-                await updateSingleBranchForSU(b)
-              } else {
-                await loadAggregatedBranchesForSU()
-              }
-            } else if (!b || b === currentBranch) {
-              // Di SEMUA mode (lokal/cloud), langsung sinkronkan database secara instan (< 1 detik)
-              await pullBranchFromCloud(currentBranch, true)
-            }
-          }
-        } catch { /* skip corrupted event */ }
-      }
-
-      sseSource.onerror = () => {
-        if (!reconnectTimer) {
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null
-            if (!sseSource || sseSource.readyState !== EventSource.OPEN) {
-              connectRealtimeSSE()
-            }
-          }, 1000)
-        }
-      }
-    } catch { /* offline fallback */ }
+  const check = () => {
+    lastCheck = Date.now()
+    void pullBranchFromCloud().catch(() => {})
   }
 
-  // Aktifkan SSE di semua lingkungan
-  connectRealtimeSSE()
-
-  if (isLocalServer) {
-    // Idle fallback lokal: Cek tiap 60 detik untuk menghemat trafik jaringan
-    localInterval = setInterval(async () => {
-      try {
-        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-        const res = await fetch('/api/db-meta')
-        if (res.ok) {
-          const meta = await res.json()
-          if (meta?.lastSaved && meta.lastSaved > lastSyncTimestamp) {
-            lastSyncTimestamp = meta.lastSaved
-            const loadRes = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, { headers: await authHeaderAsync() })
-            if (loadRes.ok) {
-              const diskData = await loadRes.json()
-              if (diskData && Array.isArray(diskData.customers)) {
-                db = normalizeLoadedBranchDb(diskData)
-                purgeDeletedFromDb(db)
-                if (currentBranch !== 'HO') {
-                  sanitizeBranchDatabase(db, currentBranch)
-                }
-                syncPlansWithUnitsAndCustomers(db)
-                try {
-                  const serialized = JSON.stringify(db)
-                  safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-                } catch { /* non-fatal */ }
-
-                listeners.forEach((l) => {
-                  try { l() } catch { /* ignore */ }
-                })
-              }
-            }
-          }
-        }
-      } catch { /* offline */ }
-    }, 60000)
-  }
-
-  // 2. PocketBase Realtime (SSE) sinkronisasi instan (< 1 detik) lintas HP & Laptop
-  unsubPocketBase = subscribeBranchRealtime(async (changedBranch, remoteData, remoteUpdatedAt) => {
-    const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-
-    if (currentBranch === 'HO') {
-      if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
-      await updateSingleBranchForSU(changedBranch, remoteData)
-    } else if (changedBranch === currentBranch) {
-      if (remoteUpdatedAt) lastKnownCloudUpdatedAt = remoteUpdatedAt
-      if (remoteData && Array.isArray(remoteData.units)) {
-        applyRemoteBranchData(currentBranch, remoteData)
-      } else {
-        await pullBranchFromCloud(currentBranch, true)
+  const connect = () => {
+    if (stopped || typeof EventSource === 'undefined') return
+    const stream = new EventSource('/api/realtime/events')
+    source = stream
+    stream.onopen = () => {
+      retryMs = 1000
+      check()
+      if (opened) {
+        window.dispatchEvent(new Event(REALTIME_RECONNECTED_EVENT))
       }
+      opened = true
     }
+    stream.onerror = () => {
+      if (stream.readyState !== EventSource.CLOSED || reconnect !== null) return
+      reconnect = setTimeout(() => {
+        reconnect = null
+        retryMs = Math.min(retryMs * 2, 30000)
+        connect()
+      }, retryMs)
+    }
+    stream.onmessage = (message) => {
+      try {
+        const event = JSON.parse(message.data)
+        if (event.type === 'stock_snapshots_changed' || event.type === 'monitor_wo_changed') {
+          const name = event.type === 'stock_snapshots_changed' ? STOCK_SNAPSHOTS_CHANGED_EVENT : MONITOR_WO_CHANGED_EVENT
+          window.dispatchEvent(new Event(name))
+          return
+        }
+        if (event.type !== 'db_updated' && event.type !== 'delta_mutation') return
+
+        const branch = String(event.branch || '').toUpperCase()
+        const current = activeBranch()
+        const delta = event.payload
+        if (current === 'HO') {
+          if (branch && branch !== 'HO') queueBranchOverviewUpdate(branch)
+          else check()
+          return
+        }
+        if (branch && branch !== current) return
+        if (typeof delta?.dbVersion === 'number' && diskVersion !== null && delta.dbVersion <= diskVersion) return
+        if (event.type === 'delta_mutation' && !pullInFlight && applyServerDelta(delta)) return
+        if (delta?.senderId === CLIENT_SESSION_ID) return
+        void pullBranchFromCloud(current, typeof delta?.dbVersion !== 'number').catch(() => {})
+      } catch { /* ignore malformed events */ }
+    }
+  }
+
+  connect()
+  const unsubscribePocketBase = subscribeBranchRealtime((branch) => {
+    if (diskVersion === null && branch === activeBranch()) check()
   })
 
-  // 3. Cloud polling fallback (WAJIB): SSE bisa terlewat — tab tidur, WiFi putus,
-  //    proxy menutup stream, atau HP menyimpan tepat saat laptop sedang reconnect.
-  //    Cek meta ringan (~40 byte) tiap 3 detik saat tab aktif (memastikan target <= 3 detik selalu tercapai).
-  if (!isLocalServer) {
-    let isPolling = false
-    cloudInterval = setInterval(async () => {
-      if (isPolling) return
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-      isPolling = true
-      try {
-        const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-        if (currentBranch === 'HO') {
-          await loadAggregatedBranchesForSU()
-        } else {
-          await pullBranchFromCloud(currentBranch)
-        }
-      } catch {
-        /* non-fatal jika offline */
-      } finally {
-        isPolling = false
-      }
-    }, 3000)
-  }
-
-  // Cek langsung pembaruan saat user membuka kembali tab browser di HP / PC
+  const fallback = setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    const interval = source?.readyState === EventSource.OPEN ? 30000 : 3000
+    if (!pullInFlight && Date.now() - lastCheck >= interval) check()
+  }, 3000)
   const onVisibility = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-      const currentBranch = safeGetItem('serviceops:current_branch', 'PLB').toUpperCase()
-      if (currentBranch === 'HO') {
-        loadAggregatedBranchesForSU().catch(() => {})
-      } else {
-        pullBranchFromCloud(currentBranch).catch(() => {})
-      }
-      if (!sseSource || sseSource.readyState === EventSource.CLOSED) {
-        connectRealtimeSSE()
-      }
-    }
+    if (document.visibilityState === 'visible') check()
   }
+  const onBranchChanged = () => { check() }
+  window.addEventListener('online', check)
+  window.addEventListener('serviceops:branch-changed', onBranchChanged)
   document.addEventListener('visibilitychange', onVisibility)
 
   return () => {
-    if (localInterval) clearInterval(localInterval)
-    if (cloudInterval) clearInterval(cloudInterval)
-    if (unsubPocketBase) unsubPocketBase()
-    if (reconnectTimer) clearTimeout(reconnectTimer)
-    if (sseSource) {
-      try { sseSource.close() } catch {}
-      sseSource = null
-    }
+    stopped = true
+    clearInterval(fallback)
+    if (reconnect !== null) clearTimeout(reconnect)
+    source?.close()
+    unsubscribePocketBase()
+    window.removeEventListener('online', check)
+    window.removeEventListener('serviceops:branch-changed', onBranchChanged)
     document.removeEventListener('visibilitychange', onVisibility)
   }
+}
+
+const overviewUpdates = new Map<string, Promise<void>>()
+function queueBranchOverviewUpdate(branch: string) {
+  const previous = overviewUpdates.get(branch) ?? Promise.resolve()
+  const generation = branchGeneration
+  const update = previous.then(async () => {
+    if (activeBranch() !== 'HO' || branchGeneration !== generation) return
+    let snapshot: any = null
+    try {
+      const response = await fetch(`/api/load-db?branch=${encodeURIComponent(branch)}`, {
+        headers: { ...getAuthHeader(), ...getBranchSessionHeader() }, cache: 'no-store',
+      })
+      if (response.ok) snapshot = await response.json()
+    } catch { /* use PocketBase fallback */ }
+    if (activeBranch() === 'HO' && branchGeneration === generation) {
+      await updateSingleBranchForSU(branch, snapshot)
+    }
+  }).catch(() => {}).finally(() => {
+    if (overviewUpdates.get(branch) === update) overviewUpdates.delete(branch)
+  })
+  overviewUpdates.set(branch, update)
 }
 
 let isInitializedFromDisk = false
@@ -3395,40 +3300,16 @@ export async function initDiskSync(): Promise<void> {
     console.warn('[ServiceOps IDB] Inisialisasi cache IndexedDB:', err)
   }
 
-  const currentBranch = safeGetItem('serviceops:current_branch', 'PLB')
-
-  // Optimistic lock: catat versi disk saat ini supaya save pertama tahu basis yang dipakai.
-  try {
-    const metaRes = await fetch(`/api/db-meta?branch=${encodeURIComponent(currentBranch)}`, {
-      headers: await authHeaderAsync(),
-      cache: 'no-store',
-    })
-    if (metaRes.ok) {
-      const meta = await metaRes.json()
-      if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
-    }
-  } catch { /* non-fatal: tanpa versi, server tidak akan menolak save */ }
-
-  if (currentBranch === 'HO') {
-    try {
-      if (suBranchSummaries.length === 0) {
-        const cachedSummaries = await idbGet<any[]>('serviceops:ho_summaries')
-        if (Array.isArray(cachedSummaries) && cachedSummaries.length > 0) {
-          suBranchSummaries = cachedSummaries
-        }
-      }
-      await loadAggregatedBranchesForSU()
-    } catch (e) {
-      console.warn('[ServiceOps Persistence] Gagal memuat agregasi seluruh cabang saat startup:', e)
-    }
-    return
-  }
+  const currentBranch = activeBranch()
+  const restored = await pullBranchFromCloud(currentBranch)
+  if (restored || currentBranch === 'HO' || currentBranch !== activeBranch()) return
 
   // AUTO SYNC DARI EXCEL RESMI SAP (sap_sync_data.json)
   try {
-    const sapRes = await fetch('/sap_sync_data.json', { cache: 'no-store' })
+    const sapRes = await fetch('/sap_sync_data.json')
     if (sapRes.ok) {
       const sapItems = await sapRes.json()
+      if (currentBranch !== activeBranch()) return
       if (Array.isArray(sapItems) && sapItems.length > 0 && db && Array.isArray(db.servicePlans)) {
         const lookup = new Map<string, any>()
         sapItems.forEach((it: any) => {
@@ -3437,9 +3318,10 @@ export async function initDiskSync(): Promise<void> {
           }
         })
 
+        const unitsById = new Map(db.units.map(unit => [unit.id, unit]))
         let hasUpdates = false
         db.servicePlans.forEach((p) => {
-          const u = p.unitId ? db.units.find((x) => x.id === p.unitId) : null
+          const u = p.unitId ? unitsById.get(p.unitId) : null
           const sn = String(u ? u.serial : p.serial || '').trim().toUpperCase()
           const job = (p.job || p.serviceType || 'PS1').trim().toUpperCase()
           const key = `${sn}__${job}`
@@ -3462,8 +3344,8 @@ export async function initDiskSync(): Promise<void> {
 
         if (hasUpdates) {
           console.info('[ServiceOps SAP Auto-Sync] Berhasil menyinkronkan data Plan & Completion Date dari SAP Excel.')
-          safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(JSON.stringify(db)) }))
-          idbSet(KEY, db).catch(() => {})
+          db = { ...db, servicePlans: [...db.servicePlans] }
+          cacheRemoteDb()
           listeners.forEach((l) => {
             try { l() } catch {}
           })
@@ -3474,166 +3356,6 @@ export async function initDiskSync(): Promise<void> {
     console.warn('[ServiceOps SAP Auto-Sync] Gagal memeriksa sap_sync_data.json:', err)
   }
 
-  if (isLocalServer) {
-    try {
-      const res = await fetch(`/api/load-db?branch=${encodeURIComponent(currentBranch)}`, {
-        headers: await authHeaderAsync(),
-        cache: 'no-store',
-      })
-      if (res.ok) {
-        const diskData = await res.json()
-        if (diskData && typeof diskData === 'object' && Array.isArray(diskData.customers)) {
-          const vHeader = res.headers.get('x-db-version')
-          if (vHeader) diskVersion = Number(vHeader)
-          const sHeader = res.headers.get('x-last-saved')
-          if (sHeader) lastSyncTimestamp = Number(sHeader)
-
-          console.info(`[ServiceOps Persistence] Sinkronisasi startup database cabang ${currentBranch} dari server...`)
-          applyRemoteBranchData(currentBranch, diskData)
-        }
-      } else if (res.status === 404) {
-        // data disk belum ada untuk cabang ini → simpan sekarang
-        scheduleDiskSync(db, true)
-      }
-    } catch (err) {
-      console.warn('[ServiceOps Persistence] Sinkronisasi disk startup:', err)
-    }
-  }
-
-  // Sinkronisasi awal dengan Supabase untuk cabang aktif (dengan smart check hemat egress)
-  if (isSupabaseConfigured) {
-    try {
-      if (currentBranch === 'HO') {
-        await loadAggregatedBranchesForSU()
-      } else {
-        const localCloudTime = (db as any)?._cloudUpdatedAt || db?.updatedAt || ''
-        const hasLocalUnits = db && Array.isArray(db.units) && db.units.length > 0
-
-        // HEMAT EGRESS: Jika sudah punya cache lokal, periksa updated_at cloud (~30 bytes)
-        let needsDownload = !hasLocalUnits || !localCloudTime
-        if (!needsDownload) {
-          const meta = await getBranchRemoteMeta(currentBranch)
-          const remoteUpdatedAt = meta?.updatedAt || null
-          if (remoteUpdatedAt) {
-            lastKnownCloudUpdatedAt = remoteUpdatedAt
-          }
-          // FIX: bandingkan ISI juga — cache lokal bisa bertimestamp sama tapi isi beda.
-          const localPlans = Array.isArray(db?.servicePlans) ? db.servicePlans.length : -1
-          const contentDiverged =
-            meta?.totalPlans !== null && meta?.totalPlans !== undefined && meta.totalPlans !== localPlans
-          if (contentDiverged) {
-            console.warn(
-              `[Supabase Sync Startup] ${currentBranch}: plan lokal ${localPlans} vs cloud ${meta?.totalPlans}. ` +
-              `Menarik data cloud (cache lokal tidak sinkron).`,
-            )
-            needsDownload = true
-          } else if (remoteUpdatedAt && remoteUpdatedAt <= localCloudTime) {
-            console.info(`[Supabase Sync Startup] Data lokal cabang ${currentBranch} sudah mutakhir (${remoteUpdatedAt}). Melewati download (hemat kuota).`)
-            needsDownload = false
-          } else if (remoteUpdatedAt) {
-            needsDownload = true
-          }
-        }
-
-        if (needsDownload) {
-          const remoteData = await loadBranchDbFromSupabase(currentBranch)
-          if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units) && (remoteData.units.length > 0 || remoteData._cloudUpdatedAt)) {
-            const cloudTime = remoteData._cloudUpdatedAt || remoteData.updatedAt || ''
-            const localTime = db?.updatedAt || ''
-
-            // Gunakan data cloud jika belum ada data lokal atau data cloud lebih baru
-            if (!localTime || !cloudTime || cloudTime >= localTime) {
-              db = normalizeLoadedBranchDb(remoteData)
-              purgeDeletedFromDb(db)
-              // Data dari cloud = data asli, bukan seed contoh -> izinkan sinkronisasi disk lagi.
-              loadedFromSeedFallback = false
-              if (currentBranch !== 'HO') {
-                sanitizeBranchDatabase(db, currentBranch)
-              }
-              // WAJIB: setelah menimpa dari cloud, lengkapi rantai plan unit yang belum ada di cloud
-              // (mis. unit baru diinput manual) — kalau tidak, plan service-nya tidak pernah muncul.
-              // Sekaligus backfill id baris matrix: data dari cloud bisa berasal dari versi lama.
-              const rowIdsDariCloud = ensureRentalMatrix(db)
-              // FIX: pembersihan destruktif tidak lagi otomatis.
-              syncPlansWithUnitsAndCustomers(db)
-              if (ensureFullChain(db, currentBranch) || rowIdsDariCloud) scheduleDiskSync(db, false, { skipCloud: true })
-              try {
-                const serialized = JSON.stringify(db)
-                safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-              } catch { /* non-fatal */ }
-              if (remoteData._cloudUpdatedAt) {
-                lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
-              }
-              lastCloudSyncTimestamp = Date.now()
-              listeners.forEach((l) => {
-                try { l() } catch { /* ignore */ }
-              })
-            } else {
-              // PENTING: Data lokal di perangkat ini LEBIH BARU daripada cloud
-              // (ada editan user yang baru disimpan ke localStorage dan belum sempat ter-push ke cloud).
-              // JANGAN DITIMPA! Lakukan merge agar editan lokal tidak hilang, lalu push balik ke cloud.
-              console.warn(
-                `[Supabase Sync Startup] Data lokal (${localTime}) lebih baru dari cloud (${cloudTime}). Mempertahankan editan lokal dan menyinkronkan ke cloud.`
-              )
-              const r = mergeBranchData(remoteData, db, sessionDeletedIds, sessionMutatedIds)
-              db = normalizeLoadedBranchDb(r.merged)
-              purgeDeletedFromDb(db)
-              loadedFromSeedFallback = false
-              try {
-                const serialized = JSON.stringify(db)
-                safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-              } catch { /* non-fatal */ }
-              scheduleDiskSync(db, true)
-              listeners.forEach((l) => {
-                try { l() } catch { /* ignore */ }
-              })
-            }
-
-              // Jika server lokal, perbarui file disk agar sinkron dengan cloud
-              if (isLocalServer) {
-                try {
-                  const payloadStr = JSON.stringify(db)
-                  fetch(`/api/save-db?branch=${encodeURIComponent(currentBranch)}`, {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      'x-branch-code': currentBranch,
-                      'x-idempotency-key': `cloud-${currentBranch}-v${diskVersion ?? 0}-${contentHash(payloadStr)}`,
-                      ...(diskVersion != null ? { 'x-db-version': String(diskVersion) } : {}),
-                      ...getAuthHeader(),
-                      ...getUserHeader(),
-                      ...getBranchSessionHeader(),
-                    },
-                    body: payloadStr,
-                  }).then(async (res) => {
-                    if (res.ok) {
-                      try {
-                        const meta = await res.json()
-                        if (typeof meta?.dbVersion === 'number') diskVersion = meta.dbVersion
-                      } catch { /* respons tanpa body */ }
-                    }
-                  }).catch(() => {})
-                } catch { /* non-fatal */ }
-              }
-            }
-          }
-        }
-      } catch (err) {
-      console.warn('[Supabase Sync Startup]', err)
-    }
-  }
-
-  // Pastikan plan tersinkronisasi dan disk tersinkronisasi dengan versi terkini
-  if (currentBranch !== 'HO') {
-    sanitizeBranchDatabase(db, currentBranch)
-  }
-  if (syncPlansWithUnitsAndCustomers(db)) {
-    try {
-      const serialized = JSON.stringify(db)
-      safeStorage.setItem(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
-    } catch { /* non-fatal */ }
-    scheduleDiskSync(db, false, { skipCloud: true })
-  }
 }
 
 
@@ -3661,8 +3383,9 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
   if (!changedBranch || changedBranch === 'HO' || !isSupabaseConfigured) return false
   try {
     const bCode = changedBranch.toUpperCase()
+    const generation = branchGeneration
     const remoteData = (providedData && Array.isArray(providedData.units)) ? providedData : await loadBranchDbFromSupabase(bCode)
-    if (!remoteData || typeof remoteData !== 'object') return false
+    if (generation !== branchGeneration || activeBranch() !== 'HO' || !remoteData || typeof remoteData !== 'object') return false
 
     const units = Array.isArray(remoteData.units) ? remoteData.units : []
     const plans = Array.isArray(remoteData.servicePlans) ? remoteData.servicePlans : []
@@ -3704,7 +3427,10 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
     const otherMechanics = db.mechanics.filter((m) => (m.branch || '').toUpperCase() !== bCode)
     const formattedMechanics = mechanics.map((m: any) => ({ ...m, branch: bCode }))
 
-    const otherPartReqs = db.partRequirements.filter((pr) => !plans.some((p: any) => p.id === pr.servicePlanId))
+    const previousPlanIds = new Set(db.servicePlans.filter(p => (p.branch || '').toUpperCase() === bCode).map(p => p.id))
+    const otherPartReqs = db.partRequirements.filter(pr => !previousPlanIds.has(pr.servicePlanId))
+    const currentExecutions = db.serviceExecutions || []
+    const executions = Array.isArray(remoteData.serviceExecutions) ? remoteData.serviceExecutions : []
 
     db = {
       ...db,
@@ -3713,6 +3439,7 @@ export async function updateSingleBranchForSU(changedBranch: string, providedDat
       customers: [...otherCustomers, ...formattedCustomers],
       mechanics: [...otherMechanics, ...formattedMechanics],
       partRequirements: [...otherPartReqs, ...partRequirements],
+      serviceExecutions: [...currentExecutions.filter(e => !previousPlanIds.has(e.servicePlanId)), ...executions],
       updatedAt: new Date().toISOString(),
     }
 
@@ -3975,10 +3702,10 @@ export async function refreshSUAggregatedData(): Promise<boolean> {
 /** Beralih ruang kerja cabang dan memuat database khusus cabang tersebut dari Supabase */
 export async function switchBranchDatabase(branchCode: string): Promise<boolean> {
   const code = branchCode.trim().toUpperCase()
-  const prevBranch = safeGetItem('serviceops:current_branch', 'PLB')
+  const prevBranch = activeBranch()
 
   // 1. Simpan kondisi DB cabang sebelumnya ke Supabase jika bukan HO dan user adalah editor
-  if (isSupabaseConfigured && prevBranch !== 'HO' && isEditAllowed()) {
+  if (isSupabaseConfigured && prevBranch !== 'HO' && isEditAllowed() && lastLocalMutationAt > lastCloudPersistedMutationAt) {
     await saveBranchDbToSupabase(prevBranch, db)
   }
 
@@ -3989,13 +3716,30 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
       try {
         safeStorage.setItem('serviceops:current_branch', 'HO')
       } catch { /* ignore */ }
+      resetBranchSync(null)
       return true
     }
   }
 
   // 2. Muat data cabang tujuan dari Supabase
   let loadedBranchDb: DB | null = null
-  if (isSupabaseConfigured) {
+  let loadedVersion: number | null = null
+  if (hasServerApi) {
+    try {
+      const response = await fetch(`/api/load-db?branch=${encodeURIComponent(code)}`, {
+        headers: { ...getAuthHeader(), ...getBranchSessionHeader() }, cache: 'no-store',
+      })
+      if (response.ok) {
+        const snapshot = await response.json()
+        if (Array.isArray(snapshot?.units)) {
+          loadedBranchDb = normalizeLoadedBranchDb(snapshot)
+          const version = response.headers.get('x-db-version')
+          loadedVersion = version === null ? null : Number(version)
+        }
+      }
+    } catch { /* fall back to PocketBase */ }
+  }
+  if (!loadedBranchDb && isSupabaseConfigured) {
     const remoteData = await loadBranchDbFromSupabase(code)
     if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.units)) {
       loadedBranchDb = normalizeLoadedBranchDb(remoteData)
@@ -4003,19 +3747,6 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
         lastKnownCloudUpdatedAt = remoteData._cloudUpdatedAt
       }
     }
-  }
-
-  // 3. Fallback A: Cek apakah ada file disk khusus cabang tersebut
-  if (!loadedBranchDb && typeof window !== 'undefined') {
-    try {
-      const diskRes = await fetch(`/api/load-db?branch=${encodeURIComponent(code)}`, { headers: await authHeaderAsync() })
-      if (diskRes.ok) {
-        const diskJson = await diskRes.json()
-        if (diskJson && Array.isArray(diskJson.units)) {
-          loadedBranchDb = diskJson as DB
-        }
-      }
-    } catch { /* ignore */ }
   }
 
   // 4. Fallback B: Cek apakah ada di cache localStorage cabang tersebut
@@ -4084,12 +3815,22 @@ export async function switchBranchDatabase(branchCode: string): Promise<boolean>
     safeLocalStorageSet(KEY, JSON.stringify({ db, crc: fnv1a(serialized) }))
   }
 
+  resetBranchSync(loadedVersion)
+
   // 6. Notifikasi semua komponen UI agar langsung me-render data cabang baru
   listeners.forEach((l) => {
     try { l() } catch { /* ignore */ }
   })
 
   return true
+}
+
+function resetBranchSync(version: number | null) {
+  branchGeneration++
+  diskVersion = version
+  staleRetriedVersion = null
+  lastKnownCloudUpdatedAt = (db as any)._cloudUpdatedAt || db.updatedAt || null
+  window.dispatchEvent(new Event('serviceops:branch-changed'))
 }
 
 const listeners = new Set<() => void>()
@@ -4164,7 +3905,7 @@ function persist(immediate = false, options?: { forceOverwrite?: boolean; skipCl
   }
 
   // Simpan otomatis ke disk fisik (data/db.json)
-  scheduleDiskSync(db, immediate, options)
+  scheduleDiskSync(immediate, options)
 
   // Notifikasi real-time ke tab lain
   if (syncChannel) {
@@ -4551,9 +4292,7 @@ export function cleanInvalidNonPeriodicParts(d: DB = db): boolean {
 try {
   const h1 = healMismatchedUnitFamilies(db)
   const h2 = cleanInvalidNonPeriodicParts(db)
-  if (h1 || h2) {
-    persist(true)
-  }
+  if ((h1 || h2) && typeof window !== 'undefined') cacheRemoteDb()
 } catch {
   /* non-fatal */
 }
@@ -7315,7 +7054,7 @@ export function quickSyncRentalPalembang(): { unitsAdded: number; plansAdded: nu
 /**
  * Import file Excel Rental Fleet (misal: 00. Plan PS Sept 2026.xlsx) untuk cabang tertentu
  */
-export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): RentalImportResult {
+export async function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Promise<RentalImportResult> {
   if (!isEditAllowed()) {
     notify('Aksi ditolak: Mode Lihat (Read-Only) tidak dapat mengimpor rental.', 'err')
     return {
@@ -7339,6 +7078,7 @@ export function importRentalExcelData(workbook: any, targetBranch = 'PLB'): Rent
   if (!targetWs) {
     targetWs = workbook.Sheets[workbook.SheetNames[0]]
   }
+  const { parseRentalWorksheet } = await import('./rentalWorksheet')
   const result = parseRentalWorksheet(targetWs, targetBranch)
   // Jaring pengaman: file tidak terbaca (sheet/format salah/kosong) — JANGAN timpa data existing.
   if (result.warning || (Array.isArray(result.units) && result.units.length === 0)) {

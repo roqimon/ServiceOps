@@ -8,7 +8,7 @@ import { serviceStats, effDate, cleanModel } from '../rules'
 import { fmt, todayISO, diffDays, MONTHS, MONTH_NAMES_ID, parseISO, addMonths } from '../dates'
 import { customerName, mechanicName, getPlanMechanicIds, isMechanic } from '../selectors'
 import { safeGetItem, safeSetItem } from '../utils/storage'
-import { getPlanOnTimeStatus } from './Plans'
+import { getPlanOnTimeStatus } from '../utils/planOnTimeStatus'
 import { copyText } from '../notify'
 import {
   IconWrench,

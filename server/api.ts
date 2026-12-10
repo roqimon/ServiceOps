@@ -324,6 +324,10 @@ interface SseClient {
 
 export const sseClients = new Set<SseClient>()
 
+const recentDeltas = new Map<string, any[]>()
+const MAX_DELTA_BYTES = 64 * 1024
+const MAX_BRANCH_DELTAS = 24
+
 export function broadcastRealtimeEvent(event: {
   type: string
   branch?: string
@@ -335,10 +339,30 @@ export function broadcastRealtimeEvent(event: {
     ...event,
     timestamp: event.timestamp || new Date().toISOString(),
   }
-  const str = `data: ${JSON.stringify(payload)}\n\n`
+  const branch = event.branch || 'HO'
+  let json = JSON.stringify(payload)
+  if (event.type === 'delta_mutation' && typeof event.payload?.dbVersion === 'number') {
+    if (Buffer.byteLength(json) <= MAX_DELTA_BYTES) {
+      const history = recentDeltas.get(branch) ?? []
+      history.push(event.payload)
+      if (history.length > MAX_BRANCH_DELTAS) history.shift()
+      recentDeltas.set(branch, history)
+    } else {
+      json = JSON.stringify({
+        ...payload,
+        type: 'db_updated',
+        payload: { dbVersion: event.payload.dbVersion, senderId: event.payload.senderId },
+      })
+    }
+  }
+  const str = `data: ${json}\n\n`
   for (const client of sseClients) {
     try {
       if (!client.branch || client.branch === 'HO' || !event.branch || client.branch === event.branch) {
+        if (client.raw.writableLength > 256 * 1024) {
+          client.raw.destroy()
+          continue
+        }
         client.raw.write(str)
         if (typeof client.raw.flush === 'function') client.raw.flush()
       }
@@ -500,7 +524,26 @@ const BRANCH_RECORD_IDS: Record<string, string> = {
 }
 const branchRecordIdMap = new Map<string, string>(Object.entries(BRANCH_RECORD_IDS))
 
-async function syncBranchToPocketBaseAsync(branchCode: string, data: any) {
+const pendingCloudSnapshots = new Map<string, any>()
+const activeCloudSyncs = new Set<string>()
+
+export async function syncBranchToPocketBaseAsync(branchCode: string, data: any) {
+  const code = branchCode.toUpperCase()
+  pendingCloudSnapshots.set(code, data)
+  if (activeCloudSyncs.has(code)) return
+  activeCloudSyncs.add(code)
+  try {
+    while (pendingCloudSnapshots.has(code)) {
+      const snapshot = pendingCloudSnapshots.get(code)
+      pendingCloudSnapshots.delete(code)
+      await writeBranchCloudSnapshot(code, snapshot)
+    }
+  } finally {
+    activeCloudSyncs.delete(code)
+  }
+}
+
+async function writeBranchCloudSnapshot(branchCode: string, data: any) {
   try {
     const su = await getPbSuperuserToken()
     if (!su) return
@@ -509,6 +552,7 @@ async function syncBranchToPocketBaseAsync(branchCode: string, data: any) {
     if (!recordId) {
       const res = await fetch(`${PB_URL}/api/collections/branch_databases/records?perPage=1&filter=${encodeURIComponent(`branch_code="${bCode}"`)}`, {
         headers: { Authorization: su },
+        signal: AbortSignal.timeout(15000),
       })
       const list = (await res.json()) as any
       if (list?.items?.[0]?.id) {
@@ -528,11 +572,14 @@ async function syncBranchToPocketBaseAsync(branchCode: string, data: any) {
     const url = recordId
       ? `${PB_URL}/api/collections/branch_databases/records/${recordId}`
       : `${PB_URL}/api/collections/branch_databases/records`
-    await fetch(url, {
+    const response = await fetch(url, {
       method: recordId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: su },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
     })
+    if (!response.ok) throw new Error(`PocketBase HTTP ${response.status}`)
+    await response.body?.cancel()
   } catch (err) {
     console.error(`[pb-async-sync] Gagal sync cabang ${branchCode}:`, err)
   }
@@ -778,6 +825,9 @@ function performAutoBackup(data: any, branchCodeOrForce: string | boolean = '', 
 }
 
 export async function registerApiRoutes(app: FastifyInstance) {
+  app.addHook('preClose', async () => {
+    for (const client of sseClients) client.raw.destroy()
+  })
   await registerStockSnapshotsApi(app, {
     authenticateRead: async (req, reply) => {
       if (isSuperSessionValid((req.headers['x-super-session'] as string) || '')) {
@@ -787,6 +837,7 @@ export async function registerApiRoutes(app: FastifyInstance) {
     },
     authenticateWrite: requireWriteAuth,
     store: pocketBaseStockSnapshotStore,
+    onChanged: () => broadcastRealtimeEvent({ type: 'stock_snapshots_changed' }),
   })
 
   // 1. Health & Status
@@ -933,6 +984,7 @@ app.post('/api/auth/token', async (req, reply) => {
         const clientSessionId = (req.headers['x-client-session-id'] as string) || data?.data?._lastSenderId || ''
 
         // Sinkronkan salinan fisik di data/db_<branch>.json agar endpoint /api/load-db & backup selalu mutakhir
+        let dbVersion: number | undefined
         if (data?.data && Array.isArray(data.data.customers)) {
           try {
             const { dbFile, bakFile, tmpFile } = getDbPaths(branchForEvent)
@@ -941,7 +993,7 @@ app.post('/api/auth/token', async (req, reply) => {
               try { fs.copyFileSync(dbFile, bakFile) } catch {}
             }
             fs.renameSync(tmpFile, dbFile)
-            bumpDbVersion(branchForEvent)
+            dbVersion = bumpDbVersion(branchForEvent)
             lastSaved = Date.now()
           } catch (diskErr) {
             console.error(`[pb-write] gagal sinkronisasi ke disk (${branchForEvent}):`, diskErr)
@@ -953,6 +1005,7 @@ app.post('/api/auth/token', async (req, reply) => {
           branch: branchForEvent,
           payload: {
             via: 'pb-write',
+            dbVersion,
             op,
             timestamp: new Date().toISOString(),
             updatedAt: payload?.updated_at || payload?.updated || new Date().toISOString(),
@@ -1245,7 +1298,7 @@ app.post('/api/auth/token', async (req, reply) => {
       }
     }, 15000)
 
-    req.raw.on('close', () => {
+    reply.raw.on('close', () => {
       clearInterval(heartbeatTimer)
       sseClients.delete(client)
       setSseClientsCount(sseClients.size)
@@ -1493,6 +1546,23 @@ app.post('/api/auth/token', async (req, reply) => {
     return { ok: true, lastSaved, hostIp: getLocalIp(), branch: b, dbVersion: getDbVersion(b) }
   })
 
+  app.get('/api/db-changes', async (req: FastifyRequest<{ Querystring: { branch?: string; after?: string } }>, reply) => {
+    const { branch, after } = req.query
+    const code = String(branch || 'PLB').trim().toUpperCase()
+    const version = Number(after)
+    if (!/^[A-Z0-9]{2,8}$/.test(code) || !after || !Number.isSafeInteger(version) || version < 0) {
+      return reply.code(400).send({ ok: false })
+    }
+    if (!(await requireDbMutationAuth(req, reply))) return
+    reply.header('Cache-Control', 'no-store')
+    const dbVersion = getDbVersion(code)
+    const deltas = (recentDeltas.get(code) ?? []).filter(delta => delta.dbVersion > version)
+    const contiguous = version <= dbVersion
+      && deltas.length === dbVersion - version
+      && deltas.every((delta, index) => delta.dbVersion === version + index + 1)
+    return { dbVersion, deltas: contiguous ? deltas : null }
+  })
+
   app.get('/api/db-status', async (req: FastifyRequest<{ Querystring: { branch?: string } }>, reply) => {
     // Status DB membocorkan ukuran & waktu update per cabang — batasi ke user terautentikasi.
     if (!(await requireDbMutationAuth(req, reply))) return
@@ -1548,7 +1618,7 @@ app.post('/api/auth/token', async (req, reply) => {
     Body: {
       branch?: string
       table: string
-      op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects'
+      op: 'upsert' | 'upsertMany' | 'delete' | 'savePlanParts' | 'updatePlansPartStatus' | 'updatePlansPartStatusMap' | 'saveExecution' | 'saveSourcingProjects' | 'saveDemandSimulations'
       item?: any
       items?: any[]
       ids?: string[]
@@ -1616,6 +1686,8 @@ app.post('/api/auth/token', async (req, reply) => {
       diskDb[table] = arr.filter((x: any) => !idSet.has(x.id))
     } else if (op === 'saveSourcingProjects' && Array.isArray(items)) {
       diskDb.sourcingProjects = items
+    } else if (op === 'saveDemandSimulations' && Array.isArray(items)) {
+      diskDb.demandSimulations = items
     } else if (op === 'savePlanParts' && planId) {
       const plans = Array.isArray(diskDb.servicePlans) ? [...diskDb.servicePlans] : []
       const pIdx = plans.findIndex((p: any) => p.id === planId)
@@ -1679,6 +1751,8 @@ app.post('/api/auth/token', async (req, reply) => {
           diskDb.servicePlans = plans
         }
       }
+    } else {
+      return reply.code(400).send({ ok: false, error: 'Invalid mutation' })
     }
 
     diskDb.updatedAt = nowIso
@@ -1694,13 +1768,15 @@ app.post('/api/auth/token', async (req, reply) => {
       payload: {
         table,
         op,
-        item,
+        item: op === 'upsert' ? diskDb[table].find((row: any) => row.id === item.id) : item,
         items,
         ids,
         planId,
         planIds,
         partStatus,
-        parts,
+        parts: op === 'savePlanParts'
+          ? diskDb.partRequirements.filter((requirement: any) => requirement.servicePlanId === planId)
+          : parts,
         planStatusMap,
         plan,
         timestamp: nowIso,
@@ -1716,7 +1792,15 @@ app.post('/api/auth/token', async (req, reply) => {
     return reply.send({ ok: true, dbVersion: newVersion, timestamp: nowIso })
   })
 
-  app.post('/api/save-db', async (req: FastifyRequest<{ Querystring: { branch?: string; force?: string } }>, reply) => {
+  app.post('/api/save-db', {
+    onRequest: async (req, reply) => {
+      // Older open tabs echoed received snapshots back to this route.
+      const key = req.headers['x-idempotency-key']
+      if (typeof key === 'string' && /^(apply|cloud)-[A-Z0-9]+-v\d+-[0-9a-f]+$/i.test(key)) {
+        return reply.code(204).send()
+      }
+    },
+  }, async (req: FastifyRequest<{ Querystring: { branch?: string; force?: string } }>, reply) => {
     // Auth check wajib: tanpa SESI CABANG yang sah, simpan ditolak. Token cloud biasa
     // tidak cukup — token itu bisa didapat siapa pun dari endpoint bootstrap publik.
     const authed = await requireWriteAuth(req, reply)
@@ -1882,16 +1966,16 @@ app.post('/api/auth/token', async (req, reply) => {
       }
     }
 
+    const newVersion = bumpDbVersion(targetBranch || 'HO')
+
     // Sinyal Realtime: Broadcast pembaruan ke seluruh browser/device terhubung
     const saveClientSessionId = (req.headers['x-client-session-id'] as string) || (parsed?._lastSenderId as string) || ''
     broadcastRealtimeEvent({
       type: 'db_updated',
       branch: targetBranch,
-      payload: { counts: check.incoming, timestamp: new Date().toISOString(), senderId: saveClientSessionId },
+      payload: { counts: check.incoming, dbVersion: newVersion, senderId: saveClientSessionId },
       correlationId,
     })
-
-    const newVersion = bumpDbVersion(targetBranch || 'HO')
 
     // Async sync ke PocketBase di background
     syncBranchToPocketBaseAsync(targetBranch || 'HO', parsed).catch(() => {})
@@ -1938,6 +2022,12 @@ app.post('/api/auth/token', async (req, reply) => {
     }
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.customers)) {
       return reply.status(400).send({ ok: false, error: 'Invalid database payload' })
+    }
+
+    const beaconVersion = body?.__dbVersion
+    const currentVersion = getDbVersion(targetBranch || 'HO')
+    if (typeof beaconVersion === 'number' && Number.isFinite(beaconVersion) && beaconVersion < currentVersion) {
+      return reply.code(409).send({ ok: false, code: 'STALE_WRITE', serverVersion: currentVersion })
     }
 
     let existingData: any = null
@@ -1994,10 +2084,11 @@ app.post('/api/auth/token', async (req, reply) => {
     broadcastRealtimeEvent({
       type: 'db_updated',
       branch: targetBranch,
-      payload: { counts: check.incoming, via: 'beacon', timestamp: new Date().toISOString() },
+      payload: { counts: check.incoming, via: 'beacon', dbVersion: newVersion, senderId: body.__clientSessionId || '' },
       correlationId: (req as any).correlationId,
     })
 
+    void syncBranchToPocketBaseAsync(targetBranch || 'HO', parsed)
     return { ok: true, branch: targetBranch, lastSaved, dbVersion: newVersion }
   })
 
@@ -2111,6 +2202,8 @@ app.post('/api/auth/token', async (req, reply) => {
 
       lastSaved = Date.now()
       const newVersion = bumpDbVersion(targetBranch)
+      broadcastRealtimeEvent({ type: 'db_updated', branch: targetBranch, payload: { dbVersion: newVersion } })
+      void syncBranchToPocketBaseAsync(targetBranch, parsedData)
 
       const user = String(authed.identity || '').trim() || (req.headers['x-user-name'] as string) || 'operator'
       recordAuditLog({

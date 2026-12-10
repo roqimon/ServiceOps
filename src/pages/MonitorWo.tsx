@@ -1,5 +1,5 @@
+import { MONITOR_WO_CHANGED_EVENT, REALTIME_RECONNECTED_EVENT } from '../db'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import * as XLSX from 'xlsx'
 import { notify } from '../notify'
 import { useAuth } from '../auth'
 import { getBranchSession } from '../pocketbase'
@@ -196,12 +196,15 @@ export default function MonitorWo() {
     return () => document.removeEventListener('mousedown', onDocClick)
   }, [])
 
+  const currentRequest = useRef(0)
   const loadWorkOrders = useCallback(
     async (sourceOverride?: DataSourceMode) => {
       const src = sourceOverride || dataSource
+      const request = ++currentRequest.current
       try {
         const res = await fetch(`/api/st/work-orders?source=${src}&status=ALL&limit=5000`)
         const data = await res.json()
+        if (request !== currentRequest.current) return
         if (!res.ok || !data?.ok) throw new Error(data?.error || 'Gagal memuat data WO')
         setRows(Array.isArray(data.workOrders) ? data.workOrders : [])
         if (data.owner) setOwner(data.owner)
@@ -212,40 +215,27 @@ export default function MonitorWo() {
         setPrefixMap(data.prefixMap || {})
         setError(null)
       } catch (err: any) {
-        setError(err?.message || 'Gagal menghubungi server')
+        if (request === currentRequest.current) setError(err?.message || 'Gagal menghubungi server')
       } finally {
-        setLoading(false)
+        if (request === currentRequest.current) setLoading(false)
       }
     },
     [dataSource],
   )
 
   useEffect(() => {
-    let active = true
-    ;(async () => {
-      try {
-        const res = await fetch(`/api/st/work-orders?source=${dataSource}&status=ALL&limit=5000`)
-        const data = await res.json()
-        if (!active) return
-        if (!res.ok || !data?.ok) throw new Error(data?.error || 'Gagal memuat data WO')
-        setRows(Array.isArray(data.workOrders) ? data.workOrders : [])
-        if (data.owner) setOwner(data.owner)
-        setLastSyncedAt(data.lastSyncedAt || null)
-        setSyncWarning(data.syncWarning || null)
-        setMechanics(Array.isArray(data.mechanics) ? data.mechanics : [])
-        setCatalog(Array.isArray(data.catalog) ? data.catalog : [])
-        setPrefixMap(data.prefixMap || {})
-        setError(null)
-      } catch (err: any) {
-        if (active) setError(err?.message || 'Gagal menghubungi server')
-      } finally {
-        if (active) setLoading(false)
-      }
-    })()
+    const refresh = () => { void loadWorkOrders() }
+    refresh()
+    window.addEventListener(MONITOR_WO_CHANGED_EVENT, refresh)
+    window.addEventListener(REALTIME_RECONNECTED_EVENT, refresh)
+    window.addEventListener('online', refresh)
     return () => {
-      active = false
+      currentRequest.current++
+      window.removeEventListener(MONITOR_WO_CHANGED_EVENT, refresh)
+      window.removeEventListener(REALTIME_RECONNECTED_EVENT, refresh)
+      window.removeEventListener('online', refresh)
     }
-  }, [dataSource])
+  }, [loadWorkOrders])
 
   const handleRefresh = async () => {
     setLoading(true)
@@ -627,7 +617,7 @@ export default function MonitorWo() {
   const handleExcelUpload = async (file: File | undefined) => {
     if (!file || !canEdit) return
     try {
-      const buf = await file.arrayBuffer()
+      const [buf, XLSX] = await Promise.all([file.arrayBuffer(), import('xlsx')])
       const wb = XLSX.read(buf, { type: 'array' })
       const sheet = wb.Sheets[wb.SheetNames[0]]
       const jsonRows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' })
@@ -768,7 +758,12 @@ export default function MonitorWo() {
     }
   }
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx').catch(() => null)
+    if (!XLSX) {
+      notify('Gagal memuat fitur ekspor Excel.', 'err')
+      return
+    }
     const exportRows = filtered.map((wo) => ({
       'No WO': wo.wo_number,
       Status: wo.status === 'ACTIVE' ? 'In Progress' : 'Close',

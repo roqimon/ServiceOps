@@ -1,5 +1,6 @@
+import { parseRentalWorksheet } from '../src/rentalWorksheet.ts'
 import * as XLSX from 'xlsx'
-import { parseRentalWorksheet, applyRentalData, buildRentalEntities, RENTAL_CUSTOMER_ID } from '../src/rentalImport.ts'
+import { applyRentalData, buildRentalEntities, RENTAL_CUSTOMER_ID } from '../src/rentalImport.ts'
 import type { DB } from '../src/types.ts'
 
 const assert = (cond: boolean, msg: string) => {

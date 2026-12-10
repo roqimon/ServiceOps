@@ -26,7 +26,7 @@ import { LoginModal } from '../ui/LoginModal'
 import { PaginationBar } from '../ui/PaginationBar'
 import { notify, copyText, saveWorkbook } from '../export'
 import { IconSun, IconMoon, IconCopy, IconDownload, IconMessageSquare } from '../ui/Icons'
-import { FeedbackViewContent } from '../ui'
+import { FeedbackViewContent } from '../ui/FeedbackModal'
 import { cleanZoneName } from '../rules'
 import { fmtDMY } from '../dates'
 import {

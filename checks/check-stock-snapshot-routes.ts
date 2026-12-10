@@ -105,9 +105,11 @@ async function main() {
   }
 
   const app = Fastify({ logger: false })
+  let broadcasts = 0
   await registerStockSnapshotsApi(app, {
     authenticateRead: authenticate,
     authenticateWrite: authenticate,
+    onChanged: () => { broadcasts++ },
     store,
   })
 
@@ -122,6 +124,7 @@ async function main() {
   })
   assert.equal(denied.statusCode, 403, 'branch editor must not write a different plant')
   assert.equal(rows.size, 0, 'rejected cross-branch writes must not mutate storage')
+  assert.equal(broadcasts, 0, 'read and rejected write should not publish update events')
 
   const created = await app.inject({
     method: 'PUT',
@@ -239,6 +242,7 @@ async function main() {
   })
   assert.equal(cleared.statusCode, 200, 'superuser should explicitly clear all snapshots')
   assert.equal(rows.size, 2, 'clear-all leaves only tombstones so other devices can observe explicit deletion')
+  assert.equal(broadcasts, 6, 'each successful stock write should publish exactly one update event')
   assert.ok([...rows.values()].every((snapshot) => snapshot.deleted && snapshot.records.length === 0))
 
   await app.close()

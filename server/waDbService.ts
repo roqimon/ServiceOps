@@ -280,7 +280,7 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
 
     // 6. Broadcast Realtime SSE & Update Version agar browser langsung update instan (< 1 detik)
     try {
-      const { bumpDbVersion, broadcastRealtimeEvent } = await import('./api.js')
+      const { bumpDbVersion, broadcastRealtimeEvent, syncBranchToPocketBaseAsync } = await import('./api.js')
       const newVersion = bumpDbVersion(branchCode)
       broadcastRealtimeEvent({
         type: 'db_updated',
@@ -294,18 +294,7 @@ export async function executeWaUpdate(opts: UpdateHmOptions): Promise<UpdateHmRe
           dbVersion: newVersion,
         },
       })
-      broadcastRealtimeEvent({
-        type: 'delta_mutation',
-        branch: branchCode,
-        payload: {
-          table: 'units',
-          op: 'update',
-          item: unit,
-          plan: completedPlan,
-          timestamp: new Date().toISOString(),
-          dbVersion: newVersion,
-        },
-      })
+      void syncBranchToPocketBaseAsync(branchCode, db)
     } catch (realtimeErr) {
       console.warn(`[WA-BOT-${branchCode}] Gagal broadcast realtime SSE:`, realtimeErr)
     }

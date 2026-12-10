@@ -1,3 +1,4 @@
+import { REALTIME_RECONNECTED_EVENT, STOCK_SNAPSHOTS_CHANGED_EVENT } from '../../db'
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { BranchSummary, SearchResultItem, SearchQueryItem } from '../../types/stock'
 import { searchStockBatch } from '../../services/stockDb'
@@ -41,6 +42,8 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   const [snapshotSyncError, setSnapshotSyncError] = useState('')
   const [missingOnServerPlants, setMissingOnServerPlants] = useState<string[]>([])
   const executedInitialRef = useRef(false)
+  const lastSearchRef = useRef<SearchQueryItem[]>([])
+  const searchSequence = useRef(0)
 
   // Update originBranch jika prop defaultOriginBranch berubah
   useEffect(() => {
@@ -59,17 +62,6 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
     return result
   }, [])
 
-  useEffect(() => {
-    void refreshBranches()
-    const onReconnectOrFocus = () => { void refreshBranches() }
-    window.addEventListener('focus', onReconnectOrFocus)
-    window.addEventListener('online', onReconnectOrFocus)
-    return () => {
-      window.removeEventListener('focus', onReconnectOrFocus)
-      window.removeEventListener('online', onReconnectOrFocus)
-    }
-  }, [refreshBranches])
-
   // Pastikan daftar kode cabang selalu terisi minimal 12 cabang resmi ServiceOps
   const activeBranchCodes = useMemo(() => {
     if (branches && branches.length > 0) return branches.map((b) => b.plant)
@@ -77,30 +69,57 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   }, [branches])
 
   // Eksekusi Pencarian
-  const handleExecuteSearch = useCallback(async (items: SearchQueryItem[]) => {
+  const handleExecuteSearch = useCallback(async (items: SearchQueryItem[], plants?: string[]) => {
     // Filter item metadata unit (Model, Serial No, Component Hours, dll.)
     const validItems = items.filter((it) => !isUnitMetadataRow(it.partNumber, it.description))
     if (validItems.length === 0) {
       alert('Daftar yang dimasukkan hanya berisi informasi Unit / Model / Serial No, tidak ada Part Number suku cadang.')
       return
     }
+    const request = ++searchSequence.current
+    lastSearchRef.current = validItems
     setLastSearchItems(validItems)
     setIsSearching(true)
 
     try {
-      if (snapshotSyncStatus === 'loading') await refreshBranches()
-      const results = await searchStockBatch(validItems, activeBranchCodes, originBranch)
-      setSearchResults(results)
+      const refreshed = !plants && snapshotSyncStatus === 'loading' ? await refreshBranches() : null
+      const codes = plants?.length ? plants : refreshed?.summaries.length ? refreshed.summaries.map(branch => branch.plant) : activeBranchCodes
+      const results = await searchStockBatch(validItems, codes, originBranch)
+      if (request === searchSequence.current) setSearchResults(results)
     } catch (err) {
       console.error('Error executing search:', err)
       alert('Terjadi kesalahan saat mencari stok: ' + err)
     } finally {
-      setIsSearching(false)
+      if (request === searchSequence.current) setIsSearching(false)
     }
   }, [activeBranchCodes, originBranch, refreshBranches, snapshotSyncStatus])
 
   const searchFnRef = useRef(handleExecuteSearch)
   searchFnRef.current = handleExecuteSearch
+
+  useEffect(() => {
+    void refreshBranches()
+    let active = true
+    const onReconnectOrFocus = () => {
+      void refreshBranches().then(result => {
+        if (active && result.status === 'online' && lastSearchRef.current.length) {
+          const plants = result.summaries.map(branch => branch.plant)
+          void searchFnRef.current(lastSearchRef.current, plants)
+        }
+      })
+    }
+    window.addEventListener('focus', onReconnectOrFocus)
+    window.addEventListener('online', onReconnectOrFocus)
+    window.addEventListener(REALTIME_RECONNECTED_EVENT, onReconnectOrFocus)
+    window.addEventListener(STOCK_SNAPSHOTS_CHANGED_EVENT, onReconnectOrFocus)
+    return () => {
+      active = false
+      window.removeEventListener('focus', onReconnectOrFocus)
+      window.removeEventListener('online', onReconnectOrFocus)
+      window.removeEventListener(REALTIME_RECONNECTED_EVENT, onReconnectOrFocus)
+      window.removeEventListener(STOCK_SNAPSHOTS_CHANGED_EVENT, onReconnectOrFocus)
+    }
+  }, [refreshBranches])
 
   // Jalankan pencarian otomatis jika dipicu dari prop initialSearchQuery (misal dari tombol Shortage Sourcing)
   useEffect(() => {
@@ -117,14 +136,15 @@ export const NationalStockView: React.FC<NationalStockViewProps> = ({
   const handleChangeOriginBranch = async (newBranch: string) => {
     setOriginBranch(newBranch)
     if (lastSearchItems.length > 0) {
+      const request = ++searchSequence.current
       setIsSearching(true)
       try {
         const results = await searchStockBatch(lastSearchItems, activeBranchCodes, newBranch)
-        setSearchResults(results)
+        if (request === searchSequence.current) setSearchResults(results)
       } catch (err) {
         console.error('Error re-calculating search by origin branch:', err)
       } finally {
-        setIsSearching(false)
+        if (request === searchSequence.current) setIsSearching(false)
       }
     }
   }

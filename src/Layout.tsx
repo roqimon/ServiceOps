@@ -354,7 +354,7 @@ export function Layout() {
             onFocus={() => preloadRoute('/settings')}
             onTouchStart={() => preloadRoute('/settings')}
             className={({ isActive }) => `btn ghost small has-tip sidebar-settings-btn${isActive ? ' active' : ''}`}
-            data-tip={canEdit ? 'Pengaturan Aplikasi (Auto-Backup, WhatsApps, Keamanan PIN, Tema, Barcode HP)' : 'Pengaturan Aplikasi (Tema Tampilan, Barcode WiFi, Kotak Saran)'}
+            data-tip={canEdit ? 'Pengaturan Aplikasi (Auto-Backup, WhatsApp, Keamanan PIN, Tema, Barcode HP)' : 'Pengaturan Aplikasi (Tema Tampilan, Barcode WiFi, Kotak Saran)'}
             style={{
               width: '100%',
               display: 'flex',

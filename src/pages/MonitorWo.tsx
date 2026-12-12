@@ -843,8 +843,16 @@ export default function MonitorWo() {
               Akun: <strong style={{ color: '#334155' }}>{owner}</strong> ·{' '}
               {dataSource === 'BITRIX_LISTS' ? 'Bitrix In Progress (lists.php)' : 'Arsip Lengkap ST'} · Sync{' '}
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {lastSyncedAt ? lastSyncedAt.slice(0, 16).replace('T', ' ') : '-'}
+                {lastSyncedAt
+                  ? new Date(lastSyncedAt).toLocaleString('id-ID', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '-'}
               </span>
+              {dataSource === 'BITRIX_LISTS' ? ' · Auto 5 menit' : ''}
             </div>
           </div>
 

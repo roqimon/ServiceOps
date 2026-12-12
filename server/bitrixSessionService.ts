@@ -158,6 +158,25 @@ function saveStoredSession(
   })
 }
 
+export function getStoredBitrixSessionMeta(accountKey = DEFAULT_BITRIX_ACCOUNT): {
+  username: string
+  hasCookies: boolean
+  updatedAt: number
+  lastVerifiedAt: number
+  lastError: string
+} {
+  const stored = getStoredSession(accountKey)
+  const st = readStAccountInfo(accountKey)
+  const updatedAt = Math.max(stored?.updatedAt || 0, st?.updatedAtMs || 0)
+  return {
+    username: stored?.username || st?.bpLogin || '',
+    hasCookies: Boolean(stored?.cookies || st?.bpCookies),
+    updatedAt,
+    lastVerifiedAt: stored?.lastVerifiedAt || 0,
+    lastError: stored?.lastError || '',
+  }
+}
+
 export function getActiveBitrixCookie(accountKey = DEFAULT_BITRIX_ACCOUNT): string {
   const stored = getStoredSession(accountKey)
   const st = readStAccountInfo(accountKey)

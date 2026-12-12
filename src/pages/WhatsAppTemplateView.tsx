@@ -125,6 +125,7 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
   const [activeKey, setActiveKey] = useState<TemplateKey>('serviceOverdue')
   const [selectedTokenCategory, setSelectedTokenCategory] = useState<string>('all')
   const [showCheatSheet, setShowCheatSheet] = useState(false)
+  const [showQuickTokens, setShowQuickTokens] = useState(false)
   const [cheatSearch, setCheatSearch] = useState('')
   const [isSaved, setIsSaved] = useState(true)
   const [copiedPreview, setCopiedPreview] = useState(false)
@@ -557,24 +558,23 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
           </button>
         )}
 
-        {canEdit && (
-          <button
-            type="button"
-            className="btn primary small"
-            onClick={handleSave}
+        {canEdit && !isSaved && (
+          <span
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              fontWeight: 800,
-              fontSize: 12.5,
-              padding: '7px 18px',
-              boxShadow: isSaved ? 'none' : '0 2px 10px var(--accent-glow, rgba(37, 99, 235, 0.35))',
+              fontSize: 11.5,
+              fontWeight: 750,
+              color: '#b45309',
+              padding: '3px 10px',
+              borderRadius: 99,
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
             }}
           >
-            <span>{isSaved ? '✓' : '💾'}</span>
-            <span>{isSaved ? 'Template Tersimpan' : 'Simpan Template (Ctrl+S)'}</span>
-          </button>
+            ● Ada perubahan belum disimpan
+          </span>
         )}
       </div>
 
@@ -582,9 +582,8 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
           gap: 8,
-          overflowX: 'auto',
         }}
       >
         {TEMPLATE_METAS.map((m) => {
@@ -766,14 +765,7 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
       )}
 
       {/* 5. DUAL-PANE STUDIO: EDITOR (KIRI) & WHATSAPP MOCKUP (KANAN) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))',
-          gap: 16,
-          alignItems: 'stretch',
-        }}
-      >
+      <div className="wa-studio">
         {/* PANE 1: MODERN TEMPLATE EDITOR */}
         <div
           style={{
@@ -814,28 +806,53 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
                 <span>📖</span>
                 <span>{showCheatSheet ? 'Tutup Kamus' : 'Kamus Token'}</span>
               </button>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 4 }}>
-                {currentText.length} karakter • {currentText.split('\n').length} baris
-              </div>
             </div>
           </div>
 
-          {/* Quick-Insert Token Toolbar */}
+          {/* Quick-Insert Token Toolbar — collapsible agar teks tetap terlihat di layar HP */}
           <div
             style={{
               background: 'var(--panel-2)',
               border: '1px solid var(--border)',
-              borderRadius: 8,
-              padding: '8px 10px',
+              borderRadius: 10,
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
+              overflow: 'hidden',
             }}
           >
+            <button
+              type="button"
+              onClick={() => setShowQuickTokens((v) => !v)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                width: '100%',
+                padding: '8px 11px',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+              }}
+              aria-expanded={showQuickTokens}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 800, color: 'var(--text)' }}>
+                <span>⚡</span>
+                <span>Sisipkan variabel</span>
+                <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 99, background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                  {visibleTokens.length}
+                </span>
+              </span>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--muted)' }}>{showQuickTokens ? 'Sembunyikan ▲' : 'Tampilkan ▼'}</span>
+            </button>
+
+            {showQuickTokens && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 10px 9px' }}>
             {/* Filter Category Chips */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-              <span style={{ fontSize: 11, fontWeight: 750, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                ⚡ Klik Token Untuk Menyisipkan:
+              <span style={{ fontSize: 10.5, fontWeight: 750, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Klik token untuk menyisipkan
               </span>
               <div style={{ display: 'flex', gap: 3 }}>
                 {[
@@ -896,6 +913,8 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
                 </button>
               ))}
             </div>
+            </div>
+            )}
           </div>
 
           {/* Monospace Textarea Editor */}
@@ -921,30 +940,49 @@ export function WhatsAppTemplateView({ onSwitchToGateway }: WhatsAppTemplateView
             placeholder="Tuliskan format pesan WhatsApp di sini..."
           />
 
-          {/* Footer Status & Actions */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-              {isSaved ? (
-                <span style={{ color: 'var(--good, #10b981)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <span>✓</span> Tersimpan di browser
-                </span>
-              ) : (
-                <span style={{ color: 'var(--amber, #f59e0b)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <span style={{ animation: 'pulse 1.5s infinite' }}>●</span> Ada perubahan belum disimpan
+          {/* Footer Status & Actions — sticky di bawah kartu editor */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              paddingTop: 8,
+              position: 'sticky',
+              bottom: -1,
+              background: 'var(--panel)',
+              zIndex: 3,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--muted)' }}>
+              {currentText.length} karakter • {currentText.split('\n').length} baris
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+              {canEdit && !isSaved && (
+                <span style={{ color: 'var(--amber, #f59e0b)', fontWeight: 700, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ animation: 'pulse 1.5s infinite' }}>●</span> Belum disimpan
                 </span>
               )}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={handleSave}
+                  style={{
+                    fontWeight: 800,
+                    padding: '7px 18px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    boxShadow: isSaved ? 'none' : '0 2px 10px var(--accent-glow, rgba(37, 99, 235, 0.35))',
+                  }}
+                >
+                  <span>{isSaved ? '✓' : '💾'}</span>
+                  <span>{isSaved ? 'Tersimpan' : 'Simpan Template'}</span>
+                </button>
+              )}
             </div>
-
-            {canEdit && (
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={handleSave}
-                style={{ fontWeight: 800, padding: '6px 16px' }}
-              >
-                💾 Simpan Template
-              </button>
-            )}
           </div>
         </div>
 

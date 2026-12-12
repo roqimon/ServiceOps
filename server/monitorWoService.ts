@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { sysDb, withBusyRetry } from './db.js'
 import { sendTextMessage } from './waBotService.js'
+import { getStoredBitrixSessionMeta } from './bitrixSessionService.js'
 import { getBitrixCacheStats, syncBitrixListsWorkOrders } from './bitrixWoSync.js'
 import {
   DEFAULT_WO_PREFIX_MAP,
@@ -380,10 +381,16 @@ export async function getMonitorWoDataset(options?: {
   if (source === 'BITRIX_LISTS') {
     let stats = getBitrixCacheStats()
     let syncWarning: string | undefined
+    const sessionMeta = getStoredBitrixSessionMeta()
     if (stats.total === 0 && options?.autoSyncIfEmpty !== false) {
       const syncRes = await syncBitrixListsWorkOrders({ maxDetailFetch: 200, includeCompletedPages: 2 })
       if (!syncRes.ok && syncRes.error) syncWarning = syncRes.error
       stats = getBitrixCacheStats()
+    } else if (options?.autoSyncIfEmpty !== false && isBitrixCacheStale(stats.lastSyncedAt)) {
+      triggerBackgroundBitrixWoSync()
+    }
+    if (!syncWarning && sessionMeta.lastError && !sessionMeta.hasCookies) {
+      syncWarning = sessionMeta.lastError
     }
 
     const dbRows = sysDb
@@ -482,15 +489,18 @@ export async function getMonitorWoDataset(options?: {
       })
     }
 
-    let bpCookiesUpdatedAt: string | null = null
-    try {
-      const stDb = openStDbReadOnly()
+    let bpCookiesUpdatedAt: string | null =
+      sessionMeta.updatedAt > 0 ? new Date(sessionMeta.updatedAt).toISOString() : null
+    if (!bpCookiesUpdatedAt) {
       try {
-        bpCookiesUpdatedAt = getCandraUserFromSt(stDb)?.bp_cookies_updated_at || null
-      } finally {
-        stDb.close()
-      }
-    } catch {}
+        const stDb = openStDbReadOnly()
+        try {
+          bpCookiesUpdatedAt = getCandraUserFromSt(stDb)?.bp_cookies_updated_at || null
+        } finally {
+          stDb.close()
+        }
+      } catch {}
+    }
 
     return {
       owner: TARGET_USER_NAME,
@@ -915,5 +925,68 @@ export function stopWoDigestScheduler(): void {
   if (woDigestSchedulerTimer) {
     clearInterval(woDigestSchedulerTimer)
     woDigestSchedulerTimer = null
+  }
+}
+
+const BITRIX_WO_SYNC_INTERVAL_MS = 5 * 60 * 1000
+let bitrixWoSyncTimer: ReturnType<typeof setInterval> | null = null
+let bitrixWoStartupTimer: ReturnType<typeof setTimeout> | null = null
+let bitrixWoSyncCallback: (() => void) | null = null
+let lastBgSyncAttemptAt = 0
+
+function isBitrixCacheStale(lastSyncedAt: string | null, maxAgeMs = BITRIX_WO_SYNC_INTERVAL_MS): boolean {
+  if (!lastSyncedAt) return true
+  const ts = Date.parse(lastSyncedAt)
+  return !Number.isFinite(ts) || Date.now() - ts >= maxAgeMs
+}
+
+function triggerBackgroundBitrixWoSync(): void {
+  const now = Date.now()
+  if (now - lastBgSyncAttemptAt < 60 * 1000) return
+  lastBgSyncAttemptAt = now
+  syncBitrixListsWorkOrders({ maxDetailFetch: 120, includeCompletedPages: 2 })
+    .then((res) => {
+      if (res.ok) {
+        bitrixWoSyncCallback?.()
+      } else if (res.error) {
+        console.warn('[MONITOR-WO-SYNC] Sync Bitrix gagal:', res.error)
+      }
+    })
+    .catch((err) => {
+      console.warn('[MONITOR-WO-SYNC] Sync Bitrix error:', err?.message || err)
+    })
+}
+
+export function startBitrixWoSyncScheduler(
+  intervalMs = BITRIX_WO_SYNC_INTERVAL_MS,
+  onSynced?: () => void,
+): void {
+  if (onSynced) bitrixWoSyncCallback = onSynced
+  if (bitrixWoSyncTimer) return
+
+  bitrixWoStartupTimer = setTimeout(() => {
+    const stats = getBitrixCacheStats()
+    if (stats.total === 0 || isBitrixCacheStale(stats.lastSyncedAt, intervalMs)) {
+      triggerBackgroundBitrixWoSync()
+    }
+  }, 10_000)
+  bitrixWoStartupTimer.unref?.()
+
+  bitrixWoSyncTimer = setInterval(() => {
+    lastBgSyncAttemptAt = 0
+    triggerBackgroundBitrixWoSync()
+  }, intervalMs)
+  bitrixWoSyncTimer.unref?.()
+  console.info(`[MONITOR-WO-SYNC] Scheduler Bitrix aktif (interval: ${Math.round(intervalMs / 60000)} menit)`)
+}
+
+export function stopBitrixWoSyncScheduler(): void {
+  if (bitrixWoStartupTimer) {
+    clearTimeout(bitrixWoStartupTimer)
+    bitrixWoStartupTimer = null
+  }
+  if (bitrixWoSyncTimer) {
+    clearInterval(bitrixWoSyncTimer)
+    bitrixWoSyncTimer = null
   }
 }

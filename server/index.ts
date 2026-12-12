@@ -8,11 +8,16 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
-import { registerApiRoutes } from './api.js'
+import { registerApiRoutes, broadcastRealtimeEvent } from './api.js'
 import { registerStIntegrationRoutes } from './stIntegrationApi.js'
 import { registerAutoTicketRoutes } from './autoTicketApi.js'
 import { startBitrixKeepAlive, stopBitrixKeepAlive } from './bitrixSessionService.js'
-import { startWoDigestScheduler, stopWoDigestScheduler } from './monitorWoService.js'
+import {
+  startBitrixWoSyncScheduler,
+  startWoDigestScheduler,
+  stopBitrixWoSyncScheduler,
+  stopWoDigestScheduler,
+} from './monitorWoService.js'
 import { startWaOutboxWorker, stopWaOutboxWorker } from './waOutbox.js'
 import { initWaBot, getBranchesWithSavedSessions } from './waBotService.js'
 import { checkOrClaimIdempotency, completeIdempotency, releaseIdempotency } from './idempotency.js'
@@ -203,10 +208,11 @@ export async function createServer() {
 export async function start() {
   const app = await createServer()
 
-  // Mulai Background Outbox Worker & Scheduler Digest WO Pagi (08:00 WIB)
+  // Mulai Background Outbox Worker, Scheduler Digest WO Pagi (08:00 WIB), & Auto-Sync Bitrix WO (5 menit)
   startWaOutboxWorker(4000)
   startWoDigestScheduler()
   startBitrixKeepAlive()
+  startBitrixWoSyncScheduler(5 * 60 * 1000, () => broadcastRealtimeEvent({ type: 'monitor_wo_changed' }))
 
   // Auto-connect WhatsApp bot untuk seluruh cabang yang memiliki sesi tersimpan
   try {
@@ -240,6 +246,7 @@ export async function start() {
     console.info(`[ServiceOps Server] Menerima ${signal}, memulai graceful shutdown...`)
     stopWaOutboxWorker()
     stopWoDigestScheduler()
+    stopBitrixWoSyncScheduler()
     stopBitrixKeepAlive()
     await app.close()
     process.exit(0)

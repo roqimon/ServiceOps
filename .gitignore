@@ -64,3 +64,10 @@ data/*.db*
 *.pb_app_cred
 .pb_su_cred*
 *.pb_su_cred
+
+# Artefak update & backup runtime DB (jangan di-commit)
+/update.bundle
+data/*_bak
+data/*_bak_*
+data/*.bak_*
+data/*.pre_restore_bak

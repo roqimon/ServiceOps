@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { sysDb, withBusyRetry } from './db.js'
+import { fetchBitrixWithAuth } from './bitrixSessionService.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
@@ -39,21 +40,6 @@ function cleanCustomer(raw: string): string {
   if (!val || val === '-' || val === '—' || /^\d+$/.test(val)) return ''
   val = val.replace(/^\d+\s*-\s*/, '').trim()
   return val
-}
-
-function getCandraCookieFromSt(): { cookie: string; updatedAt: string | null } {
-  const db = new DatabaseSync(ST_DB_PATH, { readOnly: true })
-  try {
-    const row = db
-      .prepare('SELECT bp_cookies, bp_cookies_updated_at FROM users WHERE UPPER(fullname) = ? LIMIT 1')
-      .get(TARGET_USER_NAME) as { bp_cookies: string | null; bp_cookies_updated_at: string | null } | undefined
-    return {
-      cookie: row?.bp_cookies || '',
-      updatedAt: row?.bp_cookies_updated_at || null,
-    }
-  } finally {
-    db.close()
-  }
 }
 
 function getStWoSeedMap(): Map<
@@ -216,16 +202,14 @@ export function parseBitrixWoDetailHtml(html: string): {
   return out
 }
 
-async function fetchBitrixPage(url: string, cookie: string, timeoutMs = 15000): Promise<string> {
-  const res = await fetch(url, {
+async function fetchBitrixPage(url: string, timeoutMs = 15000): Promise<string> {
+  const { text } = await fetchBitrixWithAuth(url, {
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
-      Cookie: cookie,
       Referer: `${BASE_URL}/workorder/lists.php`,
     },
     signal: AbortSignal.timeout(timeoutMs),
   })
-  return res.text()
+  return text
 }
 
 let syncPromise: Promise<{
@@ -254,27 +238,14 @@ export async function syncBitrixListsWorkOrders(options?: {
 
   syncPromise = (async () => {
     const now = Date.now()
-    const { cookie } = getCandraCookieFromSt()
-    if (!cookie) {
-      return {
-        ok: false,
-        inProgressCount: 0,
-        completedCount: 0,
-        detailsFetched: 0,
-        authExpired: true,
-        error: 'Cookie Bitrix Candra Kusuma belum tersedia di database ST. Lakukan Sync di aplikasi ST terlebih dahulu.',
-        syncedAt: now,
-      }
-    }
 
     try {
-      // 1. Fetch semua halaman filter In Progress (STATUS[]=3)
+      // 1. Fetch semua halaman filter In Progress (STATUS[]=3) menggunakan sesi bersama Auto-Ticket
       const inProgressMap = new Map<string, ParsedBitrixListRow>()
       let inProgressComplete = true
       for (let p = 1; p <= 10; p++) {
         const html = await fetchBitrixPage(
           `${BASE_URL}/workorder/lists.php?apply_filter=Y&STATUS%5B%5D=3&PAGEN_1=${p}`,
-          cookie,
         )
         const parsed = parseBitrixListsHtml(html)
         for (const item of parsed) {
@@ -292,7 +263,6 @@ export async function syncBitrixListsWorkOrders(options?: {
       for (let p = 1; p <= maxCompPages; p++) {
         const html = await fetchBitrixPage(
           `${BASE_URL}/workorder/lists.php?apply_filter=Y&STATUS%5B%5D=5&PAGEN_1=${p}`,
-          cookie,
         )
         const parsed = parseBitrixListsHtml(html)
         for (const item of parsed) {
@@ -417,7 +387,7 @@ export async function syncBitrixListsWorkOrders(options?: {
                   const url = target.detail_path.startsWith('http')
                     ? target.detail_path
                     : `${BASE_URL}${target.detail_path}`
-                  const dHtml = await fetchBitrixPage(url, cookie, 12000)
+                  const dHtml = await fetchBitrixPage(url, 12000)
                   const parsed = parseBitrixWoDetailHtml(dHtml)
                   results.push({ wo_number: target.wo_number, ...parsed })
                 } catch {
@@ -479,7 +449,7 @@ export async function syncBitrixListsWorkOrders(options?: {
         detailsFetched: 0,
         authExpired: isAuth,
         error: isAuth
-          ? 'Sesi login Bitrix di ST sudah kedaluwarsa. Buka aplikasi ST & klik Sync agar cookie diperbarui.'
+          ? 'Sesi login Bitrix kedaluwarsa. Perbarui sesi melalui Login Ulang di Auto Tiket atau cek kredensial Bitrix.'
           : msg,
         syncedAt: now,
       }

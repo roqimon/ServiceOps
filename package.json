@@ -13,8 +13,8 @@
     "seed": "tsx scripts/build-seed.ts",
     "check": "tsx checks/check-rules.ts && tsx checks/check-stats.ts && tsx checks/check-rental-rolling.ts && tsx checks/check-rental-upload-guard.ts && tsx checks/check-clear-resurrection.ts && tsx checks/check-stock-alias.ts && tsx checks/check-transit-parser.ts && tsx checks/check-matrix-parser.ts",
     "check:stock-snapshots": "tsx checks/check-stock-snapshot-api.ts && tsx checks/check-stock-snapshot-schema.ts && tsx checks/check-stock-snapshot-routes.ts && tsx checks/check-stock-snapshot-pocketbase.ts && tsx checks/check-stock-snapshot-sync.ts",
-    "start": "node --max-old-space-size=4096 --import tsx server/index.ts",
-    "preview": "node --max-old-space-size=4096 --import tsx server/index.ts"
+    "start": "node --max-old-space-size=1024 --import tsx server/index.ts",
+    "preview": "node --max-old-space-size=1024 --import tsx server/index.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",

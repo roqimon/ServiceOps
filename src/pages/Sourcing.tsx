@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { upsert, savePlanParts } from '../db'
 import type { ServicePlan, PartRequirement } from '../types'
@@ -19,6 +19,8 @@ import {
 import { notify } from '../notify'
 import { STOCK_SYNC_EVENT, PROJECTS_SYNC_EVENT, reEvaluateAllProjects } from '../services/stockSyncService'
 
+const DemandFinder = lazy(() => import('./DemandFinder'))
+
 export default function Sourcing() {
   const isMobile = useIsMobile(768)
   const { currentBranch, canEdit, isSuperAdmin } = useAuth()
@@ -29,16 +31,22 @@ export default function Sourcing() {
   // Branch asal yang aktif otomatis dari akun login
   const originBranch = currentBranch || 'PLB'
 
-  // Sub Tab Switcher: 'checker' (Cek Stok) | 'projects' (Project & RPL Tracker) | 'update-stock' (Update Stock)
-  const tabParam = searchParams.get('tab')
-  const activeTab: 'checker' | 'projects' | 'update-stock' = useMemo(() => {
-    if (tabParam === 'projects') return 'projects'
-    if (tabParam === 'update-stock' || tabParam === 'database') return 'update-stock'
-    return 'checker'
-  }, [tabParam])
+  // URL query prefill jika diarahkan dari Spare Part shortage button
+  const initialQuery = useMemo(() => searchParams.get('query') || searchParams.get('q') || '', [searchParams])
+  const autoRun = useMemo(() => searchParams.get('auto') === '1' || searchParams.get('auto') === 'true', [searchParams])
 
-  const handleTabChange = (newTab: 'checker' | 'projects' | 'update-stock') => {
-    if (newTab === 'checker' || newTab === 'update-stock') {
+  // Sub Tab Switcher: 'projects' (Project & RPL Tracker) | 'checker' (Cek Stok) | 'demand-finder' (Demand Finder) | 'update-stock' (Update Stock)
+  const tabParam = searchParams.get('tab')
+  const activeTab: 'projects' | 'checker' | 'demand-finder' | 'update-stock' = useMemo(() => {
+    if (tabParam === 'checker') return 'checker'
+    if (tabParam === 'demand-finder') return 'demand-finder'
+    if (tabParam === 'update-stock' || tabParam === 'database') return 'update-stock'
+    if (tabParam === 'projects') return 'projects'
+    return initialQuery ? 'checker' : 'projects'
+  }, [tabParam, initialQuery])
+
+  const handleTabChange = (newTab: 'projects' | 'checker' | 'demand-finder' | 'update-stock') => {
+    if (newTab !== 'projects') {
       setSelectedProjectId(null)
     }
     setSearchParams((prev) => {
@@ -47,10 +55,6 @@ export default function Sourcing() {
       return next
     })
   }
-
-  // URL query prefill jika diarahkan dari Spare Part shortage button
-  const initialQuery = useMemo(() => searchParams.get('query') || searchParams.get('q') || '', [searchParams])
-  const autoRun = useMemo(() => searchParams.get('auto') === '1' || searchParams.get('auto') === 'true', [searchParams])
 
   // State Proyek
   const [projects, setProjects] = useState<SourcingProject[]>(() => getAllProjects())
@@ -546,35 +550,7 @@ export default function Sourcing() {
                 justifyContent: isMobile ? 'space-between' : 'flex-start',
               }}
             >
-              {/* Tab 1: Cek Stok */}
-              <button
-                type="button"
-                onClick={() => handleTabChange('checker')}
-                style={{
-                  flex: isMobile ? '1 1 auto' : 'none',
-                  justifyContent: 'center',
-                  padding: isMobile ? '6px 6px' : '5px 12px',
-                  fontSize: isMobile ? '11.5px' : '12px',
-                  fontWeight: 700,
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: activeTab === 'checker' ? 'var(--panel)' : 'transparent',
-                  color: activeTab === 'checker' ? 'var(--accent)' : 'var(--muted)',
-                  boxShadow: activeTab === 'checker' ? 'var(--shadow-xs)' : 'none',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  whiteSpace: 'nowrap',
-                  transition: 'all 0.15s ease',
-                }}
-                title="Pencarian cepat stok part manual atau bulk se-Indonesia (12 cabang)"
-              >
-                <span>🔍</span>
-                <span>Cek Stok</span>
-              </button>
-
-              {/* Tab 2: Project & RPL Tracker */}
+              {/* Tab 1: Project & RPL Tracker */}
               <button
                 type="button"
                 onClick={() => handleTabChange('projects')}
@@ -614,6 +590,62 @@ export default function Sourcing() {
                     {projects.length}
                   </span>
                 )}
+              </button>
+
+              {/* Tab 2: Cek Stok */}
+              <button
+                type="button"
+                onClick={() => handleTabChange('checker')}
+                style={{
+                  flex: isMobile ? '1 1 auto' : 'none',
+                  justifyContent: 'center',
+                  padding: isMobile ? '6px 6px' : '5px 12px',
+                  fontSize: isMobile ? '11.5px' : '12px',
+                  fontWeight: 700,
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: activeTab === 'checker' ? 'var(--panel)' : 'transparent',
+                  color: activeTab === 'checker' ? 'var(--accent)' : 'var(--muted)',
+                  boxShadow: activeTab === 'checker' ? 'var(--shadow-xs)' : 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Pencarian cepat stok part manual atau bulk se-Indonesia (12 cabang)"
+              >
+                <span>🔍</span>
+                <span>Cek Stok</span>
+              </button>
+
+              {/* Tab 3: Demand Finder */}
+              <button
+                type="button"
+                onClick={() => handleTabChange('demand-finder')}
+                style={{
+                  flex: isMobile ? '1 1 auto' : 'none',
+                  justifyContent: 'center',
+                  padding: isMobile ? '6px 6px' : '5px 12px',
+                  fontSize: isMobile ? '11.5px' : '12px',
+                  fontWeight: 700,
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: activeTab === 'demand-finder' ? 'var(--panel)' : 'transparent',
+                  color: activeTab === 'demand-finder' ? 'var(--accent)' : 'var(--muted)',
+                  boxShadow: activeTab === 'demand-finder' ? 'var(--shadow-xs)' : 'none',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Demand Finder & Fleet Intelligence"
+              >
+                <span>🎯</span>
+                <span>Demand Finder</span>
               </button>
 
               {/* Tab 3: Update Stock (Database Cabang) */}
@@ -663,7 +695,14 @@ export default function Sourcing() {
           </div>
         )}
 
-        {/* TAB 2: UPDATE STOCK CABANG (DATABASE CABANG) */}
+        {/* TAB 3: DEMAND FINDER */}
+        {activeTab === 'demand-finder' && (
+          <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>Memuat Demand Finder...</div>}>
+            <DemandFinder />
+          </Suspense>
+        )}
+
+        {/* TAB 4: UPDATE STOCK CABANG (DATABASE CABANG) */}
         {activeTab === 'update-stock' && (
           <div>
             <NationalStockView

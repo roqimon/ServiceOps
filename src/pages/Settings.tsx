@@ -69,6 +69,7 @@ import {
 } from '../waAlertQueue'
 import { WhatsAppTemplateView } from './WhatsAppTemplateView'
 import { DailyDigestAlertView } from './DailyDigestAlertView'
+import './whatsapp-center.css'
 import {
   loadWATemplates,
   saveWATemplates,
@@ -483,16 +484,21 @@ export default function Settings() {
     setSearchParams({ tab })
   }
 
-  type WaSubTab = 'digest' | 'gateway' | 'templates'
+  type WaSubTab = 'digest' | 'gateway' | 'templates' | 'history'
   const subParam = searchParams.get('sub')
   const [waSubTab, setWaSubTab] = useState<WaSubTab>(() => {
     if (subParam === 'gateway') return 'gateway'
     if (subParam === 'templates') return 'templates'
+    if (subParam === 'history') return 'history'
     return 'digest'
   })
+  // Sheet koneksi (QR / sesi) — dibuka dari status strip, bukan selalu tampil
+  const [waConnectOpen, setWaConnectOpen] = useState(false)
+  // Pemicu render ulang kartu program setelah setelan disimpan
+  const [waMetaTick, setWaMetaTick] = useState(0)
 
   useEffect(() => {
-    if (subParam === 'templates' || subParam === 'gateway' || subParam === 'digest') {
+    if (subParam === 'templates' || subParam === 'gateway' || subParam === 'digest' || subParam === 'history') {
       setWaSubTab(subParam)
     }
   }, [subParam])
@@ -506,6 +512,8 @@ export default function Settings() {
         next.set('sub', 'gateway')
       } else if (sub === 'templates') {
         next.set('sub', 'templates')
+      } else if (sub === 'history') {
+        next.set('sub', 'history')
       } else {
         next.delete('sub')
       }
@@ -2528,7 +2536,7 @@ export default function Settings() {
 
     // Sub menu WhatsApps hanya untuk user login
     if (canEdit) {
-      base.push({ id: 'whatsapp', title: 'WhatsApps', desc: `Bot WA (${currentBranch})`, icon: IconWhatsApp })
+      base.push({ id: 'whatsapp', title: 'WhatsApp', desc: `Bot WA (${currentBranch})`, icon: IconWhatsApp })
     }
 
     // Tab umum yang aman untuk publik/peninjau tanpa login
@@ -2557,6 +2565,31 @@ export default function Settings() {
   }, [canEdit, isSuperAdmin, currentBranch])
 
   const isPinFormValid = newPinInput.length >= 4 && newPinInput === confirmPinInput
+
+  // ===== Ringkasan program pengiriman (dibaca dari config tersimpan, bukan default UI) =====
+  const waCfg = (((db as any)?.waAlertConfig || (db as any)?.waAlertSettings) || {}) as Record<string, any>
+  void waMetaTick
+  const waDigestTime = (() => {
+    const v = waCfg.dailyDigestSendTime
+    if (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v)) return v
+    try {
+      const ls = localStorage.getItem(`serviceops_digest_send_time_${currentBranch}`)
+      if (ls && /^\d{2}:\d{2}$/.test(ls)) return ls
+    } catch {}
+    return '08:00'
+  })()
+  const waDigestPhone = (() => {
+    const v = waCfg.dailyDigestPhone
+    if (typeof v === 'string' && v.trim()) return v.trim()
+    try { return localStorage.getItem(`serviceops_digest_phone_${currentBranch}`) || '' } catch { return '' }
+  })()
+  const waDigestEnabled = (() => {
+    if (waCfg.dailyDigestEnabled !== undefined) return Boolean(waCfg.dailyDigestEnabled)
+    try { return localStorage.getItem(`serviceops_digest_enabled_${currentBranch}`) !== 'false' } catch { return false }
+  })()
+  const waDigestConfigured = waDigestEnabled && Boolean(waDigestPhone)
+  const waDigestMeta = `${waDigestPhone ? `+${waDigestPhone.replace(/^0/, '62')}` : 'Penerima belum diatur'} · ${(waCfg.dailyDigestScheduleDays || 'workdays') === 'daily' ? 'Setiap hari' : 'Sen–Jum'}`
+  const waUnitMeta = `${targetRouting === 'test' ? `Tes → ${selectedEmpName || waTestPhone || 'karyawan'}` : 'Customer & Mekanik'} · ${scheduleDays === 'daily' ? 'Setiap hari' : 'Sen–Jum'}`
 
   return (
     <div className="settings-page">
@@ -3135,122 +3168,118 @@ export default function Settings() {
           {/* ========================================================================= */}
           {canEdit && activeTab === 'whatsapp' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              {/* SUB-NAVIGASI WHATSAPP: GATEWAY VS CUSTOM TEMPLATE PESAN WA */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 10,
-                  padding: '8px 14px',
-                  background: 'var(--panel)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 12,
-                  boxShadow: 'var(--shadow-sm)',
-                }}
-              >
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWaSubTab('digest')}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 16px',
-                      borderRadius: 8,
-                      border: waSubTab === 'digest' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                      background: waSubTab === 'digest' ? 'var(--accent-soft)' : 'var(--panel-2)',
-                      color: waSubTab === 'digest' ? 'var(--accent)' : 'var(--text)',
-                      fontWeight: waSubTab === 'digest' ? 800 : 650,
-                      fontSize: 13,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span>📋</span>
-                    <span>Alert Servis Harian</span>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '1px 6px',
-                        borderRadius: 99,
-                        background: 'rgba(37, 99, 235, 0.15)',
-                        color: 'var(--accent)',
-                      }}
-                    >
-                      Utama
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWaSubTab('gateway')}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 16px',
-                      borderRadius: 8,
-                      border: waSubTab === 'gateway' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                      background: waSubTab === 'gateway' ? 'var(--accent-soft)' : 'var(--panel-2)',
-                      color: waSubTab === 'gateway' ? 'var(--accent)' : 'var(--text)',
-                      fontWeight: waSubTab === 'gateway' ? 800 : 650,
-                      fontSize: 13,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span>📡</span>
-                    <span>Pusat Gateway &amp; Auto-Alert</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWaSubTab('templates')}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 16px',
-                      borderRadius: 8,
-                      border: waSubTab === 'templates' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                      background: waSubTab === 'templates' ? 'var(--accent-soft)' : 'var(--panel-2)',
-                      color: waSubTab === 'templates' ? 'var(--accent)' : 'var(--text)',
-                      fontWeight: waSubTab === 'templates' ? 800 : 650,
-                      fontSize: 13,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span>💬</span>
-                    <span>Custom Template Pesan WA</span>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 750,
-                        padding: '1px 6px',
-                        borderRadius: 99,
-                        background: 'rgba(16, 185, 129, 0.15)',
-                        color: '#10b981',
-                        border: '1px solid rgba(16, 185, 129, 0.3)',
-                      }}
-                    >
-                      Tersinkron
-                    </span>
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    Cabang: <strong style={{ color: 'var(--text)' }}>{currentBranch || 'PLB'}</strong>
+              {/* STATUS STRIP — satu bahasa status untuk satu koneksi */}
+              <div className={`wa-statusbar${waStatusData.status === 'connected' ? ' is-live' : ''}`}>
+                <div className="wa-sb-left">
+                  <span className={`wa-sb-avatar${waStatusData.status === 'connected' ? '' : ' is-off'}`}>
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.8 14.03c-.24.68-1.4 1.31-1.93 1.36-.53.06-1.03.24-3.5-.72-2.97-1.17-4.85-4.22-5-4.42-.15-.2-1.2-1.6-1.2-3.05 0-1.45.76-2.16 1.03-2.46.27-.3.58-.37.78-.37.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.58.83 2.03.9 2.18.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.2.73-.85.93-1.14.2-.29.4-.24.67-.14.27.1 1.72.81 2.02.96.29.15.49.22.56.34.07.13.07.75-.17 1.43Z" />
+                    </svg>
                   </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="wa-sb-name">
+                      WhatsApp Bot
+                      <span className={`wa-pill ${waStatusData.status === 'connected' ? 'good' : waStatusData.status === 'qr' ? 'warn' : 'off'}`}>
+                        <span className="dot" />
+                        {waStatusData.status === 'connected'
+                          ? 'Terhubung'
+                          : waStatusData.status === 'qr'
+                            ? 'Menunggu scan'
+                            : waStatusData.status === 'connecting'
+                              ? 'Menghubungkan'
+                              : 'Belum terhubung'}
+                      </span>
+                    </div>
+                    <div className="wa-sb-sub">
+                      {waStatusData.status === 'connected' && waStatusData.connectedPhone
+                        ? `+${waStatusData.connectedPhone} · Cabang ${currentBranch}`
+                        : `Belum ada perangkat tertaut · Cabang ${currentBranch}`}
+                    </div>
+                  </div>
+                </div>
+                <div className="wa-sb-right">
+                  <button
+                    type="button"
+                    className="wa-btn ghost"
+                    onClick={() => {
+                      fetchFonnteStatus()
+                      fetchWaStatus()
+                    }}
+                    disabled={fonnteLoading}
+                    title="Perbarui status koneksi WhatsApp bot"
+                  >
+                    {fonnteLoading ? 'Memeriksa…' : 'Cek status'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`wa-btn ${waStatusData.status === 'connected' ? 'ghost' : 'primary'}`}
+                    onClick={() => setWaConnectOpen(true)}
+                  >
+                    {waStatusData.status === 'connected' ? 'Kelola koneksi' : 'Hubungkan WhatsApp'}
+                  </button>
                 </div>
               </div>
 
-              {waSubTab === 'digest' ? (
+              {/* TAB HUB: Pengiriman / Template / Riwayat */}
+              <div className="wa-seg" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={waSubTab === 'digest' || waSubTab === 'gateway'}
+                  className={`wa-seg-item${waSubTab === 'digest' || waSubTab === 'gateway' ? ' active' : ''}`}
+                  onClick={() => handleSelectWaSubTab(waSubTab === 'history' || waSubTab === 'templates' ? 'digest' : waSubTab)}
+                >
+                  <span className="icon">📤</span>
+                  <span className="label">Pengiriman</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={waSubTab === 'templates'}
+                  className={`wa-seg-item${waSubTab === 'templates' ? ' active' : ''}`}
+                  onClick={() => handleSelectWaSubTab('templates')}
+                >
+                  <span className="icon">💬</span>
+                  <span className="label">Template</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={waSubTab === 'history'}
+                  className={`wa-seg-item${waSubTab === 'history' ? ' active' : ''}`}
+                  onClick={() => handleSelectWaSubTab('history')}
+                >
+                  <span className="icon">🕘</span>
+                  <span className="label">Riwayat</span>
+                  {waHistory.length > 0 && <span className="count">{waHistory.length}</span>}
+                </button>
+              </div>
+
+              {/* PROGRAM SWITCHER — dua program pengiriman, jadwalnya terlihat berdampingan */}
+              {(waSubTab === 'digest' || waSubTab === 'gateway') && (
+                <div className="wa-progbar">
+                  <button type="button" className={`wa-prog${waSubTab === 'digest' ? ' active' : ''}`} onClick={() => handleSelectWaSubTab('digest')}>
+                    <span className="wa-prog-ico">📋</span>
+                    <span className="wa-prog-body">
+                      <span className="wa-prog-name">Ringkasan Harian</span>
+                      <span className="wa-prog-meta">{waDigestMeta}</span>
+                    </span>
+                    <span className="wa-prog-time">{waDigestTime}</span>
+                    <span className={`wa-prog-state ${waDigestConfigured ? 'on' : 'warn'}`}>{waDigestConfigured ? 'Aktif' : 'Belum'}</span>
+                  </button>
+                  <button type="button" className={`wa-prog${waSubTab === 'gateway' ? ' active' : ''}`} onClick={() => handleSelectWaSubTab('gateway')}>
+                    <span className="wa-prog-ico">📡</span>
+                    <span className="wa-prog-body">
+                      <span className="wa-prog-name">Notifikasi per Unit</span>
+                      <span className="wa-prog-meta">{waUnitMeta}</span>
+                    </span>
+                    <span className="wa-prog-time">{dailySendTime}</span>
+                    <span className={`wa-prog-state ${isSettingsLocked ? 'on' : 'off'}`}>{isSettingsLocked ? 'Aktif' : 'Jeda'}</span>
+                  </button>
+                </div>
+              )}
+
+              {waSubTab === 'digest' && (
                 <DailyDigestAlertView
                   cloudConfig={((db as any)?.waAlertConfig || (db as any)?.waAlertSettings || null) as CloudWaAlertConfig | null}
                   onSaveCloudConfig={async (patch) => {
@@ -3267,6 +3296,7 @@ export default function Settings() {
                         ;(db as any).waAlertSettings = merged
                       }
                       const ok = await saveWaAlertConfigToSupabase(currentBranch, merged, db)
+                      if (ok) setWaMetaTick((t) => t + 1)
                       return Boolean(ok)
                     } catch (e) {
                       console.error('Error saving digest config:', e)
@@ -3276,14 +3306,37 @@ export default function Settings() {
                   onSwitchToGateway={() => handleSelectWaSubTab('gateway')}
                   waBotConnected={waStatusData.status === 'connected'}
                 />
-              ) : waSubTab === 'templates' ? (
-                <WhatsAppTemplateView onSwitchToGateway={() => handleSelectWaSubTab('gateway')} />
-              ) : (
-                <>
-                  
+              )}
 
+              {waSubTab === 'templates' && (
+                <WhatsAppTemplateView onSwitchToGateway={() => handleSelectWaSubTab('gateway')} />
+              )}
+
+
+              {/* SHEET KONEKSI — QR & sesi bot, dibuka dari status strip */}
+              {waConnectOpen && (
+                <div className="wa-sheet-backdrop" role="presentation" onClick={() => setWaConnectOpen(false)}>
+                  <div
+                    className="wa-sheet"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Koneksi WhatsApp Bot"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="wa-sheet-head">
+                      <div>
+                        <div className="wa-sheet-title">Koneksi WhatsApp Bot</div>
+                        <div className="wa-sheet-sub">
+                          Tautkan nomor WhatsApp ke server agar pengiriman otomatis jalan 24/7 tanpa biaya langganan Fonnte.
+                        </div>
+                      </div>
+                      <button type="button" className="wa-sheet-close" onClick={() => setWaConnectOpen(false)} aria-label="Tutup">
+                        ✕
+                      </button>
+                    </div>
               {/* CARD: WHATSAPP BOT MANDIRI VPS (100% GRATIS) */}
               <div
+                className="wa-bot-card"
                 style={{
                   background: 'var(--panel)',
                   border: waStatusData.status === 'connected' ? '2px solid #10b981' : '2px solid var(--accent)',
@@ -3297,7 +3350,7 @@ export default function Settings() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div className="wa-bot-title-row" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>
                         WhatsApp Bot
                       </h3>
@@ -3318,7 +3371,7 @@ export default function Settings() {
                         Cabang {currentBranch}
                       </span>
                     </div>
-                    <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    <p className="wa-bot-desc" style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
                       Tautkan WhatsApp Anda langsung ke server VPS untuk mengirim pesan otomatis 24/7 tanpa batas kuota dan tanpa biaya langganan Fonnte.
                     </p>
                   </div>
@@ -3326,7 +3379,7 @@ export default function Settings() {
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      className="btn ghost small"
+                      className="btn ghost small wa-bot-extra"
                       onClick={() => handleSelectWaSubTab('templates')}
                       style={{ fontWeight: 700, fontSize: 11.5, padding: '7px 12px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}
                       title="Kustomisasi template pesan WhatsApp"
@@ -3336,7 +3389,7 @@ export default function Settings() {
                     </button>
                     <button
                       type="button"
-                      className="btn ghost small"
+                      className="btn ghost small wa-bot-extra"
                       onClick={() => {
                         fetchFonnteStatus()
                         fetchWaStatus()
@@ -3483,6 +3536,12 @@ export default function Settings() {
                 </div>
               )}
 
+                  </div>
+                </div>
+              )}
+
+              {waSubTab === 'history' && (
+                <>
               {/* ========================================================================= */}
               {/* RUNNER PANEL: MONITORING PENGIRIMAN REAL-TIME DENGAN JEDA 60 DETIK */}
               {/* ========================================================================= */}
@@ -3641,7 +3700,11 @@ export default function Settings() {
                   )}
                 </div>
               )}
+                </>
+              )}
 
+              {waSubTab === 'gateway' && (
+                <>
               {/* ========================================================================= */}
               {/* KONSOL AUTO-ALERT WHATSAPP TERPADU (SUPER CLEAN & COMPACT) */}
               {/* ========================================================================= */}
@@ -3696,6 +3759,35 @@ export default function Settings() {
 
                   {/* Jam kirim EFEKTIF: kapan setelan benar-benar tersimpan di server.
                       Jam di atas adalah jam yang Anda ketik; pengiriman mengikuti jam simpan ini. */}
+                  {waStatusData.status !== 'connected' && isSettingsLocked && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        fontSize: 11.5,
+                        fontWeight: 650,
+                        color: '#b45309',
+                        background: 'rgba(245, 158, 11, 0.10)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>⚠️</span>
+                      <span>Jadwal aktif, tetapi bot WhatsApp belum terhubung — pesan tidak akan terkirim sampai nomor ditautkan.</span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => setWaConnectOpen(true)}
+                        style={{ padding: '1px 8px', fontSize: 10.5, color: '#b45309', borderColor: 'rgba(245,158,11,0.5)' }}
+                      >
+                        Tautkan sekarang
+                      </button>
+                    </div>
+                  )}
                   {waSyncInfo?.savedAtWib && (
                     <div
                       style={{
@@ -4551,7 +4643,11 @@ export default function Settings() {
                   </div>
                 )}
               </div>
+                </>
+              )}
 
+              {waSubTab === 'history' && (
+                <>
               {/* ========================================================================= */}
               {/* RANGKUMAN STATUS ALERT WHATSAPP (MODERN, BERSIH, RAPI DENGAN MULTI-CHOICE) */}
               {/* ========================================================================= */}
@@ -4763,7 +4859,7 @@ export default function Settings() {
                     position: 'relative',
                   }}
                 >
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
+                  <table style={{ width: '100%', minWidth: 720, borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
                     <thead>
                       <tr style={{ background: 'var(--panel-2)', borderBottom: '1px solid var(--border)' }}>
                         <th
@@ -5121,60 +5217,6 @@ export default function Settings() {
                 </div>
               </div>
 
-              {/* QR CODE SCANNER (MUNCUL JIKA BAILEYS SCANNING) */}
-              {waStatusData.status === 'qr' && waStatusData.qrDataUrl && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    padding: 24,
-                    background: 'var(--panel)',
-                    borderRadius: 12,
-                    border: '2px dashed #eab308',
-                    boxShadow: 'var(--shadow-md, 0 4px 14px rgba(0,0,0,0.08))',
-                    color: 'var(--text)',
-                  }}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 12, color: 'var(--text)' }}>
-                    📱 Scan QR Code WhatsApp di HP:
-                  </div>
-                  <div style={{ background: '#ffffff', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
-                    <img
-                      src={waStatusData.qrDataUrl}
-                      alt="Scan WhatsApp QR"
-                      style={{ width: 230, height: 230, borderRadius: 4, display: 'block' }}
-                    />
-                  </div>
-                  <div style={{ marginTop: 12, fontSize: 12.5, color: 'var(--muted)', textAlign: 'center' }}>
-                    Buka <strong>WhatsApp di HP</strong> &gt; menu <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat</strong>.
-                  </div>
-                  <div style={{ marginTop: 14 }}>
-                    <button
-                      type="button"
-                      className="btn small"
-                      onClick={handleWaRefreshQR}
-                      disabled={waLoading}
-                      style={{
-                        fontWeight: 750,
-                        fontSize: 12.5,
-                        padding: '7px 16px',
-                        background: 'var(--panel-2)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 8,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <span>🔄</span>
-                      <span>{waLoading ? 'Membuat QR Baru...' : 'Refresh QR Code'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* RIWAYAT PENGIRIMAN PESAN HARI INI */}
               <div
                 style={{
@@ -5238,7 +5280,7 @@ export default function Settings() {
                 ) : (
                   <>
                     <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                      <table className="table" style={{ fontSize: 12, width: '100%' }}>
+                      <table className="table" style={{ fontSize: 12, width: '100%', minWidth: 620 }}>
                         <thead>
                           <tr>
                             <th style={{ width: 140 }}>Waktu</th>
@@ -5303,8 +5345,8 @@ export default function Settings() {
                   </>
                 )}
               </div>
-            </>
-          )}
+                </>
+              )}
         </div>
       )}
 

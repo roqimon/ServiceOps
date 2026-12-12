@@ -26,6 +26,8 @@ export function DailyDigestAlertView({
 }: Props) {
   const { db } = useApp()
   const { currentBranch, canEdit } = useAuth()
+  // Nomor penerima dianggap terisi hanya jika benar-benar tersimpan (bukan prefill testPhone)
+  const digestPhoneSaved = Boolean((cloudConfig?.dailyDigestPhone || '').trim())
   const today = todayISO()
 
   // Track branch changes to only re-initialize when switching branch
@@ -282,37 +284,22 @@ export function DailyDigestAlertView({
       {/* BANNER STATUS ATAS */}
       <div
         style={{
-          background: enabled ? 'rgba(37, 99, 235, 0.06)' : 'var(--panel-2)',
-          border: `1px solid ${enabled ? 'var(--accent)' : 'var(--border)'}`,
+          background: enabled ? 'rgba(37, 99, 235, 0.05)' : 'var(--panel-2)',
+          border: `1px solid ${enabled ? 'var(--accent-border)' : 'var(--border)'}`,
           borderRadius: 'var(--radius-lg)',
-          padding: '16px 20px',
+          padding: '12px 16px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 12,
+          gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 10,
-              background: enabled ? 'var(--accent)' : 'var(--muted)',
-              color: '#fff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 20,
-            }}
-          >
-            📋
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-                Ringkasan Alert Servis Harian (Daily Digest)
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 800 }}>
+                Jadwal &amp; Penerima
               </h3>
               <span
                 style={{
@@ -320,16 +307,17 @@ export function DailyDigestAlertView({
                   fontWeight: 750,
                   padding: '2px 8px',
                   borderRadius: 12,
-                  background: enabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.2)',
-                  color: enabled ? '#10b981' : 'var(--muted)',
-                  border: enabled ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid var(--border)',
+                  background: enabled && digestPhoneSaved ? 'rgba(16, 185, 129, 0.15)' : enabled ? 'rgba(245, 158, 11, 0.15)' : 'rgba(148, 163, 184, 0.2)',
+                  color: enabled && digestPhoneSaved ? '#10b981' : enabled ? '#b45309' : 'var(--muted)',
+                  border: enabled && digestPhoneSaved ? '1px solid rgba(16, 185, 129, 0.3)' : enabled ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid var(--border)',
                 }}
+                title={enabled && !digestPhoneSaved ? 'Nomor penerima belum disimpan — cron tidak akan mengirim apa pun' : undefined}
               >
-                {enabled ? '🟢 Otomatis Aktif' : '⏸️ Nonaktif'}
+                {enabled && digestPhoneSaved ? '🟢 Aktif' : enabled ? '⚠️ Penerima belum diisi' : '⏸️ Nonaktif'}
               </span>
             </div>
-            <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-              Kirim rekap terpadu berisi seluruh unit Overdue, H-7, H-30, dan Garansi Habis dalam 1 pesan WA simpel &amp; padat.
+            <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--muted)' }}>
+              1 pesan rekap per hari: Overdue, H-7, H-30, dan Garansi Habis.
             </p>
           </div>
         </div>
@@ -348,7 +336,7 @@ export function DailyDigestAlertView({
       </div>
 
       {/* DUA KOLOM: FORM PENGATURAN (KIRI) & LIVE PREVIEW PESAN (KANAN) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 16, alignItems: 'start' }}>
         
         {/* KOLOM KIRI: SETTING JADWAL & TUJUAN */}
         <div
@@ -461,7 +449,7 @@ export function DailyDigestAlertView({
               </div>
 
               {/* Quick Preset Buttons */}
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }}>
                 {['06:00', '07:30', '08:00', '09:00', '10:00', '12:00', '14:00', '17:00'].map((preset) => (
                   <button
                     key={preset}

@@ -5007,3 +5007,41 @@ table.data td.link:hover { text-decoration: underline; }
 }
 
 
+
+
+/* ================================================================
+   Settings mobile: nav grid tanpa tab terpotong + ruang bawah nav
+   ================================================================ */
+@media (max-width: 860px) {
+  .settings-sidebar {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    gap: 4px !important;
+  }
+  .settings-sidebar .settings-nav-btn {
+    width: 100% !important;
+    flex: initial !important;
+    justify-content: flex-start !important;
+    padding: 7px 8px !important;
+    gap: 6px !important;
+    min-width: 0;
+  }
+  .settings-sidebar .settings-nav-title {
+    font-size: 11px !important;
+    line-height: 1.2;
+    white-space: normal;
+    word-break: break-word;
+  }
+  .settings-sidebar .settings-nav-icon-wrap {
+    width: 22px !important;
+    height: 22px !important;
+    border-radius: 6px !important;
+    flex-shrink: 0;
+  }
+  .settings-body {
+    padding-bottom: 76px !important;
+  }
+}

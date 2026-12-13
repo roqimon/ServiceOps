@@ -1,33 +1,59 @@
 name: WA Auto-Alert Cloud Cron (24 Jam Otomatis)
 
+# CATATAN ARSITEKTUR (2026-12-13):
+# Trigger utama WA Auto-Alert sekarang berjalan di crontab VPS (localhost, tiap 15 menit),
+# sehingga tidak lagi bergantung pada DNS publik maupun ketersediaan GitHub.
+# Workflow ini tetap ada sebagai pemicu cadangan + watchdog: kegagalan jaringan TIDAK lagi
+# membuat run merah (dulu: curl exit 28 -> 96 email kegagalan/hari).
+# Run HANYA dianggap gagal bila server menjawab dengan HTTP non-2xx (error aplikasi nyata).
+
 on:
   schedule:
-    # Memeriksa setiap 15 menit 24/7/365 di cloud GitHub
-    # Akan otomatis mencocokkan jam kirim yang dipilih pengguna di UI Settings
+    # Pemeriksaan tiap 15 menit 24/7. Jam kirim aktual tetap mengikuti setting di UI.
     - cron: '*/15 * * * *'
-  workflow_dispatch: # Memungkinkan tombol 'Run workflow' manual kapan pun dari GitHub
+  workflow_dispatch: # Tombol 'Run workflow' manual dari GitHub
+
+env:
+  ALERT_URL: https://bpservice.web.id/api/cron/wa-alert?source=github-actions
 
 jobs:
   trigger-auto-alert:
     name: Eksekusi WA Auto-Alert Cloud
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Panggil VPS Cron Endpoint
         run: |
-          echo "Memulai pemicu WhatsApp Auto-Alert Cloud pada $(date)..."
-          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "https://bpservice.biz.id/api/cron/wa-alert?source=github-actions" \
+          set +e
+          echo "Memulai pemicu WhatsApp Auto-Alert Cloud pada $(date -u '+%Y-%m-%d %H:%M:%S UTC')..."
+
+          RESPONSE=$(curl -s --max-time 45 --connect-timeout 15 \
+            --retry 2 --retry-delay 5 --retry-connrefused \
+            -w "\nHTTP_STATUS:%{http_code}" \
+            -X POST "$ALERT_URL" \
             -H "Content-Type: application/json" \
-            -d '{"triggeredBy":"github-actions"}')
-          
-          BODY=$(echo "$RESPONSE" | sed -e '$d')
-          STATUS=$(echo "$RESPONSE" | tail -n1 | cut -d: -f2)
-          
-          echo "Status Code: $STATUS"
-          echo "Response Body:"
+            -d '{"triggeredBy":"github-actions"}' 2>/dev/null)
+          CURL_EXIT=$?
+
+          BODY=$(printf '%s' "$RESPONSE" | sed '/^HTTP_STATUS:/d')
+          STATUS=$(printf '%s' "$RESPONSE" | sed -n 's/^HTTP_STATUS://p' | tail -n1)
+
+          echo "curl exit code : ${CURL_EXIT}"
+          echo "HTTP status    : ${STATUS:-<tidak ada>}"
+          echo "Response body  :"
           echo "$BODY"
-          
-          if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 300 ]; then
-            echo "✅ Eksekusi Auto-Alert WhatsApp Cloud Berhasil!"
-          else
-            echo "⚠️ Warning: Status bukan 2xx ($STATUS)"
+
+          if [ -z "$STATUS" ] || [ "$STATUS" = "000" ]; then
+            echo "::warning::VPS tidak dapat dihubungi (curl exit ${CURL_EXIT}). Trigger utama berjalan di crontab VPS, jadi run ini tidak digagalkan agar tidak membanjiri email."
+            exit 0
           fi
+
+          case "$STATUS" in
+            2*)
+              echo "✅ Eksekusi Auto-Alert WhatsApp Cloud Berhasil (HTTP $STATUS)."
+              ;;
+            *)
+              echo "::error::Endpoint WA alert membalas HTTP $STATUS — periksa log VPS (pm2 logs serviceops)."
+              exit 1
+              ;;
+          esac

@@ -4,6 +4,7 @@ import { notify } from '../notify'
 import { useAuth } from '../auth'
 import { getBranchSession } from '../pocketbase'
 import { useIsMobile } from '../utils/useIsMobile'
+import WoInsightDeck from '../components/WoInsightDeck'
 import './monitor-wo.css'
 import {
   PILOT_MECHANICS,
@@ -460,6 +461,25 @@ export default function MonitorWo() {
     }
     return `Mekanik: ${count} dipilih`
   }, [useAllMechanics, selectedMechanics, includeUnassigned, allMechanicsSummary.list])
+
+  const handleDeckSla = (key: 'OVERDUE' | 'WARNING' | 'OK') => {
+    setStatusTab('ACTIVE')
+    setSlaFilter((prev) => (prev === key ? 'ALL' : key))
+    setPage(1)
+  }
+
+  const handleDeckStage = (stage: string) => {
+    setWorkflowFilter((prev) => (prev === stage ? 'ALL' : stage))
+    setShowExtraFilters(true)
+    setPage(1)
+  }
+
+  const focusMechanic = (canonical: string) => {
+    setUseAllMechanics(false)
+    setIncludeUnassigned(false)
+    setSelectedMechanics(new Set([canonical]))
+    setPage(1)
+  }
 
   const toggleMechanicInChecklist = (canonical: string) => {
     setUseAllMechanics(false)
@@ -1199,6 +1219,17 @@ export default function MonitorWo() {
           </div>
         </div>
 
+        <WoInsightDeck
+          rows={mechanicScopedRows}
+          mechanics={allMechanicsSummary.list}
+          slaFilter={slaFilter}
+          workflowFilter={workflowFilter}
+          onSla={handleDeckSla}
+          onStage={handleDeckStage}
+          onMechanic={focusMechanic}
+          stageColors={STAGE_COLORS}
+        />
+
         {summaryOpen && (
           <div className="wo-summary">
         {/* 2-Column Analytics Panels */}
@@ -1662,12 +1693,12 @@ export default function MonitorWo() {
                 <colgroup>
                   {canEdit && <col style={{ width: 38 }} />}
                   <col style={{ width: 104 }} />
-                  <col style={{ width: 84 }} />
+                  <col style={{ width: 94 }} />
                   <col style={{ width: 80 }} />
                   <col style={{ width: 54 }} />
-                  <col style={{ width: 148 }} />
-                  <col style={{ width: 126 }} />
-                  <col style={{ width: 138 }} />
+                  <col style={{ width: 142 }} />
+                  <col style={{ width: 122 }} />
+                  <col style={{ width: 132 }} />
                   <col />
                   <col />
                   <col style={{ width: 86 }} />

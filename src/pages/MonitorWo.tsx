@@ -4,6 +4,7 @@ import { notify } from '../notify'
 import { useAuth } from '../auth'
 import { getBranchSession } from '../pocketbase'
 import { useIsMobile } from '../utils/useIsMobile'
+import './monitor-wo.css'
 import {
   PILOT_MECHANICS,
   type WoResolutionRule,
@@ -153,8 +154,11 @@ export default function MonitorWo() {
   const [mechMenuOpen, setMechMenuOpen] = useState<boolean>(false)
   const [mechSearch, setMechSearch] = useState<string>('')
   const mechMenuRef = useRef<HTMLDivElement | null>(null)
+  const moreMenuRef = useRef<HTMLDivElement | null>(null)
 
   const [showExtraFilters, setShowExtraFilters] = useState<boolean>(false)
+  const [summaryOpen, setSummaryOpen] = useState<boolean>(false)
+  const [moreOpen, setMoreOpen] = useState<boolean>(false)
   const [slaFilter, setSlaFilter] = useState<'ALL' | WoSlaStatus>('ALL')
   const [typeFilter, setTypeFilter] = useState<string>('ALL')
   const [workflowFilter, setWorkflowFilter] = useState<string>('ALL')
@@ -190,6 +194,9 @@ export default function MonitorWo() {
     const onDocClick = (e: MouseEvent) => {
       if (mechMenuRef.current && !mechMenuRef.current.contains(e.target as Node)) {
         setMechMenuOpen(false)
+      }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreOpen(false)
       }
     }
     document.addEventListener('mousedown', onDocClick)
@@ -816,195 +823,384 @@ export default function MonitorWo() {
   const overdueSharePct = counts.activeTotal > 0 ? Math.round((counts.overdue / counts.activeTotal) * 100) : 0
 
   return (
-    <div
-      style={{
-        background: 'linear-gradient(180deg, #F3F6FC 0%, #F8FAFC 100%)',
-        minHeight: 'calc(100vh - 54px)',
-        padding: isMobile ? '14px 12px 32px' : '22px 26px 40px',
-      }}
-    >
+    <div className="wo-page">
       <div style={{ maxWidth: 1440, margin: '0 auto' }}>
-        {/* Header Bar */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-            marginBottom: 18,
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: isMobile ? '1.3rem' : '1.55rem', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
-              Monitor WO (In Progress vs Close)
-            </h1>
-            <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: 3 }}>
-              Akun: <strong style={{ color: '#334155' }}>{owner}</strong> ·{' '}
-              {dataSource === 'BITRIX_LISTS' ? 'Bitrix In Progress (lists.php)' : 'Arsip Lengkap ST'} · Sync{' '}
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {lastSyncedAt
-                  ? new Date(lastSyncedAt).toLocaleString('id-ID', {
-                      day: '2-digit',
-                      month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '-'}
+        <div className="wo-bar">
+          <div className="wo-bar-top">
+            <div className="wo-crumbs">
+              <span>Plan Service</span>
+              <span className="wo-crumb-sep">›</span>
+              <strong>Monitor WO</strong>
+            </div>
+            <div className="wo-bar-actions">
+              <span className="wo-sync" title={`Akun: ${owner}`}>
+                <i className={dataSource === 'BITRIX_LISTS' ? 'wo-dot green' : 'wo-dot gray'} />
+                <span className="wo-sync-label">
+                  {dataSource === 'BITRIX_LISTS' ? 'Bitrix lists.php' : 'Arsip ST'}
+                </span>
+                <span className="wo-sync-time">
+                  {lastSyncedAt
+                    ? new Date(lastSyncedAt).toLocaleString('id-ID', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'belum sync'}
+                </span>
               </span>
-              {dataSource === 'BITRIX_LISTS' ? ' · Auto 5 menit' : ''}
+              {dataSource === 'BITRIX_LISTS' && canEdit && (
+                <button
+                  type="button"
+                  className="wo-btn primary"
+                  onClick={handleSyncBitrix}
+                  disabled={syncingBitrix || loading}
+                >
+                  {syncingBitrix ? 'Syncing…' : 'Sync'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="wo-icon-btn"
+                onClick={handleRefresh}
+                disabled={loading}
+                title="Muat ulang data"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+              <div className="wo-menu-wrap" ref={moreMenuRef}>
+                <button
+                  type="button"
+                  className="wo-icon-btn"
+                  onClick={() => setMoreOpen((v) => !v)}
+                  aria-expanded={moreOpen}
+                  title="Aksi lain"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="1.7" />
+                    <circle cx="12" cy="12" r="1.7" />
+                    <circle cx="19" cy="12" r="1.7" />
+                  </svg>
+                </button>
+                {moreOpen && (
+                  <div className="wo-menu">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false)
+                        void handleExportExcel()
+                      }}
+                      disabled={filtered.length === 0}
+                    >
+                      Export Excel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false)
+                        handleOpenRulesModal()
+                      }}
+                    >
+                      Tabel Resolution ({catalog.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false)
+                        openWaModal()
+                      }}
+                    >
+                      Notif WA 08:00
+                    </button>
+                    <div className="wo-menu-sep" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false)
+                        setSummaryOpen(true)
+                      }}
+                    >
+                      Buka Ringkasan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false)
+                        setShowExtraFilters((v) => !v)
+                      }}
+                    >
+                      {showExtraFilters ? 'Sembunyikan' : 'Tampilkan'} filter lanjutan
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <button type="button" style={pillHeaderBtn} onClick={handleOpenRulesModal}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" />
-                <path d="M16 2v4M8 2v4M3 10h18" />
-              </svg>
-              Tabel Resolution ({catalog.length})
-            </button>
-            <button type="button" style={pillHeaderBtn} onClick={openWaModal}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-              Notif WA 08:00
-            </button>
-            <button
-              type="button"
-              style={{ ...pillHeaderBtn, opacity: filtered.length === 0 ? 0.5 : 1 }}
-              onClick={handleExportExcel}
-              disabled={filtered.length === 0}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" x2="12" y1="15" y2="3" />
-              </svg>
-              Export Excel
-            </button>
-            <button
-              type="button"
-              style={{ ...pillHeaderBtn, background: '#EFF6FF', borderColor: '#BFDBFE', color: '#1D4ED8' }}
-              onClick={handleRefresh}
-              disabled={loading}
-            >
+          <div className="wo-bar-main">
+            <div className="wo-seg" role="tablist" aria-label="Status WO">
+              {(
+                [
+                  { key: 'ACTIVE', label: 'In Progress', count: counts.activeTotal },
+                  { key: 'CLOSED', label: 'Close', count: counts.closedTotal },
+                  { key: 'ALL', label: 'Semua', count: counts.allTotal },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-pressed={statusTab === t.key}
+                  onClick={() => {
+                    setStatusTab(t.key)
+                    if (t.key === 'CLOSED') setSlaFilter('ALL')
+                    setPage(1)
+                  }}
+                >
+                  {t.label}
+                  <span className="n">{t.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="wo-seg compact" aria-label="Mode tampilan">
+              {(
+                [
+                  { key: 'TABLE', label: 'Tabel' },
+                  { key: 'BOARD', label: 'Board' },
+                ] as const
+              ).map((v) => (
+                <button key={v.key} type="button" aria-pressed={viewMode === v.key} onClick={() => setViewMode(v.key)}>
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="wo-search-wrap">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                <path d="M3 3v5h5" />
-                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                <path d="M16 16h5v5" />
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
               </svg>
-              {loading ? 'Memuat...' : 'Refresh'}
-            </button>
-            {dataSource === 'BITRIX_LISTS' && canEdit && (
+              <input
+                className="wo-search"
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPage(1)
+                }}
+                placeholder="Cari WO, customer, unit…"
+                aria-label="Cari WO"
+              />
+            </div>
+
+            <div ref={mechMenuRef} className="wo-menu-wrap">
               <button
                 type="button"
-                onClick={handleSyncBitrix}
-                disabled={syncingBitrix || loading}
-                style={{
-                  ...pillHeaderBtn,
-                  background: '#2563EB',
-                  borderColor: '#2563EB',
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                }}
+                className={useAllMechanics ? 'wo-btn' : 'wo-btn on'}
+                onClick={() => setMechMenuOpen((o) => !o)}
+                aria-expanded={mechMenuOpen}
               >
-                {syncingBitrix ? 'Syncing...' : 'Sync Bitrix'}
+                {isMobile
+                  ? useAllMechanics
+                    ? 'Semua mekanik'
+                    : `Mekanik · ${selectedMechanics.size}`
+                  : mechanicDropdownLabel}
+                <span style={{ fontSize: 9, opacity: 0.6 }}>▼</span>
               </button>
-            )}
+
+              {mechMenuOpen && (
+                <div className="wo-menu" style={{ width: 320, maxHeight: 430, overflowY: 'auto' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <strong style={{ fontSize: '0.8rem' }}>Pilih Mekanik</strong>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectPilot3}>
+                        3 PLB
+                      </button>
+                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectAllMechanics}>
+                        Semua
+                      </button>
+                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={clearMechanics}>
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Cari nama mekanik..."
+                    value={mechSearch}
+                    onChange={(e) => setMechSearch(e.target.value)}
+                    style={{ width: '100%', marginBottom: 8, fontSize: '0.78rem' }}
+                  />
+
+                  <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gap: 3 }}>
+                    {filteredMechanicChecklist.map((m) => {
+                      const checked = useAllMechanics || selectedMechanics.has(m.canonical)
+                      return (
+                        <label
+                          key={m.canonical}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '5px 7px',
+                            borderRadius: 8,
+                            cursor: 'pointer',
+                            background: checked ? 'var(--wo-hover)' : 'transparent',
+                            fontSize: '0.8rem',
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <input type="checkbox" checked={checked} onChange={() => toggleMechanicInChecklist(m.canonical)} />
+                            <MechanicAvatar name={m.label} />
+                            <span style={{ color: 'var(--wo-text)', fontWeight: checked ? 650 : 500 }}>{m.label}</span>
+                          </span>
+                          <span style={{ fontSize: '0.74rem', color: 'var(--wo-muted)' }}>{m.total}</span>
+                        </label>
+                      )
+                    })}
+
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '6px 7px 4px',
+                        borderTop: '1px dashed var(--wo-line)',
+                        marginTop: 4,
+                        cursor: 'pointer',
+                        fontSize: '0.8rem',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={useAllMechanics || includeUnassigned}
+                          onChange={() => {
+                            setUseAllMechanics(false)
+                            setIncludeUnassigned((v) => !v)
+                            setPage(1)
+                          }}
+                        />
+                        <span style={{ color: 'var(--wo-amber)', fontWeight: 600 }}>Belum Di-assign</span>
+                      </span>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--wo-muted)' }}>{allMechanicsSummary.unassignedTotal}</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="wo-icon-btn"
+              aria-pressed={showExtraFilters}
+              onClick={() => setShowExtraFilters((v) => !v)}
+              title="Filter stage, type WO & sumber data"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="4" x2="20" y1="6" y2="6" />
+                <line x1="7" x2="17" y1="12" y2="12" />
+                <line x1="10" x2="14" y1="18" y2="18" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className={summaryOpen ? 'wo-btn on' : 'wo-btn'}
+              aria-pressed={summaryOpen}
+              onClick={() => setSummaryOpen((v) => !v)}
+            >
+              Ringkasan
+            </button>
+          </div>
+
+          <div className="wo-metrics">
+            <button
+              type="button"
+              className="wo-metric"
+              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'ALL'}
+              onClick={() => {
+                setStatusTab('ACTIVE')
+                setSlaFilter('ALL')
+                setPage(1)
+              }}
+            >
+              <i className="wo-dot blue" />
+              aktif
+              <strong>{counts.activeTotal}</strong>
+            </button>
+            <button
+              type="button"
+              className="wo-metric"
+              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'OVERDUE'}
+              onClick={() => {
+                setStatusTab('ACTIVE')
+                setSlaFilter((prev) => (prev === 'OVERDUE' ? 'ALL' : 'OVERDUE'))
+                setPage(1)
+              }}
+            >
+              <i className="wo-dot red" />
+              overdue
+              <strong>{counts.overdue}</strong>
+            </button>
+            <button
+              type="button"
+              className="wo-metric"
+              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'WARNING'}
+              onClick={() => {
+                setStatusTab('ACTIVE')
+                setSlaFilter((prev) => (prev === 'WARNING' ? 'ALL' : 'WARNING'))
+                setPage(1)
+              }}
+            >
+              <i className="wo-dot amber" />
+              warning
+              <strong>{counts.warning}</strong>
+            </button>
+            <button
+              type="button"
+              className="wo-metric"
+              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'OK'}
+              onClick={() => {
+                setStatusTab('ACTIVE')
+                setSlaFilter((prev) => (prev === 'OK' ? 'ALL' : 'OK'))
+                setPage(1)
+              }}
+            >
+              <i className="wo-dot green" />
+              aman
+              <strong>{counts.ok}</strong>
+            </button>
+            <span className="wo-metric-sep" />
+            <button
+              type="button"
+              className="wo-metric"
+              aria-pressed={statusTab === 'CLOSED'}
+              onClick={() => {
+                setStatusTab('CLOSED')
+                setSlaFilter('ALL')
+                setPage(1)
+              }}
+            >
+              <i className="wo-dot gray" />
+              close
+              <strong>{counts.closedTotal}</strong>
+            </button>
           </div>
         </div>
 
-        {/* 4 Soft-Tinted KPI Cards */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
-            gap: 14,
-            marginBottom: 16,
-          }}
-        >
-          <ModernKpiCard
-            tone="blue"
-            label="WO In Progress"
-            value={counts.activeTotal}
-            sub={mechanicDropdownLabel.replace('Mekanik: ', '')}
-            active={statusTab === 'ACTIVE' && slaFilter === 'ALL'}
-            onClick={() => {
-              setStatusTab('ACTIVE')
-              setSlaFilter('ALL')
-              setPage(1)
-            }}
-            icon={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" x2="8" y1="13" y2="13" />
-                <line x1="16" x2="8" y1="17" y2="17" />
-              </svg>
-            }
-          />
-
-          <ModernKpiCard
-            tone="red"
-            label="Melebihi Resolution"
-            value={counts.overdue}
-            sub={`${overdueSharePct}% dari WO aktif`}
-            active={statusTab === 'ACTIVE' && slaFilter === 'OVERDUE'}
-            onClick={() => {
-              setStatusTab('ACTIVE')
-              setSlaFilter(slaFilter === 'OVERDUE' ? 'ALL' : 'OVERDUE')
-              setPage(1)
-            }}
-            icon={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            }
-          />
-
-          <ModernKpiCard
-            tone="amber"
-            label="Warning / Aman"
-            value={counts.warning + counts.ok}
-            sub={`${counts.warning} Warning · ${counts.ok} Aman`}
-            active={statusTab === 'ACTIVE' && slaFilter === 'OK'}
-            onClick={() => {
-              setStatusTab('ACTIVE')
-              setSlaFilter(slaFilter === 'OK' ? 'ALL' : 'OK')
-              setPage(1)
-            }}
-            icon={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-            }
-          />
-
-          <ModernKpiCard
-            tone="green"
-            label="Sudah Close"
-            value={counts.closedTotal}
-            sub="Completed di Bitrix"
-            active={statusTab === 'CLOSED'}
-            onClick={() => {
-              setStatusTab('CLOSED')
-              setSlaFilter('ALL')
-              setPage(1)
-            }}
-            icon={
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            }
-          />
-        </div>
-
+        {summaryOpen && (
+          <div className="wo-summary">
         {/* 2-Column Analytics Panels */}
         <div
           style={{
@@ -1246,273 +1442,11 @@ export default function MonitorWo() {
           </div>
         </div>
 
-        {/* Unified Floating Pill Toolbar + Active WO List Directly Below */}
-        <div
-          style={{
-            ...cardShell,
-            padding: 0,
-            overflow: 'hidden',
-          }}
-        >
-          {/* Toolbar Strip */}
-          <div
-            style={{
-              padding: '12px 18px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              borderBottom: '1px solid #EEF2F6',
-              background: '#FFFFFF',
-            }}
-          >
-            {/* Left Pill Switcher + Table/Board */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-              {(
-                [
-                  { key: 'ACTIVE', label: 'In Progress', count: counts.activeTotal },
-                  { key: 'CLOSED', label: 'Close', count: counts.closedTotal },
-                  { key: 'ALL', label: 'Semua', count: counts.allTotal },
-                ] as const
-              ).map((t) => {
-                const active = statusTab === t.key
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => {
-                      setStatusTab(t.key)
-                      if (t.key === 'CLOSED') setSlaFilter('ALL')
-                      setPage(1)
-                    }}
-                    style={{
-                      padding: '7px 14px',
-                      borderRadius: 999,
-                      border: active ? '1px solid #2563EB' : '1px solid #E2E8F0',
-                      background: active ? '#2563EB' : '#F8FAFC',
-                      color: active ? '#FFFFFF' : '#475569',
-                      fontSize: '0.78rem',
-                      fontWeight: 650,
-                      cursor: 'pointer',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {t.label} ({t.count})
-                  </button>
-                )
-              })}
-
-              <div style={{ width: 1, height: 20, background: '#E2E8F0', margin: '0 4px' }} />
-
-              {(
-                [
-                  { key: 'TABLE', label: 'Table' },
-                  { key: 'BOARD', label: 'Board' },
-                ] as const
-              ).map((v) => {
-                const active = viewMode === v.key
-                return (
-                  <button
-                    key={v.key}
-                    type="button"
-                    onClick={() => setViewMode(v.key)}
-                    style={{
-                      padding: '7px 13px',
-                      borderRadius: 999,
-                      border: active ? '1px solid #CBD5E1' : '1px solid transparent',
-                      background: active ? '#F1F5F9' : 'transparent',
-                      color: active ? '#0F172A' : '#64748B',
-                      fontSize: '0.78rem',
-                      fontWeight: active ? 700 : 500,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {v.label}
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* Right Search + Mechanic Checklist Dropdown + Compact Filters */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-              <div style={{ position: 'relative' }}>
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#94A3B8"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
-                >
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value)
-                    setPage(1)
-                  }}
-                  placeholder="Cari WO, Customer, Unit..."
-                  style={{
-                    padding: '7px 12px 7px 34px',
-                    borderRadius: 999,
-                    border: '1px solid #E2E8F0',
-                    background: '#F8FAFC',
-                    fontSize: '0.79rem',
-                    color: '#0F172A',
-                    width: isMobile ? 165 : 220,
-                    outline: 'none',
-                  }}
-                />
-              </div>
-
-              {/* Dropdown Checklist Mekanik */}
-              <div ref={mechMenuRef} style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  onClick={() => setMechMenuOpen((o) => !o)}
-                  style={{
-                    ...pillHeaderBtn,
-                    background: !useAllMechanics ? '#EFF6FF' : '#FFFFFF',
-                    borderColor: !useAllMechanics ? '#BFDBFE' : '#E2E8F0',
-                    color: !useAllMechanics ? '#1D4ED8' : '#334155',
-                  }}
-                >
-                  <span>{mechanicDropdownLabel}</span>
-                  <span style={{ fontSize: 10 }}>▾</span>
-                </button>
-
-                {mechMenuOpen && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      right: 0,
-                      top: 'calc(100% + 8px)',
-                      width: 310,
-                      background: '#FFFFFF',
-                      border: '1px solid #E2E8F0',
-                      borderRadius: 14,
-                      boxShadow: '0 14px 32px rgba(15, 23, 42, 0.12)',
-                      zIndex: 60,
-                      padding: 12,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <strong style={{ fontSize: '0.8rem', color: '#0F172A' }}>Pilih Mekanik</strong>
-                      <div style={{ display: 'flex', gap: 5 }}>
-                        <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectPilot3}>
-                          3 PLB
-                        </button>
-                        <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectAllMechanics}>
-                          Semua
-                        </button>
-                        <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={clearMechanics}>
-                          Reset
-                        </button>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Cari nama mekanik..."
-                      value={mechSearch}
-                      onChange={(e) => setMechSearch(e.target.value)}
-                      style={{ width: '100%', marginBottom: 8, fontSize: '0.78rem' }}
-                    />
-
-                    <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gap: 3 }}>
-                      {filteredMechanicChecklist.map((m) => {
-                        const checked = useAllMechanics || selectedMechanics.has(m.canonical)
-                        return (
-                          <label
-                            key={m.canonical}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                              padding: '5px 7px',
-                              borderRadius: 8,
-                              cursor: 'pointer',
-                              background: checked ? '#F8FAFC' : 'transparent',
-                              fontSize: '0.8rem',
-                            }}
-                          >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleMechanicInChecklist(m.canonical)}
-                              />
-                              <MechanicAvatar name={m.label} />
-                              <span style={{ color: '#0F172A', fontWeight: checked ? 650 : 500 }}>{m.label}</span>
-                            </span>
-                            <span style={{ fontSize: '0.74rem', color: '#64748B', fontVariantNumeric: 'tabular-nums' }}>{m.total}</span>
-                          </label>
-                        )
-                      })}
-
-                      <label
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          padding: '6px 7px 4px',
-                          borderTop: '1px dashed #E2E8F0',
-                          marginTop: 4,
-                          cursor: 'pointer',
-                          fontSize: '0.8rem',
-                        }}
-                      >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <input
-                            type="checkbox"
-                            checked={useAllMechanics || includeUnassigned}
-                            onChange={() => {
-                              setUseAllMechanics(false)
-                              setIncludeUnassigned((v) => !v)
-                              setPage(1)
-                            }}
-                          />
-                          <span style={{ color: '#B45309', fontWeight: 600 }}>Belum Di-assign</span>
-                        </span>
-                        <span style={{ fontSize: '0.74rem', color: '#64748B', fontVariantNumeric: 'tabular-nums' }}>
-                          {allMechanicsSummary.unassignedTotal}
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowExtraFilters((v) => !v)}
-                style={{
-                  ...pillHeaderBtn,
-                  padding: '7px 11px',
-                  background: showExtraFilters ? '#EFF6FF' : '#F8FAFC',
-                  borderColor: showExtraFilters ? '#BFDBFE' : '#E2E8F0',
-                  color: showExtraFilters ? '#1D4ED8' : '#475569',
-                }}
-                title="Filter Stage, Type WO & Sumber"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="4" x2="20" y1="6" y2="6" />
-                  <line x1="7" x2="17" y1="12" y2="12" />
-                  <line x1="10" x2="14" y1="18" y2="18" />
-                </svg>
-              </button>
-            </div>
           </div>
+        )}
+
+        {/* Daftar WO */}
+        <div className="wo-list">
 
           {/* Collapsible Extra Filters */}
           {showExtraFilters && (
@@ -1688,7 +1622,7 @@ export default function MonitorWo() {
               ))}
             </div>
           ) : isMobile ? (
-            <div style={{ padding: 12, display: 'grid', gap: 10, background: '#F8FAFC' }}>
+            <div className="wo-cards" style={{ padding: 12, display: 'grid', gap: 10 }}>
               {loading ? (
                 <div style={{ padding: 24, textAlign: 'center', color: '#64748B', background: '#FFFFFF', borderRadius: 12 }}>Memuat data WO...</div>
               ) : pagedRows.length === 0 ? (
@@ -1723,8 +1657,21 @@ export default function MonitorWo() {
               )}
             </div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+            <div className="wo-table-scroll">
+              <table className="wo-table">
+                <colgroup>
+                  {canEdit && <col style={{ width: 38 }} />}
+                  <col style={{ width: 104 }} />
+                  <col style={{ width: 84 }} />
+                  <col style={{ width: 80 }} />
+                  <col style={{ width: 54 }} />
+                  <col style={{ width: 148 }} />
+                  <col style={{ width: 126 }} />
+                  <col style={{ width: 138 }} />
+                  <col />
+                  <col />
+                  <col style={{ width: 86 }} />
+                </colgroup>
                 <thead>
                   <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
                     {canEdit && (
@@ -1784,9 +1731,8 @@ export default function MonitorWo() {
                       <tr
                         key={wo.id}
                         onClick={() => openDetailModal(wo)}
+                        className={selectedWos.has(wo.wo_number) ? 'is-selected' : undefined}
                         style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer' }}
-                        onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                       >
                         {canEdit && (
                           <td
@@ -1856,17 +1802,7 @@ export default function MonitorWo() {
 
           {/* Pagination Footer inside Card */}
           {viewMode === 'TABLE' && totalPages > 1 && (
-            <div
-              style={{
-                padding: '12px 18px',
-                borderTop: '1px solid #EEF2F6',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                fontSize: '0.78rem',
-                color: '#64748B',
-              }}
-            >
+            <div className="wo-list-foot">
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>
                 Menampilkan {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} dari {filtered.length} WO
               </span>

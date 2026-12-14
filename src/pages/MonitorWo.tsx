@@ -850,25 +850,44 @@ export default function MonitorWo() {
             <div className="wo-crumbs">
               <span>Plan Service</span>
               <span className="wo-crumb-sep">›</span>
-              <strong>Monitor WO</strong>
+              <span>Monitor WO</span>
             </div>
-            <div className="wo-bar-actions">
-              <span className="wo-sync" title={`Akun: ${owner}`}>
-                <i className={dataSource === 'BITRIX_LISTS' ? 'wo-dot green' : 'wo-dot gray'} />
-                <span className="wo-sync-label">
-                  {dataSource === 'BITRIX_LISTS' ? 'Bitrix lists.php' : 'Arsip ST'}
-                </span>
-                <span className="wo-sync-time">
-                  {lastSyncedAt
-                    ? new Date(lastSyncedAt).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : 'belum sync'}
-                </span>
+            <span className="wo-sync" title={`Akun: ${owner}`}>
+              <i className={dataSource === 'BITRIX_LISTS' ? 'wo-dot green' : 'wo-dot gray'} />
+              <span className="wo-sync-label">
+                {dataSource === 'BITRIX_LISTS' ? 'Bitrix lists.php' : 'Arsip ST'}
               </span>
+              <span className="wo-sync-time">
+                {lastSyncedAt
+                  ? new Date(lastSyncedAt).toLocaleString('id-ID', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'belum sync'}
+              </span>
+            </span>
+          </div>
+
+          <div className="wo-title-row">
+            <div className="wo-title-block">
+              <h1 className="wo-title">Monitor WO</h1>
+              <p className="wo-sub">
+                <i className="wo-dot blue" />
+                aktif <strong>{counts.activeTotal}</strong>
+                <i className="wo-dot red" />
+                overdue <strong>{counts.overdue}</strong>
+                <i className="wo-dot amber" />
+                warning <strong>{counts.warning}</strong>
+                <i className="wo-dot green" />
+                aman <strong>{counts.ok}</strong>
+                <span className="wo-sub-sep" />
+                close <strong>{counts.closedTotal}</strong>
+              </p>
+            </div>
+
+            <div className="wo-bar-actions">
               {dataSource === 'BITRIX_LISTS' && canEdit && (
                 <button
                   type="button"
@@ -886,7 +905,7 @@ export default function MonitorWo() {
                 disabled={loading}
                 title="Muat ulang data"
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                   <path d="M3 3v5h5" />
                   <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
@@ -942,10 +961,10 @@ export default function MonitorWo() {
                       type="button"
                       onClick={() => {
                         setMoreOpen(false)
-                        setSummaryOpen(true)
+                        setSummaryOpen((v) => !v)
                       }}
                     >
-                      Buka Ringkasan
+                      {summaryOpen ? 'Sembunyikan' : 'Buka'} ringkasan detail
                     </button>
                     <button
                       type="button"
@@ -961,7 +980,6 @@ export default function MonitorWo() {
               </div>
             </div>
           </div>
-
           <div className="wo-bar-main">
             <div className="wo-seg" role="tablist" aria-label="Status WO">
               {(
@@ -1134,89 +1152,8 @@ export default function MonitorWo() {
               </svg>
             </button>
 
-            <button
-              type="button"
-              className={summaryOpen ? 'wo-btn on' : 'wo-btn'}
-              aria-pressed={summaryOpen}
-              onClick={() => setSummaryOpen((v) => !v)}
-            >
-              Ringkasan
-            </button>
           </div>
 
-          <div className="wo-metrics">
-            <button
-              type="button"
-              className="wo-metric"
-              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'ALL'}
-              onClick={() => {
-                setStatusTab('ACTIVE')
-                setSlaFilter('ALL')
-                setPage(1)
-              }}
-            >
-              <i className="wo-dot blue" />
-              aktif
-              <strong>{counts.activeTotal}</strong>
-            </button>
-            <button
-              type="button"
-              className="wo-metric"
-              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'OVERDUE'}
-              onClick={() => {
-                setStatusTab('ACTIVE')
-                setSlaFilter((prev) => (prev === 'OVERDUE' ? 'ALL' : 'OVERDUE'))
-                setPage(1)
-              }}
-            >
-              <i className="wo-dot red" />
-              overdue
-              <strong>{counts.overdue}</strong>
-            </button>
-            <button
-              type="button"
-              className="wo-metric"
-              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'WARNING'}
-              onClick={() => {
-                setStatusTab('ACTIVE')
-                setSlaFilter((prev) => (prev === 'WARNING' ? 'ALL' : 'WARNING'))
-                setPage(1)
-              }}
-            >
-              <i className="wo-dot amber" />
-              warning
-              <strong>{counts.warning}</strong>
-            </button>
-            <button
-              type="button"
-              className="wo-metric"
-              aria-pressed={statusTab === 'ACTIVE' && slaFilter === 'OK'}
-              onClick={() => {
-                setStatusTab('ACTIVE')
-                setSlaFilter((prev) => (prev === 'OK' ? 'ALL' : 'OK'))
-                setPage(1)
-              }}
-            >
-              <i className="wo-dot green" />
-              aman
-              <strong>{counts.ok}</strong>
-            </button>
-            <span className="wo-metric-sep" />
-            <button
-              type="button"
-              className="wo-metric"
-              aria-pressed={statusTab === 'CLOSED'}
-              onClick={() => {
-                setStatusTab('CLOSED')
-                setSlaFilter('ALL')
-                setPage(1)
-              }}
-            >
-              <i className="wo-dot gray" />
-              close
-              <strong>{counts.closedTotal}</strong>
-            </button>
-          </div>
         </div>
 
         <WoInsightDeck

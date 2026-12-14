@@ -299,7 +299,9 @@ function MechanicLoad({
             title={`Fokus ke ${m.label}`}
           >
             <span className="wo-load-avatar">{initials}</span>
-            <span className="wo-load-name">{m.label}</span>
+            <span className="wo-load-name" title={m.label}>
+              {m.label.split(' ').slice(0, 2).join(' ')}
+            </span>
             <span className="wo-load-track">
               <span className="wo-load-fill" style={{ width: mounted ? `${(m.total / max) * 100}%` : 0 }} />
             </span>
@@ -326,6 +328,8 @@ export default function WoInsightDeck({
   const overdue = active.filter((r) => r.sla_status === 'OVERDUE').length
   const warning = active.filter((r) => r.sla_status === 'WARNING').length
   const ok = active.filter((r) => r.sla_status === 'OK').length
+  const avgAge = active.length ? active.reduce((a, r) => a + r.age_days, 0) / active.length : 0
+  const oldest = active.reduce((a, r) => Math.max(a, r.age_days), 0)
 
   const stages = useMemo(() => {
     const map = new Map<string, number>()
@@ -359,6 +363,16 @@ export default function WoInsightDeck({
           slaFilter={slaFilter}
           onSla={onSla}
         />
+        <div className="wo-ring-stats">
+          <div>
+            <span>Rata-rata umur WO</span>
+            <strong>{avgAge.toFixed(1).replace('.', ',')} hari</strong>
+          </div>
+          <div>
+            <span>WO tertua</span>
+            <strong>{oldest} hari</strong>
+          </div>
+        </div>
       </section>
 
       <section className="wo-deck-card">

@@ -483,6 +483,10 @@ export default function AutoTicket() {
   }, [displayItems, filterTab, search])
 
   const selectedItems = useMemo(() => displayItems.filter((it) => selectedKeys.has(it.rowKey)), [displayItems, selectedKeys])
+  const readySelectedItems = useMemo(
+    () => selectedItems.filter((it) => it.syncStatus === 'READY'),
+    [selectedItems],
+  )
   const inspectedItem = useMemo(
     () => displayItems.find((it) => it.rowKey === inspectedRowKey) || null,
     [displayItems, inspectedRowKey],
@@ -563,12 +567,11 @@ export default function AutoTicket() {
   }
 
   const toggleSelectAllVisible = () => {
-    const selectable = filteredItems.filter((it) => it.syncStatus !== 'SUBMITTED')
-    const allSelected = selectable.length > 0 && selectable.every((it) => selectedKeys.has(it.rowKey))
+    const allSelected = filteredItems.length > 0 && filteredItems.every((it) => selectedKeys.has(it.rowKey))
     setSelectedKeys((prev) => {
       const next = new Set(prev)
-      if (allSelected) selectable.forEach((it) => next.delete(it.rowKey))
-      else selectable.forEach((it) => next.add(it.rowKey))
+      if (allSelected) filteredItems.forEach((it) => next.delete(it.rowKey))
+      else filteredItems.forEach((it) => next.add(it.rowKey))
       return next
     })
   }
@@ -746,9 +749,13 @@ export default function AutoTicket() {
       notify('Pilih minimal 1 baris untuk dikirim', 'err')
       return
     }
-    const totalSheetCount = selectedItems.reduce((sum, it) => sum + (it.groupMembers?.length || 1), 0)
+    if (readySelectedItems.length === 0) {
+      notify('Tidak ada baris berstatus Siap Input yang dipilih — tiket yang sudah tersubmit tidak dikirim ulang', 'err')
+      return
+    }
+    const totalSheetCount = readySelectedItems.reduce((sum, it) => sum + (it.groupMembers?.length || 1), 0)
     const confirmed = window.confirm(
-      `Kirim ${selectedItems.length} tiket (${totalSheetCount} baris Sheet) ke Bitrix Customer Care (apps.binapertiwi.co.id)?\nPastikan data sudah dicek melalui simulasi.`,
+      `Kirim ${readySelectedItems.length} tiket (${totalSheetCount} baris Sheet) ke Bitrix Customer Care (apps.binapertiwi.co.id)?\nPastikan data sudah dicek melalui simulasi.`,
     )
     if (!confirmed) return
 
@@ -757,7 +764,7 @@ export default function AutoTicket() {
       const res = await fetch('/api/auto-ticket/submit', {
         method: 'POST',
         headers: buildAuthHeaders(currentBranch, currentUser),
-        body: JSON.stringify({ items: selectedItems.map(toSubmitPayload) }),
+        body: JSON.stringify({ items: readySelectedItems.map(toSubmitPayload) }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -1130,9 +1137,9 @@ export default function AutoTicket() {
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            disabled={it.syncStatus === 'SUBMITTED'}
                             onChange={() => toggleSelect(it.rowKey)}
                             aria-label={`Pilih ${it.codeUnit}`}
+                            title={it.syncStatus === 'SUBMITTED' ? 'Sudah tersubmit — bisa dipilih untuk aksi massal, tidak dikirim ulang' : undefined}
                           />
                           <span className="at-unit-code">{it.codeUnit || '—'}</span>
                           <span className="at-unit-model">{it.modelUnitSheet}</span>
@@ -1210,12 +1217,15 @@ export default function AutoTicket() {
                           type="checkbox"
                           aria-label="Pilih semua baris"
                           onChange={toggleSelectAllVisible}
-                          checked={
-                            filteredItems.some((it) => it.syncStatus !== 'SUBMITTED') &&
-                            filteredItems
-                              .filter((it) => it.syncStatus !== 'SUBMITTED')
-                              .every((it) => selectedKeys.has(it.rowKey))
-                          }
+                          title="Pilih / lepas semua baris yang tampil"
+                          checked={filteredItems.length > 0 && filteredItems.every((it) => selectedKeys.has(it.rowKey))}
+                          ref={(el) => {
+                            if (el) {
+                              const some = filteredItems.some((it) => selectedKeys.has(it.rowKey))
+                              const all = filteredItems.length > 0 && filteredItems.every((it) => selectedKeys.has(it.rowKey))
+                              el.indeterminate = some && !all
+                            }
+                          }}
                         />
                       </th>
                       <th>Baris</th>
@@ -1246,8 +1256,8 @@ export default function AutoTicket() {
                               type="checkbox"
                               aria-label={`Pilih ${it.codeUnit}`}
                               checked={isSelected}
-                              disabled={it.syncStatus === 'SUBMITTED'}
                               onChange={() => toggleSelect(it.rowKey)}
+                              title={it.syncStatus === 'SUBMITTED' ? 'Sudah tersubmit — bisa dipilih untuk aksi massal, tidak dikirim ulang' : undefined}
                             />
                           </td>
                           <td className="at-td-row">#{it.sheetRowNo}</td>
@@ -1471,6 +1481,9 @@ export default function AutoTicket() {
         <div className="at-dock" role="region" aria-label="Aksi Baris Terpilih">
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', padding: '0 4px', fontVariantNumeric: 'tabular-nums' }}>
             {selectedItems.length} baris dipilih
+            <span style={{ fontWeight: 500, fontSize: 11.5, color: '#667085', marginLeft: 6 }}>
+              · {readySelectedItems.length} siap dikirim
+            </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
             <select
@@ -1503,9 +1516,13 @@ export default function AutoTicket() {
               type="button"
               className="at-btn at-btn-primary"
               onClick={() => void handleSubmit()}
-              disabled={submitting}
+              disabled={submitting || readySelectedItems.length === 0}
             >
-              {submitting ? 'Mengirim...' : `Kirim ${selectedItems.length} Tiket`}
+              {submitting
+                ? 'Mengirim...'
+                : readySelectedItems.length === 0
+                  ? 'Tidak ada yang siap dikirim'
+                  : `Kirim ${readySelectedItems.length} Tiket`}
             </button>
           </div>
         </div>

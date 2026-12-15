@@ -863,6 +863,30 @@ export default function MonitorWo() {
     )
   }, [mechanicScopedRows])
 
+  const maxWorkload = useMemo(
+    () => Math.max(1, ...mechanicWorkload.map((m) => m.pending + m.progress)),
+    [mechanicWorkload],
+  )
+
+  const statusDonut = useMemo(() => {
+    const total = Math.max(1, counts.overdue + counts.warning + counts.ok)
+    const items = [
+      { key: 'OVERDUE' as const, label: 'Lewat SLA', value: counts.overdue, color: '#ef4444' },
+      { key: 'WARNING' as const, label: 'Mendekati batas', value: counts.warning, color: '#f59e0b' },
+      { key: 'OK' as const, label: 'Dalam batas', value: counts.ok, color: '#10b981' },
+    ]
+    const C = 2 * Math.PI * 32
+    let acc = 0
+    const segs = items
+      .filter((i) => i.value > 0)
+      .map((i) => {
+        const seg = { ...i, dash: (i.value / total) * C, offset: -acc * C }
+        acc += i.value / total
+        return seg
+      })
+    return { items, segs, C }
+  }, [counts])
+
   const maxOverdueDays = useMemo(() => {
     let max = 0
     for (const r of mechanicScopedRows) {
@@ -1197,33 +1221,105 @@ export default function MonitorWo() {
           </section>
         )}
 
-        {/* Beban mekanik: pending vs progress */}
-        {mechanicWorkload.length > 0 && (
-          <section className="wo-card wo-mechanics">
-            <div className="wo-mech-intro">
-              <strong>Beban mekanik</strong>
-              <span>WO aktif per mekanik</span>
+        {/* Status WO aktif (donut) + beban mekanik (diagram batang) */}
+        <section className="wo-insight-row">
+          <div className="wo-card wo-status-card">
+            <div className="wo-card-title">Status WO aktif</div>
+            <div className="wo-status-body">
+              <div
+                className="wo-donut"
+                title={`${counts.overdue} lewat SLA · ${counts.warning} mendekati batas · ${counts.ok} dalam batas`}
+              >
+                <svg viewBox="0 0 84 84" aria-hidden="true">
+                  <circle className="wo-donut-track" cx="42" cy="42" r="32" />
+                  {statusDonut.segs.map((s) => (
+                    <circle
+                      key={s.key}
+                      className="wo-donut-seg"
+                      cx="42"
+                      cy="42"
+                      r="32"
+                      stroke={s.color}
+                      strokeDasharray={`${s.dash} ${statusDonut.C}`}
+                      strokeDashoffset={s.offset}
+                      transform="rotate(-90 42 42)"
+                    />
+                  ))}
+                </svg>
+                <div className="wo-donut-center">
+                  <strong>{counts.activeTotal}</strong>
+                  <span>AKTIF</span>
+                </div>
+              </div>
+              <div className="wo-donut-legend">
+                {statusDonut.items.map((it) => (
+                  <button
+                    key={it.key}
+                    type="button"
+                    className={`wo-dlegend${slaFilter === it.key ? ' is-on' : ''}`}
+                    onClick={() => handleDeckSla(it.key)}
+                    title={`Filter ${it.label}`}
+                  >
+                    <i style={{ background: it.color }} />
+                    <span>{it.label}</span>
+                    <b>{it.value}</b>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="wo-mech-chips">
+          </div>
+
+          <div className="wo-card wo-workload">
+            <div className="wo-card-head">
+              <div className="wo-card-title">Beban mekanik</div>
+              <span className="wo-workload-legend">
+                <i className="pend" />
+                Pending (lewat SLA)
+                <i className="prog" />
+                Progress (dalam batas)
+              </span>
+              <span className="wo-card-count">{mechanicWorkload.length} mekanik</span>
+            </div>
+            <div className="wo-wtable-head">
+              <span>Mekanik</span>
+              <span />
+              <span>Pending</span>
+              <span>Progress</span>
+            </div>
+            <div className="wo-wrows">
               {mechanicWorkload.map((m) => (
                 <button
                   key={m.canonical || m.name}
                   type="button"
-                  className="wo-mech-chip"
-                  title={m.canonical ? `Tampilkan hanya ${m.name}` : undefined}
+                  className="wo-wrow"
+                  title={
+                    m.canonical
+                      ? `${m.name}: ${m.pending} pending, ${m.progress} progress — klik untuk filter mekanik ini`
+                      : `${m.name}: ${m.pending} pending, ${m.progress} progress`
+                  }
                   onClick={() => {
                     if (m.canonical) focusMechanic(m.canonical)
                   }}
                 >
-                  <span className="wo-avatar sm">{initialsOf(m.name)}</span>
-                  <span className="wo-mech-chip-name">{m.name}</span>
-                  <span className={`wo-sla-pill ${m.pending > 0 ? 'is-overdue' : 'is-closed'}`}>{m.pending} pending</span>
-                  <span className={`wo-sla-pill ${m.progress > 0 ? 'is-ok' : 'is-closed'}`}>{m.progress} progress</span>
+                  <span className="wo-wname">
+                    <span className="wo-avatar sm">{initialsOf(m.name)}</span>
+                    <span>{m.name}</span>
+                  </span>
+                  <span className="wo-wbar">
+                    {m.pending > 0 && (
+                      <i className="pend" style={{ width: `${(m.pending / maxWorkload) * 100}%` }} />
+                    )}
+                    {m.progress > 0 && (
+                      <i className="prog" style={{ width: `${(m.progress / maxWorkload) * 100}%` }} />
+                    )}
+                  </span>
+                  <span className={`wo-wval is-pending${m.pending === 0 ? ' is-zero' : ''}`}>{m.pending}</span>
+                  <span className={`wo-wval is-progress${m.progress === 0 ? ' is-zero' : ''}`}>{m.progress}</span>
                 </button>
               ))}
             </div>
-          </section>
-        )}
+          </div>
+        </section>
 
         {/* Tab status + toggle tampilan */}
         <div className="wo-tabs-row">

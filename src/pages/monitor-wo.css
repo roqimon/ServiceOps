@@ -432,36 +432,114 @@ html[data-theme='dark'] .wo-page {
 }
 .wo-cust-count { font-size: 16px; font-weight: 800; color: var(--wo-text); line-height: 1.2; }
 
-/* ── Beban mekanik (pending vs progress) ────────────────────── */
-.wo-mechanics {
+/* ── Status gambar (donut) + beban mekanik (diagram batang) ─── */
+.wo-insight-row {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+  align-items: stretch;
+}
+.wo-card-title { font-size: 12.5px; font-weight: 700; color: var(--wo-text); }
+
+.wo-status-card { padding: 9px 14px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wo-status-body { display: flex; align-items: center; gap: 12px; flex: 1; }
+.wo-donut { position: relative; width: 78px; height: 78px; flex: 0 0 78px; }
+.wo-donut svg { width: 100%; height: 100%; }
+.wo-donut-track { fill: none; stroke: #e8eef8; stroke-width: 10; }
+html[data-theme='dark'] .wo-donut-track { stroke: #233042; }
+.wo-donut-seg { fill: none; stroke-width: 10; }
+.wo-donut-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.wo-donut-center strong { font-size: 19px; font-weight: 800; line-height: 1; letter-spacing: -0.01em; }
+.wo-donut-center span { font-size: 8px; letter-spacing: 0.08em; color: var(--wo-muted); font-weight: 600; margin-top: 2px; }
+
+.wo-donut-legend { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.wo-dlegend {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 6px;
-  padding: 7px 14px;
-  overflow: hidden;
+  gap: 6px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 11px;
+  color: var(--wo-text-2);
+  text-align: left;
 }
-.wo-mech-intro { display: flex; flex-direction: column; gap: 1px; flex: 0 0 auto; min-width: 128px; }
-.wo-mech-intro strong { font-size: 12.5px; font-weight: 700; color: var(--wo-text); white-space: nowrap; }
-.wo-mech-intro span { font-size: 10.5px; line-height: 1.3; color: var(--wo-muted); max-width: 160px; }
-.wo-mech-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.wo-mech-chip {
+.wo-dlegend:hover { background: var(--wo-hover); }
+.wo-dlegend.is-on { background: var(--wo-blue-soft); color: var(--wo-blue); }
+.wo-dlegend i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
+.wo-dlegend span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wo-dlegend b { font-weight: 700; color: var(--wo-text); font-variant-numeric: tabular-nums; }
+.wo-dlegend.is-on b { color: var(--wo-blue); }
+
+.wo-workload { padding: 9px 14px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wo-card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.wo-workload-legend {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 7px 0 3px;
-  border: 1px solid var(--wo-line);
-  border-radius: 999px;
-  background: var(--wo-surface);
-  color: var(--wo-text);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10px;
+  color: var(--wo-muted);
   white-space: nowrap;
+  overflow: hidden;
 }
-.wo-mech-chip:hover { border-color: var(--wo-blue-line); background: var(--wo-blue-soft); }
-.wo-mech-chip .wo-avatar.sm { width: 20px; height: 20px; flex-basis: 20px; font-size: 8.5px; }
-.wo-mech-chip .wo-sla-pill { height: 17px; padding: 0 6px; font-size: 9.5px; font-weight: 700; }
+.wo-workload-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; flex: 0 0 7px; }
+.wo-workload-legend i.pend { background: #ef4444; }
+.wo-workload-legend i.prog { background: #10b981; margin-left: 6px; }
+.wo-card-count { margin-left: auto; font-size: 10.5px; color: var(--wo-muted); white-space: nowrap; }
+
+.wo-wtable-head,
+.wo-wrow {
+  display: grid;
+  grid-template-columns: minmax(110px, 186px) minmax(0, 1fr) 52px 56px;
+  align-items: center;
+  gap: 10px;
+}
+.wo-wtable-head {
+  padding: 0 2px 1px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #5c6a80;
+}
+.wo-wtable-head span:nth-child(3),
+.wo-wtable-head span:nth-child(4) { text-align: right; }
+
+.wo-wrows { display: grid; gap: 1px; overflow-y: auto; scrollbar-width: thin; }
+.wo-wrow {
+  width: 100%;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--wo-text);
+}
+.wo-wrow:hover { background: var(--wo-hover); }
+.wo-wname { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.wo-wname > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wo-wbar {
+  display: flex;
+  align-items: center;
+  height: 8px;
+  min-width: 0;
+  border-radius: 999px;
+  background: #eef2f9;
+  overflow: hidden;
+}
+html[data-theme='dark'] .wo-wbar { background: #233042; }
+.wo-wbar i { display: block; height: 100%; }
+.wo-wbar i.pend { background: #ef4444; }
+.wo-wbar i.prog { background: #10b981; }
+.wo-wval { text-align: right; font-weight: 700; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.wo-wval.is-pending { color: #b42318; }
+.wo-wval.is-progress { color: #067647; }
+.wo-wval.is-zero { color: var(--wo-faint); font-weight: 500; }
 
 /* ── Tab & toggle tampilan ──────────────────────────────────── */
 .wo-tabs-row {
@@ -1159,10 +1237,16 @@ html[data-theme='dark'] .wo-page {
   .wo-metric-big { font-size: 16px; }
   .wo-customers { grid-template-columns: 1fr; }
   .wo-cust-col { border-left: 0; border-top: 1px solid var(--wo-line-soft); }
-  .wo-mechanics { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 12px; }
-  .wo-mech-intro { min-width: 0; }
-  .wo-page .wo-mech-chip { height: 36px; min-height: 36px; }
-  .wo-mech-chips { gap: 5px; }
+  .wo-insight-row { grid-template-columns: 1fr; }
+  .wo-workload { padding: 9px 12px 10px; }
+  .wo-card-head { flex-wrap: wrap; row-gap: 1px; }
+  .wo-wtable-head, .wo-wrow { grid-template-columns: minmax(106px, 1.4fr) minmax(40px, 0.9fr) 36px 48px; gap: 6px; }
+  .wo-wtable-head { font-size: 8.5px; letter-spacing: 0.03em; }
+  .wo-wrow { font-size: 11px; }
+  .wo-page .wo-wrow { height: 36px; min-height: 36px; }
+  .wo-workload-legend { font-size: 9.5px; white-space: normal; }
+  .wo-wrows { max-height: 200px; }
+  .wo-status-card { padding: 9px 12px 10px; }
   .wo-tabs-row { flex-wrap: wrap; gap: 8px; }
   .wo-tabs { gap: 16px; overflow-x: auto; width: 100%; scrollbar-width: none; }
   .wo-search-wrap { flex-basis: 100%; max-width: none; }

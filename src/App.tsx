@@ -23,6 +23,7 @@ const Performance = lazyWithRetry(() => import('./pages/Performance'))
 const DemandFinder = lazyWithRetry(() => import('./pages/DemandFinder'))
 const MonitorWo = lazyWithRetry(() => import('./pages/MonitorWo'))
 const AutoTicket = lazyWithRetry(() => import('./pages/AutoTicket'))
+const DashboardOperational = lazyWithRetry(() => import('./pages/DashboardOperational'))
 
 function DemoReseed() {
   useDemoReseed()
@@ -55,6 +56,7 @@ export default function App() {
             <DemoReseed />
             <Suspense fallback={<PageContentLoader />}>
               <Routes>
+                <Route path="v2" element={<DashboardOperational />} />
                 <Route element={<Layout />}>
                   <Route index element={<Dashboard />} />
                   <Route path="plans" element={<Plans />} />

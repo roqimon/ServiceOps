@@ -167,7 +167,7 @@ const FORKLIFT_SCHEDULE: BpScheduleRef = {
   docKeys: ['komatsu_om_forklift', 'komatsu_om_fd100'],
   quote:
     'New lift truck: "after the first month or 200 hours" — 4.14 Schedule Chart: Every 2 weeks (100h), Every 1 month (200h), Every 3 months (600h), Every 6 months (1200h), Every 1 year (2400h).',
-  note: 'Matrix parts support BP (fileId 4136 sheet KOMFORK) memakai PS1 250 / PS2 500 / PS3 750 / PS4 1000 / PS5 1250 / PS6 1500 HM untuk dukungan part.',
+  note: 'Keputusan: interval servis & matrix FD tetap OMM 200 / 600 / 1200 HM; dukungan part PS1 mengikuti PS1 200 H. Sheet KOMFORK di matrix BP memakai 250 / 500 / 750 / 1000 / 1250 / 1500 HM sebagai pembanding.',
 }
 
 const KUBOTA_SCHEDULE_STD: BpScheduleRef = {
@@ -211,7 +211,7 @@ const TOWERLAMP_SCHEDULE: BpScheduleRef = {
   hmLabel: 'PS1 50 · PS2 250 · PS3 500 HM',
   docKeys: ['matrix_periodical'],
   quote: 'Sheet TOWERLAMP: Initial, PS1 50, PS2 250, PS3 500 HM.',
-  note: 'ServiceOps saat ini memakai 4 interval (tambahan PS4 1000 HM) — belum ada di sheet BP.',
+  note: 'Sheet BP hanya PS1 50 / PS2 250 / PS3 500 HM. PS4 1000 HM di aplikasi adalah tambahan internal (di luar BP) dan sudah ditandai di matrix.',
 }
 
 const WAR_FORKLIFT: BpWarrantyRef = {
@@ -292,6 +292,7 @@ const WAR_ATEX_511: BpWarrantyRef = {
   hmLimit: 500,
   docKeys: ['warranty_atex'],
   quote: 'ATEX BP511: 6 Months / 500 Hm.',
+  note: 'Data SAP mencatat masa garansi 12 bulan untuk unit ATEX; sesuai keputusan, tanggal SAP tetap acuan utama aplikasi dan ketentuan BP ditampilkan sebagai pembanding/peringatan.',
 }
 
 const WAR_ATEX_521: BpWarrantyRef = {

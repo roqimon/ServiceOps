@@ -143,7 +143,8 @@ export default function ReferensiBpNet() {
         <div>
           <div style={{ fontWeight: 800, fontSize: 14 }}>2. Ketentuan Garansi (dipakai cek jendela garansi Plan Service)</div>
           <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-            Berlaku <b>mana yang lebih dulu tercapai</b>: batas bulan atau batas HM. Cek HM hanya aktif bila HM unit terisi di aplikasi.
+            Berlaku <b>mana yang lebih dulu tercapai</b>: batas bulan atau batas HM. Batas tanggal yang dipakai aplikasi diambil dari
+            data SAP (<code>warrantyEndDate</code>) sebagai acuan utama; ketentuan BP Net di bawah sebagai pembanding. Cek HM hanya aktif bila HM unit terisi di aplikasi.
           </div>
         </div>
         <div style={{ overflowX: 'auto' }}>
@@ -163,7 +164,10 @@ export default function ReferensiBpNet() {
                   <td style={{ ...td, fontWeight: 700 }}>{row.label}</td>
                   <td style={td}>{row.ref.periodLabel}</td>
                   <td style={{ ...td, fontWeight: 650 }}>{row.ref.hmLimit ? `${row.ref.hmLimit.toLocaleString('id-ID')} HM` : row.ref.hmLimit === null ? 'Unlimited' : '—'}</td>
-                  <td style={{ ...td, fontSize: 11.5, color: 'var(--muted)', maxWidth: 360 }}>{row.ref.quote}</td>
+                  <td style={{ ...td, fontSize: 11.5, color: 'var(--muted)', maxWidth: 360 }}>
+                    {row.ref.quote}
+                    {row.ref.note ? <div style={{ marginTop: 4, color: 'var(--warn, #b45309)' }}>Catatan: {row.ref.note}</div> : null}
+                  </td>
                   <td style={td}>
                     <DocList docs={row.docs} />
                   </td>

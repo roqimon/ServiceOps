@@ -3,6 +3,7 @@ import type { DB, ServicePlan, Unit, Customer, Mechanic, PartRequirement } from 
 import { todayISO, addDays, addMonths, diffDays, fmt, currentTimeStr, fmtDateTime } from './dates'
 import { cleanModel, cleanZoneName, checkWarrantyWindow, getMatrixPartsForPlan, formatMatrixPartsForWhatsApp } from './rules'
 import { getEquipmentWarrantyEnd } from './warrantyData'
+import { getBpNetRefForUnit } from './bpNetRefs'
 import {
   loadWATemplates,
   applyWATokens,
@@ -205,10 +206,12 @@ export function getReminders(db: DB, today: string = todayISO()): ReminderSummar
   for (const unit of db.units) {
       if (unit.status === 'inactive') continue
       if (isNonPeriodicUnit(unit)) continue
+      const bpWarrantyMonths = getBpNetRefForUnit(unit.productFamily, unit.model, unit.serial).warranty?.months || 12
+      const wStart = unit.warrantyStartDate || unit.deliveryDate
       const wEnd =
       unit.warrantyEndDate ||
       getEquipmentWarrantyEnd(unit.serial) ||
-      (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : undefined)
+      (wStart ? addMonths(wStart, bpWarrantyMonths) : undefined)
 
     if (!wEnd) continue
 

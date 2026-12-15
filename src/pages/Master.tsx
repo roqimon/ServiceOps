@@ -1506,7 +1506,7 @@ export default function Master() {
               <a href={bpNetFileUrl(BP_NET_DOCS.memo_mmm_001.fileId)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 650 }}>
                 MEMO {BP_NET_DOCS.memo_mmm_001.docNo} ↗
               </a>
-              . Dukungan part: PS1 filter ditanggung BP/KUB/KOM/KIR; PS2–PS3 ditanggung customer. FD tetap OMM 200/600/1200 HM; Towerlamp PS4 1000 H = tambahan internal.{' '}
+              . Dukungan part: PS1 filter ditanggung BP/KUB/KOM/KIR; PS2–PS3 ditanggung customer.{' '}
               <a href="/referensi" style={{ color: 'var(--accent)', fontWeight: 650 }}>
                 Semua referensi →
               </a>

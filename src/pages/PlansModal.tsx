@@ -1594,7 +1594,7 @@ export function PlanServiceModal({
                   )}
                   {bpNetRef.warranty && (
                     <div>
-                      <b>Garansi BP:</b> {bpNetRef.warranty.periodLabel} (bulan atau HM, mana yang lebih dulu){' '}
+                      <b>Garansi:</b> {bpNetRef.warranty.periodLabel} (bulan atau HM, mana yang lebih dulu){' '}
                       {bpNetRef.warranty.docKeys.map((k) => {
                         const d = BP_NET_DOCS[k]
                         return d ? (
@@ -1603,17 +1603,6 @@ export function PlanServiceModal({
                           </a>
                         ) : null
                       })}
-                    </div>
-                  )}
-                  {warrantyCheck.deadlineDate && (
-                    <div>
-                      <b>Batas dipakai:</b> {fmt(warrantyCheck.deadlineDate)}{' '}
-                      {warrantyCheck.deadlineSource === 'SAP' ? '(data SAP — acuan utama)' : '(ketentuan BP)'}
-                    </div>
-                  )}
-                  {warrantyCheck.sapVsBpMismatch && (
-                    <div style={{ color: 'var(--warn, #d97706)', fontWeight: 650 }}>
-                      ℹ️ SAP: {fmt(warrantyCheck.deadlineDate)} vs BP: {warrantyCheck.bpEndDate ? fmt(warrantyCheck.bpEndDate) : '-'} — acuan utama SAP.
                     </div>
                   )}
                   {warrantyCheck.hmExceeded && (

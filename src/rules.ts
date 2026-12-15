@@ -191,16 +191,11 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
   isExceeded: boolean
   daysRemaining?: number
   deadlineDate?: string
-  deadlineSource?: 'SAP' | 'BP'
   hmExceeded?: boolean
   warrantyHmLimit?: number | null
   unitHm?: number
   periodLabel?: string
   sourceDocKeys?: string[]
-  bpMonths?: number | null
-  bpEndDate?: string
-  sapVsBpDays?: number
-  sapVsBpMismatch?: boolean
 } {
   if (!unit || (!unit.deliveryDate && !unit.warrantyEndDate) || !plan) {
     return { isWarrantyJob: false, isExceeded: false }
@@ -212,25 +207,15 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
     return { isWarrantyJob: false, isExceeded: false }
   }
 
-  // Ketentuan garansi BP Net (bulan + batas HM, mana yang lebih dulu tercapai)
-  const ref = getBpNetRefForUnit(unit.productFamily, unit.model, unit.serial)
-  const warranty = ref.warranty
-  const bpMonths = warranty?.months ?? null
-  const warrantyStart = unit.warrantyStartDate || unit.deliveryDate
-
-  // Batas akhir garansi: data SAP (warrantyEndDate) adalah acuan utama; fallback ke ketentuan BP lalu 12 bulan
-  const sapDeadline = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial)
-  const deadlineDate = sapDeadline || (warrantyStart ? addMonths(warrantyStart, bpMonths || 12) : '')
-  const deadlineSource: 'SAP' | 'BP' = sapDeadline ? 'SAP' : 'BP'
-
+  // Batas akhir jendela garansi prinsipal: prioritaskan Equipment Warranty End dari SAP, fallback 12 bulan sejak unit delivery
+  const deadlineDate = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : '')
   const targetDate = plan.plannedDate || todayISO()
   const dateExceeded = deadlineDate ? targetDate > deadlineDate : false
   const daysRemaining = deadlineDate ? diffDays(targetDate, deadlineDate) : undefined
 
-  const bpEndDate = warrantyStart && bpMonths ? addMonths(warrantyStart, bpMonths) : undefined
-  const sapVsBpDays = sapDeadline && bpEndDate ? diffDays(bpEndDate, sapDeadline) : undefined
-  const sapVsBpMismatch = Boolean(sapVsBpDays !== undefined && Math.abs(sapVsBpDays) > 10)
-
+  // Ketentuan garansi BP Net (bulan + batas HM, mana yang lebih dulu tercapai)
+  const ref = getBpNetRefForUnit(unit.productFamily, unit.model, unit.serial)
+  const warranty = ref.warranty
   const hmLimit = warranty?.hmLimit ?? null
   const unitHm = Number(unit.hm) || 0
   const hmExceeded = Boolean(hmLimit !== null && hmLimit !== undefined && unitHm > 0 && unitHm >= hmLimit)
@@ -241,16 +226,11 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
     isExceeded,
     daysRemaining,
     deadlineDate,
-    deadlineSource,
     hmExceeded,
     warrantyHmLimit: hmLimit,
     unitHm,
     periodLabel: warranty?.periodLabel,
     sourceDocKeys: warranty?.docKeys,
-    bpMonths,
-    bpEndDate,
-    sapVsBpDays,
-    sapVsBpMismatch,
   }
 }
 
@@ -508,7 +488,6 @@ export function getMatrixPartsForPlan(
     '220WS50': 'KG220WS',
     '91WS50': 'KG82.5W',
     'L3228': 'L3218',
-    'L4028': 'L3218',
     'B2440S': 'B2440',
     'WPG1400B7': 'EGS1200-6',
     'BP521LADE-MOD': 'BP511',

@@ -4691,7 +4691,7 @@ export default function Plans() {
                           <span style={{ fontSize: '9px', fontWeight: 800, background: 'var(--good)', color: '#fff', padding: '1px 4px', borderRadius: '3px' }}>REKOMENDASI</span>
                         </div>
                         <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '3px', lineHeight: 1.3 }}>
-                          Otomatis sesuai siklus: FGC (Delivery), PS1 (+1 bln), PS2 (+3 bln), PS3 (+6 bln). Lihat <a href="/referensi" style={{ color: 'var(--accent)', fontWeight: 700 }}>Referensi BP Net</a> untuk dokumen acuan & ketentuan garansi.
+                          Otomatis sesuai siklus: FGC (Delivery), PS1 (+1 bln), PS2 (+3 bln), PS3 (+6 bln).
                         </div>
                       </div>
 

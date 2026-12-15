@@ -4,7 +4,6 @@ import { addDays, addMonths, diffDays, startOfWeek, todayISO } from './dates'
 import { getRefSettings } from './refSettings'
 import { getFastLookupCache } from './selectors'
 import { getEquipmentWarrantyEnd } from './warrantyData'
-import { getBpNetRefForUnit } from './bpNetRefs'
 
 // ---------------------------------------------------------------- scheduling
 
@@ -191,11 +190,6 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
   isExceeded: boolean
   daysRemaining?: number
   deadlineDate?: string
-  hmExceeded?: boolean
-  warrantyHmLimit?: number | null
-  unitHm?: number
-  periodLabel?: string
-  sourceDocKeys?: string[]
 } {
   if (!unit || (!unit.deliveryDate && !unit.warrantyEndDate) || !plan) {
     return { isWarrantyJob: false, isExceeded: false }
@@ -210,27 +204,14 @@ export function checkWarrantyWindow(unit?: Unit | null, plan?: Partial<ServicePl
   // Batas akhir jendela garansi prinsipal: prioritaskan Equipment Warranty End dari SAP, fallback 12 bulan sejak unit delivery
   const deadlineDate = unit.warrantyEndDate || getEquipmentWarrantyEnd(unit.serial) || (unit.deliveryDate ? addMonths(unit.deliveryDate, 12) : '')
   const targetDate = plan.plannedDate || todayISO()
-  const dateExceeded = deadlineDate ? targetDate > deadlineDate : false
+  const isExceeded = deadlineDate ? targetDate > deadlineDate : false
   const daysRemaining = deadlineDate ? diffDays(targetDate, deadlineDate) : undefined
-
-  // Ketentuan garansi BP Net (bulan + batas HM, mana yang lebih dulu tercapai)
-  const ref = getBpNetRefForUnit(unit.productFamily, unit.model, unit.serial)
-  const warranty = ref.warranty
-  const hmLimit = warranty?.hmLimit ?? null
-  const unitHm = Number(unit.hm) || 0
-  const hmExceeded = Boolean(hmLimit !== null && hmLimit !== undefined && unitHm > 0 && unitHm >= hmLimit)
-  const isExceeded = dateExceeded || hmExceeded
 
   return {
     isWarrantyJob,
     isExceeded,
     daysRemaining,
     deadlineDate,
-    hmExceeded,
-    warrantyHmLimit: hmLimit,
-    unitHm,
-    periodLabel: warranty?.periodLabel,
-    sourceDocKeys: warranty?.docKeys,
   }
 }
 
@@ -507,53 +488,53 @@ export function getMatrixPartsForPlan(
     resolvedModel = 'BP511'
   }
 
-  const inferred = inferProductFamily(unit?.model || plan.unitModel || '', unit?.serial || plan.serial || '')
-  let family = unit?.productFamily || inferred
-
-  // Cari seluruh matriks kandidat (famili unit atau famili inferred)
-  const candidateFams = db.serviceMatrix.filter(
-    (m) =>
-      m.productFamily.toLowerCase() === family.toLowerCase() ||
-      (inferred && m.productFamily.toLowerCase() === inferred.toLowerCase())
-  )
-
-  // Prioritas 1: Matriks dalam kandidat famili yang memiliki baris untuk model ini
-  let matrix = candidateFams.find((m) =>
-    m.rows?.some((r) => {
-      const uM = (r.unitModel || '').toUpperCase().trim()
-      return resolvedModel.includes(uM) || uM.includes(resolvedModel)
-    })
-  )
-
-  // Prioritas 2: Cari di Rental Fleet jika model ada di Rental Fleet matrix
-  if (!matrix) {
-    const rentalMatrix = db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === 'rental fleet')
-    if (
-      rentalMatrix?.rows?.some((r) => {
-        const uM = (r.unitModel || '').toUpperCase().trim()
-        return resolvedModel.includes(uM) || uM.includes(resolvedModel)
-      })
-    ) {
-      matrix = rentalMatrix
-      family = 'Rental Fleet'
-    }
-  }
-
-  // Prioritas 3: Cari di SELURUH serviceMatrix jika model terdaftar di family lain
-  if (!matrix) {
-    matrix = db.serviceMatrix.find((m) =>
-      m.rows?.some((r) => {
-        const uM = (r.unitModel || '').toUpperCase().trim()
-        return resolvedModel.includes(uM) || uM.includes(resolvedModel)
-      })
-    )
-  }
-
-  // Prioritas 4: Fallback ke matriks pertama dari famili unit
-  if (!matrix) {
-    matrix = candidateFams[0] || db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === family.toLowerCase())
-  }
-
+  const inferred = inferProductFamily(unit?.model || plan.unitModel || '', unit?.serial || plan.serial || '')
+  let family = unit?.productFamily || inferred
+
+  // Cari seluruh matriks kandidat (famili unit atau famili inferred)
+  const candidateFams = db.serviceMatrix.filter(
+    (m) =>
+      m.productFamily.toLowerCase() === family.toLowerCase() ||
+      (inferred && m.productFamily.toLowerCase() === inferred.toLowerCase())
+  )
+
+  // Prioritas 1: Matriks dalam kandidat famili yang memiliki baris untuk model ini
+  let matrix = candidateFams.find((m) =>
+    m.rows?.some((r) => {
+      const uM = (r.unitModel || '').toUpperCase().trim()
+      return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+    })
+  )
+
+  // Prioritas 2: Cari di Rental Fleet jika model ada di Rental Fleet matrix
+  if (!matrix) {
+    const rentalMatrix = db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === 'rental fleet')
+    if (
+      rentalMatrix?.rows?.some((r) => {
+        const uM = (r.unitModel || '').toUpperCase().trim()
+        return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+      })
+    ) {
+      matrix = rentalMatrix
+      family = 'Rental Fleet'
+    }
+  }
+
+  // Prioritas 3: Cari di SELURUH serviceMatrix jika model terdaftar di family lain
+  if (!matrix) {
+    matrix = db.serviceMatrix.find((m) =>
+      m.rows?.some((r) => {
+        const uM = (r.unitModel || '').toUpperCase().trim()
+        return resolvedModel.includes(uM) || uM.includes(resolvedModel)
+      })
+    )
+  }
+
+  // Prioritas 4: Fallback ke matriks pertama dari famili unit
+  if (!matrix) {
+    matrix = candidateFams[0] || db.serviceMatrix.find((m) => m.productFamily.toLowerCase() === family.toLowerCase())
+  }
+
   if (!matrix || !matrix.rows || matrix.rows.length === 0) return []
 
   const jobStr = (plan.serviceType || plan.job || '').toUpperCase().trim()
@@ -586,7 +567,7 @@ export function getMatrixPartsForPlan(
   } else if (jobStr.includes('PS6')) {
     targetInterval = matrix.intervals[5] || matrix.intervals[4]
   } else if (jobStr.includes('PM')) {
-    targetInterval = matrix.intervals.find((i) => [250, 500, 600].includes(i)) || matrix.intervals[0]
+    targetInterval = matrix.intervals.find((i) => [250, 500, 600].includes(i)) || matrix.intervals[0]
   } else if (plan.hmInterval && matrix.intervals.includes(plan.hmInterval)) {
     // Fallback: job bukan PS standar namun hmInterval cocok dengan interval matrix
     targetInterval = plan.hmInterval
@@ -642,11 +623,11 @@ export function getMatrixPartsForPlan(
     if (intervalMatched.length > 0) {
       matchedRows = intervalMatched
     }
-    // Jika tidak ada part yang spesifik untuk interval ini (misal unit elektrik FB hanya di 1200H),
-    // gunakan seluruh part model yang tersedia agar list part tidak kosong
-    else if (matchedRows.length > 0 && (!intervalMatched || intervalMatched.length === 0)) {
-      // pertahankan matchedRows
-    }
+    // Jika tidak ada part yang spesifik untuk interval ini (misal unit elektrik FB hanya di 1200H),
+    // gunakan seluruh part model yang tersedia agar list part tidak kosong
+    else if (matchedRows.length > 0 && (!intervalMatched || intervalMatched.length === 0)) {
+      // pertahankan matchedRows
+    }
   }
 
   // 4. Kembalikan part dengan Qty eksak dari matriks (tanpa modifikasi dummy)

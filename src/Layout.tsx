@@ -25,7 +25,6 @@ const NAV: { to: string; label: string; icon?: (p: { size?: number }) => React.J
   { to: '/monitor-wo', label: 'Monitor WO', icon: IconClock },
   { to: '/auto-ticket', label: 'Auto Tiket', icon: IconNote },
   { to: '/master', label: 'Raw Data', icon: IconBook },
-  { to: '/referensi', label: 'Referensi BP Net', icon: IconBook },
 ]
 
 function Logo() {
@@ -73,7 +72,6 @@ export function Layout() {
     { to: '/monitor-wo', label: 'Monitor WO', icon: IconClock },
     { to: '/auto-ticket', label: 'Auto Tiket', icon: IconNote },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
-    { to: '/referensi', label: 'Referensi BP Net', icon: IconBook },
     { to: '/v2', label: 'Dashboard v2', icon: IconTarget },
   ], [canEdit])
 

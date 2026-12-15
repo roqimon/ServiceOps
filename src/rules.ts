@@ -469,6 +469,7 @@ export function getMatrixPartsForPlan(
     '220WS50': 'KG220WS',
     '91WS50': 'KG82.5W',
     'L3228': 'L3218',
+    'L4028': 'L3218',
     'B2440S': 'B2440',
     'WPG1400B7': 'EGS1200-6',
     'BP521LADE-MOD': 'BP511',

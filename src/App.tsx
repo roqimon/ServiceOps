@@ -23,6 +23,7 @@ const Performance = lazyWithRetry(() => import('./pages/Performance'))
 const DemandFinder = lazyWithRetry(() => import('./pages/DemandFinder'))
 const MonitorWo = lazyWithRetry(() => import('./pages/MonitorWo'))
 const AutoTicket = lazyWithRetry(() => import('./pages/AutoTicket'))
+const ReferensiBpNet = lazyWithRetry(() => import('./pages/ReferensiBpNet'))
 const DashboardOperational = lazyWithRetry(() => import('./pages/DashboardOperational'))
 
 function DemoReseed() {
@@ -70,6 +71,7 @@ export default function App() {
                   <Route path="monitor-wo" element={<MonitorWo />} />
                   <Route path="auto-ticket" element={<AutoTicket />} />
                   <Route path="master" element={<Master />} />
+                  <Route path="referensi" element={<ReferensiBpNet />} />
                   <Route path="settings" element={<Settings />} />
                   <Route path="*" element={<Dashboard />} />
                 </Route>

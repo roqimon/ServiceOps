@@ -5,6 +5,7 @@ const routeLoaders: Record<string, () => Promise<unknown>> = {
   '/parts': () => import('../pages/Parts'),
   '/sourcing': () => import('../pages/Sourcing'),
   '/master': () => import('../pages/Master'),
+  '/referensi': () => import('../pages/ReferensiBpNet'),
   '/monitor-wo': () => import('../pages/MonitorWo'),
   '/auto-ticket': () => import('../pages/AutoTicket'),
   '/settings': () => import('../pages/Settings'),

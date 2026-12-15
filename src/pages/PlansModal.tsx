@@ -14,6 +14,7 @@ import { findCustomer, normalizeCustomerName, isMechanic } from '../selectors'
 import { Badge } from '../ui/Badge'
 import { IconCheckCircle } from '../ui/Icons'
 import { getEquipmentWarrantyEnd, EQUIPMENT_WARRANTY_LIST } from '../warrantyData'
+import { BP_NET_DOCS, bpNetFileUrl, getBpNetRefForUnit } from '../bpNetRefs'
 
 
 
@@ -861,6 +862,12 @@ export function PlanServiceModal({
     return checkWarrantyWindow(effectiveUnit, { job, plannedDate: targetPlannedDate })
   }, [effectiveUnit, job, targetPlannedDate])
 
+  // Referensi BP Net: jadwal servis & ketentuan garansi unit ini (dokumen + fileId + link).
+  const bpNetRef = useMemo(() => {
+    const family = effectiveUnit?.productFamily || inferProductFamily(unitModel.trim(), serial.trim())
+    return getBpNetRefForUnit(family, unitModel || effectiveUnit?.model || '', serial || effectiveUnit?.serial || '')
+  }, [effectiveUnit, unitModel, serial])
+
   const matchingMatrixParts = useMemo(() => {
     if (!unitModel.trim()) return []
     const dummyPlan: ServicePlan = {
@@ -1554,6 +1561,58 @@ export function PlanServiceModal({
                   title={`Batas waktu akhir garansi pabrik adalah ${fmt(warrantyCheck.deadlineDate)}`}
                 >
                   <span>⚠️ Melewati batas garansi pabrik ({fmt(warrantyCheck.deadlineDate)})</span>
+                </div>
+              )}
+              {(bpNetRef.schedule || bpNetRef.warranty) && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    background: 'var(--panel-2, rgba(0,0,0,0.03))',
+                    border: '1px solid var(--border)',
+                    fontSize: 10.5,
+                    lineHeight: 1.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: 'var(--text)' }}>📚 Acuan BP Net</div>
+                  {bpNetRef.schedule && (
+                    <div>
+                      <b>Jadwal:</b> {bpNetRef.schedule.hmLabel} · {bpNetRef.schedule.monthsLabel}{' '}
+                      {bpNetRef.schedule.docKeys.map((k) => {
+                        const d = BP_NET_DOCS[k]
+                        return d ? (
+                          <a key={k} href={bpNetFileUrl(d.fileId)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 650 }}>
+                            [{d.fileId}] ↗
+                          </a>
+                        ) : null
+                      })}
+                    </div>
+                  )}
+                  {bpNetRef.warranty && (
+                    <div>
+                      <b>Garansi:</b> {bpNetRef.warranty.periodLabel} (bulan atau HM, mana yang lebih dulu){' '}
+                      {bpNetRef.warranty.docKeys.map((k) => {
+                        const d = BP_NET_DOCS[k]
+                        return d ? (
+                          <a key={k} href={bpNetFileUrl(d.fileId)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 650 }}>
+                            [{d.fileId}] ↗
+                          </a>
+                        ) : null
+                      })}
+                    </div>
+                  )}
+                  {warrantyCheck.hmExceeded && (
+                    <div style={{ color: 'var(--danger, #ef4444)', fontWeight: 750 }}>
+                      ⚠️ HM unit {warrantyCheck.unitHm} sudah mencapai batas garansi {warrantyCheck.warrantyHmLimit} HM
+                    </div>
+                  )}
+                  <a href="/referensi" style={{ color: 'var(--muted)', fontSize: 10, textDecoration: 'underline' }}>
+                    Lihat semua referensi BP Net →
+                  </a>
                 </div>
               )}
             </div>

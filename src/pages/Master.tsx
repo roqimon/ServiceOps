@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import * as XLSX from 'xlsx'
+import type { WorkSheet } from 'xlsx'
 import { useApp } from '../useApp'
 import { WA_ADMIN } from '../waAdmin'
 import { useAuth } from '../auth'
@@ -37,7 +37,7 @@ import { Modal } from '../ui/Modal'
 import { Field } from '../ui/Field'
 import { MatrixUploadModal } from '../ui/MatrixUploadModal'
 import AutoCompleteInput from '../ui/AutoCompleteInput'
-import { UploadDataView } from './UploadDataView'
+const UploadDataView = lazy(() => import('./UploadDataView').then((m) => ({ default: m.UploadDataView })))
 import { copyTsv, copyText, notify, saveWorkbook } from '../export'
 import { getCustomerCode, getCustomerTheme } from '../customerColors'
 import { cleanWhatsAppNumber } from '../reminders'
@@ -93,6 +93,7 @@ export default function Master() {
 
   const [search, setSearch] = useState('')
   const [selectedModelFilter, setSelectedModelFilter] = useState<string>('ALL')
+  const [matrixPage, setMatrixPage] = useState(1)
   const [selectedCustBranchFilter, setSelectedCustBranchFilter] = useState<string>('ALL')
 
   // Selain editor, hanya Matrix Part yang diizinkan (Data Customer, Karyawan, dsb merupakan rahasia cabang)
@@ -101,6 +102,11 @@ export default function Master() {
       setTab('matrix')
     }
   }, [canEdit, tab])
+
+  // Kembali ke halaman 1 tiap kali pencarian / filter model berubah
+  useEffect(() => {
+    setMatrixPage(1)
+  }, [search, selectedModelFilter])
 
 
 
@@ -173,23 +179,23 @@ export default function Master() {
     const locationSuggestions = useMemo(() => buildLocationSuggestions(db), [db])
 
     // Pengaman Worksheet: batasi range ke baris/kolom aktual agar tidak membaca 1 juta baris kosong (A1:XFD1048576)
-  const clampWorksheetRange = (ws: XLSX.WorkSheet | undefined, maxRows = 5000): void => {
+  const clampWorksheetRange = (xlsxMod: typeof import('xlsx'), ws: WorkSheet | undefined, maxRows = 5000): void => {
     if (!ws || !ws['!ref']) return
     try {
       let maxR = 0
       let maxC = 0
       for (const key of Object.keys(ws)) {
         if (key.charCodeAt(0) === 33) continue // Abaikan properti yang diawali '!' (metadata)
-        const cell = XLSX.utils.decode_cell(key)
+        const cell = xlsxMod.utils.decode_cell(key)
         if (cell.r > maxR) maxR = cell.r
         if (cell.c > maxC) maxC = cell.c
       }
-      const range = XLSX.utils.decode_range(ws['!ref'])
+      const range = xlsxMod.utils.decode_range(ws['!ref'])
       range.s.r = 0
       range.s.c = 0
       range.e.r = Math.min(Math.max(maxR, 0), maxRows)
       range.e.c = Math.max(maxC, range.e.c)
-      ws['!ref'] = XLSX.utils.encode_range(range)
+      ws['!ref'] = xlsxMod.utils.encode_range(range)
     } catch {
       // Non-fatal jika perhitungan range gagal
     }
@@ -370,8 +376,9 @@ export default function Master() {
   }
 
   // Unduh Template Excel Customer
-  const handleDownloadCustomerTemplate = () => {
+  const handleDownloadCustomerTemplate = async () => {
     try {
+      const XLSX = await import('xlsx')
       const wb = XLSX.utils.book_new()
       const headers = ['Nama Customer', 'Nama PIC', 'No HP', 'Lokasi']
       const sample = [
@@ -389,8 +396,9 @@ export default function Master() {
   }
 
   // Unduh Template Excel Karyawan
-  const handleDownloadEmployeeTemplate = () => {
+  const handleDownloadEmployeeTemplate = async () => {
     try {
+      const XLSX = await import('xlsx')
       const wb = XLSX.utils.book_new()
       const headers = ['Nama Karyawan', 'Bagian', 'No HP']
       const sample = [
@@ -435,13 +443,14 @@ export default function Master() {
       await new Promise((resolve) => setTimeout(resolve, 80))
       const buffer = await readFileAsArrayBuffer(file)
       await new Promise((resolve) => setTimeout(resolve, 30))
+      const XLSX = await import('xlsx')
       const wb = XLSX.read(buffer, { type: 'array' })
       if (!wb.SheetNames || wb.SheetNames.length === 0) {
         notify('File Excel tidak memiliki lembar kerja (sheet).', 'err')
         return
       }
       const firstSheet = wb.Sheets[wb.SheetNames[0]]
-      clampWorksheetRange(firstSheet)
+      clampWorksheetRange(XLSX, firstSheet)
       const aoa = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1, defval: '', blankrows: false })
       const parsed = parseCustomerRows(aoa)
       if (parsed.length === 0) {
@@ -469,13 +478,14 @@ export default function Master() {
       await new Promise((resolve) => setTimeout(resolve, 80))
       const buffer = await readFileAsArrayBuffer(file)
       await new Promise((resolve) => setTimeout(resolve, 30))
+      const XLSX = await import('xlsx')
       const wb = XLSX.read(buffer, { type: 'array' })
       if (!wb.SheetNames || wb.SheetNames.length === 0) {
         notify('File Excel tidak memiliki lembar kerja (sheet).', 'err')
         return
       }
       const firstSheet = wb.Sheets[wb.SheetNames[0]]
-      clampWorksheetRange(firstSheet)
+      clampWorksheetRange(XLSX, firstSheet)
       const aoa = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1, defval: '', blankrows: false })
       const parsed = parseEmployeeRows(aoa)
       if (parsed.length === 0) {
@@ -567,8 +577,9 @@ export default function Master() {
       }
 
       // Export semua data (Customer, Mekanik, Unit, Plan, Part Requirement, Matrix Part) ke satu file Excel multi-sheet
-            const handleExportAllData = () => {
+            const handleExportAllData = async () => {
               try {
+                const XLSX = await import('xlsx')
                 const wb = XLSX.utils.book_new()
 
                 const addSheet = (name: string, headers: string[], rows: string[][]) => {
@@ -779,6 +790,15 @@ export default function Master() {
   const totalFilteredMatrixParts = useMemo(() => {
     return filteredMatrixGroups.reduce((acc, g) => acc + g.items.length, 0)
   }, [filteredMatrixGroups])
+
+  // Paginasi kartu model matrix (12 model per halaman) supaya DOM tetap ringan
+  const MATRIX_PAGE_SIZE = 12
+  const matrixPageCount = Math.max(1, Math.ceil(filteredMatrixGroups.length / MATRIX_PAGE_SIZE))
+  const safeMatrixPage = Math.min(matrixPage, matrixPageCount)
+  const pagedMatrixGroups = useMemo(
+    () => filteredMatrixGroups.slice((safeMatrixPage - 1) * MATRIX_PAGE_SIZE, safeMatrixPage * MATRIX_PAGE_SIZE),
+    [filteredMatrixGroups, safeMatrixPage],
+  )
 
   // Cabang unik customer dengan jumlahnya
   const uniqueCustBranches = useMemo(() => {
@@ -1685,7 +1705,7 @@ export default function Master() {
 
 
             {canEdit ? (
-              <UploadDataView onSwitchTab={setTab} />
+              <Suspense fallback={<div className="empty" style={{ padding: 24, fontSize: 12 }}>Memuat form upload…</div>}><UploadDataView onSwitchTab={setTab} /></Suspense>
             ) : (
               <div style={{ padding: '24px', textAlign: 'center', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--muted)', fontSize: 13 }}>
                 🔒 <strong>Mode Lihat Saja (Viewer)</strong>: Unggah data import SAP/Excel dikunci. Silakan masuk sebagai Editor untuk mengunggah file.
@@ -2527,7 +2547,7 @@ export default function Master() {
                   className="btn small ghost"
                   onClick={() => {
                     const all = new Set<string>()
-                    filteredMatrixGroups.forEach((g) => all.add(`${g.familyId}_${g.unitModel}`))
+                    pagedMatrixGroups.forEach((g) => all.add(`${g.familyId}_${g.unitModel}`))
                     setCollapsedModels(all)
                   }}
                   style={{ fontSize: '10.5px', padding: '1px 6px', height: '22px' }}
@@ -2536,6 +2556,21 @@ export default function Master() {
                 </button>
               </div>
             </div>
+
+            {filteredMatrixGroups.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '11px', color: 'var(--muted)', padding: '0 2px' }}>
+                <span>
+                  Menampilkan model <b style={{ color: 'var(--text)' }}>{(safeMatrixPage - 1) * MATRIX_PAGE_SIZE + 1}–{Math.min(safeMatrixPage * MATRIX_PAGE_SIZE, filteredMatrixGroups.length)}</b> dari <b style={{ color: 'var(--text)' }}>{filteredMatrixGroups.length}</b> model unit ({totalFilteredMatrixParts} part)
+                </span>
+                {matrixPageCount > 1 && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <button type="button" className="btn small ghost" disabled={safeMatrixPage <= 1} onClick={() => setMatrixPage(safeMatrixPage - 1)} style={{ fontSize: '10.5px', padding: '1px 8px', height: '22px', opacity: safeMatrixPage <= 1 ? 0.45 : 1 }}>‹ Sebelumnya</button>
+                    <b style={{ color: 'var(--text)' }}>{safeMatrixPage} / {matrixPageCount}</b>
+                    <button type="button" className="btn small ghost" disabled={safeMatrixPage >= matrixPageCount} onClick={() => setMatrixPage(safeMatrixPage + 1)} style={{ fontSize: '10.5px', padding: '1px 8px', height: '22px', opacity: safeMatrixPage >= matrixPageCount ? 0.45 : 1 }}>Berikutnya ›</button>
+                  </span>
+                )}
+              </div>
+            )}
 
             {db.serviceMatrix.length === 0 ? (
               <div className="table-card">
@@ -2564,7 +2599,7 @@ export default function Master() {
                 </div>
               </div>
             ) : (
-              filteredMatrixGroups.map((group) => {
+              pagedMatrixGroups.map((group) => {
                 const groupKey = `${group.familyId}_${group.unitModel}`
                 const isCollapsed = collapsedModels.has(groupKey)
                 const isKubota = group.familyName === 'Kubota'

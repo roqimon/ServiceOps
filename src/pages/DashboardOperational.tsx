@@ -10,6 +10,7 @@ import { effDate, cleanModel } from '../rules'
 import { todayISO, parseISO, MONTHS, MONTH_NAMES_ID } from '../dates'
 import { summarizeReadiness, summarizeMaterials } from '../utils/dashboardSummary'
 import { buildStockAliasMap, poolKeyFor } from '../utils/stockAlias'
+import { preloadRoute } from '../utils/routePreloader'
 import {
   IconAlertCircle,
   IconBell,
@@ -26,27 +27,6 @@ import {
   IconBook,
 } from '../ui/Icons'
 import './dashboard-operational.css'
-
-const routePrefetch: Record<string, () => Promise<unknown>> = {
-  '/': () => import('./DashboardWrapper'),
-  '/plans': () => import('./Plans'),
-  '/units': () => import('./Units'),
-  '/parts': () => import('./Parts'),
-  '/sourcing': () => import('./Sourcing'),
-  '/monitor-wo': () => import('./MonitorWo'),
-  '/auto-ticket': () => import('./AutoTicket'),
-  '/master?tab=matrix': () => import('./Master'),
-  '/settings': () => import('./Settings'),
-  '/settings?tab=feedback': () => import('./Settings'),
-}
-const prefetched = new Set<string>()
-function prefetchRoute(href: string) {
-  const key = href.split('?')[0]
-  const fn = routePrefetch[href] || routePrefetch[key]
-  if (!fn || prefetched.has(href)) return
-  prefetched.add(href)
-  void fn().catch(() => prefetched.delete(href))
-}
 
 type Timeframe = 'month' | 'year' | 'all'
 type PrioTab = 'overdue' | 'upcoming_7d' | 'upcoming_30d' | 'end_warranty'
@@ -434,9 +414,9 @@ export default function DashboardOperational() {
               key={item.label}
               className={`dv2-navitem${item.active ? ' is-active' : ''}`}
               to={item.to}
-              onMouseEnter={() => prefetchRoute(item.to)}
-              onFocus={() => prefetchRoute(item.to)}
-              onTouchStart={() => prefetchRoute(item.to)}
+              onMouseEnter={() => preloadRoute(item.to)}
+              onFocus={() => preloadRoute(item.to)}
+              onTouchStart={() => preloadRoute(item.to)}
             >
               {item.icon}<span>{item.label}</span>
               {item.badge ? <b className="dv2-badge">{item.badge}</b> : null}
@@ -447,14 +427,14 @@ export default function DashboardOperational() {
         <div className="dv2-sep" />
         <div className="dv2-navgroup">REFERENSI</div>
         <nav className="dv2-nav" aria-label="Navigasi referensi">
-          <Link className="dv2-navitem" to="/plans" onMouseEnter={() => prefetchRoute('/plans')} onFocus={() => prefetchRoute('/plans')} onTouchStart={() => prefetchRoute('/plans')}>
+          <Link className="dv2-navitem" to="/plans" onMouseEnter={() => preloadRoute('/plans')} onFocus={() => preloadRoute('/plans')} onTouchStart={() => preloadRoute('/plans')}>
             <IconBell size={15} /><span>Pengingat</span>
             {reminders.totalCount > 0 && <b className="dv2-badge dv2-badge-red">{reminders.totalCount}</b>}
           </Link>
-          <Link className="dv2-navitem" to="/settings?tab=feedback" onMouseEnter={() => prefetchRoute('/settings?tab=feedback')} onFocus={() => prefetchRoute('/settings?tab=feedback')} onTouchStart={() => prefetchRoute('/settings?tab=feedback')}>
+          <Link className="dv2-navitem" to="/settings?tab=feedback" onMouseEnter={() => preloadRoute('/settings?tab=feedback')} onFocus={() => preloadRoute('/settings?tab=feedback')} onTouchStart={() => preloadRoute('/settings?tab=feedback')}>
             <IconMessageSquare size={15} /><span>Kotak Saran</span>
           </Link>
-          <Link className="dv2-navitem" to="/settings" onMouseEnter={() => prefetchRoute('/settings')} onFocus={() => prefetchRoute('/settings')} onTouchStart={() => prefetchRoute('/settings')}>
+          <Link className="dv2-navitem" to="/settings" onMouseEnter={() => preloadRoute('/settings')} onFocus={() => preloadRoute('/settings')} onTouchStart={() => preloadRoute('/settings')}>
             <IconSettings size={15} /><span>Pengaturan</span>
           </Link>
         </nav>
@@ -541,7 +521,7 @@ export default function DashboardOperational() {
             {([['overview', 'Ringkasan'], ['performance', 'Kinerja'], ['parts', 'Kesiapan Part']] as const).map(([key, label]) => (
               <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
             ))}
-            <button className="dv2-oldlink" onMouseEnter={() => prefetchRoute('/')} onClick={() => { prefetchRoute('/'); nav('/') }}>Dashboard lengkap ↗</button>
+            <button className="dv2-oldlink" onMouseEnter={() => preloadRoute('/')} onClick={() => { preloadRoute('/'); nav('/') }}>Dashboard lengkap ↗</button>
           </div>
 
           <section className="dv2-metrics" aria-label="Ringkasan kinerja">

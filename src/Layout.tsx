@@ -74,6 +74,7 @@ export function Layout() {
     { to: '/auto-ticket', label: 'Auto Tiket', icon: IconNote },
     { to: '/master', label: canEdit ? 'Raw Data' : 'Matrix Part', icon: IconBook },
     { to: '/referensi', label: 'Referensi BP Net', icon: IconBook },
+    { to: '/v2', label: 'Dashboard v2', icon: IconTarget },
   ], [canEdit])
 
   useEffect(() => {

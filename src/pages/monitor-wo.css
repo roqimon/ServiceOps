@@ -432,6 +432,37 @@ html[data-theme='dark'] .wo-page {
 }
 .wo-cust-count { font-size: 16px; font-weight: 800; color: var(--wo-text); line-height: 1.2; }
 
+/* ── Beban mekanik (pending vs progress) ────────────────────── */
+.wo-mechanics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 7px 14px;
+  overflow: hidden;
+}
+.wo-mech-intro { display: flex; flex-direction: column; gap: 1px; flex: 0 0 auto; min-width: 128px; }
+.wo-mech-intro strong { font-size: 12.5px; font-weight: 700; color: var(--wo-text); white-space: nowrap; }
+.wo-mech-intro span { font-size: 10.5px; line-height: 1.3; color: var(--wo-muted); max-width: 160px; }
+.wo-mech-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.wo-mech-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 7px 0 3px;
+  border: 1px solid var(--wo-line);
+  border-radius: 999px;
+  background: var(--wo-surface);
+  color: var(--wo-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wo-mech-chip:hover { border-color: var(--wo-blue-line); background: var(--wo-blue-soft); }
+.wo-mech-chip .wo-avatar.sm { width: 20px; height: 20px; flex-basis: 20px; font-size: 8.5px; }
+.wo-mech-chip .wo-sla-pill { height: 17px; padding: 0 6px; font-size: 9.5px; font-weight: 700; }
+
 /* ── Tab & toggle tampilan ──────────────────────────────────── */
 .wo-tabs-row {
   display: flex;
@@ -1128,6 +1159,10 @@ html[data-theme='dark'] .wo-page {
   .wo-metric-big { font-size: 16px; }
   .wo-customers { grid-template-columns: 1fr; }
   .wo-cust-col { border-left: 0; border-top: 1px solid var(--wo-line-soft); }
+  .wo-mechanics { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 12px; }
+  .wo-mech-intro { min-width: 0; }
+  .wo-page .wo-mech-chip { height: 36px; min-height: 36px; }
+  .wo-mech-chips { gap: 5px; }
   .wo-tabs-row { flex-wrap: wrap; gap: 8px; }
   .wo-tabs { gap: 16px; overflow-x: auto; width: 100%; scrollbar-width: none; }
   .wo-search-wrap { flex-basis: 100%; max-width: none; }

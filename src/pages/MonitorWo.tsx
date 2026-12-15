@@ -847,6 +847,22 @@ export default function MonitorWo() {
       .slice(0, 3)
   }, [mechanicScopedRows])
 
+  const mechanicWorkload = useMemo(() => {
+    const map = new Map<string, { canonical: string; name: string; pending: number; progress: number }>()
+    for (const r of mechanicScopedRows) {
+      if (r.status !== 'ACTIVE') continue
+      const key = r.mechanic || '__unassigned__'
+      const name = r.mechanic_display || 'Belum di-assign'
+      if (!map.has(key)) map.set(key, { canonical: r.mechanic || '', name, pending: 0, progress: 0 })
+      const entry = map.get(key)!
+      if (r.sla_status === 'OVERDUE') entry.pending++
+      else entry.progress++
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.pending + b.progress - (a.pending + a.progress) || a.name.localeCompare(b.name),
+    )
+  }, [mechanicScopedRows])
+
   const maxOverdueDays = useMemo(() => {
     let max = 0
     for (const r of mechanicScopedRows) {
@@ -1178,6 +1194,34 @@ export default function MonitorWo() {
                 <strong className="wo-cust-count">{c.count} WO</strong>
               </div>
             ))}
+          </section>
+        )}
+
+        {/* Beban mekanik: pending vs progress */}
+        {mechanicWorkload.length > 0 && (
+          <section className="wo-card wo-mechanics">
+            <div className="wo-mech-intro">
+              <strong>Beban mekanik</strong>
+              <span>WO aktif per mekanik</span>
+            </div>
+            <div className="wo-mech-chips">
+              {mechanicWorkload.map((m) => (
+                <button
+                  key={m.canonical || m.name}
+                  type="button"
+                  className="wo-mech-chip"
+                  title={m.canonical ? `Tampilkan hanya ${m.name}` : undefined}
+                  onClick={() => {
+                    if (m.canonical) focusMechanic(m.canonical)
+                  }}
+                >
+                  <span className="wo-avatar sm">{initialsOf(m.name)}</span>
+                  <span className="wo-mech-chip-name">{m.name}</span>
+                  <span className={`wo-sla-pill ${m.pending > 0 ? 'is-overdue' : 'is-closed'}`}>{m.pending} pending</span>
+                  <span className={`wo-sla-pill ${m.progress > 0 ? 'is-ok' : 'is-closed'}`}>{m.progress} progress</span>
+                </button>
+              ))}
+            </div>
           </section>
         )}
 

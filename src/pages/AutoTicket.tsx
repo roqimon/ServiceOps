@@ -432,6 +432,21 @@ export default function AutoTicket() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [screenshotModal, showReloginModal, showConfigModal, inspectedRowKey])
 
+  const recentDataDates = useMemo(() => {
+    const seen = new Set<string>()
+    for (const h of historyRows) {
+      const raw = String(h.plan_date || '').trim()
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw)
+      const iso = m ? `${m[3]}-${m[2]}-${m[1]}` : /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 10) : ''
+      if (iso) seen.add(iso)
+    }
+    return Array.from(seen)
+      .sort()
+      .reverse()
+      .filter((d) => d !== targetDate)
+      .slice(0, 4)
+  }, [historyRows, targetDate])
+
   const displayItems = useMemo(
     () => buildDisplayItems(items, mergeReadyGroups, groupOverrides),
     [items, mergeReadyGroups, groupOverrides],
@@ -777,197 +792,138 @@ export default function AutoTicket() {
   const yesterdayIso = shiftIsoDate(todayIso, -1)
 
   return (
-    <div className="at-page">
+    <div className={`at-page${activeView === 'PREVIEW' && selectedItems.length > 0 ? ' has-dock' : ''}`}>
       <div className="at-shell">
-        {/* Header Bar */}
-        <header
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 14,
-            marginBottom: 18,
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <h1 style={{ margin: 0, fontSize: isMobile ? 20 : 23, fontWeight: 700, letterSpacing: '-0.02em' }}>
-                Auto Input Tiket
-              </h1>
-              <span
-                className={`at-pill ${session?.active ? 'at-pill-ok' : 'at-pill-err'}`}
-                title={
-                  session
-                    ? `Terverifikasi: ${formatTs(session.lastVerifiedAt)} · Keep-alive 45 mnt`
-                    : 'Status sesi Bitrix'
-                }
-              >
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 9999,
-                    background: session?.active ? '#1D7745' : '#BB3434',
-                  }}
-                />
-                {checkingSession
-                  ? 'Memeriksa sesi...'
-                  : session?.active
-                    ? `Bitrix Aktif · ${session.username || session.accountKey}`
-                    : 'Bitrix Expired'}
-              </span>
-            </div>
-            <p style={{ margin: '5px 0 0', fontSize: 13, color: '#64748B' }}>
-              Sinkronisasi pekerjaan harian PPA-BA ({totalSheetRows.toLocaleString('id-ID')} baris) ke Customer Care Bitrix
-            </p>
+        <header className="at-head">
+          <div className="at-head-top">
+            <nav className="at-crumbs" aria-label="Breadcrumb">
+              <span>Plan Service</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+              <span className="is-current">Auto Tiket</span>
+            </nav>
+            <span
+              className={`at-session ${session?.active ? 'is-on' : 'is-off'}`}
+              title={
+                session
+                  ? `Terverifikasi: ${formatTs(session.lastVerifiedAt)} · Keep-alive 45 mnt`
+                  : 'Status sesi Bitrix'
+              }
+            >
+              <i />
+              {checkingSession
+                ? 'Memeriksa sesi...'
+                : session?.active
+                  ? `Bitrix Aktif · ${session.username || session.accountKey}`
+                  : 'Bitrix Expired'}
+            </span>
           </div>
-
-          <div
-            style={{
-              display: isMobile ? 'grid' : 'flex',
-              gridTemplateColumns: isMobile ? 'repeat(3, minmax(0, 1fr))' : undefined,
-              width: isMobile ? '100%' : undefined,
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            <button
-              type="button"
-              className="at-btn at-btn-soft"
-              style={isMobile ? { height: 40, minHeight: 40, padding: '0 8px', fontSize: 12 } : undefined}
-              onClick={() => void fetchSession()}
-              disabled={checkingSession}
-            >
-              <IconRefresh />
-              Cek Sesi
-            </button>
-            <button
-              type="button"
-              className="at-btn"
-              style={isMobile ? { height: 40, minHeight: 40, padding: '0 8px', fontSize: 12 } : undefined}
-              onClick={() => setShowReloginModal(true)}
-            >
-              <IconKey />
-              Login Ulang
-            </button>
-            <button
-              type="button"
-              className="at-btn"
-              style={isMobile ? { height: 40, minHeight: 40, padding: '0 8px', fontSize: 12 } : undefined}
-              onClick={() => void openConfigModal()}
-            >
-              <IconSliders />
-              Pengaturan
-            </button>
+          <div className="at-head-main">
+            <div>
+              <h1 className="at-title">Auto Input Tiket</h1>
+              <p className="at-subtitle">
+                Sinkronisasi pekerjaan harian PPA-BA ({totalSheetRows.toLocaleString('id-ID')} baris) ke Customer Care Bitrix
+              </p>
+            </div>
+            <div className="at-head-actions">
+              <button
+                type="button"
+                className="at-btn at-btn-ghost"
+                onClick={() => void fetchSession()}
+                disabled={checkingSession}
+              >
+                <IconRefresh />
+                <span>Cek Sesi</span>
+              </button>
+              <button type="button" className="at-btn at-btn-ghost" onClick={() => setShowReloginModal(true)}>
+                <IconKey />
+                <span>Login Ulang</span>
+              </button>
+              <button type="button" className="at-btn at-btn-ghost" onClick={() => void openConfigModal()}>
+                <IconSliders />
+                <span>Pengaturan</span>
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* 4 Interactive Soft-Modern KPI Filter Cards */}
-        <section
-          aria-label="Ringkasan Status Harian"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
+        {/* Ringkasan status harian */}
+        <section className="at-card at-stats" aria-label="Ringkasan Status Harian">
           <button
             type="button"
-            className={`at-kpi ${filterTab === 'ALL' ? 'active' : ''}`}
+            className={`at-stat${filterTab === 'ALL' ? ' is-active' : ''}`}
             onClick={() => {
               setActiveView('PREVIEW')
               setFilterTab('ALL')
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>Total Tanggal Ini</span>
-              <span className="at-pill at-pill-neutral">{formatIsoDisplay(targetDate)}</span>
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
-              {counts.total}
-            </div>
+            <span className="at-stat-label">
+              <i className="at-dot is-gray" />
+              Total
+              <em>{formatIsoDisplay(targetDate)}</em>
+            </span>
+            <strong className="at-stat-num">{counts.total}</strong>
           </button>
 
           <button
             type="button"
-            className={`at-kpi ${filterTab === 'READY' ? 'active' : ''}`}
+            className={`at-stat${filterTab === 'READY' ? ' is-active' : ''}`}
             onClick={() => {
               setActiveView('PREVIEW')
               setFilterTab('READY')
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>Siap Input</span>
-              <span className="at-pill at-pill-info">Antrean</span>
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: '#1D4ED8', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
-              {counts.ready}
-            </div>
+            <span className="at-stat-label">
+              <i className="at-dot is-blue" />
+              Siap Input
+              <em>Antrean</em>
+            </span>
+            <strong className="at-stat-num is-blue">{counts.ready}</strong>
           </button>
 
           <button
             type="button"
-            className={`at-kpi ${filterTab === 'DONE' ? 'active' : ''}`}
+            className={`at-stat${filterTab === 'DONE' ? ' is-active' : ''}`}
             onClick={() => {
               setActiveView('PREVIEW')
               setFilterTab('DONE')
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>Sudah Ada Tiket</span>
-              <span className="at-pill at-pill-ok">Selesai</span>
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: '#1D7745', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
-              {counts.done}
-            </div>
+            <span className="at-stat-label">
+              <i className="at-dot is-green" />
+              Sudah Ada Tiket
+              <em>Selesai</em>
+            </span>
+            <strong className="at-stat-num is-green">{counts.done}</strong>
           </button>
 
           <button
             type="button"
-            className={`at-kpi ${filterTab === 'INVALID' ? 'active' : ''}`}
+            className={`at-stat${filterTab === 'INVALID' ? ' is-active' : ''}`}
             onClick={() => {
               setActiveView('PREVIEW')
               setFilterTab('INVALID')
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>Perlu Perhatian</span>
-              <span className={`at-pill ${counts.invalid > 0 ? 'at-pill-err' : 'at-pill-neutral'}`}>Validasi</span>
-            </div>
-            <div
-              style={{
-                fontSize: 26,
-                fontWeight: 700,
-                color: counts.invalid > 0 ? '#BB3434' : '#0F172A',
-                fontVariantNumeric: 'tabular-nums',
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {counts.invalid}
-            </div>
+            <span className="at-stat-label">
+              <i className={`at-dot ${counts.invalid > 0 ? 'is-red' : 'is-gray'}`} />
+              Perlu Perhatian
+              <em>Validasi</em>
+            </span>
+            <strong className={`at-stat-num${counts.invalid > 0 ? ' is-red' : ''}`}>{counts.invalid}</strong>
           </button>
         </section>
 
-        {/* Control Bar */}
-        <section className="at-surface" style={{ padding: 14, marginBottom: 16 }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
-          >
-            <div className="at-seg" role="tablist" aria-label="Mode Tampilan">
+        {/* Toolbar + konten (satu kartu) */}
+        <section className="at-card at-board">
+          <div className="at-bar">
+            <div className="at-tabs" role="tablist" aria-label="Mode Tampilan">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeView === 'PREVIEW'}
-                className={`at-seg-btn ${activeView === 'PREVIEW' ? 'active' : ''}`}
+                className={`at-tab${activeView === 'PREVIEW' ? ' is-active' : ''}`}
                 onClick={() => setActiveView('PREVIEW')}
               >
                 Antrean Sheet
@@ -976,251 +932,280 @@ export default function AutoTicket() {
                 type="button"
                 role="tab"
                 aria-selected={activeView === 'HISTORY'}
-                className={`at-seg-btn ${activeView === 'HISTORY' ? 'active' : ''}`}
+                className={`at-tab${activeView === 'HISTORY' ? ' is-active' : ''}`}
                 onClick={() => {
                   setActiveView('HISTORY')
                   void fetchHistory()
                 }}
               >
-                Riwayat ({historyRows.length})
+                Riwayat <span className="at-tab-n">{historyRows.length}</span>
               </button>
             </div>
 
             {activeView === 'PREVIEW' && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, flex: isMobile ? '1 1 100%' : '0 1 auto' }}>
-                <input
-                  type="text"
-                  className="at-input"
-                  placeholder="Cari unit, mekanik, status, tiket..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  style={{ width: isMobile ? '100%' : 230 }}
+              <div className="at-tools">
+                <div className="at-search-wrap">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    type="text"
+                    className="at-input at-search"
+                    placeholder="Cari unit, mekanik, tiket..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Cari baris pekerjaan"
+                  />
+                </div>
+
+                <ModernDatePicker
+                  value={targetDate}
+                  onChange={setTargetDate}
+                  valueFormat="iso"
+                  align={isMobile ? 'left' : 'right'}
+                  ariaLabel="Pilih tanggal pekerjaan"
                 />
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    flexWrap: isMobile ? 'nowrap' : 'wrap',
-                    width: isMobile ? '100%' : undefined,
+                {!isMobile && (
+                  <>
+                    <button
+                      type="button"
+                      className={`at-chip${targetDate === yesterdayIso ? ' is-on' : ''}`}
+                      onClick={() => setTargetDate(yesterdayIso)}
+                    >
+                      Kemarin
+                    </button>
+                    <button
+                      type="button"
+                      className={`at-chip${targetDate === todayIso ? ' is-on' : ''}`}
+                      onClick={() => setTargetDate(todayIso)}
+                    >
+                      Hari Ini
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  className={`at-chip at-chip-merge${mergeReadyGroups ? ' is-on' : ''}`}
+                  onClick={() => {
+                    const nextMerge = !mergeReadyGroups
+                    setMergeReadyGroups(nextMerge)
+                    setInspectedRowKey(null)
+                    const nextShown = buildDisplayItems(items, nextMerge, groupOverrides)
+                    const nextSel = new Set<string>()
+                    for (const it of nextShown) {
+                      if (it.syncStatus === 'READY') nextSel.add(it.rowKey)
+                    }
+                    setSelectedKeys(nextSel)
                   }}
+                  title="Gabungkan baris READY dengan Tanggal + Status Servis + Type Opt + Model sama menjadi 1 tiket"
                 >
-                  <div style={isMobile ? { flex: 1, minWidth: 0 } : undefined}>
-                    <ModernDatePicker
-                      value={targetDate}
-                      onChange={setTargetDate}
-                      valueFormat="iso"
-                      align={isMobile ? 'left' : 'right'}
-                      ariaLabel="Pilih tanggal pekerjaan"
-                    />
-                  </div>
-                  {!isMobile && (
-                    <>
-                      <button
-                        type="button"
-                        className={`at-btn ${targetDate === yesterdayIso ? 'at-btn-primary' : 'at-btn-soft'}`}
-                        onClick={() => setTargetDate(yesterdayIso)}
-                      >
-                        Kemarin
-                      </button>
-                      <button
-                        type="button"
-                        className={`at-btn ${targetDate === todayIso ? 'at-btn-primary' : 'at-btn-soft'}`}
-                        onClick={() => setTargetDate(todayIso)}
-                      >
-                        Hari Ini
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className={`at-btn ${mergeReadyGroups ? 'at-btn-primary' : 'at-btn-soft'}`}
-                    onClick={() => {
-                      const nextMerge = !mergeReadyGroups
-                      setMergeReadyGroups(nextMerge)
-                      setInspectedRowKey(null)
-                      const nextShown = buildDisplayItems(items, nextMerge, groupOverrides)
-                      const nextSel = new Set<string>()
-                      for (const it of nextShown) {
-                        if (it.syncStatus === 'READY') nextSel.add(it.rowKey)
-                      }
-                      setSelectedKeys(nextSel)
-                    }}
-                    title="Gabungkan baris READY dengan Tanggal + Status Servis + Type Opt + Model sama menjadi 1 tiket"
-                  >
-                    {mergeReadyGroups ? 'Gabung Tiket: ON' : 'Gabung Tiket: OFF'}
-                  </button>
-                  <button
-                    type="button"
-                    className="at-btn at-btn-soft"
-                    onClick={() => void fetchPreview(targetDate)}
-                    disabled={loadingPreview}
-                  >
-                    <IconRefresh />
-                    {loadingPreview ? 'Menarik...' : 'Tarik Data'}
-                  </button>
-                </div>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                    <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                    <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                    <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                  </svg>
+                  Gabung Tiket {mergeReadyGroups ? 'ON' : 'OFF'}
+                </button>
+
+                <button
+                  type="button"
+                  className="at-btn at-btn-primary"
+                  onClick={() => void fetchPreview(targetDate)}
+                  disabled={loadingPreview}
+                >
+                  <IconRefresh />
+                  <span>{loadingPreview ? 'Menarik...' : 'Tarik Data'}</span>
+                </button>
               </div>
             )}
           </div>
-        </section>
 
-        {/* Main Content */}
-        {activeView === 'PREVIEW' ? (
-          loadingPreview ? (
-            <div className="at-surface" style={{ padding: 18 }}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div
-                  key={n}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1.5fr 2fr 1fr',
-                    gap: 14,
-                    padding: '12px 0',
-                    borderBottom: n < 5 ? '1px solid #F1F5F9' : 'none',
-                  }}
-                >
-                  <div className="at-skeleton" />
-                  <div className="at-skeleton" />
-                  <div className="at-skeleton" />
-                  <div className="at-skeleton" />
+          {activeView === 'PREVIEW' ? (
+            loadingPreview ? (
+              <div className="at-skel-wrap">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div key={n} className="at-skel-row">
+                    <div className="at-skeleton" style={{ width: 34 }} />
+                    <div className="at-skeleton" style={{ width: '22%' }} />
+                    <div className="at-skeleton" style={{ width: '11%' }} />
+                    <div className="at-skeleton" style={{ width: '20%' }} />
+                    <div className="at-skeleton" style={{ width: '16%' }} />
+                  </div>
+                ))}
+              </div>
+            ) : previewError ? (
+              <div className="at-empty">
+                <span className="at-empty-icon is-error">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 9v4" />
+                    <path d="M12 17h.01" />
+                    <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                  </svg>
+                </span>
+                <div className="at-empty-title">Gagal Menarik Data Sheet</div>
+                <p className="at-empty-desc">{previewError}</p>
+                <div className="at-empty-actions">
+                  <button type="button" className="at-btn at-btn-primary" onClick={() => void fetchPreview(targetDate)}>
+                    Coba Lagi
+                  </button>
                 </div>
-              ))}
-            </div>
-          ) : previewError ? (
-            <div className="at-surface" style={{ padding: 36, textAlign: 'center' }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#BB3434', marginBottom: 6 }}>
-                Gagal Menarik Data Sheet
               </div>
-              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#64748B' }}>{previewError}</p>
-              <button type="button" className="at-btn at-btn-primary" onClick={() => void fetchPreview(targetDate)}>
-                Coba Lagi
-              </button>
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <div className="at-surface" style={{ padding: 40, textAlign: 'center' }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', marginBottom: 6 }}>
-                Tidak ada baris pekerjaan pada {formatIsoDisplay(targetDate)}
-              </div>
-              <p style={{ margin: '0 0 16px', fontSize: 13, color: '#64748B' }}>
-                {search || filterTab !== 'ALL'
-                  ? 'Coba bersihkan filter pencarian atau ganti tab status.'
-                  : 'Data pekerjaan di Google Sheets untuk tanggal ini belum masuk.'}
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {(search || filterTab !== 'ALL') && (
-                  <button
-                    type="button"
-                    className="at-btn at-btn-soft"
-                    onClick={() => {
-                      setSearch('')
-                      setFilterTab('ALL')
-                    }}
-                  >
-                    Reset Filter
-                  </button>
-                )}
-                {targetDate !== yesterdayIso && (
-                  <button type="button" className="at-btn at-btn-primary" onClick={() => setTargetDate(yesterdayIso)}>
-                    Lihat Data Kemarin ({formatIsoDisplay(yesterdayIso)})
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : isMobile ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {filteredItems.map((it) => {
-                const isSelected = selectedKeys.has(it.rowKey)
-                const ticketDisplay = it.submittedTicketNo || it.sheetTicketNo
-                return (
-                  <div
-                    key={it.rowKey}
-                    className="at-surface"
-                    onClick={() => setInspectedRowKey(it.rowKey)}
-                    style={{
-                      padding: 14,
-                      borderColor: isSelected ? '#1B2552' : '#E2E8F0',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <label
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 14.5 }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="checkbox"
-                          style={{ width: 18, height: 18 }}
-                          checked={isSelected}
-                          disabled={it.syncStatus === 'SUBMITTED'}
-                          onChange={() => toggleSelect(it.rowKey)}
-                        />
-                        <span>{it.codeUnit || '—'}</span>
-                        <span style={{ fontSize: 12, fontWeight: 500, color: '#64748B' }}>{it.modelUnitSheet}</span>
-                      </label>
-                      <StatusPill status={it.syncStatus} />
-                    </div>
-
-                    <div style={{ marginTop: 8, fontSize: 12.5, color: '#334155', fontWeight: 600 }}>{it.mekanik}</div>
-                    <div style={{ marginTop: 4, fontSize: 12, color: '#64748B' }}>
-                      {it.materialGroupSheet} · {it.statusServis} · HM{' '}
-                      <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: '#0F172A' }}>
-                        {formatHm(it.hmUnit)}
-                      </span>
-                    </div>
-                    <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
-                      <select
-                        className="at-input"
-                        style={{ width: '100%', height: 36, minHeight: 36, fontSize: 12.5 }}
-                        aria-label={`Job Category ${it.codeUnit}`}
-                        value={it.jobCategoryId}
-                        onChange={(e) => updateItemField(it.rowKey, { jobCategoryId: e.target.value })}
-                      >
-                        {jobCategories.map((jc) => (
-                          <option key={jc.id} value={jc.id}>
-                            {jc.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div style={{ marginTop: 6, fontSize: 12.5, color: '#0F172A' }}>{it.kerusakan1}</div>
-
-                    <div
-                      style={{
-                        marginTop: 10,
-                        paddingTop: 8,
-                        borderTop: '1px solid #F1F5F9',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
+            ) : filteredItems.length === 0 ? (
+              <div className="at-empty">
+                <span className="at-empty-icon">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <path d="M16 2v4" />
+                    <path d="M8 2v4" />
+                    <path d="M3 10h18" />
+                    <path d="m10 15 4 4" />
+                    <path d="m14 15-4 4" />
+                  </svg>
+                </span>
+                <div className="at-empty-title">
+                  {displayItems.length === 0
+                    ? `Belum ada baris pekerjaan pada ${formatIsoDisplay(targetDate)}`
+                    : 'Tidak ada baris yang cocok dengan filter'}
+                </div>
+                <p className="at-empty-desc">
+                  {displayItems.length === 0
+                    ? 'Data pekerjaan di Google Sheets untuk tanggal ini belum masuk. Tarik ulang data atau buka tanggal lain yang sudah tersedia.'
+                    : 'Coba bersihkan pencarian atau ganti tab status di atas.'}
+                </p>
+                <div className="at-empty-actions">
+                  {(search || filterTab !== 'ALL') && (
+                    <button
+                      type="button"
+                      className="at-btn at-btn-soft"
+                      onClick={() => {
+                        setSearch('')
+                        setFilterTab('ALL')
                       }}
                     >
-                      {ticketDisplay ? (
-                        <button
-                          type="button"
-                          className="at-btn at-btn-soft"
-                          style={{ height: 32, minHeight: 32, fontSize: 12, color: '#1D7745' }}
-                          onClick={(e) => void copyText(ticketDisplay, e)}
-                        >
-                          Tiket {ticketDisplay} · Copy
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: 11.5, color: '#94A3B8' }}>Ketuk untuk detail &amp; edit</span>
-                      )}
-                      <span style={{ fontSize: 12, fontWeight: 600, color: '#1B2552' }}>Detail ›</span>
-                    </div>
+                      Reset Filter
+                    </button>
+                  )}
+                  <button type="button" className="at-btn at-btn-soft" onClick={() => void fetchPreview(targetDate)}>
+                    <IconRefresh />
+                    <span>Tarik Ulang</span>
+                  </button>
+                  {targetDate !== yesterdayIso && (
+                    <button type="button" className="at-btn at-btn-primary" onClick={() => setTargetDate(yesterdayIso)}>
+                      Lihat Data Kemarin ({formatIsoDisplay(yesterdayIso)})
+                    </button>
+                  )}
+                </div>
+                {recentDataDates.length > 0 && (
+                  <div className="at-empty-dates">
+                    <span>Tanggal terakhir ada data</span>
+                    {recentDataDates.map((d) => (
+                      <button key={d} type="button" className="at-chip" onClick={() => setTargetDate(d)}>
+                        {formatIsoDisplay(d)}
+                      </button>
+                    ))}
                   </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="at-surface" style={{ overflow: 'hidden' }}>
-              <div style={{ overflowX: 'auto' }}>
+                )}
+              </div>
+            ) : isMobile ? (
+              <div className="at-mcards">
+                {filteredItems.map((it) => {
+                  const isSelected = selectedKeys.has(it.rowKey)
+                  const ticketDisplay = it.submittedTicketNo || it.sheetTicketNo
+                  const isLube = /AUTOLUBE|ATLB/i.test(it.materialGroupSheet)
+                  return (
+                    <div
+                      key={it.rowKey}
+                      className={`at-mcard${isSelected ? ' is-selected' : ''}`}
+                      onClick={() => setInspectedRowKey(it.rowKey)}
+                    >
+                      <div className="at-mcard-top">
+                        <label
+                          className="at-mcard-unit"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={it.syncStatus === 'SUBMITTED'}
+                            onChange={() => toggleSelect(it.rowKey)}
+                            aria-label={`Pilih ${it.codeUnit}`}
+                          />
+                          <span className="at-unit-code">{it.codeUnit || '—'}</span>
+                          <span className="at-unit-model">{it.modelUnitSheet}</span>
+                        </label>
+                        <StatusPill status={it.syncStatus} />
+                      </div>
+                      <div className="at-mcard-line">
+                        <span className="at-mekanik">{it.mekanik || '—'}</span>
+                        <span className={`at-pill ${isLube ? 'at-pill-info' : 'at-pill-warn'}`}>
+                          {isLube ? 'Autolube' : 'Autofire'}
+                        </span>
+                      </div>
+                      <div className="at-mcard-line is-muted">
+                        <span>#{it.sheetRowNo}</span>
+                        <span>
+                          {it.materialGroupSheet} · {it.statusServis}
+                        </span>
+                        <span>
+                          HM <strong>{formatHm(it.hmUnit)}</strong>
+                        </span>
+                      </div>
+                      <div className="at-mcard-damage">{it.kerusakan1}</div>
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <select
+                          className="at-input at-select-sm"
+                          aria-label={`Job Category ${it.codeUnit}`}
+                          value={it.jobCategoryId}
+                          onChange={(e) => updateItemField(it.rowKey, { jobCategoryId: e.target.value })}
+                        >
+                          {jobCategories.map((jc) => (
+                            <option key={jc.id} value={jc.id}>
+                              {jc.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="at-mcard-foot">
+                        {ticketDisplay ? (
+                          <button
+                            type="button"
+                            className="at-ticket-btn"
+                            onClick={(e) => void copyText(ticketDisplay, e)}
+                          >
+                            Tiket {ticketDisplay} · Copy
+                          </button>
+                        ) : (
+                          <span className="at-dash">Belum ada tiket</span>
+                        )}
+                        <span className="at-edit-link">Detail ›</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="at-table-scroll">
                 <table className="at-table">
+                  <colgroup>
+                    <col style={{ width: 34 }} />
+                    <col style={{ width: 54 }} />
+                    <col style={{ width: 154 }} />
+                    <col style={{ width: 94 }} />
+                    <col style={{ width: 78 }} />
+                    <col style={{ width: 146 }} />
+                    <col style={{ width: 62 }} />
+                    <col />
+                    <col style={{ width: 94 }} />
+                    <col style={{ width: 96 }} />
+                    <col style={{ width: 52 }} />
+                  </colgroup>
                   <thead>
                     <tr>
-                      <th style={{ width: 42 }}>
+                      <th className="at-th-check">
                         <input
                           type="checkbox"
                           aria-label="Pilih semua baris"
@@ -1233,16 +1218,16 @@ export default function AutoTicket() {
                           }
                         />
                       </th>
-                      <th style={{ width: 56 }}>Baris</th>
+                      <th>Baris</th>
                       <th>Mekanik</th>
                       <th>Unit</th>
                       <th>Sistem</th>
                       <th>Job Category</th>
-                      <th style={{ textAlign: 'right' }}>HM</th>
+                      <th className="at-th-right">HM</th>
                       <th>Kerusakan 1</th>
                       <th>No. Tiket</th>
                       <th>Status</th>
-                      <th style={{ width: 58, textAlign: 'right' }}>Aksi</th>
+                      <th className="at-th-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1253,10 +1238,10 @@ export default function AutoTicket() {
                       return (
                         <tr
                           key={it.rowKey}
-                          className={`at-row ${isSelected ? 'selected' : ''}`}
+                          className={`at-row${isSelected ? ' selected' : ''}`}
                           onClick={() => setInspectedRowKey(it.rowKey)}
                         >
-                          <td onClick={(e) => e.stopPropagation()}>
+                          <td className="at-td-check" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               aria-label={`Pilih ${it.codeUnit}`}
@@ -1265,27 +1250,23 @@ export default function AutoTicket() {
                               onChange={() => toggleSelect(it.rowKey)}
                             />
                           </td>
-                          <td style={{ fontVariantNumeric: 'tabular-nums', color: '#64748B', fontSize: 12 }}>
-                            #{it.sheetRowNo}
+                          <td className="at-td-row">#{it.sheetRowNo}</td>
+                          <td className="at-td-mek">
+                            <span className="at-mekanik" title={it.mekanik}>{it.mekanik || '—'}</span>
                           </td>
-                          <td style={{ fontWeight: 600, color: '#0F172A' }}>{it.mekanik || '—'}</td>
                           <td>
-                            <div style={{ fontWeight: 700, color: '#0F172A' }}>{it.codeUnit || '—'}</div>
-                            <div style={{ fontSize: 11.5, color: '#64748B' }}>{it.modelUnitSheet}</div>
+                            <span className="at-unit-code">{it.codeUnit || '—'}</span>
+                            <span className="at-unit-model" title={it.modelUnitSheet}>{it.modelUnitSheet}</span>
                           </td>
                           <td>
                             <span className={`at-pill ${isLube ? 'at-pill-info' : 'at-pill-warn'}`}>
                               {isLube ? 'Autolube' : 'Autofire'}
                             </span>
-                            <div style={{ fontSize: 11, color: '#64748B', marginTop: 3 }}>
-                              {it.unitModelBitrix || '—'}
-                            </div>
                           </td>
                           <td onClick={(e) => e.stopPropagation()}>
                             <select
-                              className="at-input"
+                              className="at-input at-select-sm"
                               aria-label={`Job Category ${it.codeUnit}`}
-                              style={{ height: 30, minHeight: 30, fontSize: 12, padding: '0 8px', minWidth: 155 }}
                               value={it.jobCategoryId}
                               onChange={(e) => updateItemField(it.rowKey, { jobCategoryId: e.target.value })}
                             >
@@ -1295,40 +1276,37 @@ export default function AutoTicket() {
                                 </option>
                               ))}
                             </select>
-                            <div style={{ fontSize: 11, color: '#64748B', marginTop: 3 }}>{it.statusServis}</div>
+                            <span className="at-subline" title={it.statusServis}>{it.statusServis}</span>
                           </td>
-                          <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                            <div style={{ fontWeight: 700, color: '#0F172A' }}>{formatHm(it.hmUnit)}</div>
+                          <td className="at-td-hm">
+                            <strong>{formatHm(it.hmUnit)}</strong>
                             {it.hourMeterRaw && it.hourMeterRaw !== it.hmUnit && (
-                              <div style={{ fontSize: 11, color: '#94A3B8' }}>{it.hourMeterRaw}</div>
+                              <span className="at-subline" title={it.hourMeterRaw}>{it.hourMeterRaw}</span>
                             )}
                           </td>
-                          <td style={{ maxWidth: 185 }}>
-                            <div style={{ fontWeight: 500, color: '#1E293B' }}>{it.kerusakan1}</div>
-                            {it.warnings.length > 0 && (
-                              <div style={{ fontSize: 11, color: '#96580A', marginTop: 2 }}>{it.warnings[0]}</div>
-                            )}
+                          <td className="at-td-dmg">
+                            <span className="at-damage" title={it.kerusakan1}>{it.kerusakan1}</span>
+                            {it.warnings.length > 0 && <span className="at-warnline" title={it.warnings[0]}>{it.warnings[0]}</span>}
                           </td>
-                          <td style={{ fontVariantNumeric: 'tabular-nums' }} onClick={(e) => e.stopPropagation()}>
+                          <td onClick={(e) => e.stopPropagation()}>
                             {ticketDisplay ? (
                               <button
                                 type="button"
-                                className="at-btn at-btn-soft"
-                                style={{ height: 28, minHeight: 28, padding: '0 9px', fontSize: 12, color: '#1D7745' }}
+                                className="at-ticket-btn"
                                 onClick={(e) => void copyText(ticketDisplay, e)}
                                 title="Salin nomor tiket"
                               >
                                 {ticketDisplay}
                               </button>
                             ) : (
-                              <span style={{ color: '#94A3B8' }}>—</span>
+                              <span className="at-dash">—</span>
                             )}
                           </td>
                           <td>
                             <StatusPill status={it.syncStatus} />
                           </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <span style={{ fontSize: 12, fontWeight: 600, color: '#1B2552' }}>Edit ›</span>
+                          <td className="at-td-action">
+                            <span className="at-edit-link">Edit ›</span>
                           </td>
                         </tr>
                       )
@@ -1336,12 +1314,10 @@ export default function AutoTicket() {
                   </tbody>
                 </table>
               </div>
-            </div>
-          )
-        ) : (
-          /* Riwayat Submit */
-          <div className="at-surface" style={{ overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
+            )
+          ) : (
+            /* Riwayat Submit */
+            <div className="at-table-scroll at-history-scroll">
               <table className="at-table">
                 <thead>
                   <tr>
@@ -1358,30 +1334,34 @@ export default function AutoTicket() {
                 <tbody>
                   {historyRows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
+                      <td colSpan={8} className="at-empty-cell">
                         Belum ada riwayat submit dari ServiceOps.
                       </td>
                     </tr>
                   ) : (
                     historyRows.map((h) => (
                       <tr key={h.row_key}>
-                        <td style={{ color: '#64748B', fontSize: 12 }}>{formatTs(h.updated_at)}</td>
-                        <td style={{ fontVariantNumeric: 'tabular-nums' }}>{h.plan_date}</td>
-                        <td style={{ fontWeight: 700 }}>{h.code_unit}</td>
-                        <td>{h.unit_model}</td>
-                        <td>{h.kerusakan_1}</td>
-                        <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        <td className="at-td-time">{formatTs(h.updated_at)}</td>
+                        <td className="at-td-date">{h.plan_date}</td>
+                        <td>
+                          <span className="at-unit-code">{h.code_unit}</span>
+                        </td>
+                        <td className="at-hist-model" title={h.unit_model}>{h.unit_model}</td>
+                        <td className="at-hist-dmg">
+                          <span className="at-damage" title={h.kerusakan_1}>{h.kerusakan_1}</span>
+                        </td>
+                        <td>
                           {h.ticket_number ? (
                             <button
                               type="button"
-                              className="at-btn at-btn-soft"
-                              style={{ height: 28, minHeight: 28, padding: '0 9px', fontSize: 12, color: '#1D7745' }}
+                              className="at-ticket-btn"
                               onClick={() => void copyText(h.ticket_number)}
+                              title="Salin nomor tiket"
                             >
-                              {h.ticket_number} · Copy
+                              {h.ticket_number}
                             </button>
                           ) : (
-                            h.bitrix_id || '—'
+                            <span className="at-dash">{h.bitrix_id || '—'}</span>
                           )}
                         </td>
                         <td>
@@ -1389,11 +1369,11 @@ export default function AutoTicket() {
                             {h.status === 'SUBMITTED' ? 'Tersubmit' : 'Gagal'}
                           </span>
                           {h.error_message && (
-                            <div style={{ fontSize: 11, color: '#BB3434', marginTop: 4 }}>{h.error_message}</div>
+                            <span className="at-warnline" title={h.error_message}>{h.error_message}</span>
                           )}
                         </td>
                         <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="at-sheet-cell">
                             {h.sheet_write_status === 'SYNCED' ? (
                               <span className="at-pill at-pill-ok">Tersinkron</span>
                             ) : h.sheet_write_status === 'FAILED' ? (
@@ -1404,8 +1384,7 @@ export default function AutoTicket() {
                             {h.ticket_number && config?.appsScriptUrl && h.sheet_write_status !== 'SYNCED' && (
                               <button
                                 type="button"
-                                className="at-btn at-btn-soft"
-                                style={{ height: 26, minHeight: 26, padding: '0 8px', fontSize: 11.5 }}
+                                className="at-btn at-btn-soft at-btn-xs"
                                 onClick={() => void handleWriteHistoryToSheet(h)}
                                 disabled={writingSheetKey === h.row_key}
                               >
@@ -1414,7 +1393,7 @@ export default function AutoTicket() {
                             )}
                           </div>
                           {h.sheet_write_message && (
-                            <div style={{ fontSize: 11, color: '#64748B', marginTop: 3 }}>{h.sheet_write_message}</div>
+                            <span className="at-warnline" title={h.sheet_write_message}>{h.sheet_write_message}</span>
                           )}
                         </td>
                       </tr>
@@ -1423,8 +1402,68 @@ export default function AutoTicket() {
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
+          )}
+        </section>
+
+        {activeView === 'PREVIEW' &&
+          !loadingPreview &&
+          !previewError &&
+          displayItems.length === 0 &&
+          historyRows.length > 0 && (
+            <section className="at-card at-recent">
+              <div className="at-recent-head">
+                <div>
+                  <strong>Aktivitas submit terakhir</strong>
+                  <span>Riwayat tiket yang sudah masuk ke Bitrix</span>
+                </div>
+                <button
+                  type="button"
+                  className="at-link"
+                  onClick={() => {
+                    setActiveView('HISTORY')
+                    void fetchHistory()
+                  }}
+                >
+                  Lihat semua riwayat →
+                </button>
+              </div>
+              <div className="at-recent-cols" aria-hidden="true">
+                <span>Waktu</span>
+                <span>Unit</span>
+                <span>Model</span>
+                <span>Pekerjaan</span>
+                <span>Tanggal</span>
+                <span>Tiket</span>
+                <span>Status</span>
+              </div>
+              <div className="at-recent-list">
+                {historyRows.slice(0, 4).map((h) => (
+                  <div key={h.row_key} className="at-recent-row">
+                    <span className="at-recent-time">{formatTs(h.updated_at)}</span>
+                    <span className="at-unit-code">{h.code_unit}</span>
+                    <span className="at-recent-model">{h.unit_model}</span>
+                    <span className="at-recent-damage" title={h.kerusakan_1}>{h.kerusakan_1}</span>
+                    <span>{h.plan_date}</span>
+                    {h.ticket_number ? (
+                      <button
+                        type="button"
+                        className="at-ticket-btn"
+                        onClick={() => void copyText(h.ticket_number)}
+                        title="Salin nomor tiket"
+                      >
+                        {h.ticket_number}
+                      </button>
+                    ) : (
+                      <span className="at-dash">—</span>
+                    )}
+                    <span className={`at-pill ${h.status === 'SUBMITTED' ? 'at-pill-ok' : 'at-pill-err'}`}>
+                      {h.status === 'SUBMITTED' ? 'Tersubmit' : 'Gagal'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
       </div>
 
       {/* Floating Selection Dock */}
@@ -2068,7 +2107,7 @@ export default function AutoTicket() {
 function StatusPill({ status }: { status: AutoTicketItem['syncStatus'] }) {
   if (status === 'READY') return <span className="at-pill at-pill-info">Siap Input</span>
   if (status === 'SUBMITTED') return <span className="at-pill at-pill-ok">Tersubmit</span>
-  if (status === 'ALREADY_IN_SHEET') return <span className="at-pill at-pill-ok">Ada di Sheet</span>
+  if (status === 'ALREADY_IN_SHEET') return <span className="at-pill at-pill-neutral">Ada di Sheet</span>
   return <span className="at-pill at-pill-err">Invalid</span>
 }
 

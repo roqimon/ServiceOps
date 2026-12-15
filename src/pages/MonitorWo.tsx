@@ -12,14 +12,7 @@ import {
   type WoSlaStatus,
   type WoTypeCatalogEntry,
 } from '../utils/woResolution'
-import {
-  MechanicAvatar,
-  ModernKpiCard,
-  SlaBadge,
-  ThickDonutSection,
-  WorkflowStageBadge,
-  type DonutSlice,
-} from '../components/MonitorWoWidgets'
+import { WorkflowStageBadge } from '../components/MonitorWoWidgets'
 
 interface MonitorWoRow {
   id: number
@@ -85,6 +78,48 @@ const STAGE_COLORS: Record<string, string> = {
   Reject: '#EF4444',
 }
 
+type StageTone = 'amber' | 'teal' | 'blue' | 'violet' | 'red' | 'gray'
+
+const STAGE_TONE: Record<string, StageTone> = {
+  Accept: 'amber',
+  'ETR Approved': 'blue',
+  'WO Report Submitted': 'teal',
+  'SPB Cust Uploaded': 'violet',
+  'Inspection Approved': 'blue',
+  Completed: 'gray',
+  New: 'gray',
+  Reject: 'red',
+}
+
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[1][0]).toUpperCase()
+}
+
+function shortJob(job: string, model: string): string {
+  let text = (job || '').trim()
+  const m = (model || '').trim()
+  if (!text) return '-'
+  if (m && m !== 'COM_OPT' && m !== 'COM_FCG') {
+    const tokens = m.split(/[\s-]+/).filter((t) => t.length >= 3)
+    if (tokens.length) {
+      const pattern = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*[- ]?\\s*')
+      text = text.replace(new RegExp(pattern, 'ig'), ' ')
+    }
+  }
+  text = text.replace(/\s{2,}/g, ' ').replace(/^[\s\-–·]+|[\s\-–·]+$/g, '').trim()
+  return text || (job || '-')
+}
+
+function slaInfo(wo: MonitorWoRow): { cls: string; label: string } {
+  if (wo.sla_status === 'OVERDUE') return { cls: 'is-overdue', label: `${Math.abs(Math.min(0, wo.diff_days))} hari lewat` }
+  if (wo.sla_status === 'WARNING') return { cls: 'is-warning', label: `${Math.max(0, wo.diff_days)} hari tersisa` }
+  if (wo.sla_status === 'OK') return { cls: 'is-ok', label: `${Math.max(0, wo.diff_days)} hari tersisa` }
+  return { cls: 'is-closed', label: wo.status === 'ACTIVE' ? 'On track' : 'Selesai' }
+}
+
 function buildAuthHeaders(currentBranch: string, currentUser: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -101,14 +136,6 @@ function fmtShortDate(dateStr: string): string {
   const parts = iso.split('-')
   if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`
   return iso || '-'
-}
-
-const cardShell: React.CSSProperties = {
-  background: '#FFFFFF',
-  border: '1px solid #E2E8F0',
-  borderRadius: 18,
-  padding: '18px 20px',
-  boxShadow: '0 4px 20px -4px rgba(15, 23, 42, 0.04)',
 }
 
 const pillHeaderBtn: React.CSSProperties = {
@@ -367,28 +394,6 @@ export default function MonitorWo() {
     return mechanicScopedRows.filter((r) => r.status === statusTab)
   }, [mechanicScopedRows, statusTab])
 
-  const slaSlices = useMemo<DonutSlice[]>(() => {
-    if (statusTab === 'CLOSED') {
-      return [{ key: 'CLOSED', label: 'Close / Completed', value: counts.closedTotal, color: '#2563EB' }]
-    }
-    return [
-      { key: 'OVERDUE', label: 'Overdue (Melebihi Batas)', value: counts.overdue, color: '#EF4444' },
-      { key: 'WARNING', label: 'Warning (Mendekati Batas)', value: counts.warning, color: '#F59E0B' },
-      { key: 'OK', label: 'Aman (On-Track)', value: counts.ok, color: '#10B981' },
-    ]
-  }, [counts, statusTab])
-
-  const stageBreakdown = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const r of analyticsScopedRows) {
-      const st = r.workflow_status || (r.status === 'ACTIVE' ? 'In Progress' : 'Close')
-      map.set(st, (map.get(st) || 0) + 1)
-    }
-    return Array.from(map.entries())
-      .map(([label, value]) => ({ label, value, color: STAGE_COLORS[label] || '#2563EB' }))
-      .sort((a, b) => b.value - a.value)
-  }, [analyticsScopedRows])
-
   const availableTypes = useMemo(() => {
     const set = new Set<string>()
     for (const item of mechanicScopedRows) if (item.rule?.typeWo) set.add(item.rule.typeWo)
@@ -517,15 +522,6 @@ export default function MonitorWo() {
     setUseAllMechanics(false)
     setIncludeUnassigned(false)
     setSelectedMechanics(new Set())
-    setPage(1)
-  }
-
-  const handleSort = (field: SortField) => {
-    if (sortField === field) setSortAsc((prev) => !prev)
-    else {
-      setSortField(field)
-      setSortAsc(true)
-    }
     setPage(1)
   }
 
@@ -838,25 +834,79 @@ export default function MonitorWo() {
     ].filter((g) => statusTab === 'ALL' || (statusTab === 'CLOSED' ? g.key === 'CLOSED' : g.key !== 'CLOSED'))
   }, [filtered, statusTab])
 
+  const overdueCustomers = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const r of mechanicScopedRows) {
+      if (r.status !== 'ACTIVE' || r.sla_status !== 'OVERDUE') continue
+      const name = (r.customer || 'Tanpa customer').trim()
+      map.set(name, (map.get(name) || 0) + 1)
+    }
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 3)
+  }, [mechanicScopedRows])
+
+  const maxOverdueDays = useMemo(() => {
+    let max = 0
+    for (const r of mechanicScopedRows) {
+      if (r.status !== 'ACTIVE' || r.sla_status !== 'OVERDUE') continue
+      max = Math.max(max, Math.abs(Math.min(0, r.diff_days)))
+    }
+    return max
+  }, [mechanicScopedRows])
+
+  const scopePillLabel = useMemo(() => {
+    if (useAllMechanics) return 'Semua mekanik'
+    const count = selectedMechanics.size + (includeUnassigned ? 1 : 0)
+    const isExactPilot3 =
+      !includeUnassigned &&
+      selectedMechanics.size === PILOT_CANONICALS.length &&
+      PILOT_CANONICALS.every((p) => selectedMechanics.has(p))
+    if (isExactPilot3) return `3 mekanik percontohan ${currentBranch || 'PLB'}`
+    if (count === 0) return 'Pilih mekanik'
+    if (count === 1 && !includeUnassigned) {
+      const only = Array.from(selectedMechanics)[0]
+      return allMechanicsSummary.list.find((m) => m.canonical === only)?.label || only
+    }
+    return `${count} mekanik dipilih`
+  }, [useAllMechanics, selectedMechanics, includeUnassigned, currentBranch, allMechanicsSummary.list])
+
+  const scopeNamesLabel = useMemo(() => {
+    if (useAllMechanics) return 'Seluruh mekanik cabang'
+    const names = Array.from(selectedMechanics).map(
+      (c) => allMechanicsSummary.list.find((m) => m.canonical === c)?.label || c,
+    )
+    if (includeUnassigned) names.push('Belum di-assign')
+    return names.join(', ')
+  }, [useAllMechanics, selectedMechanics, includeUnassigned, allMechanicsSummary.list])
+
+  const sortKey = `${sortField}|${sortAsc ? 'asc' : 'desc'}`
+  const handleSortSelect = (key: string) => {
+    const [field, dir] = key.split('|')
+    setSortField(field as SortField)
+    setSortAsc(dir === 'asc')
+    setPage(1)
+  }
+
   const maxMechTotal = Math.max(1, ...allMechanicsSummary.list.map((m) => m.total))
-  const maxStageTotal = Math.max(1, ...stageBreakdown.map((s) => s.value))
   const overdueSharePct = counts.activeTotal > 0 ? Math.round((counts.overdue / counts.activeTotal) * 100) : 0
 
   return (
     <div className="wo-page">
-      <div style={{ maxWidth: 1440, margin: '0 auto' }}>
-        <div className="wo-bar">
-          <div className="wo-bar-top">
-            <div className="wo-crumbs">
+      <div className="wo-shell">
+        <header className="wo-head">
+          <div className="wo-head-top">
+            <nav className="wo-crumbs" aria-label="Breadcrumb">
               <span>Plan Service</span>
-              <span className="wo-crumb-sep">›</span>
-              <span>Monitor WO</span>
-            </div>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+              <span className="is-current">Monitor WO</span>
+            </nav>
             <span className="wo-sync" title={`Akun: ${owner}`}>
               <i className={dataSource === 'BITRIX_LISTS' ? 'wo-dot green' : 'wo-dot gray'} />
-              <span className="wo-sync-label">
-                {dataSource === 'BITRIX_LISTS' ? 'Bitrix lists.php' : 'Arsip ST'}
-              </span>
+              <span className="wo-sync-label">{dataSource === 'BITRIX_LISTS' ? 'Bitrix lists.php' : 'Arsip ST'} ·</span>
               <span className="wo-sync-time">
                 {lastSyncedAt
                   ? new Date(lastSyncedAt).toLocaleString('id-ID', {
@@ -870,47 +920,34 @@ export default function MonitorWo() {
             </span>
           </div>
 
-          <div className="wo-title-row">
+          <div className="wo-head-main">
             <div className="wo-title-block">
               <h1 className="wo-title">Monitor WO</h1>
-              <p className="wo-sub">
-                <i className="wo-dot blue" />
-                aktif <strong>{counts.activeTotal}</strong>
-                <i className="wo-dot red" />
-                overdue <strong>{counts.overdue}</strong>
-                <i className="wo-dot amber" />
-                warning <strong>{counts.warning}</strong>
-                <i className="wo-dot green" />
-                aman <strong>{counts.ok}</strong>
-                <span className="wo-sub-sep" />
-                close <strong>{counts.closedTotal}</strong>
-              </p>
+              <p className="wo-subtitle">Prioritas tindak lanjut</p>
             </div>
 
-            <div className="wo-bar-actions">
-              {dataSource === 'BITRIX_LISTS' && canEdit && (
-                <button
-                  type="button"
-                  className="wo-btn primary"
-                  onClick={handleSyncBitrix}
-                  disabled={syncingBitrix || loading}
-                >
-                  {syncingBitrix ? 'Syncing…' : 'Sync'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="wo-icon-btn"
-                onClick={handleRefresh}
-                disabled={loading}
-                title="Muat ulang data"
-              >
+            <div className="wo-head-actions">
+              <button type="button" className="wo-icon-btn" onClick={handleRefresh} disabled={loading} title="Muat ulang data">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                   <path d="M3 3v5h5" />
                   <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
                   <path d="M16 16h5v5" />
                 </svg>
+              </button>
+              <button
+                type="button"
+                className="wo-btn-export"
+                onClick={() => void handleExportExcel()}
+                disabled={filtered.length === 0}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 2v6h6" />
+                  <path d="M8 13h8" />
+                  <path d="M8 17h5" />
+                </svg>
+                Export Excel
               </button>
               <div className="wo-menu-wrap" ref={moreMenuRef}>
                 <button
@@ -928,13 +965,25 @@ export default function MonitorWo() {
                 </button>
                 {moreOpen && (
                   <div className="wo-menu">
+                    {canEdit && dataSource === 'BITRIX_LISTS' && (
+                      <button
+                        type="button"
+                        disabled={syncingBitrix || loading}
+                        onClick={() => {
+                          setMoreOpen(false)
+                          void handleSyncBitrix()
+                        }}
+                      >
+                        {syncingBitrix ? 'Sync Bitrix…' : 'Sync Bitrix sekarang'}
+                      </button>
+                    )}
                     <button
                       type="button"
+                      disabled={filtered.length === 0}
                       onClick={() => {
                         setMoreOpen(false)
                         void handleExportExcel()
                       }}
-                      disabled={filtered.length === 0}
                     >
                       Export Excel
                     </button>
@@ -951,21 +1000,12 @@ export default function MonitorWo() {
                       type="button"
                       onClick={() => {
                         setMoreOpen(false)
-                        openWaModal()
+                        void openWaModal()
                       }}
                     >
                       Notif WA 08:00
                     </button>
                     <div className="wo-menu-sep" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        setSummaryOpen((v) => !v)
-                      }}
-                    >
-                      {summaryOpen ? 'Sembunyikan' : 'Buka'} ringkasan detail
-                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -980,146 +1020,61 @@ export default function MonitorWo() {
               </div>
             </div>
           </div>
-          <div className="wo-bar-main">
-            <div className="wo-seg" role="tablist" aria-label="Status WO">
-              {(
-                [
-                  { key: 'ACTIVE', label: 'In Progress', count: counts.activeTotal },
-                  { key: 'CLOSED', label: 'Close', count: counts.closedTotal },
-                  { key: 'ALL', label: 'Semua', count: counts.allTotal },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  aria-pressed={statusTab === t.key}
-                  onClick={() => {
-                    setStatusTab(t.key)
-                    if (t.key === 'CLOSED') setSlaFilter('ALL')
-                    setPage(1)
-                  }}
-                >
-                  {t.label}
-                  <span className="n">{t.count}</span>
-                </button>
-              ))}
-            </div>
+        </header>
 
-            <div className="wo-seg compact" aria-label="Mode tampilan">
-              {(
-                [
-                  { key: 'TABLE', label: 'Tabel' },
-                  { key: 'BOARD', label: 'Board' },
-                ] as const
-              ).map((v) => (
-                <button key={v.key} type="button" aria-pressed={viewMode === v.key} onClick={() => setViewMode(v.key)}>
-                  {v.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="wo-search-wrap">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                className="wo-search"
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value)
-                  setPage(1)
-                }}
-                placeholder="Cari WO, customer, unit…"
-                aria-label="Cari WO"
-              />
-            </div>
-
-            <div ref={mechMenuRef} className="wo-menu-wrap">
+        {/* Cakupan data */}
+        <section className="wo-card wo-scope">
+          <div className="wo-scope-row">
+            <span className="wo-scope-label">Cakupan data</span>
+            <div className="wo-menu-wrap" ref={mechMenuRef}>
               <button
                 type="button"
-                className={useAllMechanics ? 'wo-btn' : 'wo-btn on'}
+                className="wo-scope-pill"
                 onClick={() => setMechMenuOpen((o) => !o)}
                 aria-expanded={mechMenuOpen}
               >
-                {isMobile
-                  ? useAllMechanics
-                    ? 'Semua mekanik'
-                    : `Mekanik · ${selectedMechanics.size}`
-                  : mechanicDropdownLabel}
-                <span style={{ fontSize: 9, opacity: 0.6 }}>▼</span>
+                {scopePillLabel}
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
               </button>
 
               {mechMenuOpen && (
-                <div className="wo-menu" style={{ width: 320, maxHeight: 430, overflowY: 'auto' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <strong style={{ fontSize: '0.8rem' }}>Pilih Mekanik</strong>
-                    <div style={{ display: 'flex', gap: 5 }}>
-                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectPilot3}>
-                        3 PLB
-                      </button>
-                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={selectAllMechanics}>
-                        Semua
-                      </button>
-                      <button type="button" className="chip" style={{ fontSize: 11, padding: '2px 8px' }} onClick={clearMechanics}>
-                        Reset
-                      </button>
+                <div className="wo-menu is-scope">
+                  <div className="wo-scope-menu-head">
+                    <strong>Pilih Mekanik</strong>
+                    <div className="wo-chip-row">
+                      <button type="button" onClick={selectPilot3}>3 PLB</button>
+                      <button type="button" onClick={selectAllMechanics}>Semua</button>
+                      <button type="button" onClick={clearMechanics}>Reset</button>
                     </div>
                   </div>
-
                   <input
                     type="text"
-                    className="input"
-                    placeholder="Cari nama mekanik..."
+                    className="wo-scope-search"
+                    placeholder="Cari nama mekanik…"
                     value={mechSearch}
                     onChange={(e) => setMechSearch(e.target.value)}
-                    style={{ width: '100%', marginBottom: 8, fontSize: '0.78rem' }}
                   />
-
-                  <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gap: 3 }}>
+                  <div className="wo-scope-list">
                     {filteredMechanicChecklist.map((m) => {
                       const checked = useAllMechanics || selectedMechanics.has(m.canonical)
                       return (
-                        <label
-                          key={m.canonical}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '5px 7px',
-                            borderRadius: 8,
-                            cursor: 'pointer',
-                            background: checked ? 'var(--wo-hover)' : 'transparent',
-                            fontSize: '0.8rem',
-                          }}
-                        >
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <label key={m.canonical} className="wo-scope-item">
+                          <span>
                             <input type="checkbox" checked={checked} onChange={() => toggleMechanicInChecklist(m.canonical)} />
-                            <MechanicAvatar name={m.label} />
-                            <span style={{ color: 'var(--wo-text)', fontWeight: checked ? 650 : 500 }}>{m.label}</span>
+                            <span className="wo-avatar sm">{initialsOf(m.label)}</span>
+                            <span style={{ fontWeight: checked ? 650 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {m.label}
+                            </span>
                           </span>
-                          <span style={{ fontSize: '0.74rem', color: 'var(--wo-muted)' }}>{m.total}</span>
+                          <span className="n">{m.total}</span>
                         </label>
                       )
                     })}
 
-                    <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '6px 7px 4px',
-                        borderTop: '1px dashed var(--wo-line)',
-                        marginTop: 4,
-                        cursor: 'pointer',
-                        fontSize: '0.8rem',
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label className="wo-scope-item is-unassigned">
+                      <span>
                         <input
                           type="checkbox"
                           checked={useAllMechanics || includeUnassigned}
@@ -1129,667 +1084,584 @@ export default function MonitorWo() {
                             setPage(1)
                           }}
                         />
-                        <span style={{ color: 'var(--wo-amber)', fontWeight: 600 }}>Belum Di-assign</span>
+                        <span>Belum di-assign</span>
                       </span>
-                      <span style={{ fontSize: '0.74rem', color: 'var(--wo-muted)' }}>{allMechanicsSummary.unassignedTotal}</span>
+                      <span className="n">{allMechanicsSummary.unassignedTotal}</span>
                     </label>
                   </div>
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              className="wo-icon-btn"
-              aria-pressed={showExtraFilters}
-              onClick={() => setShowExtraFilters((v) => !v)}
-              title="Filter stage, type WO & sumber data"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="4" x2="20" y1="6" y2="6" />
-                <line x1="7" x2="17" y1="12" y2="12" />
-                <line x1="10" x2="14" y1="18" y2="18" />
-              </svg>
-            </button>
-
+            <span className="wo-scope-names" title={scopeNamesLabel}>{scopeNamesLabel}</span>
+            <button type="button" className="wo-link" onClick={selectAllMechanics}>Lihat semua mekanik</button>
           </div>
 
-        </div>
+          {!useAllMechanics && (
+            <div className="wo-scope-warn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4" />
+                <path d="M12 8h.01" />
+              </svg>
+              <span>Angka berikut belum mewakili seluruh cabang.</span>
+            </div>
+          )}
+        </section>
 
-        <WoInsightDeck
-          rows={mechanicScopedRows}
-          mechanics={allMechanicsSummary.list}
-          slaFilter={slaFilter}
-          workflowFilter={workflowFilter}
-          onSla={handleDeckSla}
-          onStage={handleDeckStage}
-          onMechanic={focusMechanic}
-          stageColors={STAGE_COLORS}
-        />
-
-        {summaryOpen && (
-          <div className="wo-summary">
-        {/* 2-Column Analytics Panels */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
-            gap: 16,
-            marginBottom: 16,
-          }}
-        >
-          {/* Left Panel: Thick Donut + Stage Bitrix Pill Bars */}
-          <div style={cardShell}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" x2="18" y1="20" y2="10" />
-                  <line x1="12" x2="12" y1="20" y2="4" />
-                  <line x1="6" x2="6" y1="20" y2="14" />
+        {/* Kartu metrik */}
+        <section className="wo-card wo-metrics">
+          <div className="wo-metric is-overdue">
+            <div className="wo-overdue-main">
+              <span className="wo-micon red">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 6v6l4 2" />
                 </svg>
-                <span style={{ fontSize: '0.94rem', fontWeight: 750, color: '#0F172A' }}>
-                  Ringkasan SLA & Stage Bitrix
-                </span>
+              </span>
+              <div>
+                <strong className="wo-metric-red">{counts.overdue} WO lewat SLA</strong>
+                <span className="wo-metric-sub">{overdueSharePct}% dari WO aktif</span>
               </div>
-              <span
-                style={{
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  color: '#475569',
-                  background: '#F1F5F9',
-                  padding: '4px 10px',
-                  borderRadius: 999,
+            </div>
+            <span className="wo-metric-note">Batas waktu berdasarkan Type WO</span>
+          </div>
+
+          <div className="wo-metric">
+            <span className="wo-micon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4" />
+                <path d="M8 2v4" />
+                <path d="M3 10h18" />
+              </svg>
+            </span>
+            <strong className="wo-metric-dark">{counts.activeTotal} WO aktif</strong>
+          </div>
+
+          <div className="wo-metric">
+            <span className="wo-micon amber">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+            </span>
+            <strong className="wo-metric-amber">{counts.warning} mendekati batas</strong>
+          </div>
+
+          <div className="wo-metric">
+            <span className="wo-micon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <path d="M16 2v4" />
+                <path d="M8 2v4" />
+                <path d="M3 10h18" />
+              </svg>
+            </span>
+            <div>
+              <span className="wo-metric-label">Keterlambatan terlama</span>
+              <strong className="wo-metric-big">{maxOverdueDays} hari</strong>
+            </div>
+          </div>
+        </section>
+
+        {/* Customer dengan WO lewat SLA */}
+        {overdueCustomers.length > 0 && (
+          <section className="wo-card wo-customers">
+            <div className="wo-cust-intro">
+              <strong>Customer dengan WO lewat SLA</strong>
+              <span>Berdasarkan customer pada WO overdue</span>
+            </div>
+            {overdueCustomers.map((c) => (
+              <div key={c.name} className="wo-cust-col">
+                <span className="wo-cust-name">{c.name}</span>
+                <strong className="wo-cust-count">{c.count} WO</strong>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Tab status + toggle tampilan */}
+        <div className="wo-tabs-row">
+          <div className="wo-tabs" role="tablist" aria-label="Status WO">
+            {(
+              [
+                { key: 'ACTIVE', label: 'In Progress', count: counts.activeTotal },
+                { key: 'CLOSED', label: 'Close', count: counts.closedTotal },
+                { key: 'ALL', label: 'Semua', count: counts.allTotal },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={statusTab === t.key}
+                className={`wo-tab${statusTab === t.key ? ' is-active' : ''}`}
+                onClick={() => {
+                  setStatusTab(t.key)
+                  if (t.key === 'CLOSED') setSlaFilter('ALL')
+                  setPage(1)
                 }}
               >
-                {statusTab === 'ACTIVE' ? 'In Progress' : statusTab === 'CLOSED' ? 'Close' : 'Semua'} · Klik untuk filter
-              </span>
-            </div>
-
-            <ThickDonutSection
-              centerValue={analyticsScopedRows.length}
-              centerCaption="Total WO"
-              slices={slaSlices}
-              activeKey={slaFilter}
-              onSelect={(key) => {
-                if (key === 'CLOSED') return
-                setSlaFilter((prev) => (prev === key ? 'ALL' : (key as WoSlaStatus)))
-                setPage(1)
-              }}
-            />
-
-            {stageBreakdown.length > 0 && (
-              <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #F1F5F9' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                  </svg>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
-                    Rincian Stage Bitrix <span style={{ fontWeight: 500, color: '#64748B' }}>(Klik untuk Filter)</span>
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gap: 10 }}>
-                  {stageBreakdown.map((st) => {
-                    const active = workflowFilter === st.label
-                    const pct = Math.max(6, Math.round((st.value / maxStageTotal) * 100))
-                    return (
-                      <div
-                        key={st.label}
-                        onClick={() => {
-                          setWorkflowFilter((prev) => (prev === st.label ? 'ALL' : st.label))
-                          setPage(1)
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 12,
-                          cursor: 'pointer',
-                          padding: '3px 6px',
-                          borderRadius: 10,
-                          background: active ? '#EFF6FF' : 'transparent',
-                        }}
-                      >
-                        <div style={{ width: 175, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: st.color, flexShrink: 0 }} />
-                          <span style={{ fontSize: '0.8rem', fontWeight: active ? 700 : 500, color: active ? '#1D4ED8' : '#334155' }}>
-                            {st.label}
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            flex: 1,
-                            height: 15,
-                            background: '#F1F5F9',
-                            borderRadius: 999,
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: `${pct}%`,
-                              height: '100%',
-                              background: st.color,
-                              borderRadius: 999,
-                              transition: 'width 400ms ease',
-                            }}
-                          />
-                        </div>
-                        <span
-                          style={{
-                            width: 32,
-                            textAlign: 'right',
-                            fontSize: '0.84rem',
-                            fontWeight: 750,
-                            color: '#0F172A',
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          {st.value}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
+                {t.label}
+                <span className="wo-tab-n">{t.count}</span>
+              </button>
+            ))}
           </div>
 
-          {/* Right Panel: Distribusi Semua Mekanik (Full Vertical Pill Bars) */}
-          <div style={cardShell}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-                <span style={{ fontSize: '0.94rem', fontWeight: 750, color: '#0F172A' }}>
-                  Distribusi Semua Mekanik ({allMechanicsSummary.list.length})
-                </span>
-              </div>
-              <span style={{ fontSize: '0.73rem', color: '#64748B' }}>Klik nama untuk detail →</span>
-            </div>
-
-            <div style={{ display: 'grid', gap: 9 }}>
-              {allMechanicsSummary.list.map((m) => {
-                const isSelectedSingle =
-                  !useAllMechanics && selectedMechanics.size === 1 && selectedMechanics.has(m.canonical)
-                const pct = m.total > 0 ? Math.max(4, Math.round((m.total / maxMechTotal) * 100)) : 0
-                const barColor = m.overdue > m.total / 2 ? '#EF4444' : '#2563EB'
-                return (
-                  <div
-                    key={m.canonical}
-                    onClick={() => selectSingleMechanic(m.canonical)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      cursor: 'pointer',
-                      padding: '4px 6px',
-                      borderRadius: 10,
-                      background: isSelectedSingle ? '#EFF6FF' : 'transparent',
-                    }}
-                  >
-                    <div style={{ width: 185, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 9 }}>
-                      <MechanicAvatar name={m.label} />
-                      <span style={{ fontSize: '0.82rem', fontWeight: isSelectedSingle ? 700 : 500, color: isSelectedSingle ? '#1D4ED8' : '#1E293B' }}>
-                        {m.label}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        flex: 1,
-                        height: 15,
-                        background: '#F1F5F9',
-                        borderRadius: 999,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {m.total > 0 && (
-                        <div
-                          style={{
-                            width: `${pct}%`,
-                            height: '100%',
-                            background: barColor,
-                            borderRadius: 999,
-                            transition: 'width 400ms ease',
-                          }}
-                        />
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        width: 44,
-                        flexShrink: 0,
-                        textAlign: 'right',
-                        fontSize: '0.84rem',
-                        fontWeight: 750,
-                        color: '#0F172A',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {m.total}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {allMechanicsSummary.unassignedTotal > 0 && (
-                <div
-                  onClick={() => {
-                    setUseAllMechanics(false)
-                    setSelectedMechanics(new Set())
-                    setIncludeUnassigned(true)
-                    setPage(1)
-                  }}
-                  style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', padding: '4px 6px', borderRadius: 10 }}
-                >
-                  <div style={{ width: 185, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 9 }}>
-                    <MechanicAvatar name="?" />
-                    <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#B45309' }}>Belum Di-assign</span>
-                  </div>
-                  <div style={{ flex: 1, height: 15, background: '#F1F5F9', borderRadius: 999, overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        width: `${Math.max(4, Math.round((allMechanicsSummary.unassignedTotal / maxMechTotal) * 100))}%`,
-                        height: '100%',
-                        background: '#F59E0B',
-                        borderRadius: 999,
-                      }}
-                    />
-                  </div>
-                  <div style={{ width: 44, flexShrink: 0, textAlign: 'right', fontSize: '0.84rem', fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
-                    {allMechanicsSummary.unassignedTotal}
-                  </div>
-                </div>
-              )}
-            </div>
+          <div className="wo-viewtoggle" aria-label="Mode tampilan">
+            {(
+              [
+                { key: 'TABLE', label: 'Tabel' },
+                { key: 'BOARD', label: 'Board' },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                className={viewMode === v.key ? 'is-active' : undefined}
+                aria-pressed={viewMode === v.key}
+                onClick={() => setViewMode(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
           </div>
         </div>
 
+        {/* Filter */}
+        <div className="wo-filters">
+          <div className="wo-search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              className="wo-search"
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Cari WO, customer, unit..."
+              aria-label="Cari WO"
+            />
+          </div>
+
+          <div className="wo-select-wrap">
+            <select
+              className="wo-select is-narrow"
+              value={slaFilter}
+              onChange={(e) => {
+                setSlaFilter(e.target.value as 'ALL' | WoSlaStatus)
+                setPage(1)
+              }}
+              aria-label="Filter SLA"
+            >
+              <option value="ALL">Semua SLA</option>
+              <option value="OVERDUE">Lewat SLA</option>
+              <option value="WARNING">Mendekati batas</option>
+              <option value="OK">Aman</option>
+            </select>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </div>
+
+          <div className="wo-select-wrap">
+            <select
+              className="wo-select is-stage"
+              value={workflowFilter}
+              onChange={(e) => {
+                setWorkflowFilter(e.target.value)
+                setPage(1)
+              }}
+              aria-label="Filter Stage Bitrix"
+            >
+              <option value="ALL">Semua Stage Bitrix</option>
+              {availableWorkflows.map((wf) => (
+                <option key={wf} value={wf}>{wf}</option>
+              ))}
+            </select>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </div>
+
+          <button
+            type="button"
+            className="wo-btn-filter"
+            aria-pressed={showExtraFilters}
+            onClick={() => setShowExtraFilters((v) => !v)}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="21" x2="14" y1="6" y2="6" />
+              <line x1="10" x2="3" y1="6" y2="6" />
+              <line x1="21" x2="12" y1="12" y2="12" />
+              <line x1="8" x2="3" y1="12" y2="12" />
+              <line x1="21" x2="16" y1="18" y2="18" />
+              <line x1="12" x2="3" y1="18" y2="18" />
+              <circle cx="12" cy="6" r="2" />
+              <circle cx="10" cy="12" r="2" />
+              <circle cx="14" cy="18" r="2" />
+            </svg>
+            Filter lainnya
+          </button>
+
+          <div className="wo-filters-spacer" />
+
+          <div className="wo-select-wrap is-sort-wrap">
+            <select
+              className="wo-select is-sort"
+              value={sortKey}
+              onChange={(e) => handleSortSelect(e.target.value)}
+              aria-label="Urutkan"
+            >
+              <option value="diff_days|asc">Keterlambatan terlama ↓</option>
+              <option value="wo_date|desc">Tanggal WO terbaru</option>
+              <option value="wo_number|asc">Nomor WO</option>
+              <option value="mechanic|asc">Nama mekanik</option>
+              <option value="workflow_status|asc">Stage Bitrix</option>
+            </select>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </div>
+        </div>
+
+        {showExtraFilters && (
+          <div className="wo-extra">
+            <select
+              className="wo-select"
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value)
+                setPage(1)
+              }}
+              aria-label="Filter Type WO"
+            >
+              <option value="ALL">Semua Type WO</option>
+              {availableTypes.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+            <select
+              className="wo-select"
+              value={dataSource}
+              onChange={(e) => handleChangeDataSource(e.target.value as DataSourceMode)}
+              aria-label="Sumber data"
+            >
+              <option value="BITRIX_LISTS">Bitrix In Progress (lists.php)</option>
+              <option value="ST_ARCHIVE">Arsip Lengkap ST</option>
+            </select>
+            <button
+              type="button"
+              className="wo-btn-ghost"
+              onClick={() => {
+                setSlaFilter('ALL')
+                setTypeFilter('ALL')
+                setWorkflowFilter('ALL')
+                setSearch('')
+                setPage(1)
+              }}
+            >
+              Reset Filter
+            </button>
           </div>
         )}
 
+        {selectedWos.size > 0 && canEdit && (
+          <div
+            className="wo-extra"
+            style={{ borderColor: 'var(--wo-blue-line)', background: 'var(--wo-blue-soft)' }}
+          >
+            <strong style={{ fontSize: '0.8rem' }}>{selectedWos.size} WO dipilih</strong>
+            <select className="wo-select" value={bulkMechanic} onChange={(e) => setBulkMechanic(e.target.value)} style={{ minWidth: 195 }}>
+              {mechanics.map((m) => (
+                <option key={m.canonical} value={m.canonical}>{m.label}</option>
+              ))}
+              <option value="">(Kosongkan Mekanik)</option>
+            </select>
+            <button type="button" className="wo-btn-ghost" disabled={saving} onClick={handleBulkAssignMechanic}>
+              {saving ? 'Menyimpan...' : 'Assign Mekanik'}
+            </button>
+            <button type="button" className="wo-btn-ghost" onClick={() => setSelectedWos(new Set())}>
+              Batal
+            </button>
+          </div>
+        )}
+
+        {syncWarning && <div className="wo-notice">{syncWarning}</div>}
+        {error && <div className="wo-notice is-error">{error}</div>}
+
         {/* Daftar WO */}
-        <div className="wo-list">
+        <section className="wo-card wo-tablecard">
+          <div className="wo-table-head">
+            <strong>WO yang perlu ditinjau</strong>
+            <span>Klik baris untuk detail lengkap</span>
+          </div>
 
-          {/* Collapsible Extra Filters */}
-          {showExtraFilters && (
-            <div
-              style={{
-                padding: '10px 18px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 8,
-                alignItems: 'center',
-                background: '#F8FAFC',
-                borderBottom: '1px solid #EEF2F6',
-              }}
-            >
-              {availableWorkflows.length > 0 && (
-                <select
-                  className="input"
-                  value={workflowFilter}
-                  onChange={(e) => {
-                    setWorkflowFilter(e.target.value)
-                    setPage(1)
-                  }}
-                  style={{ width: 185, fontSize: '0.78rem' }}
-                >
-                  <option value="ALL">Semua Stage Bitrix</option>
-                  {availableWorkflows.map((wf) => (
-                    <option key={wf} value={wf}>{wf}</option>
-                  ))}
-                </select>
-              )}
-              <select
-                className="input"
-                value={typeFilter}
-                onChange={(e) => {
-                  setTypeFilter(e.target.value)
-                  setPage(1)
-                }}
-                style={{ width: 145, fontSize: '0.78rem' }}
-              >
-                <option value="ALL">Semua Type WO</option>
-                {availableTypes.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-              <select
-                className="input"
-                value={dataSource}
-                onChange={(e) => handleChangeDataSource(e.target.value as DataSourceMode)}
-                style={{ width: 205, fontSize: '0.78rem' }}
-              >
-                <option value="BITRIX_LISTS">Bitrix In Progress (lists.php)</option>
-                <option value="ST_ARCHIVE">Arsip Lengkap ST</option>
-              </select>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.76rem', padding: '5px 10px' }}
-                onClick={() => {
-                  setSlaFilter('ALL')
-                  setTypeFilter('ALL')
-                  setWorkflowFilter('ALL')
-                  setSearch('')
-                  setPage(1)
-                }}
-              >
-                Reset Filter
-              </button>
-            </div>
-          )}
-
-          {/* Bulk Assign Bar */}
-          {selectedWos.size > 0 && canEdit && (
-            <div
-              style={{
-                padding: '10px 18px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: 10,
-                background: '#EFF6FF',
-                borderBottom: '1px solid #BFDBFE',
-                fontSize: '0.8rem',
-              }}
-            >
-              <strong>{selectedWos.size} WO dipilih</strong>
-              <select className="input" value={bulkMechanic} onChange={(e) => setBulkMechanic(e.target.value)} style={{ width: 195 }}>
-                {mechanics.map((m) => (
-                  <option key={m.canonical} value={m.canonical}>{m.label}</option>
-                ))}
-                <option value="">(Kosongkan Mekanik)</option>
-              </select>
-              <button type="button" className="btn btn-primary" disabled={saving} onClick={handleBulkAssignMechanic}>
-                {saving ? 'Menyimpan...' : 'Assign Mekanik'}
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setSelectedWos(new Set())}>
-                Batal
-              </button>
-            </div>
-          )}
-
-          {syncWarning && (
-            <div style={{ padding: '10px 18px', background: '#FFFBEB', color: '#92400E', borderBottom: '1px solid #FDE68A', fontSize: '0.8rem' }}>
-              {syncWarning}
-            </div>
-          )}
-
-          {error && (
-            <div style={{ padding: '10px 18px', background: '#FEF2F2', color: '#991B1B', borderBottom: '1px solid #FECACA', fontSize: '0.8rem' }}>
-              {error}
-            </div>
-          )}
-
-          {/* Table / Board / Mobile List inside Unified Card */}
           {viewMode === 'BOARD' ? (
-            <div
-              style={{
-                padding: 16,
-                display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : `repeat(${boardGroups.length}, minmax(250px, 1fr))`,
-                gap: 12,
-                background: '#F8FAFC',
-              }}
-            >
+            <div className="wo-board">
               {boardGroups.map((col) => (
-                <div key={col.key} style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: 12 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      paddingBottom: 9,
-                      marginBottom: 9,
-                      borderBottom: `2px solid ${col.accent}`,
-                    }}
-                  >
-                    <span style={{ fontSize: '0.82rem', fontWeight: 750, color: '#0F172A' }}>{col.title}</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#64748B', fontVariantNumeric: 'tabular-nums' }}>
-                      {col.items.length}
-                    </span>
+                <div key={col.key} className="wo-board-col" style={{ borderTop: `2px solid ${col.accent}` }}>
+                  <div className="wo-board-head">
+                    <span>{col.title}</span>
+                    <span className="n">{col.items.length}</span>
                   </div>
-                  <div style={{ display: 'grid', gap: 8, maxHeight: 500, overflowY: 'auto' }}>
-                    {col.items.slice(0, 50).map((wo) => (
-                      <div
-                        key={wo.id}
-                        onClick={() => openDetailModal(wo)}
-                        style={{
-                          border: '1px solid #EEF2F6',
-                          background: '#F8FAFC',
-                          borderRadius: 10,
-                          padding: 10,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 750, fontSize: '0.8rem', fontFamily: 'monospace', color: '#0F172A' }}>{wo.wo_number}</span>
-                          <WorkflowStageBadge stage={wo.workflow_status} fallbackStatus={wo.status} />
-                        </div>
-                        <div style={{ fontSize: '0.78rem', fontWeight: 650, color: '#1E293B', marginTop: 6 }}>{wo.customer || '-'}</div>
-                        <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: 2 }}>
-                          {wo.rule.typeWo} ({wo.rule.maxDays}h) · {wo.unit_model || '-'}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 6 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <MechanicAvatar name={wo.mechanic_display} />
-                            <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155' }}>{wo.mechanic_display}</span>
+                  <div className="wo-board-list">
+                    {col.items.slice(0, 50).map((wo) => {
+                      const sla = slaInfo(wo)
+                      const tone = STAGE_TONE[wo.workflow_status || ''] || 'gray'
+                      return (
+                        <div key={wo.id} className="wo-board-card" onClick={() => openDetailModal(wo)}>
+                          <div className="wo-bc-top">
+                            <span className="wo-num">{wo.wo_number}</span>
+                            <span className={`wo-stage-pill is-${tone}`}>
+                              <i />
+                              {wo.workflow_status || (wo.status === 'ACTIVE' ? 'In Progress' : 'Close')}
+                            </span>
                           </div>
-                          <SlaBadge slaStatus={wo.sla_status} diffDays={wo.diff_days} />
+                          <div className="wo-bc-cust">{wo.customer || '-'}</div>
+                          <div className="wo-bc-meta">
+                            {wo.unit_model || '-'} · {shortJob(wo.job_description, wo.unit_model)}
+                          </div>
+                          <div className="wo-bc-foot">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                              <span className="wo-avatar sm">{initialsOf(wo.mechanic_display)}</span>
+                              <span className="wo-mech-name">{wo.mechanic_display}</span>
+                            </span>
+                            <span className={`wo-sla-pill ${sla.cls}`}>{sla.label}</span>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               ))}
             </div>
           ) : isMobile ? (
-            <div className="wo-cards" style={{ padding: 12, display: 'grid', gap: 10 }}>
+            <div className="wo-mcards">
               {loading ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748B', background: '#FFFFFF', borderRadius: 12 }}>Memuat data WO...</div>
+                <div className="wo-empty-cell" style={{ textAlign: 'center', padding: 20, color: 'var(--wo-muted)' }}>Memuat data WO...</div>
               ) : pagedRows.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748B', background: '#FFFFFF', borderRadius: 12 }}>
+                <div className="wo-empty-cell" style={{ textAlign: 'center', padding: 20, color: 'var(--wo-muted)' }}>
                   Tidak ada WO yang sesuai filter.
                 </div>
               ) : (
-                pagedRows.map((wo) => (
-                  <div
-                    key={wo.id}
-                    onClick={() => openDetailModal(wo)}
-                    style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: 13, cursor: 'pointer' }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: '0.86rem', color: '#0F172A' }}>{wo.wo_number}</span>
-                      <WorkflowStageBadge stage={wo.workflow_status} fallbackStatus={wo.status} />
-                    </div>
-                    <div style={{ fontWeight: 650, fontSize: '0.82rem', color: '#0F172A', marginTop: 7 }}>{wo.customer || '-'}</div>
-                    <div style={{ fontSize: '0.74rem', color: '#64748B', marginTop: 2 }}>
-                      {wo.unit_model || '-'} {wo.serial_number ? `· ${wo.serial_number}` : ''} · {wo.rule.typeWo} ({wo.rule.maxDays}h)
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: '#334155', marginTop: 5 }}>{wo.job_description || '-'}</div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px solid #F1F5F9' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                        <MechanicAvatar name={wo.mechanic_display} />
-                        <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#334155' }}>{wo.mechanic_display}</span>
+                pagedRows.map((wo) => {
+                  const sla = slaInfo(wo)
+                  const tone = STAGE_TONE[wo.workflow_status || ''] || 'gray'
+                  return (
+                    <div key={wo.id} className="wo-mcard" onClick={() => openDetailModal(wo)}>
+                      <div className="wo-mcard-top">
+                        <span className="wo-num">{wo.wo_number}</span>
+                        <span className={`wo-stage-pill is-${tone}`}>
+                          <i />
+                          {wo.workflow_status || (wo.status === 'ACTIVE' ? 'In Progress' : 'Close')}
+                        </span>
                       </div>
-                      <SlaBadge slaStatus={wo.sla_status} diffDays={wo.diff_days} />
+                      <span className="wo-cust">{wo.customer || '-'}</span>
+                      <span className="wo-job">
+                        {wo.unit_model || '-'} · {shortJob(wo.job_description, wo.unit_model)}
+                      </span>
+                      <div className="wo-mcard-foot">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span className="wo-avatar sm">{initialsOf(wo.mechanic_display)}</span>
+                          <span className="wo-mech-name">{wo.mechanic_display}</span>
+                        </span>
+                        <span className={`wo-sla-pill ${sla.cls}`}>{sla.label}</span>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </div>
           ) : (
             <div className="wo-table-scroll">
               <table className="wo-table">
                 <colgroup>
-                  {canEdit && <col style={{ width: 38 }} />}
-                  <col style={{ width: 104 }} />
-                  <col style={{ width: 94 }} />
-                  <col style={{ width: 80 }} />
-                  <col style={{ width: 54 }} />
-                  <col style={{ width: 142 }} />
-                  <col style={{ width: 122 }} />
+                  {canEdit && <col style={{ width: 34 }} />}
+                  <col />
+                  <col style={{ width: 136 }} />
                   <col style={{ width: 132 }} />
-                  <col />
-                  <col />
-                  <col style={{ width: 86 }} />
+                  <col style={{ width: 154 }} />
+                  <col style={{ width: 140 }} />
+                  <col style={{ width: 108 }} />
                 </colgroup>
                 <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
+                  <tr>
                     {canEdit && (
-                      <th style={{ padding: '12px 10px 12px 18px', width: 32 }}>
+                      <th className="wo-th-check">
                         <input
                           type="checkbox"
                           checked={pagedRows.length > 0 && pagedRows.every((r) => selectedWos.has(r.wo_number))}
                           onChange={toggleSelectAllOnPage}
+                          aria-label="Pilih semua WO di halaman ini"
                         />
                       </th>
                     )}
-                    <th onClick={() => handleSort('wo_number')} style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      No WO {sortField === 'wo_number' ? (sortAsc ? '▲' : '▼') : '▾'}
-                    </th>
-                    <th onClick={() => handleSort('wo_date')} style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      Tgl WO {sortField === 'wo_date' ? (sortAsc ? '▲' : '▼') : '▾'}
-                    </th>
-                    <th style={{ padding: '12px 12px', textAlign: 'right', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                      Type (Max)
-                    </th>
-                    <th style={{ padding: '12px 12px', textAlign: 'right', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                      Umur
-                    </th>
-                    <th onClick={() => handleSort('workflow_status')} style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      Stage Bitrix {sortField === 'workflow_status' ? (sortAsc ? '▲' : '▼') : '▾'}
-                    </th>
-                    <th onClick={() => handleSort('diff_days')} style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      Status SLA {sortField === 'diff_days' ? (sortAsc ? '▲' : '▼') : '▾'}
-                    </th>
-                    <th onClick={() => handleSort('mechanic')} style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      Mekanik {sortField === 'mechanic' ? (sortAsc ? '▲' : '▼') : '▾'}
-                    </th>
-                    <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                      Customer & Unit
-                    </th>
-                    <th style={{ padding: '12px 12px', textAlign: 'left', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Pekerjaan
-                    </th>
-                    <th style={{ padding: '12px 18px 12px 12px', textAlign: 'right', fontSize: '0.71rem', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Aksi
-                    </th>
+                    <th>WO / Customer &amp; Pekerjaan</th>
+                    <th>SLA</th>
+                    <th>Stage Bitrix</th>
+                    <th>PIC Mekanik</th>
+                    <th>Catatan Tindak Lanjut</th>
+                    <th className="is-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={11} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>Memuat data WO...</td>
+                      <td colSpan={canEdit ? 7 : 6} className="wo-empty-cell">Memuat data WO...</td>
                     </tr>
                   ) : pagedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={11} style={{ padding: 36, textAlign: 'center', color: '#64748B' }}>
-                        Tidak ada WO yang sesuai filter. Klik dropdown <strong>Mekanik</strong> atau panel kanan untuk melihat mekanik lain.
+                      <td colSpan={canEdit ? 7 : 6} className="wo-empty-cell">
+                        Tidak ada WO yang sesuai filter.
                       </td>
                     </tr>
                   ) : (
-                    pagedRows.map((wo) => (
-                      <tr
-                        key={wo.id}
-                        onClick={() => openDetailModal(wo)}
-                        className={selectedWos.has(wo.wo_number) ? 'is-selected' : undefined}
-                        style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer' }}
-                      >
-                        {canEdit && (
+                    pagedRows.map((wo) => {
+                      const sla = slaInfo(wo)
+                      const tone = STAGE_TONE[wo.workflow_status || ''] || 'gray'
+                      return (
+                        <tr
+                          key={wo.id}
+                          onClick={() => openDetailModal(wo)}
+                          className={selectedWos.has(wo.wo_number) ? 'is-selected' : undefined}
+                        >
+                          {canEdit && (
+                            <td
+                              className="wo-td-check"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleSelectWo(wo.wo_number)
+                              }}
+                            >
+                              <input type="checkbox" checked={selectedWos.has(wo.wo_number)} onChange={() => {}} />
+                            </td>
+                          )}
+                          <td>
+                            <div className="wo-c-wo">
+                              <span className="wo-num">{wo.wo_number}</span>
+                              <div className="wo-wo-meta">
+                                <span className="wo-cust">{wo.customer || '-'}</span>
+                                <span className="wo-job">
+                                  {wo.unit_model || '-'} · {shortJob(wo.job_description, wo.unit_model)}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="wo-c-sla">
+                              <span className={`wo-sla-pill ${sla.cls}`}>{sla.label}</span>
+                              <span className="wo-sla-sub">Umur {wo.age_days} · Batas {wo.rule.maxDays} hari</span>
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`wo-stage-pill is-${tone}`}>
+                              <i />
+                              {wo.workflow_status || (wo.status === 'ACTIVE' ? 'In Progress' : 'Close')}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="wo-c-mech">
+                              <span className="wo-avatar">{initialsOf(wo.mechanic_display)}</span>
+                              <span className={`wo-mech-name${wo.mechanic ? '' : ' is-unassigned'}`}>
+                                {wo.mechanic_display}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            {wo.notes && wo.notes.trim() ? (
+                              <span className="wo-note" title={wo.notes}>{wo.notes}</span>
+                            ) : (
+                              <span className="wo-note is-empty">Belum ada catatan</span>
+                            )}
+                          </td>
                           <td
-                            style={{ padding: '12px 10px 12px 18px' }}
+                            className="wo-td-action"
                             onClick={(e) => {
                               e.stopPropagation()
-                              toggleSelectWo(wo.wo_number)
+                              void handleCopyWa(wo)
                             }}
                           >
-                            <input type="checkbox" checked={selectedWos.has(wo.wo_number)} onChange={() => {}} />
+                            <button type="button" className="wo-copy-btn">
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="8" y="8" width="13" height="13" rx="2" />
+                                <path d="M4 16V5a2 2 0 0 1 2-2h10" />
+                              </svg>
+                              Copy WA
+                            </button>
                           </td>
-                        )}
-                        <td style={{ padding: '12px 12px', fontWeight: 750, fontFamily: 'monospace', color: '#0F172A', whiteSpace: 'nowrap' }}>
-                          {wo.wo_number}
-                        </td>
-                        <td style={{ padding: '12px 12px', color: '#475569', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {fmtShortDate(wo.wo_date)}
-                        </td>
-                        <td style={{ padding: '12px 12px', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          <span style={{ fontWeight: 700, color: '#0F172A' }}>{wo.rule.typeWo}</span>{' '}
-                          <span style={{ color: '#94A3B8', fontSize: '0.73rem' }}>({wo.rule.maxDays}h)</span>
-                        </td>
-                        <td style={{ padding: '12px 12px', textAlign: 'right', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {wo.age_days}h
-                        </td>
-                        <td style={{ padding: '12px 12px' }}>
-                          <WorkflowStageBadge stage={wo.workflow_status} fallbackStatus={wo.status} />
-                        </td>
-                        <td style={{ padding: '12px 12px' }}>
-                          <SlaBadge slaStatus={wo.sla_status} diffDays={wo.diff_days} />
-                        </td>
-                        <td style={{ padding: '12px 12px', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <MechanicAvatar name={wo.mechanic_display} />
-                            <span style={{ fontWeight: wo.mechanic ? 600 : 500, color: wo.mechanic ? '#0F172A' : '#B45309' }}>
-                              {wo.mechanic_display}
-                            </span>
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px 12px', minWidth: 185, maxWidth: 235 }}>
-                          <div style={{ fontWeight: 650, color: '#0F172A' }}>{wo.customer || '-'}</div>
-                          <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: 1 }}>
-                            {wo.unit_model || '-'} {wo.serial_number ? `· ${wo.serial_number}` : ''}
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px 12px', minWidth: 180, maxWidth: 260, color: '#334155' }}>
-                          {wo.job_description || '-'}
-                        </td>
-                        <td
-                          style={{ padding: '12px 18px 12px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleCopyWa(wo)
-                          }}
-                        >
-                          <button type="button" style={{ ...pillHeaderBtn, padding: '5px 11px', fontSize: '0.73rem' }}>
-                            Copy WA
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                        </tr>
+                      )
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           )}
 
-          {/* Pagination Footer inside Card */}
           {viewMode === 'TABLE' && totalPages > 1 && (
             <div className="wo-list-foot">
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <span>
                 Menampilkan {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} dari {filtered.length} WO
               </span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <button type="button" style={pillHeaderBtn} disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                   Prev
                 </button>
-                <span style={{ padding: '4px 10px', fontWeight: 700, color: '#0F172A', fontVariantNumeric: 'tabular-nums' }}>
-                  {safePage} / {totalPages}
-                </span>
-                <button type="button" style={pillHeaderBtn} disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                <span className="wo-page-num">{safePage} / {totalPages}</span>
+                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
                   Next
                 </button>
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </section>
 
+        {/* Analitik pendukung */}
+        <button
+          type="button"
+          className="wo-analytics"
+          aria-expanded={summaryOpen}
+          onClick={() => setSummaryOpen((v) => !v)}
+        >
+          <svg
+            className={summaryOpen ? 'is-open' : undefined}
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+          <strong>Analitik pendukung</strong>
+          <span className="wo-analytics-sub">Tren masuk · Pipeline stage · Beban mekanik</span>
+          <span className="wo-analytics-note">Stage Bitrix bukan bukti progres fisik pekerjaan.</span>
+        </button>
+
+        {summaryOpen && (
+          <div className="wo-analytics-body">
+            <WoInsightDeck
+              rows={mechanicScopedRows}
+              mechanics={allMechanicsSummary.list}
+              slaFilter={slaFilter}
+              workflowFilter={workflowFilter}
+              onSla={handleDeckSla}
+              onStage={handleDeckStage}
+              onMechanic={focusMechanic}
+              stageColors={STAGE_COLORS}
+            />
+          </div>
+        )}
+      </div>
       {/* Modal Detail & Edit WO */}
       {detailWo && (
         <div

@@ -4,7 +4,6 @@ import type { WorkSheet } from 'xlsx'
 import { useApp } from '../useApp'
 import { WA_ADMIN } from '../waAdmin'
 import { useAuth } from '../auth'
-import { BP_NET_DOCS, bpNetFileUrl } from '../bpNetRefs'
 import type { Customer, Mechanic, ServiceMatrixEntry, MatrixRowItem } from '../types'
 import {
   newId,
@@ -1483,36 +1482,6 @@ export default function Master() {
                     </div>
                   </div>
               )}
-
-        {tab === 'matrix' && (
-          <div
-            style={{
-              marginBottom: 12,
-              padding: '8px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--border)',
-              background: 'var(--panel-2, rgba(0,0,0,0.03))',
-              fontSize: 11.5,
-              lineHeight: 1.5,
-            }}
-          >
-            <div style={{ fontWeight: 800, marginBottom: 2 }}>📚 Sumber BP Net — Matrix Parts Support Periodical Service</div>
-            <div style={{ color: 'var(--muted)' }}>
-              Sheet KUBOTA / KOMFORK / KOMGENS / KIRGENS / TOWERLAMP / ATEX ·{' '}
-              <a href={bpNetFileUrl(BP_NET_DOCS.matrix_periodical.fileId)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 650 }}>
-                {BP_NET_DOCS.matrix_periodical.title} ↗
-              </a>{' '}
-              ·{' '}
-              <a href={bpNetFileUrl(BP_NET_DOCS.memo_mmm_001.fileId)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 650 }}>
-                MEMO {BP_NET_DOCS.memo_mmm_001.docNo} ↗
-              </a>
-              . Dukungan part: PS1 filter ditanggung BP/KUB/KOM/KIR; PS2–PS3 ditanggung customer.{' '}
-              <a href="/referensi" style={{ color: 'var(--accent)', fontWeight: 650 }}>
-                Semua referensi →
-              </a>
-            </div>
-          </div>
-        )}
 
         {/* Search Toolbar (Hanya untuk Customers, Karyawan, Matrix) */}
         {tab !== 'import' && (
